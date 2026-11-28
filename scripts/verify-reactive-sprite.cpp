@@ -220,6 +220,37 @@ int main(int argc, char **argv)
         size_t i = (H / 2 * W + W / 2) * 4;
         return frame[i + (green ? 1 : 0)] > 180 && frame[i + (green ? 0 : 1)] < 60 && frame[i+3] > 180;
     };
+    if(std::strstr(argv[5],"-preview")){
+        struct Preview{bool supported,valid,fresh;double signal,edge[3],gate[3];int driver;};
+        auto read=[&](){
+            calldata_t cd;calldata_init(&cd);
+            bool called=proc_handler_call(obs_source_get_proc_handler(sprite),"hypershader_reaction_preview",&cd);
+            Preview p{called&&calldata_bool(&cd,"supported"),called&&calldata_bool(&cd,"valid"),calldata_bool(&cd,"fresh"),
+                calldata_float(&cd,"signal"),{calldata_float(&cd,"activation"),calldata_float(&cd,"strong"),calldata_float(&cd,"accent")},
+                {calldata_float(&cd,"active_gate"),calldata_float(&cd,"strong_gate"),calldata_float(&cd,"accent_gate")},int(calldata_int(&cd,"driver"))};
+            calldata_free(&cd);return p;
+        };
+        for(int i=0;i<45;i++)step(false);
+        auto quiet=read();
+        bool idle=quiet.supported&&quiet.valid&&quiet.fresh&&quiet.signal<.01&&quiet.gate[0]<.01&&std::abs(quiet.edge[0]-.015)<.002;
+        Frame f;for(int i=0;i<65;i++)f=step(true);
+        auto loud=read();
+        bool active=loud.valid&&loud.fresh&&loud.signal>loud.edge[0]&&loud.gate[0]>.9&&center(f,true);
+        auto*s=obs_source_get_settings(sprite);
+        obs_data_set_double(s,"param_threshold",.9);obs_data_set_double(s,"param_strong_threshold",.1);obs_data_set_double(s,"param_accent_threshold",.2);
+        obs_data_set_int(s,"param_response_driver",1);obs_source_update(sprite,s);obs_data_release(s);
+        for(int i=0;i<55;i++)step(false);
+        auto edited=read();
+        bool ordered=edited.valid&&edited.driver==1&&std::abs(edited.edge[0]-.9)<.002&&std::abs(edited.edge[1]-.9)<.002&&std::abs(edited.edge[2]-.9)<.002&&edited.gate[0]<.01;
+        for(int i=0;i<20;i++)step(false,false);
+        auto stale=read();
+        bool expired=stale.valid&&!stale.fresh&&stale.signal==0&&stale.gate[0]<.01;
+        obs_source_set_enabled(sprite,false);auto bypassed=read();
+        bool disabled=!bypassed.valid;
+        bool ok=idle&&active&&ordered&&expired&&disabled;
+        printf("REACTIVE_SPRITE %s idle=%d active=%d signal=%.3f gate=%.3f ordered=%d stale=%d disabled=%d PASS=%d\n",argv[5],idle,active,loud.signal,loud.gate[0],ordered,expired,disabled,ok);
+        fflush(stdout);std::_Exit(ok?0:1);
+    }
     auto centroid = [](const Frame &frame) {
         double sum=0, count=0;
         for (size_t i=0; i+3<frame.size(); i+=4)

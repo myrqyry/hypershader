@@ -305,6 +305,9 @@ struct hypershader_data {
     uint64_t reaction_config_key;
     float reaction_sensitivity;
     struct hs_reaction_config reaction_config;
+    atomic_bool reaction_preview_supported;
+    atomic_uint_fast64_t reaction_preview_seq, reaction_preview_stamp;
+    atomic_uint_fast64_t reaction_preview_edges, reaction_preview_values;
     struct hs_atlas_config atlas_config[4];
 	hs_data_driver *data_driver;
 	char *shader_error; /* Last compilation error message */

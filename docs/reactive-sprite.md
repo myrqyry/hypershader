@@ -141,3 +141,36 @@ strong_threshold, accent_threshold, transition_width, temporal_response,
 hysteresis, attack_ms, hold_ms, release_ms, spring_frequency, spring_damping).
 They are exposed by the normal metadata UI, even when the CPU consumes them.
 The state is advanced once per video frame and rebound for graph passes.
+
+## Live threshold calibration
+
+In Play, select a Reactive Sprite (or another shader declaring the
+native audio_reaction_state uniform). Reaction calibration displays
+the most recent rendered driver value after sensitivity, an input
+meter with activation/strong/accent markers, the three effective
+opening thresholds, and three independent gate percentages. The
+effective thresholds are ordered by the native reaction engine; for
+example, setting activation above strong makes strong's effective
+threshold at least activation. The meter spans 0–1, while the numeric
+driver can exceed 1 (native clamped range 0–100).
+
+These are the actual native values, not an independent detector:
+attack, release, hold, hysteresis and crossfade width still determine
+the gate weights. Gate percentages are weights, not a claim about
+which image is visible (asset availability and the shader's blending
+rules also matter). The panel is diagnostic only and does not write
+settings, drive the reaction, or alter program output. Stale PCM
+is labeled separately from a stale render; gates may continue their
+normal release after capture stops. The section hides for unsupported
+instances and stops polling while Play is hidden.
+
+The native hypershader_reaction_preview procedure returns supported,
+valid, enabled, fresh, driver (0 level, 1 peak, 2 kick, 3 bass, 4 mid,
+5 high), signal, activation, strong, accent, active_gate, strong_gate
+and accent_gate. Values are rounded to 0.001. The graphics owner
+publishes one atomic snapshot per reaction update, invalidated on
+settings/effect replacement; readers reject overlapping publications
+or snapshots older than 250 ms without waiting. No graphics lock,
+audio capture, GPU readback, settings access or new worker is added
+by this diagnostic. Non-reactive shaders do not publish a reaction
+snapshot.

@@ -463,6 +463,40 @@ int main(int argc,char**argv){
   changeBase(.25);pump(8);
   beatTimed&=std::abs(red(c)-64)<=2;
  }
+ // Calibrate a separate real native Reactive Sprite without changing
+ // the previous instance or introducing a synthetic reaction driver.
+ auto*reactive=make("Reaction calibration","shaders/root/source.reactive_sprite.effect");
+ auto*rcfg=obs_source_get_settings(reactive);
+ obs_data_set_string(rcfg,"audio_source","Performance tone");obs_data_set_bool(rcfg,"enable_sound",true);
+ obs_data_set_int(rcfg,"input_mode",0);obs_data_set_double(rcfg,"param_threshold",.015);
+ obs_data_set_double(rcfg,"param_transition_width",.015);
+ obs_source_update(reactive,rcfg);obs_data_release(rcfg);
+ target=QString::fromUtf8(obs_source_get_uuid(reactive));panel.refresh(true);drain();
+ auto*reactionBox=panel.findChild<QGroupBox*>("hsReactionPreview");
+ auto*reactionLabel=panel.findChild<QLabel*>("hsReactionSignal");
+ auto*edges=panel.findChild<QLabel*>("hsReactionThresholds");
+ auto*gate=panel.findChild<QProgressBar*>("hsReactionGate0");
+ auto*reactionMeter=panel.findChild<HSReactionMeter*>("hsReactionMeter");
+ double rphase=0;
+ for(int i=0;i<65;i++){
+  std::array<float,1024> samples{};
+  for(float&v:samples){v=.85f*std::sin(rphase);rphase+=6.28318530718*440./48000.;}
+  obs_source_audio pd{};pd.frames=samples.size();pd.samples_per_sec=48000;pd.speakers=SPEAKERS_STEREO;pd.format=AUDIO_FORMAT_FLOAT_PLANAR;pd.timestamp=os_gettime_ns();
+  pd.data[0]=pd.data[1]=reinterpret_cast<const uint8_t*>(samples.data());obs_source_output_audio(pcm,&pd);
+  drain();render(reactive);std::this_thread::sleep_for(22ms);
+ }
+ panel.refresh(true);drain();
+ bool reactionLive=reactionBox&&reactionBox->isVisible()&&reactionLabel&&reactionLabel->text().contains("Level")&&
+  !reactionLabel->text().contains("no fresh")&&edges&&edges->text().contains("A 0.015")&&gate&&gate->value()>90&&reactionMeter&&!reactionMeter->grab().isNull();
+ // No source packets: gate releases and meter reports stale PCM.
+ for(int i=0;i<35;i++){drain();render(reactive);std::this_thread::sleep_for(25ms);}
+ panel.refresh(true);drain();
+ bool reactionStale=reactionLabel&&reactionLabel->text().contains("no fresh PCM")&&gate&&gate->value()<5;
+ target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+ bool reactionIsolation=reactionBox&&!reactionBox->isVisible();
+ bool reactionUi=reactionLive&&reactionStale&&reactionIsolation;
+ std::cout<<"PERFORMANCE_REACTION_PREVIEW live="<<reactionLive<<" stale="<<reactionStale<<" isolation="<<reactionIsolation<<" PASS="<<reactionUi<<std::endl;
+ obs_source_dec_showing(reactive);obs_source_remove(reactive);obs_source_release(reactive);drain();
  cfg=obs_source_get_settings(c);obs_data_set_bool(cfg,"enable_sound",false);obs_data_set_string(cfg,"audio_source","");obs_source_update(c,cfg);obs_data_release(cfg);
  obs_set_output_source(1,nullptr);obs_source_dec_showing(pcm);obs_source_remove(pcm);obs_source_release(pcm);
  configure(1,"shaders/root/other.effect");int wrong=red(c);
@@ -605,7 +639,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=limiterUi&&smoothingUi&&stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=reactionUi&&limiterUi&&smoothingUi&&stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

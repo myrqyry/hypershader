@@ -26,7 +26,7 @@ printf %s R0lGODlhQABAAIEAAAD/AAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAAC
 inc="$(pkg-config --variable=includedir libobs)/obs"
 g++ -std=c++17 -O2 -I"$inc" "$repo/scripts/verify-reactive-sprite.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 export LD_LIBRARY_PATH="$HOME/.config/obs-studio/plugins/hypershader/bin/64bit:${LD_LIBRARY_PATH:-}"
-for mode in ${HS_REACTION_TEST_MODES:-source filter source-motion filter-motion source-timing source-instant filter-timing filter-instant source-stale filter-stale source-instant-stale source-mapped source-gif filter-gif source-gif-idle source-atlas filter-atlas source-atlas-idle source-atlas-burst source-atlas-strong filter-atlas-accent}; do
+for mode in ${HS_REACTION_TEST_MODES:-source filter source-motion filter-motion source-timing source-instant filter-timing filter-instant source-stale filter-stale source-instant-stale source-mapped source-gif filter-gif source-gif-idle source-atlas filter-atlas source-atlas-idle source-atlas-burst source-atlas-strong filter-atlas-accent source-preview filter-preview}; do
   kind="${mode%%-*}"
   effect="$data/shaders/root/$kind.reactive_sprite.effect"
   expected="shaders/root/$kind.reactive_sprite.effect"

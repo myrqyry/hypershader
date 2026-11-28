@@ -4,6 +4,7 @@
 #include "shader_modulation_model.hpp"
 #include "shader/live-controls.h"
 #include "shader_live_slider.hpp"
+#include "reaction_preview.hpp"
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -49,6 +50,23 @@ public:
   telemetryLabel=new QLabel(this);telemetryLabel->setObjectName("hsRenderTelemetry");telemetryLabel->setWordWrap(true);telemetryLabel->setTextFormat(Qt::PlainText);
   telemetryLabel->setToolTip("Sampled inclusive render callback CPU time and GPU timestamp span (includes nested rendering). Graph reservation is logical texture payload, not actual device VRAM. GPU unavailable on unsupported backends or without recent samples.");l->addWidget(telemetryLabel);
   meter=new QProgressBar(this);meter->setRange(0,1000);meter->setTextVisible(false);meter->setFixedHeight(6);meter->hide();l->addWidget(meter);
+  reactionBox=new QGroupBox("Reaction calibration",this);
+  reactionBox->setObjectName("hsReactionPreview");
+  auto*reactionLayout=new QVBoxLayout(reactionBox);reactionLayout->setContentsMargins(6,7,6,5);reactionLayout->setSpacing(3);
+  reactionText=new QLabel(reactionBox);reactionText->setObjectName("hsReactionSignal");reactionText->setWordWrap(true);
+  reactionMeter=new HSReactionMeter(reactionBox);reactionMeter->setObjectName("hsReactionMeter");
+  reactionEdges=new QLabel(reactionBox);reactionEdges->setObjectName("hsReactionThresholds");reactionEdges->setWordWrap(true);
+  reactionLayout->addWidget(reactionText);reactionLayout->addWidget(reactionMeter);reactionLayout->addWidget(reactionEdges);
+  auto*gateLayout=new QHBoxLayout;
+  const char*gateNames[]={"Active","Strong","Accent"};
+  for(unsigned i=0;i<3;i++){
+   auto*column=new QVBoxLayout;column->setSpacing(1);
+   auto*label=new QLabel(gateNames[i],reactionBox);column->addWidget(label);
+   reactionGates[i]=new QProgressBar(reactionBox);reactionGates[i]->setObjectName(QString("hsReactionGate%1").arg(i));
+   reactionGates[i]->setRange(0,100);reactionGates[i]->setFormat("%p%");reactionGates[i]->setMinimumHeight(17);
+   column->addWidget(reactionGates[i]);gateLayout->addLayout(column,1);
+  }
+  reactionLayout->addLayout(gateLayout);l->addWidget(reactionBox);reactionBox->hide();
   auto*transport=new QHBoxLayout;
   enabled=new QPushButton("Bypass",this);enabled->setCheckable(true);enabled->setObjectName("hsPerformanceBypass");
   freeze=new QPushButton("Freeze time",this);freeze->setCheckable(true);freeze->setObjectName("hsPerformanceFreeze");
@@ -186,19 +204,21 @@ public:
   scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);l->addWidget(scroll,1);
   timer=new QTimer(this);timer->setInterval(500);connect(timer,&QTimer::timeout,this,[this]{if(isVisible())refresh(false);});timer->start();
   overlayTimer=new QTimer(this);overlayTimer->setInterval(50);
-  connect(overlayTimer,&QTimer::timeout,this,[this]{pollOverlay();});
+  connect(overlayTimer,&QTimer::timeout,this,[this]{pollReaction();pollOverlay();});
   setReady(false);
  }
  ~ShaderPerformancePanel() override {cancelCompare();cancelTimed(false);}
  void refresh(bool force=false){
   if(!isVisible()&&!force)return;
   auto src=resolve();
-  if(!src){tempoBox->setEnabled(false);tempoStatus->clear();tempoTap->setText("Tap");cancelCompare();compareRow->hide();if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
+  if(!src){reactionUuid.clear();reactionBox->hide();tempoBox->setEnabled(false);tempoStatus->clear();tempoTap->setText("Tap");cancelCompare();compareRow->hide();if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
   auto s=settings(src.get());auto p=privateSettings(src.get());
   const QString path=string(s.get(),"shader_file"),state=string(p.get(),"hypershader_live_state");
   const bool ready=!path.isEmpty()&&state=="ready"&&path==string(p.get(),"hypershader_live_path");
   const QString next=targetUuid()+"\n"+path+"\n"+QString::number(obs_data_get_int(p.get(),"hypershader_live_revision"));
   const QString sig=QString::fromUtf8(obs_data_get_json_with_defaults(s.get()));
+  reactionUuid=ready?targetUuid():QString();
+  updateReaction(src.get(),ready);
   status->setText(QFileInfo(path).fileName()+" · "+(ready?(obs_source_showing(src.get())?"Showing":"Not showing"):(state=="failed"?"Compile failed":"Waiting for native compilation")));
   {QSignalBlocker eb(enabled),fb(freeze);enabled->setChecked(!obs_source_enabled(src.get()));freeze->setChecked(obs_data_get_double(s.get(),"speed")==0);}
   enabled->setEnabled(ready);
@@ -276,7 +296,7 @@ public:
  }
 protected:
  void showEvent(QShowEvent*e) override {QWidget::showEvent(e);overlayTimer->start();}
- void hideEvent(QHideEvent*e) override {cancelCompare();overlayTimer->stop();clearOverlayValues();QWidget::hideEvent(e);}
+ void hideEvent(QHideEvent*e) override {cancelCompare();overlayTimer->stop();reactionUuid.clear();reactionBox->hide();clearOverlayValues();QWidget::hideEvent(e);}
 private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
  using Data=std::unique_ptr<obs_data_t,decltype(&obs_data_release)>;
@@ -286,6 +306,7 @@ private:
  struct OverlayBinding {QPointer<HSLiveSlider> slider;QString key;int slot=-1;};
  QVector<OverlayBinding> overlayBindings;
  QTimer*overlayTimer;
+ QGroupBox*reactionBox;QLabel*reactionText,*reactionEdges;HSReactionMeter*reactionMeter;QProgressBar*reactionGates[3];QString reactionUuid;
  quint64 overlayGeneration=0;QString overlayUuid;
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel,*telemetryLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
@@ -630,6 +651,31 @@ private:
   for(unsigned i=0;i<schema->count;i++)slotMap.insert(QString::fromUtf8(schema->keys[i]),int(i));
   for(auto&b:overlayBindings)b.slot=slotMap.value(b.key,-1);
   overlayGeneration=schema->generation;overlayUuid=targetUuid();
+ }
+ void updateReaction(obs_source_t*src,bool ready){
+  calldata_t cd;calldata_init(&cd);
+  const bool supported=ready&&src&&proc_handler_call(obs_source_get_proc_handler(src),"hypershader_reaction_preview",&cd)&&calldata_bool(&cd,"supported");
+  reactionBox->setVisible(supported);
+  if(!supported){reactionUuid.clear();calldata_free(&cd);return;}
+  const bool valid=calldata_bool(&cd,"valid"),fresh=calldata_bool(&cd,"fresh"),on=calldata_bool(&cd,"enabled");
+  const auto signal=calldata_float(&cd,"signal");
+  const char*drivers[]={"Level","Peak","Kick","Bass","Mid","High"};
+  const auto driver=std::clamp(calldata_int(&cd,"driver"),0LL,5LL);
+  std::array<double,3> edges={calldata_float(&cd,"activation"),calldata_float(&cd,"strong"),calldata_float(&cd,"accent")};
+  reactionText->setText(!valid?"Waiting for a recent render":!on?"Reaction input disabled":
+   QString("%1 · %2%3").arg(drivers[driver]).arg(signal,0,'f',3).arg(fresh?"":" · no fresh PCM"));
+  reactionEdges->setText(valid?QString("Thresholds: A %1 · S %2 · X %3").arg(edges[0],0,'f',3).arg(edges[1],0,'f',3).arg(edges[2],0,'f',3):QString());
+  reactionMeter->sample(signal,edges,valid);
+  const char*keys[]={"active_gate","strong_gate","accent_gate"};
+  for(unsigned i=0;i<3;i++)reactionGates[i]->setValue(valid?int(std::lround(calldata_float(&cd,keys[i])*100)):0);
+  calldata_free(&cd);
+ }
+ void pollReaction(){
+  if(reactionUuid.isEmpty())return;
+  if(targetUuid()!=reactionUuid){reactionUuid.clear();reactionBox->hide();return;}
+  auto src=resolve();
+  if(!src||obs_source_removed(src.get())){reactionUuid.clear();reactionBox->hide();return;}
+  updateReaction(src.get(),true);
  }
  void pollOverlay(){
   if(!overlayGeneration||overlayBindings.isEmpty()||targetUuid()!=overlayUuid||!formReady){

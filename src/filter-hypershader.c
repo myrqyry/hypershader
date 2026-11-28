@@ -3104,6 +3104,40 @@ static void hs_scope_status(void *data,calldata_t *out)
     calldata_set_bool(out,"triggered",triggered);
     calldata_set_int(out,"state",triggered?(fresh?(published&HS_SCOPE_STATE_MASK)>>HS_SCOPE_STATE_SHIFT:HS_SCOPE_WAITING):HS_SCOPE_FREE);
 }
+/* Graphics-owned publication, UI reads at most one coherent snapshot.
+ * All fields are atomic; no UI callback takes the graphics lock. */
+static void reaction_preview_invalidate(struct hypershader_data *s)
+{
+    atomic_fetch_add_explicit(&s->reaction_preview_seq,1,memory_order_seq_cst);
+    atomic_store_explicit(&s->reaction_preview_stamp,0,memory_order_seq_cst);
+    atomic_fetch_add_explicit(&s->reaction_preview_seq,1,memory_order_seq_cst);
+}
+static void hs_reaction_preview_proc(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    const uint64_t seq=atomic_load_explicit(&s->reaction_preview_seq,memory_order_seq_cst);
+    const bool supported=atomic_load_explicit(&s->reaction_preview_supported,memory_order_acquire);
+    calldata_set_bool(out,"supported",supported);
+    calldata_set_bool(out,"valid",false);
+    if(!supported||(seq&1)||!obs_source_enabled(s->context)||obs_source_removed(s->context))return;
+    const uint64_t stamp=atomic_load_explicit(&s->reaction_preview_stamp,memory_order_seq_cst);
+    const uint64_t edges=atomic_load_explicit(&s->reaction_preview_edges,memory_order_seq_cst);
+    const uint64_t values=atomic_load_explicit(&s->reaction_preview_values,memory_order_seq_cst);
+    const uint64_t now=os_gettime_ns();
+    if(!stamp||now<stamp||now-stamp>UINT64_C(250000000)||
+       seq!=atomic_load_explicit(&s->reaction_preview_seq,memory_order_seq_cst))return;
+    const char *thresholds[]={"activation","strong","accent"};
+    const char *gates[]={"active_gate","strong_gate","accent_gate"};
+    for(unsigned i=0;i<3;i++){
+        calldata_set_float(out,thresholds[i],(double)((edges>>(i*10))&1023)/1000.);
+        calldata_set_float(out,gates[i],(double)((values>>(i*10))&1023)/1000.);
+    }
+    calldata_set_float(out,"signal",(double)((values>>30)&131071)/1000.);
+    calldata_set_int(out,"driver",(edges>>30)&7);
+    calldata_set_bool(out,"fresh",(edges>>33)&1);
+    calldata_set_bool(out,"enabled",(edges>>34)&1);
+    calldata_set_bool(out,"valid",true);
+}
 static void hs_live_status(void *data, calldata_t *out)
 {
 	struct hypershader_data *s = data;
@@ -3534,6 +3568,11 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->mp_epoch,1);
     atomic_init(&s->mp_result_epoch,0);
     atomic_init(&s->mp_analyze_trigger, false);
+    atomic_init(&s->reaction_preview_supported,false);
+    atomic_init(&s->reaction_preview_seq,0);
+    atomic_init(&s->reaction_preview_stamp,0);
+    atomic_init(&s->reaction_preview_edges,0);
+    atomic_init(&s->reaction_preview_values,0);
 	atomic_init(&s->live_render_ns, 0);
     atomic_init(&s->workload_active,false);
     atomic_init(&s->workload_showing,false);
@@ -3712,6 +3751,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_morph_status(int token, bool cancel, bool finish, out int state, out float progress)",hs_morph_status_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_stereo_status(out bool enabled,out bool valid,out float left,out float right,out float correlation,out float width,out float balance)",hs_stereo_status,s);
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_reaction_preview(out bool supported,out bool valid,out bool enabled,out bool fresh,out int driver,out float signal,out float activation,out float strong,out float accent,out float active_gate,out float strong_gate,out float accent_gate)",hs_reaction_preview_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_scope_status(out bool triggered,out int state)",hs_scope_status,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_tap(out bool ready,out float bpm)",hs_tempo_tap_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_status(out bool valid,out float bpm,out float phase,out float bar,out float confidence)",hs_tempo_status_proc,s);
@@ -4633,7 +4673,9 @@ static void shader_load_complete_task(void *param)
 			s->ep_audio_band[i] = gs_effect_get_param_by_name(s->effect, name);
 		}
 
+        reaction_preview_invalidate(s);
 		s->ep_audio_reaction_state = gs_effect_get_param_by_name(s->effect, "audio_reaction_state");
+        atomic_store_explicit(&s->reaction_preview_supported,s->ep_audio_reaction_state!=NULL,memory_order_release);
         memset(&s->reaction_state,0,sizeof(s->reaction_state));
         s->reaction_frame_ns=0;
         s->reaction_input_key=0;
@@ -5005,13 +5047,28 @@ static void update_reaction_state(struct hypershader_data *s)
     // frame. A repeatedly analyzed FFT window is not new audio.
     uint64_t capture=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
     uint64_t wall_now=os_gettime_ns();
-    if(!capture || wall_now<capture || wall_now-capture>250000000ULL)
-        signal=0.0f;
+    const bool fresh=capture&&wall_now>=capture&&wall_now-capture<=UINT64_C(250000000)&&
+        atomic_load_explicit(&s->audio_capture_admitted,memory_order_acquire)&&
+        atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)==atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst);
+    if(!fresh)signal=0.f;
+    signal=s->reaction_enabled?hs_reaction_clamp(signal*s->reaction_sensitivity,0.f,100.f):0.f;
     if(s->reaction_enabled)
-        hs_reaction_step(&s->reaction_state,&s->reaction_config,
-                         signal*s->reaction_sensitivity,dt);
+        hs_reaction_step(&s->reaction_state,&s->reaction_config,signal,dt);
     else
         memset(&s->reaction_state,0,sizeof(s->reaction_state));
+    uint64_t edges=((uint64_t)(driver>=0&&driver<=5?driver:0)<<30)|((uint64_t)fresh<<33)|((uint64_t)s->reaction_enabled<<34);
+    uint64_t values=(uint64_t)lroundf(signal*1000.f)<<30;
+    float edge=0.f;
+    for(unsigned i=0;i<3;i++){
+        edge=hs_reaction_edge(&s->reaction_config,i,edge);
+        edges|=(uint64_t)lroundf(edge*1000.f)<<(i*10);
+        values|=(uint64_t)lroundf(s->reaction_state.gate[i]*1000.f)<<(i*10);
+    }
+    atomic_fetch_add_explicit(&s->reaction_preview_seq,1,memory_order_seq_cst);
+    atomic_store_explicit(&s->reaction_preview_edges,edges,memory_order_seq_cst);
+    atomic_store_explicit(&s->reaction_preview_values,values,memory_order_seq_cst);
+    atomic_store_explicit(&s->reaction_preview_stamp,wall_now,memory_order_seq_cst);
+    atomic_fetch_add_explicit(&s->reaction_preview_seq,1,memory_order_seq_cst);
     bind_reaction_state(s);
 }
 
@@ -5659,6 +5716,7 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 {
     if (!settings) return;
     hs_live_control_invalidate(s);
+    reaction_preview_invalidate(s);
     hs_tempo_configure_settings(s,settings,os_gettime_ns(),true);
     s->render_scale_percent = s->kind == HYPER_KIND_TRANSITION ? 100 :
         hs_render_scale_percent(obs_data_get_int(settings,"render_scale_percent"));

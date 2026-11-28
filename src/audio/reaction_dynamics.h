@@ -18,6 +18,13 @@ static inline float hs_reaction_clamp(float x,float lo,float hi)
     return isfinite(x) ? fminf(hi,fmaxf(lo,x)) : lo;
 }
 
+/* Effective edges are monotonically ordered even when the saved sliders
+ * are not. Share this rule with the calibration preview. */
+static inline float hs_reaction_edge(const struct hs_reaction_config *c,unsigned i,float previous)
+{
+    return fmaxf(previous,hs_reaction_clamp(c->threshold[i],0.f,1.f));
+}
+
 static inline void hs_reaction_step(struct hs_reaction_state *s,
                                     const struct hs_reaction_config *c,
                                     float signal,float dt)
@@ -26,7 +33,7 @@ static inline void hs_reaction_step(struct hs_reaction_state *s,
     signal=hs_reaction_clamp(signal,0.0f,100.0f);
     float edge=0.0f;
     for (unsigned i=0;i<3;i++) {
-        edge=fmaxf(edge,hs_reaction_clamp(c->threshold[i],0.0f,1.0f));
+        edge=hs_reaction_edge(c,i,edge);
         float close=fmaxf(0.0f,edge-hs_reaction_clamp(c->hysteresis,0.0f,1.0f));
         if(signal>edge) {
             s->open[i]=true;

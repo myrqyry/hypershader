@@ -245,3 +245,8 @@ Visual Response Smoothing adjusts level, peak and band signals only. A value of 
 optionally softens rapid final SDR pixel changes. Play displays
 the actual native operating/bypass status. It can introduce trails
 and is not a photosensitivity safety filter.
+
+[Reaction calibration](reactive-sprite.md#live-threshold-calibration)
+displays the actual post-sensitivity driver, effective opening
+thresholds and live gate weights for native reactive shaders. It is
+a read-only, theme-aware meter, not an output overlay.
