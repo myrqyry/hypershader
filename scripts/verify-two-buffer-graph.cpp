@@ -553,7 +553,15 @@ int main(int argc,char** argv) {
        recovered[1]==admitted[1]&&recovered[2]==admitted[1]&&recovered[3]==0&&recovered[4]==50;
   std::cout<<"TWO_BUFFER_TELEMETRY rejected="<<rejected[1]<<" admitted="<<admitted[1]<<" aggregate="<<admitted[2]
            <<" released="<<released[1]<<" recovered="<<recovered[1]<<" PASS="<<telemetry<<"\n";
-  bool pass=telemetry&&bypass==19&&seed>=0&&seed<15&&mature>seed+20&&valid>=25&&again>=10&&restart>=0&&restart<15&&
+  auto compare=[&](int mode,int position){calldata_t cd;calldata_init(&cd);calldata_set_int(&cd,"mode",mode);calldata_set_int(&cd,"position",position);
+   bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_compare_wipe",&cd)&&calldata_bool(&cd,"ok");calldata_free(&cd);return ok;};
+  bool history=compare(1,1000);
+  for(int i=0;i<12;i++){auto out=render(source);drain_ui();history&=diff(out,fixed)==0;std::this_thread::sleep_for(30ms);}
+  history&=compare(0,0);
+  auto afterWipe=render(source);
+  history&=afterWipe.size()==fixed.size()&&afterWipe[pos]>restart+18;
+  std::cout<<"TWO_BUFFER_COMPARE_HISTORY initial="<<restart<<" after="<<(afterWipe.size()==fixed.size()?int(afterWipe[pos]):-1)<<" PASS="<<history<<"\n";
+  bool pass=history&&telemetry&&bypass==19&&seed>=0&&seed<15&&mature>seed+20&&valid>=25&&again>=10&&restart>=0&&restart<15&&
       obs_source_get_width(source)==W&&obs_source_get_height(source)==H;
   std::cout<<"TWO_BUFFER_BUDGET_SCALE bypass="<<bypass<<" seed="<<seed<<" mature="<<mature<<" valid="<<valid
            <<" bypass_again="<<again<<" restart="<<restart<<" PASS="<<pass<<"\n";

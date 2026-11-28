@@ -236,10 +236,12 @@ struct hypershader_data {
     float compose_base_opacity;
     float compose_effect_opacity;
     int compose_blend_mode;
+    atomic_uint_fast64_t compare_request;
+    unsigned compare_mode,compare_position; /* graphics owner */
     uint32_t render_scale_percent;
     gs_effect_t *output_compositor;
     gs_eparam_t *compose_base_image, *compose_fx_image, *compose_base_alpha,
-        *compose_fx_alpha, *compose_mode;
+        *compose_fx_alpha, *compose_mode, *compose_wipe_mode, *compose_wipe_position, *compose_wipe_raw;
     gs_texrender_t *output_composite_fx;
     gs_texrender_t *output_composite_base;
     gs_texture_t *output_transparent;

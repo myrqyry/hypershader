@@ -2703,11 +2703,6 @@ static void filter_update(void *data, obs_data_t *settings)
 			}
 		}
 	}
-	cache_runtime_settings(s, settings);
-	obs_leave_graphics();
-
-    float requested_speed = (float)obs_data_get_double(settings, "speed");
-    s->time_scale = isfinite(requested_speed) ? fminf(10.0f, fmaxf(0.0f, requested_speed)) : 1.0f;
     s->compose_base_opacity = fminf(1.0f, fmaxf(0.0f,
         (float)obs_data_get_double(settings, "compose_base_opacity")));
     s->compose_effect_opacity = fminf(1.0f, fmaxf(0.0f,
@@ -2715,6 +2710,12 @@ static void filter_update(void *data, obs_data_t *settings)
     s->compose_blend_mode = (int)obs_data_get_int(settings, "compose_blend_mode");
     if (s->compose_blend_mode < 0 || s->compose_blend_mode > 5)
         s->compose_blend_mode = 0;
+
+	cache_runtime_settings(s, settings);
+	obs_leave_graphics();
+
+    float requested_speed = (float)obs_data_get_double(settings, "speed");
+    s->time_scale = isfinite(requested_speed) ? fminf(10.0f, fmaxf(0.0f, requested_speed)) : 1.0f;
 
 	/* Source dimensions (clamped to valid bounds) */
 	if (s->kind == HYPER_KIND_SOURCE) {
@@ -3017,6 +3018,32 @@ static void hs_live_status(void *data, calldata_t *out)
 /* A consumer renews a short lease; idle instances never create timing
  * queries. All GL operations are graphics-owned. CPU and GPU samples
  * are independently timestamped, not presented as one synchronized frame. */
+/* Compare is temporary, explicitly renewed by the editor. It is never
+ * serialized into source settings. No renderer/UI lock or settings update. */
+static void hs_compare_wipe(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    calldata_set_bool(cd,"ok",false);
+    const long long mode=calldata_int(cd,"mode"),pos=calldata_int(cd,"position");
+    if(!s||s->kind!=HYPER_KIND_FILTER||mode<0||mode>2||pos<0||pos>1000)return;
+    if(mode&&!obs_source_enabled(s->context))return;
+    const uint64_t ms=os_gettime_ns()/UINT64_C(1000000);
+    atomic_store_explicit(&s->compare_request,mode?((ms<<12)|((uint64_t)mode<<10)|(uint64_t)pos):0,memory_order_release);
+    calldata_set_bool(cd,"ok",true);
+}
+static void hs_compare_sample(struct hypershader_data *s)
+{
+    s->compare_mode=0;
+    uint_fast64_t packed=atomic_load_explicit(&s->compare_request,memory_order_acquire);
+    if(!packed)return;
+    const uint64_t ms=os_gettime_ns()/UINT64_C(1000000),stamp=packed>>12;
+    if(ms<stamp||ms-stamp>=1500){
+        atomic_compare_exchange_strong(&s->compare_request,&packed,0);
+        return;
+    }
+    s->compare_mode=(unsigned)((packed>>10)&3);
+    s->compare_position=(unsigned)(packed&1023);
+}
 static void hs_telemetry_status(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
@@ -3273,6 +3300,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->last_audio_capture_ns, 0);
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
+    atomic_init(&s->compare_request,0);
     atomic_init(&s->telemetry_lease,0);
     atomic_init(&s->telemetry_cpu_ns,0);atomic_init(&s->telemetry_gpu_ns,0);
     atomic_init(&s->telemetry_cpu_stamp,0);atomic_init(&s->telemetry_gpu_stamp,0);
@@ -3450,6 +3478,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		s->ep_audio_band[i] = NULL;
 	}
 
+    if(kind==HYPER_KIND_FILTER)proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_compare_wipe(int mode, int position, out bool ok)",hs_compare_wipe,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_render_telemetry(out bool cpu_valid, out bool gpu_valid, out float cpu_ms, out float gpu_ms, out int graph_reserved_bytes, out int graph_total_bytes, out int graph_budget_bytes, out int render_scale, out int graph_rejection)",hs_telemetry_status,s);
 	proc_handler_add(obs_source_get_proc_handler(context),
@@ -3871,6 +3901,7 @@ static void filter_tick(void *data, float seconds)
 	s->last_tick_delta = seconds;
 	s->frame_count += 1;
     const bool active=workload_demand(s);
+    if(!obs_source_enabled(s->context))atomic_store_explicit(&s->compare_request,0,memory_order_release);
     workload_set_active(s,active);
     if (active) {
         sight_tick(s);
@@ -4243,6 +4274,8 @@ static void shader_load_complete_task(void *param)
 		s->graph_budget_rejected = false;
         s->graph_aggregate_rejected = false;
         hs_telemetry_reset(s);
+        atomic_store(&s->compare_request,0);
+        s->compare_mode=0;
         atomic_store(&s->telemetry_rejection,0);
 		s->ep_graph_frame = gs_effect_get_param_by_name(s->effect, "hs_graph_frame");
 		if (s->graph.enabled && s->graph.valid) {
@@ -5708,11 +5741,16 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
  * into separate ping-pong textures, followed by Draw to the active target.
  * Texture outputs are bound after the source capture and before each pass.
  * Never read from the texture currently being written. */
-static bool output_composition_enabled(const struct hypershader_data *s)
+static bool output_artist_composition_enabled(const struct hypershader_data *s)
 {
     return s && (s->compose_base_opacity < 0.99999f ||
                  s->compose_effect_opacity < 0.99999f ||
                  s->compose_blend_mode != 0);
+}
+
+static bool output_composition_enabled(const struct hypershader_data *s)
+{
+    return s&&(s->compare_mode||output_artist_composition_enabled(s));
 }
 
 /* OBS graphics lock is held by all callers. Keep compositing AFTER the shader's
@@ -5740,6 +5778,9 @@ static bool output_compositor_prepare(struct hypershader_data *s, enum gs_color_
         s->compose_base_alpha = gs_effect_get_param_by_name(s->output_compositor, "baseOpacity");
         s->compose_fx_alpha = gs_effect_get_param_by_name(s->output_compositor, "effectOpacity");
         s->compose_mode = gs_effect_get_param_by_name(s->output_compositor, "blendMode");
+        s->compose_wipe_mode = gs_effect_get_param_by_name(s->output_compositor, "wipeMode");
+        s->compose_wipe_position = gs_effect_get_param_by_name(s->output_compositor, "wipePosition");
+        s->compose_wipe_raw = gs_effect_get_param_by_name(s->output_compositor, "wipeRaw");
     }
     if (s->output_composite_fx && s->output_composite_format != format) {
         gs_texrender_destroy(s->output_composite_fx);
@@ -5785,13 +5826,13 @@ static gs_texture_t *output_render_effect(struct hypershader_data *s,
     gs_eparam_t *param = s->ep_image;
     if (param)
         gs_effect_set_texture(param, image);
-    if (s->render_scale_percent != 100) {
+    if (s->render_scale_percent != 100 || (s->compare_mode&&!output_artist_composition_enabled(s))) {
         gs_blend_state_push();
         gs_enable_blending(false);
     }
     while (gs_effect_loop(s->effect, "Draw"))
         gs_draw_sprite(image, 0, width, height);
-    if (s->render_scale_percent != 100)
+    if (s->render_scale_percent != 100 || (s->compare_mode&&!output_artist_composition_enabled(s)))
         gs_blend_state_pop();
     gs_matrix_pop();
     gs_projection_pop();
@@ -5812,13 +5853,17 @@ static bool output_draw_composited(struct hypershader_data *s,
     gs_eparam_t *base_a = s->compose_base_alpha;
     gs_eparam_t *fx_a = s->compose_fx_alpha;
     gs_eparam_t *blend = s->compose_mode;
-    if (!base_param || !fx_param || !base_a || !fx_a || !blend)
+    if (!base_param || !fx_param || !base_a || !fx_a || !blend ||
+        !s->compose_wipe_mode || !s->compose_wipe_position || !s->compose_wipe_raw)
         return false;
     gs_effect_set_texture(base_param, base ? base : s->output_transparent);
     gs_effect_set_texture(fx_param, effect);
     gs_effect_set_float(base_a, base ? s->compose_base_opacity : 0.0f);
     gs_effect_set_float(fx_a, s->compose_effect_opacity);
     gs_effect_set_int(blend, s->compose_blend_mode);
+    gs_effect_set_int(s->compose_wipe_mode,base?(int)s->compare_mode:0);
+    gs_effect_set_float(s->compose_wipe_position,(float)s->compare_position/1000.0f);
+    gs_effect_set_int(s->compose_wipe_raw,!output_artist_composition_enabled(s));
     while (gs_effect_loop(compositor, "Draw"))
         gs_draw_sprite(effect, 0, width, height);
     return true;
@@ -6400,6 +6445,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 		return;
 	}
 
+    hs_compare_sample(s);
 	consume_history_reset(s);
 	const uint32_t rw=hs_render_scale_extent(width,s->render_scale_percent);
     const uint32_t rh=hs_render_scale_extent(height,s->render_scale_percent);

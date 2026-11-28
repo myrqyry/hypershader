@@ -7,6 +7,9 @@ uniform texture2d effectImage;
 uniform float baseOpacity;
 uniform float effectOpacity;
 uniform int blendMode;
+uniform int wipeMode;
+uniform float wipePosition;
+uniform int wipeRaw;
 sampler_state layerSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v) {
@@ -25,6 +28,13 @@ float3 blendColor(float3 base,float3 effect) {
 float4 PSComposite(VertData v):TARGET {
  float4 base=baseImage.Sample(layerSampler,v.uv);
  float4 effect=effectImage.Sample(layerSampler,v.uv);
+ // Compare the real upstream frame with the final artist output.
+ // When no artist composition was requested, preserve raw effect output.
+ if(wipeMode!=0) {
+   float coordinate=wipeMode==1?v.uv.x:v.uv.y;
+   if(coordinate<wipePosition)return base;
+   if(wipeRaw!=0)return effect;
+ }
  float baseA=saturate(base.a*baseOpacity);
  float effectA=saturate(effect.a*effectOpacity);
  float3 combined=blendColor(base.rgb,effect.rgb);

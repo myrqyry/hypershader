@@ -218,3 +218,7 @@ modulation routes. See [controller bridge](controller-bridge.md) for
 transport setup, limits and native verification.
 
 The Play dock also displays [sampled render and graph-memory telemetry](render-telemetry.md), with demand-driven nonblocking OpenGL timestamp queries where supported.
+
+For an enabled filter, the Compare selector offers a temporary
+[before/after wipe](compare-wipe.md). This changes live program output;
+it is not a preview-only display.

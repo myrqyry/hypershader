@@ -410,6 +410,36 @@ int main(int argc,char**argv){
  bool renderTelemetry=renderStats&&renderStats->text().contains("CPU ")&&renderStats->text().contains("GPU ")&&renderStats->text().contains("Graph reserved")&&renderStats->text().contains("100% scale")&&renderStats->text().contains(" ms");
  std::cout<<"PERFORMANCE_RENDER_TELEMETRY PASS="<<renderTelemetry<<std::endl;
  std::cout<<"PERFORMANCE_CONTROL_BUS_UI PASS="<<busUi<<std::endl;
+ // Real attached filter, same output path as the OBS preview/program.
+ auto*wipeConfig=obs_data_create();
+ obs_data_set_string(wipeConfig,"shader_file","shaders/tests/performance_modulation_probe.effect");
+ obs_data_set_double(wipeConfig,"param_amount",.75);obs_data_set_double(wipeConfig,"speed",0);
+ auto*compareFilter=obs_source_create("hypershader_filter","Compare fixture",wipeConfig,nullptr);obs_data_release(wipeConfig);
+ bool compareUi=compareFilter!=nullptr;
+ if(compareFilter){
+  configure(0,"shaders/tests/performance_modulation_probe.effect");pump(8);
+  obs_source_filter_add(c,compareFilter);
+  target=QString::fromUtf8(obs_source_get_uuid(compareFilter));
+  for(int i=0;i<60;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
+  panel.refresh(true);drain();
+  auto*mode=panel.findChild<QComboBox*>("hsCompareMode");
+  auto*position=panel.findChild<QSlider*>("hsComparePosition");
+  compareUi&=mode&&position&&mode->isVisible()&&std::abs(red(c)-191)<=2;
+  if(mode&&position){
+   mode->setCurrentIndex(1);position->setValue(1000);drain();
+   compareUi&=mode->currentIndex()==1&&std::abs(red(c)-64)<=2;
+   position->setValue(0);drain();compareUi&=std::abs(red(c)-191)<=2;
+   position->setValue(1000);panel.hide();drain();
+   compareUi&=mode->currentIndex()==0&&std::abs(red(c)-191)<=2;
+   panel.show();panel.refresh(true);drain();
+   mode->setCurrentIndex(2);position->setValue(1000);drain();
+   compareUi&=std::abs(red(c)-64)<=2;
+   target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+   compareUi&=mode->currentIndex()==0&&!mode->isVisible()&&std::abs(red(c)-191)<=2;
+  }
+  obs_source_filter_remove(c,compareFilter);obs_source_remove(compareFilter);obs_source_release(compareFilter);pump(5);
+ }
+ std::cout<<"PERFORMANCE_COMPARE_UI PASS="<<compareUi<<std::endl;
  // Verify the native generation guard and immediate target isolation.
  configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(8);
  auto*rowBefore=panel.findChild<QWidget*>("hsLive_param_amount");
@@ -427,7 +457,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

@@ -54,7 +54,22 @@ public:
   freeze=new QPushButton("Freeze time",this);freeze->setCheckable(true);freeze->setObjectName("hsPerformanceFreeze");
   refreshButton=new QPushButton("Refresh",this);
   transport->addWidget(enabled);transport->addWidget(freeze);transport->addWidget(refreshButton);l->addLayout(transport);
-  connect(enabled,&QPushButton::clicked,this,[this](bool bypass){if(bypass)cancelTimed(false);withTarget([&](obs_source_t*src,obs_data_t*){obs_source_set_enabled(src,!bypass);});refresh(true);});
+  compareRow=new QWidget(this);auto*cr=new QHBoxLayout(compareRow);cr->setContentsMargins(0,0,0,0);
+  compareMode=new QComboBox(compareRow);compareMode->setObjectName("hsCompareMode");
+  compareMode->addItems({"Compare off","Left / right","Top / bottom"});
+  comparePosition=new QSlider(Qt::Horizontal,compareRow);comparePosition->setObjectName("hsComparePosition");
+  comparePosition->setRange(0,1000);comparePosition->setValue(500);comparePosition->setEnabled(false);
+  comparePosition->setToolTip("Before region: 0 = all processed, 100% = all original");
+  cr->addWidget(compareMode);cr->addWidget(comparePosition,1);l->addWidget(compareRow);compareRow->hide();
+  compareWarning=new QLabel("Comparison changes live filter output, including program. Closes automatically when the dock is hidden.",this);
+  compareWarning->setWordWrap(true);compareWarning->hide();l->addWidget(compareWarning);
+  connect(compareMode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int mode){
+   if(!mode){cancelCompare();return;}
+   compareUuid=targetUuid();compareIdentity=identity;
+   comparePosition->setEnabled(true);compareWarning->show();renewCompare();
+  });
+  connect(comparePosition,&QSlider::valueChanged,this,[this](int){if(!compareUuid.isEmpty())renewCompare();});
+  connect(enabled,&QPushButton::clicked,this,[this](bool bypass){if(bypass){cancelCompare();cancelTimed(false);}withTarget([&](obs_source_t*src,obs_data_t*){obs_source_set_enabled(src,!bypass);});refresh(true);});
   connect(freeze,&QPushButton::clicked,this,[this](bool paused){withTarget([&](obs_source_t*src,obs_data_t*s){
     if(paused){resumeSpeed=obs_data_get_double(s,"speed");obs_data_set_double(s,"speed",0);}
     else obs_data_set_double(s,"speed",resumeSpeed>0?resumeSpeed:1.0);
@@ -119,11 +134,11 @@ public:
   connect(overlayTimer,&QTimer::timeout,this,[this]{pollOverlay();});
   setReady(false);
  }
- ~ShaderPerformancePanel() override {cancelTimed(false);}
+ ~ShaderPerformancePanel() override {cancelCompare();cancelTimed(false);}
  void refresh(bool force=false){
   if(!isVisible()&&!force)return;
   auto src=resolve();
-  if(!src){if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
+  if(!src){cancelCompare();compareRow->hide();if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
   auto s=settings(src.get());auto p=privateSettings(src.get());
   const QString path=string(s.get(),"shader_file"),state=string(p.get(),"hypershader_live_state");
   const bool ready=!path.isEmpty()&&state=="ready"&&path==string(p.get(),"hypershader_live_path");
@@ -132,6 +147,10 @@ public:
   status->setText(QFileInfo(path).fileName()+" · "+(ready?(obs_source_showing(src.get())?"Showing":"Not showing"):(state=="failed"?"Compile failed":"Waiting for native compilation")));
   {QSignalBlocker eb(enabled),fb(freeze);enabled->setChecked(!obs_source_enabled(src.get()));freeze->setChecked(obs_data_get_double(s.get(),"speed")==0);}
   enabled->setEnabled(ready);
+  const bool canCompare=ready&&obs_source_get_type(src.get())==OBS_SOURCE_TYPE_FILTER&&obs_source_enabled(src.get());
+  compareRow->setVisible(canCompare);
+  if(!canCompare||next!=compareIdentity||targetUuid()!=compareUuid||!isVisible())cancelCompare();
+  else if(!compareUuid.isEmpty())renewCompare();
   calldata_t cd;calldata_init(&cd);
   QStringList active;
   if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_live_status",&cd)){
@@ -153,7 +172,7 @@ public:
    const auto reserved=calldata_int(&cd,"graph_reserved_bytes");
    const auto total=calldata_int(&cd,"graph_total_bytes"),budget=calldata_int(&cd,"graph_budget_bytes");
    const int rejection=int(calldata_int(&cd,"graph_rejection"));
-   QString line=QString("CPU %1 · GPU %2 · %3% scale\\nGraph reserved %4 MiB · pool %5 / %6 MiB")
+   QString line=QString("CPU %1 · GPU %2 · %3% scale\nGraph reserved %4 MiB · pool %5 / %6 MiB")
        .arg(cpu,gpu).arg(calldata_int(&cd,"render_scale")).arg(reserved/MiB,0,'f',2).arg(total/MiB,0,'f',2).arg(budget/MiB,0,'f',0);
    if(rejection)line+=rejection==1?" · instance budget rejected":" · aggregate budget rejected";
    telemetryLabel->setText(line);
@@ -176,7 +195,7 @@ public:
  }
 protected:
  void showEvent(QShowEvent*e) override {QWidget::showEvent(e);overlayTimer->start();}
- void hideEvent(QHideEvent*e) override {overlayTimer->stop();clearOverlayValues();QWidget::hideEvent(e);}
+ void hideEvent(QHideEvent*e) override {cancelCompare();overlayTimer->stop();clearOverlayValues();QWidget::hideEvent(e);}
 private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
  using Data=std::unique_ptr<obs_data_t,decltype(&obs_data_release)>;
@@ -189,6 +208,7 @@ private:
  quint64 overlayGeneration=0;QString overlayUuid;
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel,*telemetryLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
+ QWidget*compareRow;QComboBox*compareMode;QSlider*comparePosition;QLabel*compareWarning;QString compareUuid,compareIdentity;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
  QDoubleSpinBox*duration;QCheckBox*nextBeat;QPushButton*playAB,*playBA,*stopMorph;QLabel*timedStatus;QTimer*timedTimer;
  quint64 timedToken=0;QString timedUuid;HSLook timedEnd,timedOriginal;QVector<HSPerformanceField> timedFields;
@@ -197,6 +217,26 @@ private:
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
  static Data privateSettings(obs_source_t*s){return Data(obs_source_get_private_settings(s),obs_data_release);}
+ static bool compareCall(obs_source_t*src,int mode,int position){
+  if(!src)return false;
+  calldata_t cd;calldata_init(&cd);calldata_set_int(&cd,"mode",mode);calldata_set_int(&cd,"position",position);
+  bool ok=proc_handler_call(obs_source_get_proc_handler(src),"hypershader_compare_wipe",&cd)&&calldata_bool(&cd,"ok");
+  calldata_free(&cd);return ok;
+ }
+ void cancelCompare(){
+  if(!compareUuid.isEmpty()){
+   Source src(obs_get_source_by_uuid(compareUuid.toUtf8().constData()),obs_source_release);
+   if(src)compareCall(src.get(),0,0);
+  }
+  compareUuid.clear();compareIdentity.clear();
+  QSignalBlocker b(compareMode);compareMode->setCurrentIndex(0);comparePosition->setEnabled(false);compareWarning->hide();
+ }
+ void renewCompare(){
+  if(!isVisible()||compareUuid!=targetUuid()||compareIdentity!=identity){cancelCompare();return;}
+  bool ok=false;
+  withTarget([&](obs_source_t*src,obs_data_t*){ok=compareCall(src,compareMode->currentIndex(),comparePosition->value());});
+  if(!ok)cancelCompare();
+ }
  void clearLooks(){modSelected.clear();cancelTimed(false);timedStatus->hide();namedName->clear();namedList->clear();namedStatus->hide();fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
  void syncLooks(){const bool endpoints=!lookA.isEmpty()&&!lookB.isEmpty();
   undoButton->setEnabled(!undo.isEmpty()&&!timedToken);morph->setEnabled(endpoints&&!timedToken);

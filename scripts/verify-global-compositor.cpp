@@ -109,8 +109,66 @@ static double avgAlpha(const Frame& f){
  double sum=0;for(size_t i=3;i<f.size();i+=4)sum+=f[i];
  return sum/(W*H);
 }
+static bool wipe(obs_source_t* filter,int mode,int pos){
+ calldata_t cd;calldata_init(&cd);calldata_set_int(&cd,"mode",mode);calldata_set_int(&cd,"position",pos);
+ const bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_compare_wipe",&cd)&&calldata_bool(&cd,"ok");
+ calldata_free(&cd);return ok;
+}
+static bool region(const Frame& actual,const Frame& before,const Frame& after,int mode,int pos){
+ if(actual.size()!=W*H*4||before.size()!=actual.size()||after.size()!=actual.size())return false;
+ size_t mismatch=0;
+ for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+  const bool original=mode==1?(x+.5)*1000/W<pos:(y+.5)*1000/H<pos;
+  const auto& expected=original?before:after;
+  for(unsigned c=0;c<4;c++){const auto i=4*(y*W+x)+c;mismatch+=std::abs(int(actual[i])-int(expected[i]))>3;}
+ }
+ return mismatch<8;
+}
+static bool compareFixture(const char*path){
+ auto*source=obs_source_create("hyper_pframe_test_source","Wipe fixture",nullptr,nullptr);
+ if(!source)return false;
+ obs_source_inc_showing(source);
+ auto*cfg=obs_data_create();obs_data_set_string(cfg,"shader_file",path);obs_data_set_double(cfg,"speed",0);
+ auto*filter=obs_source_create("hypershader_filter","Wipe under test",cfg,nullptr);obs_data_release(cfg);
+ if(!filter){obs_source_release(source);return false;}
+ obs_source_filter_add(source,filter);
+ const auto input=fixedVideo();
+ obs_enter_graphics();gs_texture_set_image(active->texture,input.data(),W*4,false);obs_leave_graphics();
+ auto settle=[&](int n){Frame f;for(int i=0;i<n;i++){f=render(source);std::this_thread::sleep_for(35ms);}return f;};
+ Frame normal=settle(36);
+ bool distinct=diffFull(normal,input)>10000;
+ bool horizontal=wipe(filter,1,500)&&region(settle(3),input,normal,1,500);
+ bool vertical=wipe(filter,2,250)&&region(settle(3),input,normal,2,250);
+ bool before=wipe(filter,1,1000)&&region(settle(3),input,normal,1,1000);
+ bool after=wipe(filter,1,0)&&region(settle(3),input,normal,1,0);
+ bool invalid=!wipe(filter,3,500)&&!wipe(filter,1,1001);
+ bool off=wipe(filter,0,0)&&region(settle(3),input,normal,1,0);
+ // The compare is temporary: no OBS source settings are modified.
+ bool lease=wipe(filter,1,500)&&region(settle(3),input,normal,1,500);
+ std::this_thread::sleep_for(1700ms);
+ lease&=region(settle(3),input,normal,1,0);
+ auto*settings=obs_source_get_settings(filter);
+ bool unsaved=!obs_data_has_user_value(settings,"compare_wipe")&&!obs_data_has_user_value(settings,"compare_position");
+ obs_data_release(settings);
+ // Existing artist composition and render scale must still be reflected
+ // on the after side. Compare itself must not alter their saved values.
+ auto*artist=obs_source_get_settings(filter);
+ obs_data_set_double(artist,"compose_effect_opacity",.5);
+ obs_data_set_int(artist,"compose_blend_mode",3);
+ obs_data_set_int(artist,"render_scale_percent",50);
+ obs_source_update(filter,artist);obs_data_release(artist);
+ auto composed=settle(20);
+ bool composedDistinct=diffFull(composed,normal)>10000;
+ bool scaled=wipe(filter,1,500)&&region(settle(3),input,composed,1,500);
+ wipe(filter,0,0);
+ bool ok=distinct&&horizontal&&vertical&&before&&after&&invalid&&off&&lease&&unsaved&&composedDistinct&&scaled;
+ std::cout<<"COMPARE_WIPE horizontal="<<horizontal<<" vertical="<<vertical<<" before="<<before<<" after="<<after
+          <<" invalid="<<invalid<<" off="<<off<<" expired="<<lease<<" unsaved="<<unsaved<<" scaled_composite="<<scaled<<" PASS="<<ok<<std::endl;
+ obs_source_filter_remove(source,filter);obs_source_release(filter);obs_source_dec_showing(source);obs_source_release(source);
+ return ok;
+}
 int main(int argc,char** argv) {
- if(argc!=4)return 2;
+ if(argc!=4&&argc!=5)return 2;
  if(!obs_startup("en-US",nullptr,nullptr))return 1;
  obs_video_info info{};
  info.graphics_module="libobs-opengl";info.fps_num=30;info.fps_den=1;
@@ -121,6 +179,7 @@ int main(int argc,char** argv) {
  obs_module_t* module=nullptr;
  if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS ||
     !obs_init_module(module)){obs_shutdown();return 1;}
+ if(argc==5){bool ok=compareFixture(argv[3]);obs_wait_for_destroy_queue();obs_shutdown();return ok?0:1;}
  Frame input=fixedVideo();
  const float bases[]={1,1,0,1,1,1,0.25f,1,1,1};
  const float effects[]={1,0,0,0.5f,1,1,0.5f,1,1,1};
