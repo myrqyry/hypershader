@@ -107,12 +107,14 @@ The optional **Persistent Surface Coordinates** slider is off by default
 to preserve existing material presets. Set it to 1 for full locking.
 The new linked Sight flow procedure reports the actual predecessor
 sequence of each backward motion snapshot. hypershader transports a
-32×18 coordinate-offset field once per linked snapshot, not once per
+32×18 coordinate-offset field on the GPU once per linked snapshot, not once per
 render or graph pass. A missing predecessor, replacement, resize, or
 skipped snapshot reseeds the field; low-confidence cells and samples
 outside the previous image are rejected. Temporarily unavailable flow
 hides the field, and a subsequently valid linked snapshot can resume it.
-Reload the shader or disable shared Sight snapshots to clear history.
+Reset History, reload the shader, disable shared Sight snapshots or
+allow the instance to become inactive to clear history. The original
+shader-facing format and confidence semantics are unchanged.
 
 | Native uniform | Meaning |
 | --- | --- |
@@ -141,6 +143,13 @@ That cell is invalid for the step and can reseed on a later reliable
 observation. Missing or repeated depth does not trigger the comparison.
 This is a disocclusion heuristic, not synchronized geometry: normalization
 changes or fast depth motion can also cause a reset.
+
+The GPU pass ping-pongs two RGBA32F 32×18 targets and reuses the existing
+flow texture; optional depth comparison uploads two 32×18 R8 grids.
+The internal shader and compatible targets are created lazily and retained
+for reuse. A failed GPU update hides/reseeds the field rather than
+returning stale coordinates. See [GPU surface transport](gpu-surface-transport.md)
+for resource use, validation and limitations.
 
 ### Additional material looks
 

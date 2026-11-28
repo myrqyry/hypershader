@@ -1,0 +1,38 @@
+// Internal 32x18 signed backward coordinate transport. No output readback.
+uniform float4x4 ViewProj;
+uniform texture2d flowImage;
+uniform texture2d previousField;
+uniform texture2d currentDepth;
+uniform texture2d previousDepth;
+uniform bool chain;
+uniform bool compareDepth;
+sampler_state cellPoint {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VS(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float3 weighted(float2 cell){
+    float3 p=previousField.Sample(cellPoint,(cell+.5)/float2(32.,18.)).rgb;
+    return float3(p.xy*p.z,p.z);
+}
+float4 PS(VertData v):TARGET{
+    float2 uv=(floor(v.uv*float2(32.,18.))+.5)/float2(32.,18.);
+    float3 motion=flowImage.Sample(cellPoint,uv).rgb;
+    if(motion.z<.25)return float4(0,0,0,0);
+    if(!chain)return float4(0,0,motion.z,0);
+    float2 priorUV=uv+motion.xy;
+    if(priorUV.x<0||priorUV.x>1||priorUV.y<0||priorUV.y>1)return float4(0,0,0,0);
+    if(compareDepth){
+        float a=currentDepth.Sample(cellPoint,uv).r;
+        float2 pc=clamp(floor(priorUV*float2(32.,18.)),float2(0,0),float2(31,17));
+        float b=previousDepth.Sample(cellPoint,(pc+.5)/float2(32.,18.)).r;
+        if(abs(floor(a*255.+.5)-floor(b*255.+.5))>76.)return float4(0,0,0,0);
+    }
+    float2 p=clamp(priorUV*float2(32.,18.)-.5,float2(0,0),float2(31,17));
+    float2 lo=floor(p),hi=min(lo+1.,float2(31,17)),f=p-lo;
+    float3 a=lerp(weighted(lo),weighted(float2(hi.x,lo.y)),f.x);
+    float3 b=lerp(weighted(float2(lo.x,hi.y)),weighted(hi),f.x);
+    float3 prior=lerp(a,b,f.y);
+    float2 ref=priorUV+(prior.z>.001?prior.xy/prior.z:prior.xy);
+    if(ref.x<0||ref.x>1||ref.y<0||ref.y>1)ref=priorUV;
+    return float4(ref-uv,motion.z,0);
+}
+technique Draw {pass{vertex_shader=VS(v);pixel_shader=PS(v);}}

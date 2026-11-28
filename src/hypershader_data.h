@@ -41,7 +41,7 @@
 #include "interop/sight_expression_v1.h"
 #include "interop/sight_subject_motion.h"
 #include "interop/sight_touch.h"
-#include "interop/sight_surface.h"
+#include "interop/sight_surface_gpu.h"
 #include "interop/data_driver.h"
 #include "shader/modulation-routes.h"
 #include "shader/live-controls.h"
@@ -607,11 +607,10 @@ struct hypershader_data {
 	gs_eparam_t *ep_sight_flow, *ep_sight_flow_present, *ep_sight_flow_interval, *ep_sight_flow_coverage, *ep_sight_flow_step;
 	gs_texture_t *sight_flow_texture;
     gs_eparam_t *ep_sight_surface_uv,*ep_sight_surface_present;
-    gs_texture_t *sight_surface_texture;
-    struct hs_sight_surface sight_surface;
+    struct hs_surface_gpu sight_surface;
     struct hs_surface_depth sight_surface_depth;
-    bool sight_surface_present;
-    uint64_t sight_surface_uploaded;
+    atomic_bool sight_surface_present;
+    atomic_uint_fast64_t sight_surface_sequence; /* graphics-owned state mirror */
 	uint64_t sight_flow_sequence;
 	float sight_flow_interval, sight_flow_coverage;
 	bool sight_flow_present, sight_flow_announced;

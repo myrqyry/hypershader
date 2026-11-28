@@ -1,5 +1,6 @@
 # Initial conservative data inventory. Git blob IDs pin exact contents.
 include fc0d7afb1381802f00a8422094a5689f47b719a5 data/effects/face_surface.effect
+include b3c0a972cc03e50d0551541b8ac613a8a25b73d4 data/effects/sight_surface_advection.effect
 include e178e28b8f86c0db0aac925fddea5f0b19f83630 data/licenses/EnTT.txt
 include 1b8a5cdd20283d6673d4fcc0c0cbbce7eb919d8d data/licenses/GPL-2.0.txt
 include 4046ce7082b27e03041e6f5e6e39230b36a4be6c data/licenses/README.md
