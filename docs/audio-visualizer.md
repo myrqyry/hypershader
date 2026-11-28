@@ -214,3 +214,7 @@ are requested by explicit uniforms or metadata tags, with a reused
 HyperDSP estimator and no additional FFT or capture.
 See the [four-plugin inventory](plugin-ecosystem-inventory.md)
 for existing capability and interoperability boundaries.
+
+[Dual-resolution bass analysis](dual-resolution-fft.md) adds a requested
+8192-sample spectrum alongside the existing configurable fast FFT,
+with four fine bass bands and an explicit freshness flag.

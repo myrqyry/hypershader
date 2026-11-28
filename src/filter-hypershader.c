@@ -4688,18 +4688,19 @@ static void shader_load_complete_task(void *param)
         static const char *music_names[HS_MUSIC_FIELDS]={
             "audio_kick","audio_snare","audio_flux","audio_bpm",
             "audio_beat_phase","audio_bar_phase","audio_beat_confidence",
-            "audio_spectral_centroid_hz","audio_spectral_rolloff_hz","audio_spectral_valid","audio_pitch_hz","audio_pitch_valid"};
+            "audio_spectral_centroid_hz","audio_spectral_rolloff_hz","audio_spectral_valid","audio_pitch_hz","audio_pitch_valid",
+            "audio_bass_sub","audio_bass_low","audio_bass_mid","audio_bass_upper","audio_bass_detail_valid"};
         for(int i=0;i<HS_MUSIC_FIELDS;++i)
             s->ep_audio_music[i]=gs_effect_get_param_by_name(s->effect,music_names[i]);
 
         unsigned spectral_request=0;
         for(unsigned i=HS_MUSIC_CENTROID;i<HS_MUSIC_FIELDS;i++)
-            if(s->ep_audio_music[i])spectral_request|=i>=HS_MUSIC_PITCH?HS_PITCH_REQUEST:HS_SPECTRAL_REQUEST;
+            if(s->ep_audio_music[i])spectral_request|=hs_music_request(i);
         for(size_t i=0;i<s->metadata_rc->meta.num;i++){
             const struct shader_param_meta *m=&s->metadata_rc->meta.array[i];
             const int signal=m->render_audio_signal;
             if(m->audio_tag&&signal>=HS_META_MUSIC0+HS_MUSIC_CENTROID&&signal<HS_META_STEREO0)
-                spectral_request|=signal>=HS_META_MUSIC0+HS_MUSIC_PITCH?HS_PITCH_REQUEST:HS_SPECTRAL_REQUEST;
+                spectral_request|=hs_music_request(signal-HS_META_MUSIC0);
         }
         atomic_store_explicit(&s->spectral_request,spectral_request,memory_order_release);
 

@@ -258,7 +258,11 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
         const bool fresh=request&&request==s->spectral_result_request&&s->spectral_result_epoch==
             atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire)&&pcm&&now>=pcm&&now-pcm<=UINT64_C(250000000)&&
             s->spectral_result_stamp&&now>=s->spectral_result_stamp&&now-s->spectral_result_stamp<=UINT64_C(250000000);
-        if(!fresh)memset(out_music+HS_MUSIC_CENTROID,0,(HS_MUSIC_FIELDS-HS_MUSIC_CENTROID)*sizeof(float));
+        if(!fresh)memset(out_music+HS_MUSIC_CENTROID,0,(HS_MUSIC_BASS_SUB-HS_MUSIC_CENTROID)*sizeof(float));
+        const bool bass_fresh=(request&HS_BASS_REQUEST)&&s->bass_result_epoch==
+            atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire)&&pcm&&now>=pcm&&now-pcm<=UINT64_C(250000000)&&
+            s->bass_result_stamp&&now>=s->bass_result_stamp&&now-s->bass_result_stamp<=UINT64_C(250000000);
+        if(!bass_fresh)memset(out_music+HS_MUSIC_BASS_SUB,0,(HS_MUSIC_FIELDS-HS_MUSIC_BASS_SUB)*sizeof(float));
     }
     if(out_phase8)*out_phase8=s->audio_music_phase8;
     if(out_music_stamp)*out_music_stamp=s->audio_music_stamp;

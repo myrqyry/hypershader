@@ -315,7 +315,7 @@ static void reset_beat_state(struct hypershader_data *s)
     s->scope_result_stamp=0;
     hs_music_reset(&s->music_timing);
     memset(s->audio_music,0,sizeof(s->audio_music));
-    s->audio_music_stamp=0;s->audio_music_phase8=0;
+    s->audio_music_stamp=0;s->audio_music_phase8=0;s->bass_result_stamp=0;
 	pthread_mutex_unlock(&s->audio_results_lock);
 }
 
@@ -678,7 +678,7 @@ static void reset_suspended_audio(struct hypershader_data *s)
     memset(s->audio_bands,0,sizeof(s->audio_bands));
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     memset(s->audio_music,0,sizeof(s->audio_music));
-    s->audio_music_stamp=0;s->audio_music_phase8=0;
+    s->audio_music_stamp=0;s->audio_music_phase8=0;s->bass_result_stamp=0;
     hs_music_reset(&s->music_timing);
     s->scope_result_stamp=0;
     memset(s->audio_texture_data,0,AUDIO_TEX_WIDTH);
@@ -701,12 +701,81 @@ static void stereo_worker(struct hypershader_data *s)
     pthread_mutex_unlock(&s->audio_results_lock);
 }
 
+/* Independent, demand-driven long analysis. The worker owns all FFT
+ * storage and reads its existing chronological history, never a live ring
+ * producer buffer. No extra capture, render-side allocation or FFT lock. */
+#define HS_BASS_FFT 8192u
+struct hs_bass_fft {
+    kiss_fftr_cfg cfg;
+    kiss_fft_scalar input[HS_BASS_FFT];
+    kiss_fft_cpx output[HS_BASS_FFT/2+1];
+    float window[HS_BASS_FFT];
+    double window_power;
+};
+static void bass_release(struct hs_bass_fft **fft)
+{
+    if(!*fft)return;
+    if((*fft)->cfg)kiss_fftr_free((*fft)->cfg);
+    bfree(*fft);*fft=NULL;
+}
+static void bass_worker(struct hypershader_data *s,struct hs_bass_fft **fft,
+                        uint64_t *last_attempt,uint64_t route_epoch)
+{
+    if(!(atomic_load_explicit(&s->spectral_request,memory_order_acquire)&HS_BASS_REQUEST))return;
+    const struct hs_audio_ring *r=&s->audio_lockfree_ring;
+    if(!r->history||r->history_count<HS_BASS_FFT)return;
+    const uint64_t now=os_gettime_ns();
+    if(*last_attempt&&now>=*last_attempt&&now-*last_attempt<(*fft?UINT64_C(64000000):UINT64_C(1000000000)))return;
+    *last_attempt=now;
+    const unsigned rate=(unsigned)atomic_load_explicit(&s->audio_sample_rate,memory_order_acquire);
+    if(rate<8000||rate>96000)return;
+    if(!*fft){
+        *fft=bzalloc(sizeof(**fft));
+        if(!*fft)return;
+        (*fft)->cfg=kiss_fftr_alloc(HS_BASS_FFT,0,NULL,NULL);
+        if(!(*fft)->cfg){bass_release(fft);return;}
+        for(unsigned i=0;i<HS_BASS_FFT;i++){
+            const float w=.5f-.5f*cosf(2.f*(float)M_PI*i/(HS_BASS_FFT-1));
+            (*fft)->window[i]=w;(*fft)->window_power+=(double)w*w/HS_BASS_FFT;
+        }
+    }
+    struct hs_bass_fft *f=*fft;
+    const size_t start=(r->history_pos-HS_BASS_FFT)&(r->history_capacity-1);
+    for(unsigned i=0;i<HS_BASS_FFT;i++){
+        float x=r->history[(start+i)&(r->history_capacity-1)];
+        f->input[i]=(isfinite(x)?fmaxf(-1.f,fminf(1.f,x)):0.f)*f->window[i];
+    }
+    kiss_fftr(f->cfg,f->input,f->output);
+    double power[4]={0};
+    static const double edges[]={20.,50.,80.,125.,250.};
+    for(unsigned i=1;i<=HS_BASS_FFT/2;i++){
+        const double hz=(double)i*rate/HS_BASS_FFT;
+        if(hz>=edges[4])break;
+        if(hz<edges[0])continue;
+        unsigned b=0;while(b<3&&hz>=edges[b+1])b++;
+        const double re=f->output[i].r,im=f->output[i].i;
+        power[b]+=(re*re+im*im)/(HS_BASS_FFT*(double)HS_BASS_FFT);
+    }
+    float result[5];
+    for(unsigned i=0;i<4;i++)result[i]=(float)fmin(1.,sqrt(4.*power[i]/f->window_power));
+    result[4]=1.f;
+    pthread_mutex_lock(&s->audio_results_lock);
+    if(route_epoch==atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire)&&
+       (atomic_load_explicit(&s->spectral_request,memory_order_acquire)&HS_BASS_REQUEST)){
+        memcpy(s->audio_music+HS_MUSIC_BASS_SUB,result,sizeof(result));
+        s->bass_result_epoch=route_epoch;s->bass_result_stamp=now;
+    }
+    pthread_mutex_unlock(&s->audio_results_lock);
+}
+
 void *audio_worker(void *p)
 {
 	struct hypershader_data *s = p;
 	uint64_t last_process_ts = 0;
     bool needs_reset=true;
     unsigned applied_epoch=0;
+    struct hs_bass_fft *bass=NULL;
+    uint64_t bass_attempt=0;
 
 	/* Signal that worker thread is fully initialized */
 	audio_thread_set_running(&s->audio_thread_mgr);
@@ -753,6 +822,7 @@ void *audio_worker(void *p)
             applied_epoch=epoch;
             last_process_ts=0;
         }
+        if(!active||!(atomic_load_explicit(&s->spectral_request,memory_order_acquire)&HS_BASS_REQUEST)){bass_release(&bass);bass_attempt=0;}
         if (!active || epoch!=atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst))
             continue;
         if (!atomic_load_explicit(&s->audio_capture_admitted,memory_order_relaxed)) {
@@ -858,6 +928,7 @@ void *audio_worker(void *p)
 				uint64_t process_start = os_gettime_ns();
 
 				compute_audio_features(s, localbuf, n,true,route_epoch);
+                bass_worker(s,&bass,&bass_attempt,route_epoch);
 
 				uint64_t process_duration = os_gettime_ns() - process_start;
 				if (s->audio_latency_monitor.avg_process_time_ns == 0) {
@@ -947,12 +1018,15 @@ void *audio_worker(void *p)
 			localbuf = (float *)bzalloc(sizeof(float) * (size_t)s->audio_window_size);
 			if (localbuf && s->audio_lockfree_ring.data) {
 				n = (int)hs_audio_ring_latest(&s->audio_lockfree_ring, localbuf, s->audio_window_size);
-				if (n > 0)
+				if (n > 0){
 					compute_audio_features(s, localbuf, n,true,route_epoch);
+                    bass_worker(s,&bass,&bass_attempt,route_epoch);
+                }
 			}
 			bfree(localbuf);
 		}
 	}
+    bass_release(&bass);
     atomic_store_explicit(&s->audio_capture_admitted,false,memory_order_seq_cst);
 	audio_thread_set_stopped(&s->audio_thread_mgr);
 	return NULL;
