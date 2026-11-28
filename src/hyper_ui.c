@@ -1665,7 +1665,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     for(size_t i=0;i<count;i++){
         const int driver=routes[i].driver;
         if(driver>=2 && driver<=5)audio_required=true;
-        if(driver==6 || driver==7)sight_required=true;
+        if(driver==6 || driver==7 || driver==HS_DRIVER_EXPRESSION)sight_required=true;
     }
 	set_property_visible_if_present(props, "enable_sound", audio_required);
 	set_property_visible_if_present(props, "audio_source", audio_required);

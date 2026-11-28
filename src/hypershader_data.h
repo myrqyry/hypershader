@@ -38,6 +38,7 @@
 #include "mediapipe/mp_wrapper.h"
 #include "mediapipe/face_surface.h"
 #include "interop/sight-gestures.h"
+#include "interop/sight_expression_v1.h"
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
 #include "interop/data_driver.h"
@@ -665,6 +666,9 @@ struct hypershader_data {
 	float sight_pinch[2];
 	int sight_gesture[2];
     struct hs_gestures sight_gestures; /* tick-owned */
+    atomic_uint expression_request,expression_generation;
+    atomic_uint_fast64_t expression_seq,expression_stamp,expression_mask;
+    atomic_uint expression_values[HS_EXPR_COUNT];
     atomic_uint gesture_request; /* generation, low bit demand */
     unsigned gesture_tick_request;
     atomic_uint_fast64_t gesture_publication,gesture_stamp;

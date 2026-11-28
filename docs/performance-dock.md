@@ -250,3 +250,5 @@ and is not a photosensitivity safety filter.
 displays the actual post-sensitivity driver, effective opening
 thresholds and live gate weights for native reactive shaders. It is
 a read-only, theme-aware meter, not an output overlay.
+
+[Named Sight expression drivers](sight-expression-drivers.md) let any eligible float parameter respond to a named face coefficient through the existing modulation controls.

@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include "sight_snapshot_v1.h"
+#include "sight_expression_v1.h"
 
 /* Sight owns the model/worker and the tracking bus. This private source has
  * only a proc handler; it does not perform inference or render video. */
@@ -76,9 +77,10 @@ static inline void hs_sight_snapshot_clear(sight_snapshot_v1 *out)
     out->struct_size = sizeof(*out);
 }
 
-static inline bool hs_sight_reader_read(obs_source_t *reader, const char *channel,
-                                         int max_age_ms, sight_snapshot_v1 *out)
+static inline bool hs_sight_reader_read_named(obs_source_t *reader, const char *channel,
+                                         int max_age_ms, sight_snapshot_v1 *out,sight_expression_v1 *expr)
 {
+    if(expr){memset(expr,0,sizeof(*expr));expr->abi_version=SIGHT_EXPRESSION_ABI_V1;expr->struct_size=sizeof(*expr);}
     if (!out) return false;
     hs_sight_snapshot_clear(out);
     if (!reader || !channel || !*channel || max_age_ms < 1 || max_age_ms > 5000)
@@ -92,7 +94,16 @@ static inline bool hs_sight_reader_read(obs_source_t *reader, const char *channe
     calldata_set_string(&params, "channel", channel);
     calldata_set_int(&params, "max_age_ms", max_age_ms);
     calldata_set_ptr(&params, "snapshot", out);
-    const bool called = proc_handler_call(handler, "sight_tracking_read_v1", &params);
+    bool called=false;
+    if(expr){
+        calldata_set_ptr(&params,"expression",expr);
+        called=proc_handler_call(handler,"sight_tracking_read_named_v1",&params);
+    }
+    const bool named=called&&expr;
+    if(!called){
+        if(expr)calldata_set_ptr(&params,"expression",NULL);
+        called=proc_handler_call(handler,"sight_tracking_read_v1",&params);
+    }
     bool available = false;
     const bool success = called && calldata_get_bool(&params, "available", &available) && available;
     calldata_free(&params);
@@ -105,7 +116,14 @@ static inline bool hs_sight_reader_read(obs_source_t *reader, const char *channe
         out->blendshape_count <= SIGHT_SNAPSHOT_MAX_BLENDSHAPES &&
         out->sequence != 0 && out->source_width > 0 && out->source_height > 0;
     if (!valid) hs_sight_snapshot_clear(out);
+    if(expr&&(!named||!valid||out->kind!=SIGHT_SNAPSHOT_FACE||out->point_count<468||
+       expr->abi_version!=SIGHT_EXPRESSION_ABI_V1||expr->struct_size!=sizeof(*expr)||expr->sequence!=out->sequence))
+        expr->valid_mask=0;
     return valid;
+}
+static inline bool hs_sight_reader_read(obs_source_t *reader,const char *channel,int max_age_ms,sight_snapshot_v1 *out)
+{
+    return hs_sight_reader_read_named(reader,channel,max_age_ms,out,NULL);
 }
 
 #include "sight_matte_v1.h"

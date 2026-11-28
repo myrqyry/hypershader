@@ -2596,8 +2596,10 @@ static void filter_update(void *data, obs_data_t *settings)
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
 	if (!channel || !*channel) channel = "face";
 	pthread_mutex_lock(&s->mutex);
-    if(s->sight_use_tracking!=sight_requested||strcmp(s->sight_channel,channel))
+    if(s->sight_use_tracking!=sight_requested||strcmp(s->sight_channel,channel)){
         atomic_fetch_add_explicit(&s->gesture_request,2,memory_order_acq_rel);
+        atomic_fetch_add_explicit(&s->expression_request,2,memory_order_acq_rel);
+    }
 	s->sight_use_tracking = sight_requested;
 	snprintf(s->sight_channel, sizeof(s->sight_channel), "%s", channel);
 	pthread_mutex_unlock(&s->mutex);
@@ -3570,6 +3572,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->mp_epoch,1);
     atomic_init(&s->mp_result_epoch,0);
     atomic_init(&s->mp_analyze_trigger, false);
+    atomic_init(&s->expression_request,0);atomic_init(&s->expression_generation,0);
+    atomic_init(&s->expression_seq,0);atomic_init(&s->expression_stamp,0);atomic_init(&s->expression_mask,0);
+    for(unsigned i=0;i<HS_EXPR_COUNT;i++)atomic_init(&s->expression_values[i],0);
     atomic_init(&s->gesture_request,0);
     atomic_init(&s->gesture_publication,0);
     atomic_init(&s->gesture_stamp,0);
@@ -4111,6 +4116,20 @@ static void sight_semantic_bind(struct hypershader_data *s,bool selected)
 }
 
 /* Only copies Sight's current immutable channel snapshot, never starts a model. */
+static void expression_publish(struct hypershader_data *s,unsigned request,const sight_expression_v1 *expr)
+{
+    atomic_fetch_add_explicit(&s->expression_seq,1,memory_order_seq_cst);
+    uint64_t mask=expr?expr->valid_mask:0;
+    for(unsigned i=0;i<HS_EXPR_COUNT;i++)if(mask&(UINT64_C(1)<<i)){
+        float v=expr->values[i];
+        if(!isfinite(v)||v<0.f||v>1.f)mask&=~(UINT64_C(1)<<i);
+        else atomic_store_explicit(&s->expression_values[i],(unsigned)lroundf(v*65535.f),memory_order_seq_cst);
+    }
+    atomic_store_explicit(&s->expression_mask,mask,memory_order_seq_cst);
+    atomic_store_explicit(&s->expression_generation,request,memory_order_seq_cst);
+    atomic_store_explicit(&s->expression_stamp,os_gettime_ns(),memory_order_seq_cst);
+    atomic_fetch_add_explicit(&s->expression_seq,1,memory_order_seq_cst);
+}
 static void sight_tick(struct hypershader_data *s)
 {
 	bool enabled;
@@ -4119,6 +4138,7 @@ static void sight_tick(struct hypershader_data *s)
 	enabled=s->sight_use_tracking;
 	memcpy(channel,s->sight_channel,sizeof(channel));
     const unsigned gesture_request=atomic_load_explicit(&s->gesture_request,memory_order_acquire);
+    const unsigned expression_request=atomic_load_explicit(&s->expression_request,memory_order_acquire);
 	pthread_mutex_unlock(&s->mutex);
     if(s->gesture_tick_request!=gesture_request){
         hs_gestures_step(&s->sight_gestures,NULL,0);
@@ -4144,6 +4164,7 @@ static void sight_tick(struct hypershader_data *s)
     sight_depth_tick(s,enabled);
     sight_flow_tick(s,enabled);
 	if (!enabled) {
+        if(expression_request&1)expression_publish(s,expression_request,NULL);
         hs_gestures_step(&s->sight_gestures,NULL,0);
         atomic_store_explicit(&s->gesture_publication,0,memory_order_release);
 		if (s->sight_receiver) {
@@ -4165,7 +4186,9 @@ static void sight_tick(struct hypershader_data *s)
 	if (!s->sight_receiver && (s->sight_retry_ticks++ % 120)==0)
 		s->sight_receiver=hs_sight_reader_create();
 	sight_snapshot_v1 snapshot;
-	const bool fresh=hs_sight_reader_read(s->sight_receiver,channel,750,&snapshot);
+    sight_expression_v1 expression;
+    const bool fresh=hs_sight_reader_read_named(s->sight_receiver,channel,750,&snapshot,(expression_request&1)?&expression:NULL);
+    if(expression_request&1)expression_publish(s,expression_request,fresh?&expression:NULL);
 	sight_update_tracking(s,&snapshot,fresh);
     if(gesture_request&1){
         const uint64_t now=os_gettime_ns();
@@ -4202,6 +4225,7 @@ static void filter_tick(void *data, float seconds)
          * The next active tick reads a fresh provider snapshot. */
         hs_gestures_step(&s->sight_gestures,NULL,0);
         atomic_store_explicit(&s->gesture_publication,0,memory_order_release);
+        if(atomic_load_explicit(&s->expression_request,memory_order_relaxed)&1)expression_publish(s,0,NULL);
         s->sight_point_count=0;
         s->sight_sequence=0;
         s->sight_matte_present=s->sight_motion_present=s->sight_depth_present=false;
@@ -5720,6 +5744,10 @@ static float performance_modulated_value(struct hypershader_data *s,
     const size_t index=(size_t)(m->render_mod_route-1);
     const struct hs_mod_route *route=&s->mod_routes[index];
     const int driver=route->driver;
+    if(driver==HS_DRIVER_EXPRESSION){
+        const hs_data_sample *sample=&s->mod_controller_samples[index];
+        return sample->valid?fmaxf(m->min,fminf(m->max,base+sample->value*route->depth*(m->max-m->min))):base;
+    }
     if(driver>=HS_DRIVER_MIDI_CC){
         const hs_data_sample *sample=&s->mod_controller_samples[index];
         return sample->valid?m->min+sample->value*(m->max-m->min):base;
@@ -5776,11 +5804,12 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
     atomic_store(&s->telemetry_scale,s->render_scale_percent);
     const char *shader = obs_data_get_string(settings,"shader_file");
     s->mod_route_count=hs_mod_routes_read(settings,s->mod_routes);
-    bool motion=false;
+    bool motion=false,expression=false;
     s->mod_data_count=0;
     for(size_t i=0;i<s->mod_route_count;i++){
         const struct hs_mod_route *route=&s->mod_routes[i];
         motion|=route->driver==6;
+        expression|=route->driver==HS_DRIVER_EXPRESSION;
         s->mod_data_index[i]=-1;
         if(route->driver==8 && route->data.uuid[0]){
             s->mod_data_index[i]=(int)s->mod_data_count;
@@ -5788,6 +5817,9 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
         }
     }
     atomic_store_explicit(&s->mod_motion_requested,motion,memory_order_relaxed);
+    unsigned request=atomic_load_explicit(&s->expression_request,memory_order_relaxed);
+    while(!atomic_compare_exchange_weak_explicit(&s->expression_request,&request,((request+2)&~1u)|(unsigned)expression,memory_order_release,memory_order_relaxed)){}
+
     const bool driver_valid=s->performance_compiled_path && !strcmp(shader,s->performance_compiled_path);
     int driver=(int)obs_data_get_int(settings,"param_response_driver");
     const char *source=obs_data_get_string(settings,"audio_source");
@@ -5956,14 +5988,26 @@ static void graph_snapshot_controls(struct hypershader_data *s)
                 atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst);
         if(s->mod_data_count)
             hs_data_driver_read_many(s->data_driver,s->mod_data_keys,s->mod_data_count,s->mod_data_samples);
+        const unsigned expr_request=atomic_load_explicit(&s->expression_request,memory_order_acquire);
+        const uint64_t expr_seq=atomic_load_explicit(&s->expression_seq,memory_order_seq_cst);
+        const uint64_t expr_stamp=atomic_load_explicit(&s->expression_stamp,memory_order_seq_cst);
+        const uint64_t expr_mask=atomic_load_explicit(&s->expression_mask,memory_order_seq_cst);
+        const bool expr_fresh=(expr_request&1)&&!(expr_seq&1)&&expr_stamp&&now>=expr_stamp&&now-expr_stamp<=UINT64_C(250000000)&&
+            atomic_load_explicit(&s->expression_generation,memory_order_seq_cst)==expr_request;
         for(size_t i=0;i<s->mod_route_count;i++){
             const struct hs_mod_route *route=&s->mod_routes[i];
-            if(route->driver==HS_DRIVER_OBS_BUS)
+            if(route->driver==HS_DRIVER_EXPRESSION){
+                s->mod_controller_samples[i].valid=expr_fresh&&(expr_mask&(UINT64_C(1)<<route->number));
+                s->mod_controller_samples[i].value=(float)atomic_load_explicit(&s->expression_values[route->number],memory_order_seq_cst)/65535.f;
+            }else if(route->driver==HS_DRIVER_OBS_BUS)
                 s->mod_controller_samples[i].valid=hs_bus_read(route->bus,route->number,&s->mod_controller_samples[i].value);
             else if(route->driver>=HS_DRIVER_MIDI_CC)
                 s->mod_controller_samples[i].valid=hs_controller_read(route->driver,route->channel,route->number,
                     route->data.age_ms,now/UINT64_C(1000000),&s->mod_controller_samples[i].value);
         }
+        if(expr_seq!=atomic_load_explicit(&s->expression_seq,memory_order_seq_cst)||
+           expr_request!=atomic_load_explicit(&s->expression_request,memory_order_acquire))
+            for(size_t i=0;i<s->mod_route_count;i++)if(s->mod_routes[i].driver==HS_DRIVER_EXPRESSION)s->mod_controller_samples[i].valid=false;
     }
     const bool morphing=s->morph_clock.state==HS_MORPH_RUNNING || s->morph_clock.state==HS_MORPH_DONE;
     const bool publish=s->live_control_count && (morphing||s->mod_route_count||s->live_control_was_active);

@@ -254,7 +254,7 @@ QJsonObject run(const Job&job,bool&deferred){
  }
  if(op=="SetModulation"){
   const auto key=r.value("key").toString();
-  if(std::none_of(fields.begin(),fields.end(),[&](const auto&f){return f.key==key;})||!exactInt(r.value("driver"),0,HS_DRIVER_OBS_BUS))
+  if(std::none_of(fields.begin(),fields.end(),[&](const auto&f){return f.key==key;})||!exactInt(r.value("driver"),0,HS_DRIVER_EXPRESSION))
    return failure("invalid_route");
   const int driver=r.value("driver").toInt();
   double depth=.25,hz=.5;int age=5000,channel=0,controlNumber=0;QString provider;
@@ -268,7 +268,7 @@ QJsonObject run(const Job&job,bool&deferred){
    if(r.contains("ageMs")){if(!exactInt(r.value("ageMs"),100,60000))return failure("invalid_age");age=r.value("ageMs").toInt();}
   }
   if(driver>=HS_DRIVER_MIDI_CC){
-   if(!exactInt(r.value("number"),0,driver==HS_DRIVER_OBS_BUS?HS_BUS_VALUES-1:127))return failure("invalid_controller_number");
+   if(!exactInt(r.value("number"),0,driver==HS_DRIVER_EXPRESSION?HS_EXPR_COUNT-1:driver==HS_DRIVER_OBS_BUS?HS_BUS_VALUES-1:127))return failure("invalid_controller_number");
    controlNumber=r.value("number").toInt();
    if(driver<HS_DRIVER_OSC){
     if(!exactInt(r.value("channel"),1,16))return failure("invalid_midi_channel");

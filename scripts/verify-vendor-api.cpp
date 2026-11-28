@@ -219,6 +219,9 @@ int main(int argc,char**argv){
  check("MORPH",intermediate&&await(morph).value("ok").toBool()&&waitPixel(191));
  check("ROUTE",call(command("SetModulation",{{"key","param_amount"},{"driver",1},{"depth",.2},{"hz",1}})).value("ok").toBool()&&waitPixel(242));
  check("CLEAR_ROUTE",call(command("SetModulation",{{"key","param_amount"},{"driver",0}})).value("ok").toBool()&&waitPixel(191));
+ check("EXPRESSION_ROUTE",call(command("SetModulation",{{"key","param_amount"},{"driver",13},{"number",25},{"depth",.5}})).value("ok").toBool()&&waitPixel(191));
+ check("EXPRESSION_REJECT",!call(command("SetModulation",{{"key","param_amount"},{"driver",13},{"number",52}})).value("ok").toBool());
+ check("EXPRESSION_CLEAR",call(command("SetModulation",{{"key","param_amount"},{"driver",0}})).value("ok").toBool()&&waitPixel(191));
  auto waiting=submit(command("MorphLooks",{{"name","A"},{"seconds",.5},{"nextBeat",true}}));
  for(int i=0;i<10;i++){pump();pixel(src);}
  check("BEAT_WAIT",request("GetResult",{{"ticket",waiting.value("ticket")}}).value("state").toString()=="waiting"&&waitPixel(191));

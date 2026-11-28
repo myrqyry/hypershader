@@ -6,6 +6,7 @@
 #include "interop/data_driver.h"
 #include "interop/controller_signals.h"
 #include "interop/control_bus.h"
+#include "interop/sight_expression_v1.h"
 
 #define HS_MOD_MAX_ROUTES 8
 #define HS_MOD_EXTRA_KEY "perf_mod_extra_routes"
@@ -21,8 +22,8 @@ static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,
                                        double depth,double hz,const char *uuid,long long age,long long channel,long long number)
 {
     if(!param||strncmp(param,"param_",6)||!param[6]||strlen(param)>=sizeof r->param||
-       driver<1||driver>HS_DRIVER_OBS_BUS || (driver>=HS_DRIVER_MIDI_CC &&
-       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES))))return false;
+       driver<1||driver>HS_DRIVER_EXPRESSION || (driver>=HS_DRIVER_MIDI_CC &&
+       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES)||(driver==HS_DRIVER_EXPRESSION&&number>=HS_EXPR_COUNT))))return false;
     memset(r,0,sizeof *r);
     memcpy(r->param,param,strlen(param)+1);
     r->driver=(int)driver;

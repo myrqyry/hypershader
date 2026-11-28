@@ -95,7 +95,7 @@ returned by GetState):
 
 SetModulation driver IDs: 0 off, 1 oscillator, 2 audio level, 3 audio
 bass, 4 audio kick, 5 audio beat, 6 Sight motion, 7 Sight pinch,
-8 URL Source value, 9 MIDI CC, 10 MIDI note velocity, 11 OSC value, 12 OBS Control Bus. Optional depth is 0–1 (default .25), oscillator hz
+8 URL Source value, 9 MIDI CC, 10 MIDI note velocity, 11 OSC value, 12 OBS Control Bus, 13 Sight expression. Optional depth is 0–1 (default .25), oscillator hz
 is .01–10 (default .5). Data driver requires an existing URL Source UUID,
 ageMs is an integer 100–60000 (default 5000). Audio and Sight capture
 remain explicitly configured by the user. Data-provider sharing must be
@@ -157,3 +157,5 @@ HyperShader-specific macro action can use the same envelope and ticket
 contract.
 
 GetState includes a telemetry object with independently sampled CPU/GPU durations, validity flags, graph reservation and aggregate budget bytes, render scale, and graph rejection. See [render telemetry](render-telemetry.md) for units and scope.
+
+Driver 13 uses the stable named-expression slot number 0–51 (see [Sight expression drivers](sight-expression-drivers.md)), with additive depth and the instance’s explicitly configured Sight face channel. It does not require a controller or data-provider UUID.
