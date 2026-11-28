@@ -3010,6 +3010,120 @@ static void hs_live_status(void *data, calldata_t *out)
 	calldata_set_int(out, "signals", fresh ? atomic_load(&s->live_signal_flags) : 0);
 }
 
+/* Token + state + permille progress form one coherent atomic status.
+ * Routine UI polls do not acquire the graphics context. Deadline handling
+ * also permits a hidden/non-drawing instance to terminate a timed run. */
+#define HS_MORPH_TOKEN_MAX UINT64_C(0xffffffffffff)
+static void hs_morph_publish(struct hypershader_data *s)
+{
+    const struct hs_morph_clock *c=&s->morph_clock;
+    const uint64_t deadline=c->state==HS_MORPH_WAITING?c->armed+UINT64_C(8000000000):
+        c->state==HS_MORPH_RUNNING?c->start+c->duration:0;
+    const uint64_t packed=(s->morph_token<<16)|((uint64_t)c->state<<10)|
+        (uint64_t)(c->progress*1000.);
+    if(atomic_load_explicit(&s->morph_deadline_ns,memory_order_relaxed)!=deadline)
+        atomic_store_explicit(&s->morph_deadline_ns,deadline,memory_order_release);
+    if(atomic_load_explicit(&s->morph_snapshot,memory_order_relaxed)!=packed)
+        atomic_store_explicit(&s->morph_snapshot,packed,memory_order_release);
+}
+
+/* UI control entry points serialize with existing graphics ownership.
+ * The draw loop only evaluates a clock and pre-resolved scalar endpoints. */
+static void hs_morph_start_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(cd,"token",0);
+    const char *json=calldata_string(cd,"values");
+    const char *path=calldata_string(cd,"path");
+    const double seconds=calldata_float(cd,"seconds");
+    if (!json || strlen(json)>131072 || !path || !isfinite(seconds) ||
+        seconds<.1 || seconds>60.)return;
+    obs_data_t *values=obs_data_create_from_json(json);
+    if(!values)return;
+    unsigned requested=0;
+    for(obs_data_item_t *item=obs_data_first(values);item;obs_data_item_next(&item))++requested;
+    if(!requested || requested>256){obs_data_release(values);return;}
+    obs_enter_graphics();
+    obs_data_t *settings=obs_source_get_settings(s->context);
+    obs_data_t *priv=obs_source_get_private_settings(s->context);
+    if(obs_source_enabled(s->context) && s->metadata_rc && s->performance_compiled_path && settings && priv &&
+       !strcmp(path,s->performance_compiled_path) &&
+       !strcmp(path,obs_data_get_string(settings,"shader_file")) &&
+       !strcmp(path,obs_data_get_string(priv,"hypershader_live_path")) &&
+       !strcmp("ready",obs_data_get_string(priv,"hypershader_live_state")) &&
+       calldata_int(cd,"revision")==obs_data_get_int(priv,"hypershader_live_revision")){
+        struct {struct shader_param_meta *meta;float a,b;} candidate[256];
+        unsigned count=0;
+        for(size_t i=0;i<s->metadata_rc->meta.num;i++){
+            struct shader_param_meta *m=&s->metadata_rc->meta.array[i];
+            if(!m->render_valid || m->render_type!=GS_SHADER_PARAM_FLOAT ||
+               m->audio_tag || !m->has_min || !m->has_max || !isfinite(m->min) ||
+               !isfinite(m->max) || m->min>=m->max || m->min<=-1000 || m->max>=1000)continue;
+            obs_data_t *pair=obs_data_get_obj(values,m->render_key);
+            if(!pair)continue;
+            obs_data_item_t *a=obs_data_item_byname(pair,"a"),*b=obs_data_item_byname(pair,"b");
+            if(a&&b&&obs_data_item_gettype(a)==OBS_DATA_NUMBER&&obs_data_item_gettype(b)==OBS_DATA_NUMBER){
+                const double x=obs_data_get_double(pair,"a"),y=obs_data_get_double(pair,"b");
+                if(isfinite(x)&&isfinite(y)&&count<256){
+                    candidate[count].meta=m;
+                    candidate[count].a=(float)fmax(m->min,fmin(m->max,x));
+                    candidate[count].b=(float)fmax(m->min,fmin(m->max,y));
+                    ++count;
+                }
+            }
+            obs_data_item_release(&a);obs_data_item_release(&b);obs_data_release(pair);
+        }
+        if(count==requested && hs_morph_arm(&s->morph_clock,os_gettime_ns(),
+           (uint64_t)(seconds*1e9),calldata_bool(cd,"beat"))){
+            for(size_t i=0;i<s->metadata_rc->meta.num;i++)
+                s->metadata_rc->meta.array[i].morph_member=false;
+            for(unsigned i=0;i<count;i++){
+                struct shader_param_meta *m=candidate[i].meta;
+                m->morph_a=candidate[i].a;
+                m->morph_b=candidate[i].b;
+                m->morph_base=m->render_base;
+                m->morph_member=true;
+            }
+            s->morph_commit_pending=false;
+            s->morph_token=s->morph_token==HS_MORPH_TOKEN_MAX?1:s->morph_token+1;
+            hs_morph_publish(s);
+            calldata_set_int(cd,"token",(long long)s->morph_token);
+        }
+    }
+    if(settings)obs_data_release(settings);
+    if(priv)obs_data_release(priv);
+    obs_leave_graphics();obs_data_release(values);
+}
+static void hs_morph_status_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    const uint64_t token=(uint64_t)calldata_int(cd,"token");
+    const bool cancel=calldata_bool(cd,"cancel"),finish=calldata_bool(cd,"finish");
+    uint64_t packed=atomic_load_explicit(&s->morph_snapshot,memory_order_acquire);
+    const uint64_t deadline=atomic_load_explicit(&s->morph_deadline_ns,memory_order_acquire);
+    if(token && (packed>>16)==token &&
+       (cancel || finish || (deadline && os_gettime_ns()>=deadline))){
+        obs_enter_graphics();
+        if(token==s->morph_token){
+            if(cancel){
+                s->morph_clock.state=HS_MORPH_CANCELLED;
+                s->morph_commit_pending=false;
+            }else{
+                /* A deadline can elapse without drawing (e.g. a hidden
+                 * source); don't manufacture a beat to start a waiting run. */
+                hs_morph_tick(&s->morph_clock,os_gettime_ns(),0);
+                if(finish && s->morph_clock.state==HS_MORPH_DONE)
+                    s->morph_commit_pending=true;
+            }
+            hs_morph_publish(s);
+        }
+        packed=atomic_load_explicit(&s->morph_snapshot,memory_order_acquire);
+        obs_leave_graphics();
+    }
+    const bool valid=token && (packed>>16)==token;
+    calldata_set_int(cd,"state",valid?(long long)((packed>>10)&7):HS_MORPH_CANCELLED);
+    calldata_set_float(cd,"progress",valid?(double)(packed&1023)/1000.:0.);
+}
 static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enum hypershader_instance_kind kind)
 {
 	struct hypershader_data *s = bzalloc(sizeof(struct hypershader_data));
@@ -3018,6 +3132,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		return NULL;
 	}
 	atomic_init(&s->last_audio_capture_ns, 0);
+    atomic_init(&s->morph_beat_ns,0);
+    atomic_init(&s->morph_snapshot,0);
+    atomic_init(&s->morph_deadline_ns,0);
 	atomic_init(&s->mod_motion_requested, false);
 	atomic_init(&s->history_reset_requested, false);
     atomic_init(&s->mp_frame_buffer_in_use, false);
@@ -3189,6 +3306,10 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	proc_handler_add(obs_source_get_proc_handler(context),
 		"void hypershader_live_status(out bool rendering, out bool audio, out int level, out int signals)",
 		hs_live_status, s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_morph_start(string values, string path, int revision, float seconds, bool beat, out int token)",hs_morph_start_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_morph_status(int token, bool cancel, bool finish, out int state, out float progress)",hs_morph_status_proc,s);
     if (kind != HYPER_KIND_TRANSITION) {
         proc_handler_add(obs_source_get_proc_handler(context),
             "void hypershader_reset_history()", request_history_reset_proc, s);
@@ -3904,7 +4025,10 @@ static void shader_load_complete_task(void *param)
 		struct shader_meta_rc *old_rc = s->metadata_rc;
 		float *old_audio_values = s->meta_audio_values;
 
-		s->effect = res->effect;
+		s->morph_clock.state=HS_MORPH_CANCELLED;
+        s->morph_commit_pending=false;
+        hs_morph_publish(s);
+        s->effect = res->effect;
 		s->metadata_rc = res->rc;
 		s->meta_audio_values = res->audio_values;
 		s->meta_audio_count = res->rc->meta.num;
@@ -5133,6 +5257,14 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
         s->atlas_config[state]=c;
     }
     if (!s->metadata_rc) return;
+    if(!s->performance_compiled_path || strcmp(shader,s->performance_compiled_path)){
+        s->morph_clock.state=HS_MORPH_CANCELLED;
+        s->morph_commit_pending=false;
+        hs_morph_publish(s);
+    }
+    const bool morph_active=s->morph_clock.state==HS_MORPH_WAITING ||
+        s->morph_clock.state==HS_MORPH_RUNNING || s->morph_clock.state==HS_MORPH_DONE;
+    bool morph_changed=false;
 	for (size_t i = 0; i < s->metadata_rc->meta.num; i++) {
 		struct shader_param_meta *m = &s->metadata_rc->meta.array[i];
 		m->render_valid = false;
@@ -5152,7 +5284,8 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 		case GS_SHADER_PARAM_FLOAT: {
 			float base = (float)(user || !m->has_default ?
 				obs_data_get_double(settings, prop) : m->default_val);
-			m->render_base = base;
+			if(morph_active && m->morph_member && base!=m->morph_base)morph_changed=true;
+            m->render_base = base;
             m->render_value.scalar = base;
             if (driver_valid && !strcmp(mod_param, prop) &&
                 m->has_min && m->has_max && isfinite(m->min) &&
@@ -5196,6 +5329,14 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 			break;
 		}
 	}
+    /* A final settings update can coalesce with a later edit back to
+     * the original base. Always retire a UI-acknowledged overlay when
+     * the next settings publication reaches the graphics owner. */
+    if(morph_changed || s->morph_commit_pending) {
+        s->morph_clock.state=HS_MORPH_CANCELLED;
+        s->morph_commit_pending=false;
+        hs_morph_publish(s);
+    }
 }
 
 /* Only time-varying inputs are evaluated once per render. All passes share
@@ -5203,14 +5344,36 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 static void graph_snapshot_controls(struct hypershader_data *s)
 {
     if (!s->metadata_rc) return;
+    uint64_t beat=0;
+    if(s->morph_clock.state==HS_MORPH_WAITING || s->morph_clock.state==HS_MORPH_RUNNING){
+        const uint64_t now=os_gettime_ns();
+        if(s->morph_clock.state==HS_MORPH_WAITING){
+            const uint64_t pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+            if(pcm && now>=pcm && now-pcm<=UINT64_C(250000000) &&
+               atomic_load_explicit(&s->audio_capture_admitted,memory_order_acquire) &&
+               atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)==
+                   atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst))
+                beat=atomic_load_explicit(&s->morph_beat_ns,memory_order_acquire);
+        }
+        hs_morph_tick(&s->morph_clock,now,beat);
+        hs_morph_publish(s);
+    }
+    const bool morphing=s->morph_clock.state==HS_MORPH_RUNNING || s->morph_clock.state==HS_MORPH_DONE;
     for (size_t i=0;i<s->metadata_rc->meta.num;i++) {
         struct shader_param_meta *m=&s->metadata_rc->meta.array[i];
         if (!m->render_valid || m->render_type!=GS_SHADER_PARAM_FLOAT)
             continue;
         if (m->audio_tag && s->meta_audio_values && i<s->meta_audio_count)
             m->render_value.scalar=s->meta_audio_values[i];
-        else
-            m->render_value.scalar=performance_modulated_value(s,m,m->render_base);
+        else {
+            float base=m->render_base;
+            if(morphing&&m->morph_member){
+                const double t=s->morph_clock.progress;
+                base=t>=1.?m->morph_b:t<=0.?m->morph_a:
+                    (float)((1.-t)*m->morph_a+t*m->morph_b);
+            }
+            m->render_value.scalar=performance_modulated_value(s,m,base);
+        }
     }
 }
 

@@ -17,6 +17,25 @@ the editor. The normal OBS property panel remains available.
   and cleared on target or compile revision changes. Morph commits on
   release (keyboard changes commit directly) rather than causing expensive
   source updates on every mouse event.
+- Timed morphs: capture A and B (or recall a named Look then capture it),
+  choose 0.1–60 seconds, and play either direction. The graphics owner
+  evaluates a monotonic smoothstep curve over pre-resolved bounded float
+  endpoints once per render; every graph pass sees the same value.
+  Normal progress polling reads one atomic token/state/progress snapshot.
+  No per-frame settings writes or additional render mutex are introduced.
+  Start/stop/final acknowledgement synchronize with the graphics context.
+  Completion commits the destination once to source settings, with undo;
+  stopping restores the original saved base. Changing target/revision,
+  bypassing, or editing a participating base cancels. Completion checks the
+  current visible native control schema. The final overlay retires even
+  when OBS coalesces the completion update with a subsequent edit.
+- Next beat: opt in with the checkbox and an explicitly selected, active
+  audio source. The existing FFT timing estimator must publish a new
+  kick-band onset with confidence at least 0.66 and fresh PCM (250 ms).
+  If no qualifying onset arrives within eight seconds the run cancels,
+  rather than launching out of sync. This synchronizes launch to detected
+  onsets, not predicted sample-accurate beats or bar boundaries; duration
+  is still in seconds. The estimator is not a universal drum classifier.
 - Named Looks: save the currently selected instance's bounded shader sliders
   under a user-defined name, recall with one-step undo, or explicitly delete.
   Looks persist in OBS source settings and are scoped to the exact logical
@@ -86,6 +105,7 @@ Real Qt widget + isolated libobs/OpenGL checks:
 - typed native controls, bounded variations, locks and selected instance
   safety; A/B numeric interpolation and undo; bypass and freeze/resume;
 - named Look save/duplicate rejection/recall/undo, target isolation, real OBS source serialization and recreation, deletion; rendered red values 64 → 153 → 64 across recall/undo/reload;
+- timed morph intermediate/final pixels, zero intermediate source updates, undo/stop/external edit, actual PCM next-beat launch;
 - native status procedure; modulation UI bind and clear;
 - actual shader pixel readback: saved base .25 (red=64), oscillator
   .75 (red=191), real selected PCM increases output (red=93 in this run),
@@ -119,3 +139,21 @@ fixture also tests inactive polling, mismatched UUID/age and scalar parsing.
 The previous oscillator/PCM/Play tests remain separately runnable.
 Linux Qt/no-ML only; other platforms and full production OBS sessions are
 not qualified by these tests.
+
+
+### Native morph regression
+
+```sh
+cc -std=c17 -Wall -Wextra -Werror -fsanitize=undefined -Isrc scripts/test-morph-clock.c -o /tmp/hs-morph-clock
+/tmp/hs-morph-clock
+bash scripts/verify-morph-graph.sh MODULE DATA
+```
+
+The graph fixture renders the same interpolated control independently into
+BufferA, BufferB and Draw (RGB channels), rejects stale revisions and
+unsupported controls, verifies 17 intermediate frames with matching
+channels, and exercises coalesced endpoint/reset settings updates. The
+Qt panel fixture also feeds actual synthetic bass PCM to the existing
+timing worker and checks next-onset launch and persisted endpoint pixels.
+These are Linux isolated libobs/OpenGL tests, not sample-accurate timing or
+production hardware/OBS desktop qualification.

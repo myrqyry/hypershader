@@ -301,6 +301,7 @@ static void reset_beat_state(struct hypershader_data *s)
 	s->audio_envelope_snapshot = 0.0f;
 	s->beat_average = 0.0f;
 	s->beat_cooldown = 0.0f;
+    atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     hs_music_reset(&s->music_timing);
     memset(s->audio_music,0,sizeof(s->audio_music));
 	pthread_mutex_unlock(&s->audio_results_lock);
@@ -510,6 +511,8 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n)
             hs_music_step(&s->music_timing,magnitudes,count,
                           (unsigned)s->audio_sample_rate,(unsigned)s->fft_n,beat_dt);
         }else hs_music_reset(&s->music_timing);
+        if (s->music_timing.kick>0.f && s->music_timing.confidence>=.66f)
+            atomic_store_explicit(&s->morph_beat_ns,os_gettime_ns(),memory_order_release);
         s->audio_music[HS_MUSIC_KICK]=s->music_timing.kick;
         s->audio_music[HS_MUSIC_SNARE]=s->music_timing.snare;
         s->audio_music[HS_MUSIC_FLUX]=s->music_timing.flux;
@@ -628,6 +631,7 @@ static void reset_suspended_audio(struct hypershader_data *s)
     s->audio_level=s->audio_peak=s->audio_beat=s->audio_envelope=0.f;
     s->beat_average=s->beat_cooldown=0.f;
     memset(s->audio_bands,0,sizeof(s->audio_bands));
+    atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     memset(s->audio_music,0,sizeof(s->audio_music));
     hs_music_reset(&s->music_timing);
     memset(s->audio_texture_data,0,AUDIO_TEX_WIDTH);

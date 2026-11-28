@@ -190,6 +190,42 @@ int main(int argc,char**argv){
   erase->click();drain();named&=list->count()==0;
  }
  changeBase(.25);
+ // The actual native overlay must animate pixels without changing saved
+ // controls or publishing per-frame OBS source updates.
+ auto*duration=panel.findChild<QDoubleSpinBox*>("hsTimedMorphDuration");
+ auto*beatMode=panel.findChild<QCheckBox*>("hsTimedMorphBeat");
+ auto*playAB=panel.findChild<QPushButton*>("hsTimedMorphAB");
+ auto*playBA=panel.findChild<QPushButton*>("hsTimedMorphBA");
+ auto*stop=panel.findChild<QPushButton*>("hsTimedMorphStop");
+ auto*timedStatus=panel.findChild<QLabel*>("hsTimedMorphStatus");
+ bool timed=duration&&beatMode&&playAB&&playBA&&stop&&timedStatus;
+ int middlePixel=-1,finalPixel=-1;
+ auto pump=[&](int n){for(int i=0;i<n;i++){drain();render(c);std::this_thread::sleep_for(20ms);}};
+ if(timed){
+  panel.refresh(true);setA->click();changeBase(.85);panel.refresh(true);setB->click();
+  changeBase(.25);panel.refresh(true);
+  duration->setValue(.8);beatMode->setChecked(false);
+  // Drain deferred setup updates before counting the animation interval.
+  pump(12);
+  unsigned updatesBefore=applied.load();
+  playAB->click();pump(18);middlePixel=red(c);
+  bool midOk=stop->isEnabled()&&middlePixel>75&&middlePixel<200&&std::abs(get(c,"param_amount")-.25)<.001&&applied.load()==updatesBefore;
+  std::cout<<"PERFORMANCE_MORPH_MID stop="<<stop->isEnabled()<<" pixel="<<middlePixel<<" base="<<get(c,"param_amount")<<" updates="<<(applied.load()-updatesBefore)<<" PASS="<<midOk<<std::endl;timed&=midOk;
+  pump(32);finalPixel=red(c);
+  bool endOk=!stop->isEnabled()&&std::abs(finalPixel-217)<=2&&std::abs(get(c,"param_amount")-.85)<.001;
+  std::cout<<"PERFORMANCE_MORPH_END stop="<<stop->isEnabled()<<" pixel="<<finalPixel<<" base="<<get(c,"param_amount")<<" PASS="<<endOk<<std::endl;timed&=endOk;
+  undo->click();pump(5);std::cout<<"PERFORMANCE_MORPH_UNDO red="<<red(c)<<" base="<<get(c,"param_amount")<<std::endl;timed&=std::abs(red(c)-64)<=2;
+  // Reverse can be stopped without committing any intermediate values.
+  playBA->click();pump(9);stop->click();pump(5);
+  std::cout<<"PERFORMANCE_MORPH_STOP red="<<red(c)<<" base="<<get(c,"param_amount")<<std::endl;timed&=std::abs(red(c)-64)<=2&&std::abs(get(c,"param_amount")-.25)<.001;
+  playAB->click();pump(6);changeBase(.4);pump(7);
+  std::cout<<"PERFORMANCE_MORPH_EXTERNAL stop="<<stop->isEnabled()<<" red="<<red(c)<<" base="<<get(c,"param_amount")<<std::endl;timed&=!stop->isEnabled()&&std::abs(red(c)-102)<=2;
+  changeBase(.25);panel.refresh(true);
+  beatMode->setChecked(true);playAB->click();pump(12);
+  std::cout<<"PERFORMANCE_MORPH_WAIT stop="<<stop->isEnabled()<<" red="<<red(c)<<" status="<<timedStatus->text().toStdString()<<std::endl;timed&=stop->isEnabled()&&timedStatus->text().contains("Waiting")&&std::abs(red(c)-64)<=2;
+  stop->click();beatMode->setChecked(false);
+ }
+ std::cout<<"PERFORMANCE_TIMED_MORPH mid="<<middlePixel<<" final="<<finalPixel<<" PASS="<<timed<<std::endl;
  configure(1,"shaders/tests/performance_modulation_probe.effect");int lfo=red(c);
  configure(2,"shaders/tests/performance_modulation_probe.effect");int absentAudio=red(c);
  auto*props=obs_source_properties(c);auto*ap=obs_properties_get(props,"audio_source");bool modPicker=ap&&obs_property_visible(ap);obs_properties_destroy(props);
@@ -211,6 +247,33 @@ int main(int argc,char**argv){
  calldata_t live;calldata_init(&live);bool pcmLive=proc_handler_call(obs_source_get_proc_handler(c),"hypershader_live_status",&live)&&calldata_bool(&live,"audio");calldata_free(&live);
  for(int i=0;i<30;i++){drain();render(c);std::this_thread::sleep_for(18ms);}
  int stale=red(c);
+ bool beatTimed=false;
+ if(duration&&beatMode&&playAB&&stop&&timedStatus){
+  configure(0,"shaders/tests/performance_modulation_probe.effect");
+  // Keep audio routing explicit; warm the actual spectral timing estimator.
+  auto*cfg2=obs_source_get_settings(c);obs_data_set_string(cfg2,"audio_source","Performance tone");obs_data_set_bool(cfg2,"enable_sound",true);apply(cfg2);
+  target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+  duration->setValue(.5);beatMode->setChecked(true);
+  int beatMid=-1,beatEnd=-1;bool waiting=false,started=false;unsigned startPacket=0;
+  double bassPhase=0;
+  for(unsigned i=0;i<255;i++){
+   if(i==135){playAB->click();waiting=timedStatus->text().contains("Waiting")&&stop->isEnabled();}
+   std::array<float,1024> samples{};
+   for(float&x:samples){x=(i%23<4?.95f:0.f)*std::sin(bassPhase);bassPhase+=6.28318530718*100./48000.;}
+   obs_source_audio pd{};pd.frames=samples.size();pd.samples_per_sec=48000;pd.speakers=SPEAKERS_STEREO;pd.format=AUDIO_FORMAT_FLOAT_PLANAR;pd.timestamp=os_gettime_ns();
+   pd.data[0]=pd.data[1]=reinterpret_cast<const uint8_t*>(samples.data());obs_source_output_audio(pcm,&pd);
+   drain();int pixel=red(c);
+   if(i>135&&pixel>70&&pixel<210&&!started){started=true;startPacket=i;beatMid=pixel;}
+   if(started&&pixel>=215){beatEnd=pixel;if(!stop->isEnabled())break;}
+   std::this_thread::sleep_for(22ms);
+  }
+  beatTimed=waiting&&started&&startPacket>=138&&std::abs(beatEnd-217)<=2&&std::abs(get(c,"param_amount")-.85)<.001;
+  std::cout<<"PERFORMANCE_BEAT_MORPH waiting="<<waiting<<" started="<<started<<" packet="<<startPacket<<" mid="<<beatMid<<" end="<<beatEnd<<" PASS="<<beatTimed<<std::endl;
+  if(stop->isEnabled())stop->click();
+  beatMode->setChecked(false);
+  changeBase(.25);pump(8);
+  beatTimed&=std::abs(red(c)-64)<=2;
+ }
  cfg=obs_source_get_settings(c);obs_data_set_bool(cfg,"enable_sound",false);obs_data_set_string(cfg,"audio_source","");obs_source_update(c,cfg);obs_data_release(cfg);
  obs_set_output_source(1,nullptr);obs_source_dec_showing(pcm);obs_source_remove(pcm);obs_source_release(pcm);
  configure(1,"shaders/root/other.effect");int wrong=red(c);
@@ -220,7 +283,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

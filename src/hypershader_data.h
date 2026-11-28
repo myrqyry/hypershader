@@ -6,6 +6,7 @@
 #include <obs-module.h>
 #include "audio_thread.h"
 #include "audio/music_timing.h"
+#include "shader/morph-clock.h"
 #include "audio/metadata_signal.h"
 #include "audio/audio_ring.h"
 #include "audio/reaction_dynamics.h"
@@ -138,6 +139,8 @@ struct shader_param_meta {
 	char render_key[256];
 	bool render_valid, render_default_color_valid;
 	float render_base;
+    bool morph_member;
+    float morph_a,morph_b,morph_base;
 	int render_mod_driver;
 	struct vec4 render_default_color, render_color;
 	union { float scalar; int integer; bool boolean; } render_value;
@@ -257,6 +260,11 @@ struct hypershader_data {
 
 	char *shader_path;
 	char *performance_compiled_path;
+    struct hs_morph_clock morph_clock;
+    uint64_t morph_token;
+    bool morph_commit_pending;
+    atomic_uint_fast64_t morph_beat_ns;
+    atomic_uint_fast64_t morph_snapshot,morph_deadline_ns;
     /* Written only in the graphics context by settings update/effect load.
      * No OBS settings object or string pointer is retained by the render path. */
     float mod_depth, mod_hz;
