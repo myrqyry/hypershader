@@ -2596,6 +2596,8 @@ static void filter_update(void *data, obs_data_t *settings)
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
 	if (!channel || !*channel) channel = "face";
 	pthread_mutex_lock(&s->mutex);
+    if(s->sight_use_tracking!=sight_requested||strcmp(s->sight_channel,channel))
+        atomic_fetch_add_explicit(&s->gesture_request,2,memory_order_acq_rel);
 	s->sight_use_tracking = sight_requested;
 	snprintf(s->sight_channel, sizeof(s->sight_channel), "%s", channel);
 	pthread_mutex_unlock(&s->mutex);
@@ -3568,6 +3570,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->mp_epoch,1);
     atomic_init(&s->mp_result_epoch,0);
     atomic_init(&s->mp_analyze_trigger, false);
+    atomic_init(&s->gesture_request,0);
+    atomic_init(&s->gesture_publication,0);
+    atomic_init(&s->gesture_stamp,0);
     atomic_init(&s->spectral_request,0);
     atomic_init(&s->reaction_preview_supported,false);
     atomic_init(&s->reaction_preview_seq,0);
@@ -3828,15 +3833,6 @@ static enum gs_color_space filter_get_color_space(void *data, size_t count, cons
  * Registered on all three source types so OBS knows this plugin supports
  * per-frame updates and color space awareness.
  */
-static int sight_gesture_code(const char *name)
-{
-	static const char *names[] = {"Closed_Fist","Open_Palm","Pointing_Up",
-		"Thumb_Down","Thumb_Up","Victory","ILoveYou"};
-	for (int i = 0; name && i < 7; ++i)
-		if (strcmp(name, names[i]) == 0) return i + 1;
-	return 0;
-}
-
 static void sight_clear_tracking(struct hypershader_data *s)
 {
     hs_touch_reset(&s->sight_touch);
@@ -3902,7 +3898,7 @@ static void sight_update_tracking(struct hypershader_data *s,
 	s->sight_hand_count=snapshot->hands_count;
 	for (int i=0;i<2;i++) {
 		s->sight_pinch[i]=snapshot->pinch[i];
-		s->sight_gesture[i]=sight_gesture_code(snapshot->gesture[i]);
+		s->sight_gesture[i]=hs_gesture_code(snapshot->gesture[i]);
 	}
 	if (!s->sight_announced) {
 		blog(LOG_INFO,"[hypershader] Sight shared tracking: channel=%s kind=%u count=%u",
@@ -4122,7 +4118,12 @@ static void sight_tick(struct hypershader_data *s)
 	pthread_mutex_lock(&s->mutex);
 	enabled=s->sight_use_tracking;
 	memcpy(channel,s->sight_channel,sizeof(channel));
+    const unsigned gesture_request=atomic_load_explicit(&s->gesture_request,memory_order_acquire);
 	pthread_mutex_unlock(&s->mutex);
+    if(s->gesture_tick_request!=gesture_request){
+        hs_gestures_step(&s->sight_gestures,NULL,0);
+        s->gesture_tick_request=gesture_request;
+    }
     s->sight_motion_present=false;
     s->sight_motion_energy=0.f;
     bool mod_motion = atomic_load_explicit(&s->mod_motion_requested, memory_order_relaxed);
@@ -4143,6 +4144,8 @@ static void sight_tick(struct hypershader_data *s)
     sight_depth_tick(s,enabled);
     sight_flow_tick(s,enabled);
 	if (!enabled) {
+        hs_gestures_step(&s->sight_gestures,NULL,0);
+        atomic_store_explicit(&s->gesture_publication,0,memory_order_release);
 		if (s->sight_receiver) {
 			obs_source_release(s->sight_receiver);
 			s->sight_receiver=NULL;
@@ -4153,6 +4156,7 @@ static void sight_tick(struct hypershader_data *s)
 		return;
 	}
 	if (strcmp(channel,s->sight_render_channel)!=0) {
+        hs_gestures_step(&s->sight_gestures,NULL,0);
 		sight_clear_tracking(s);
 		snprintf(s->sight_render_channel,sizeof(s->sight_render_channel),"%s",channel);
 		s->sight_announced=false;
@@ -4163,6 +4167,16 @@ static void sight_tick(struct hypershader_data *s)
 	sight_snapshot_v1 snapshot;
 	const bool fresh=hs_sight_reader_read(s->sight_receiver,channel,750,&snapshot);
 	sight_update_tracking(s,&snapshot,fresh);
+    if(gesture_request&1){
+        const uint64_t now=os_gettime_ns();
+        hs_gestures_step(&s->sight_gestures,fresh?&snapshot:NULL,now);
+        const struct hs_gestures *g=&s->sight_gestures;
+        const uint64_t packed=((uint64_t)gesture_request<<32)|((uint64_t)g->valid<<24)|
+            ((uint64_t)hs_gestures_events(g,now,false)<<16)|
+            ((uint64_t)hs_gestures_events(g,now,true)<<8)|g->active;
+        atomic_store_explicit(&s->gesture_stamp,now,memory_order_relaxed);
+        atomic_store_explicit(&s->gesture_publication,packed,memory_order_release);
+    }else if(s->sight_gestures.valid)hs_gestures_step(&s->sight_gestures,NULL,0);
     if(s->ep_sight_touch[0] || s->ep_sight_ripple[0]){
         obs_source_t* target=obs_filter_get_target(s->context);
         uint32_t w=target?obs_source_get_base_width(target):0;
@@ -4186,6 +4200,8 @@ static void filter_tick(void *data, float seconds)
     } else {
         /* Drop presence immediately, but keep compatible GPU allocations.
          * The next active tick reads a fresh provider snapshot. */
+        hs_gestures_step(&s->sight_gestures,NULL,0);
+        atomic_store_explicit(&s->gesture_publication,0,memory_order_release);
         s->sight_point_count=0;
         s->sight_sequence=0;
         s->sight_matte_present=s->sight_motion_present=s->sight_depth_present=false;
@@ -4617,6 +4633,13 @@ static void shader_load_complete_task(void *param)
 		s->ep_sight_pinch1 = gs_effect_get_param_by_name(s->effect, "hs_sight_pinch1");
 		s->ep_sight_gesture0 = gs_effect_get_param_by_name(s->effect, "hs_sight_gesture0");
 		s->ep_sight_gesture1 = gs_effect_get_param_by_name(s->effect, "hs_sight_gesture1");
+        static const char *gesture_names[]={"hs_sight_gesture_active","hs_sight_gesture_entered","hs_sight_gesture_released"};
+        for(unsigned i=0;i<3;i++)s->ep_gesture_masks[i]=gs_effect_get_param_by_name(s->effect,gesture_names[i]);
+        s->ep_gesture_valid=gs_effect_get_param_by_name(s->effect,"hs_sight_gesture_valid");
+        const bool gesture_demand=s->ep_gesture_valid||s->ep_gesture_masks[0]||s->ep_gesture_masks[1]||s->ep_gesture_masks[2];
+        unsigned req=atomic_load_explicit(&s->gesture_request,memory_order_relaxed);
+        while(!atomic_compare_exchange_weak_explicit(&s->gesture_request,&req,((req+2)&~1u)|(unsigned)gesture_demand,
+              memory_order_release,memory_order_relaxed)){}
 
         s->ep_entityCount = gs_effect_get_param_by_name(s->effect, "entityCount");
         s->ep_entityTexture = gs_effect_get_param_by_name(s->effect, "entityTexture");
@@ -5179,6 +5202,13 @@ static void update_stereo_textures(struct hypershader_data *s)
     bind_stereo(s);
 }
 
+static void bind_gesture_masks(struct hypershader_data *s)
+{
+    for(unsigned i=0;i<3;i++)if(s->ep_gesture_masks[i])
+        gs_effect_set_int(s->ep_gesture_masks[i],s->render_gesture_valid?(int)s->render_gesture_masks[i]:0);
+    if(s->ep_gesture_valid)gs_effect_set_float(s->ep_gesture_valid,s->render_gesture_valid?1.f:0.f);
+}
+
 static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, uint32_t height)
 {
     if (s->effect && width && height) workload_touch_draw(s);
@@ -5422,6 +5452,15 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     const bool native_current=mp_result_current(s);
 	const bool sight_present = sight_selected && s->sight_points_tex &&
 		s->sight_point_count > 0;
+    if(s->ep_gesture_valid||s->ep_gesture_masks[0]||s->ep_gesture_masks[1]||s->ep_gesture_masks[2]){
+        const uint64_t packed=atomic_load_explicit(&s->gesture_publication,memory_order_acquire);
+        const uint64_t stamp=atomic_load_explicit(&s->gesture_stamp,memory_order_relaxed),now=os_gettime_ns();
+        s->render_gesture_valid=sight_selected&&((packed>>24)&1)&&
+            (unsigned)(packed>>32)==atomic_load_explicit(&s->gesture_request,memory_order_acquire)&&
+            stamp&&now>=stamp&&now-stamp<=UINT64_C(250000000);
+        for(unsigned i=0;i<3;i++)s->render_gesture_masks[i]=(unsigned)(packed>>(i*8))&255u;
+        bind_gesture_masks(s);
+    }
 	const bool sight_face = sight_present && s->sight_kind == SIGHT_SNAPSHOT_FACE &&
 		s->sight_point_count >= 468;
 	if (s->ep_sight_present)
@@ -6028,6 +6067,7 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     bind_reaction_state(s);
     bind_sprite_atlases(s);
     bind_stereo(s);
+    bind_gesture_masks(s);
 	for (int i = 0; i < 8; i++) {
 		if (s->ep_audio_band[i])
 			gs_effect_set_float(s->ep_audio_band[i], s->render_audio_bands[i]);

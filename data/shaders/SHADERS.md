@@ -257,6 +257,9 @@ The native OBS/libobs shader runtime binds the following optional uniforms:
 | \`hs_sight_hands\` | texture2d RGBA32F | 21 columns × 2 rows; one set of 21 landmarks per row |
 | \`hs_sight_pinch0\` / \`hs_sight_pinch1\` | float | Sight's relative pinch measurement for each hand |
 | \`hs_sight_gesture0\` / \`hs_sight_gesture1\` | int | 0=unknown, 1=Closed_Fist, 2=Open_Palm, 3=Pointing_Up, 4=Thumb_Down, 5=Thumb_Up, 6=Victory, 7=ILoveYou |
+| \`hs_sight_gesture_active\` | int | Debounced aggregate held gesture mask |
+| \`hs_sight_gesture_entered\` / \`hs_sight_gesture_released\` | int | Recent enter/release event masks |
+| \`hs_sight_gesture_valid\` | float | Fresh compatible hand-channel event state |
 | \`hs_sight_blendshapes\` | texture2d RGBA32F | 64 columns × 1 row, face scores in R; order follows producer and should not be treated as a stable named-rig mapping |
 | \`hs_sight_head_rows\` | texture2d RGBA32F | 4×1 texture containing raw 16-value head transform, where provided |
 

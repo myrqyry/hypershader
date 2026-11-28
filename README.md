@@ -242,6 +242,7 @@ hypershader reads versioned, read-only snapshots through OBS's private
 Sight receiver and uploads only changed points to its shader textures.
 
 Shader-facing uniforms are described in
+[gesture events](docs/sight-gestures.md) and
 [shader authoring: Sight tracking](data/shaders/SHADERS.md). An existing
 \`hs_landmarks\` / \`hs_face_present\` face shader can also use Sight's 478-point
 face output (first 468 for the existing triangle topology). A 750 ms
