@@ -313,6 +313,9 @@ Sight mode on hypershader. The landmark channel is independent.
 | `hs_sight_subject_bounds` | float4 | minX,minY,maxX,maxY in normalized source UV, outer pixel edges |
 | `hs_sight_subject_center` | float2 | Centroid of foreground pixel centers in normalized source UV |
 | `hs_sight_subject_coverage` | float | Fraction of the entire mask with R8 >=128 |
+| `hs_sight_subject_velocity` | float2 | Signed normalized foreground centroid velocity per second |
+| `hs_sight_subject_scale_delta` | float | Signed rate of change of square root of coverage |
+| `hs_sight_subject_motion_valid` | float | Fresh comparable timed matte pair |
 
 The geometry is the union of thresholded foreground pixels, not individual
 person detections or a confidence estimate. Empty, stale or unavailable
@@ -594,3 +597,5 @@ depth missing/recovery. See sibling Sight depth bridge runner.
 The preset was added as a new installed shader asset without replacing
 either loaded plugin binary. If the shader list is cached, refresh or
 select Custom Shader File from the installed data directory.
+
+See [subject motion](../../docs/subject-motion.md) for units, timing, compatibility and reset semantics.

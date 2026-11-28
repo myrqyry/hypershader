@@ -39,6 +39,7 @@
 #include "mediapipe/face_surface.h"
 #include "interop/sight-gestures.h"
 #include "interop/sight_expression_v1.h"
+#include "interop/sight_subject_motion.h"
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
 #include "interop/data_driver.h"
@@ -639,6 +640,16 @@ struct hypershader_data {
 	gs_eparam_t *ep_sight_subject_bounds;
 	gs_eparam_t *ep_sight_subject_center;
 	gs_eparam_t *ep_sight_subject_coverage;
+    gs_eparam_t *ep_subject_velocity,*ep_subject_scale_delta,*ep_subject_motion_valid;
+    struct hs_subject_motion subject_motion; /* tick-owned */
+    atomic_uint subject_motion_request;
+    unsigned subject_motion_tick_request;
+    atomic_uint_fast64_t subject_motion_seq,subject_motion_stamp;
+    atomic_uint subject_motion_generation;
+    atomic_uint subject_motion_bits[3];
+    atomic_bool subject_motion_available;
+    float render_subject_motion[3];
+    bool render_subject_motion_valid;
 	float sight_subject_bounds[4], sight_subject_center[2], sight_subject_coverage;
 	bool sight_subject_present;
 	gs_texture_t *sight_matte_tex;

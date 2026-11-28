@@ -295,9 +295,11 @@ static inline bool hs_sight_semantic_read(obs_source_t *consumer,sight_semantic_
     return available&&hs_semantic_valid(out,w,h);
 }
 
-static inline bool hs_sight_matte_read(obs_source_t *consumer, uint64_t known,
-                                      sight_matte_v1 *out)
+struct hs_matte_timing { uint64_t capture_ns,stream,generation; };
+static inline bool hs_sight_matte_read_timed(obs_source_t *consumer, uint64_t known,
+                                      sight_matte_v1 *out,struct hs_matte_timing *timing)
 {
+    if(timing)memset(timing,0,sizeof(*timing));
     obs_source_t *producer=hs_sight_subject_producer(consumer);
     if (!producer) return false;
     bool available = false;
@@ -311,8 +313,18 @@ static inline bool hs_sight_matte_read(obs_source_t *consumer, uint64_t known,
         calldata_set_int(&params,"known_sequence",(long long)known);
         calldata_set_ptr(&params,"snapshot",out);
         proc_handler_t *handler = obs_source_get_proc_handler(producer);
-        if (handler && proc_handler_call(handler,"sight_matte_read_v1",&params))
-            calldata_get_bool(&params,"available",&available);
+        if(handler){
+            bool called=timing&&proc_handler_call(handler,"sight_matte_read_timed_v1",&params);
+            if(called){
+                long long capture=0,stream=0,generation=0;
+                if(calldata_get_int(&params,"capture_ns",&capture)&&capture>0&&
+                   calldata_get_int(&params,"stream_id",&stream)&&stream>0&&
+                   calldata_get_int(&params,"generation",&generation)&&generation>=0){
+                    timing->capture_ns=(uint64_t)capture;timing->stream=(uint64_t)stream;timing->generation=(uint64_t)generation;
+                }
+            }else called=proc_handler_call(handler,"sight_matte_read_v1",&params);
+            if(called)calldata_get_bool(&params,"available",&available);
+        }
         calldata_free(&params);
     }
     const uint32_t width=obs_source_get_base_width(producer), height=obs_source_get_base_height(producer);
@@ -322,6 +334,11 @@ static inline bool hs_sight_matte_read(obs_source_t *consumer, uint64_t known,
         out->width && out->height && out->width <= SIGHT_MATTE_MAX_EDGE &&
         out->height <= SIGHT_MATTE_MAX_EDGE &&
         out->source_width == width && out->source_height == height;
+}
+
+static inline bool hs_sight_matte_read(obs_source_t *consumer,uint64_t known,sight_matte_v1 *out)
+{
+    return hs_sight_matte_read_timed(consumer,known,out,NULL);
 }
 
 static inline bool hs_sight_motion_read(obs_source_t *consumer, sight_motion_v1 *out)

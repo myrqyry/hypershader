@@ -2598,6 +2598,7 @@ static void filter_update(void *data, obs_data_t *settings)
 	pthread_mutex_lock(&s->mutex);
     if(s->sight_use_tracking!=sight_requested||strcmp(s->sight_channel,channel)){
         atomic_fetch_add_explicit(&s->gesture_request,2,memory_order_acq_rel);
+        atomic_fetch_add_explicit(&s->subject_motion_request,2,memory_order_acq_rel);
         atomic_fetch_add_explicit(&s->expression_request,2,memory_order_acq_rel);
     }
 	s->sight_use_tracking = sight_requested;
@@ -3572,6 +3573,10 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->mp_epoch,1);
     atomic_init(&s->mp_result_epoch,0);
     atomic_init(&s->mp_analyze_trigger, false);
+    atomic_init(&s->subject_motion_request,0);
+    atomic_init(&s->subject_motion_seq,0);atomic_init(&s->subject_motion_stamp,0);
+    atomic_init(&s->subject_motion_generation,0);atomic_init(&s->subject_motion_available,false);
+    for(unsigned i=0;i<3;i++)atomic_init(&s->subject_motion_bits[i],0);
     atomic_init(&s->expression_request,0);atomic_init(&s->expression_generation,0);
     atomic_init(&s->expression_seq,0);atomic_init(&s->expression_stamp,0);atomic_init(&s->expression_mask,0);
     for(unsigned i=0;i<HS_EXPR_COUNT;i++)atomic_init(&s->expression_values[i],0);
@@ -3946,15 +3951,46 @@ static void sight_depth_tick(struct hypershader_data *s,bool enabled)
     }
 }
 
+static void subject_motion_publish(struct hypershader_data *s,unsigned request,bool valid)
+{
+    const float values[]={s->subject_motion.vx,s->subject_motion.vy,s->subject_motion.scale};
+    atomic_fetch_add_explicit(&s->subject_motion_seq,1,memory_order_seq_cst);
+    for(unsigned i=0;i<3;i++){
+        uint32_t bits=0;
+        if(valid)memcpy(&bits,&values[i],sizeof(bits));
+        atomic_store_explicit(&s->subject_motion_bits[i],bits,memory_order_seq_cst);
+    }
+    atomic_store_explicit(&s->subject_motion_available,valid,memory_order_seq_cst);
+    atomic_store_explicit(&s->subject_motion_generation,request,memory_order_seq_cst);
+    atomic_store_explicit(&s->subject_motion_stamp,os_gettime_ns(),memory_order_seq_cst);
+    atomic_fetch_add_explicit(&s->subject_motion_seq,1,memory_order_seq_cst);
+}
+static void subject_motion_clear(struct hypershader_data *s,unsigned request)
+{
+    hs_subject_motion_reset(&s->subject_motion);
+    subject_motion_publish(s,request,false);
+}
 static void sight_matte_tick(struct hypershader_data *s, bool enabled)
 {
     // On demand; skip copy and GPU upload for unchanged sequence.
     s->sight_matte_present = false;
+    const unsigned request=atomic_load_explicit(&s->subject_motion_request,memory_order_acquire);
+    const bool motion=(request&1)!=0;
+    if(request!=s->subject_motion_tick_request){
+        subject_motion_clear(s,request);s->subject_motion_tick_request=request;
+    }
     if (!enabled || (!s->ep_segmentation && !s->ep_sight_matte_present &&
         !s->ep_sight_subject_present && !s->ep_sight_subject_bounds &&
-        !s->ep_sight_subject_center && !s->ep_sight_subject_coverage)) return;
+        !s->ep_sight_subject_center && !s->ep_sight_subject_coverage && !motion)){
+        if(motion)subject_motion_clear(s,request);
+        return;
+    }
     sight_matte_v1 snapshot;
-    if (!hs_sight_matte_read(s->context,s->sight_matte_sequence,&snapshot)) return;
+    struct hs_matte_timing timing;
+    if (!hs_sight_matte_read_timed(s->context,s->sight_matte_sequence,&snapshot,motion?&timing:NULL)){
+        if(motion)subject_motion_clear(s,request);
+        return;
+    }
     if (snapshot.sequence != s->sight_matte_sequence) {
         const struct hs_sight_subject_stats subject =
             hs_sight_subject_measure(snapshot.pixels,snapshot.width,snapshot.height);
@@ -3975,6 +4011,15 @@ static void sight_matte_tick(struct hypershader_data *s, bool enabled)
         obs_leave_graphics();
     }
     s->sight_matte_present=s->sight_matte_tex && s->sight_matte_sequence==snapshot.sequence;
+    if(motion){
+        struct hs_sight_subject_stats subject={0};
+        subject.present=s->sight_matte_present&&s->sight_subject_present;
+        memcpy(subject.center,s->sight_subject_center,sizeof(subject.center));
+        subject.coverage=s->sight_subject_coverage;
+        hs_subject_motion_step(&s->subject_motion,&subject,snapshot.sequence,timing.stream,timing.generation,timing.capture_ns,
+                               snapshot.width,snapshot.height,snapshot.source_width,snapshot.source_height);
+        subject_motion_publish(s,request,s->subject_motion.valid);
+    }
     if (s->sight_matte_present && !s->sight_matte_announced) {
         s->sight_matte_announced=true;
         blog(LOG_INFO,"[hypershader] SIGHT_SHARED_MATTE_20261117: %ux%u R8",snapshot.width,snapshot.height);
@@ -4225,6 +4270,7 @@ static void filter_tick(void *data, float seconds)
          * The next active tick reads a fresh provider snapshot. */
         hs_gestures_step(&s->sight_gestures,NULL,0);
         atomic_store_explicit(&s->gesture_publication,0,memory_order_release);
+        if(atomic_load_explicit(&s->subject_motion_request,memory_order_relaxed)&1)subject_motion_clear(s,0);
         if(atomic_load_explicit(&s->expression_request,memory_order_relaxed)&1)expression_publish(s,0,NULL);
         s->sight_point_count=0;
         s->sight_sequence=0;
@@ -4631,6 +4677,13 @@ static void shader_load_complete_task(void *param)
         s->ep_sight_subject_bounds = gs_effect_get_param_by_name(s->effect, "hs_sight_subject_bounds");
         s->ep_sight_subject_center = gs_effect_get_param_by_name(s->effect, "hs_sight_subject_center");
         s->ep_sight_subject_coverage = gs_effect_get_param_by_name(s->effect, "hs_sight_subject_coverage");
+        s->ep_subject_velocity=gs_effect_get_param_by_name(s->effect,"hs_sight_subject_velocity");
+        s->ep_subject_scale_delta=gs_effect_get_param_by_name(s->effect,"hs_sight_subject_scale_delta");
+        s->ep_subject_motion_valid=gs_effect_get_param_by_name(s->effect,"hs_sight_subject_motion_valid");
+        const bool subject_motion_demand=s->ep_subject_velocity||s->ep_subject_scale_delta||s->ep_subject_motion_valid;
+        unsigned motion_request=atomic_load_explicit(&s->subject_motion_request,memory_order_relaxed);
+        while(!atomic_compare_exchange_weak_explicit(&s->subject_motion_request,&motion_request,((motion_request+2)&~1u)|(unsigned)subject_motion_demand,
+             memory_order_release,memory_order_relaxed)){}
 		s->ep_landmarks = gs_effect_get_param_by_name(s->effect, "hs_landmarks");
 		s->ep_face_present = gs_effect_get_param_by_name(s->effect, "hs_face_present");
 		s->ep_reference_landmarks = gs_effect_get_param_by_name(s->effect, "hs_reference_landmarks");
@@ -5233,6 +5286,35 @@ static void bind_gesture_masks(struct hypershader_data *s)
     if(s->ep_gesture_valid)gs_effect_set_float(s->ep_gesture_valid,s->render_gesture_valid?1.f:0.f);
 }
 
+static void bind_subject_motion(struct hypershader_data *s)
+{
+    const bool valid=s->render_subject_motion_valid;
+    if(s->ep_subject_velocity){
+        struct vec2 v;vec2_set(&v,valid?s->render_subject_motion[0]:0.f,valid?s->render_subject_motion[1]:0.f);
+        gs_effect_set_vec2(s->ep_subject_velocity,&v);
+    }
+    if(s->ep_subject_scale_delta)gs_effect_set_float(s->ep_subject_scale_delta,valid?s->render_subject_motion[2]:0.f);
+    if(s->ep_subject_motion_valid)gs_effect_set_float(s->ep_subject_motion_valid,valid?1.f:0.f);
+}
+static void snapshot_subject_motion(struct hypershader_data *s,bool enabled)
+{
+    s->render_subject_motion_valid=false;
+    const unsigned request=atomic_load_explicit(&s->subject_motion_request,memory_order_acquire);
+    if(enabled&&(request&1)){
+        const uint64_t seq=atomic_load_explicit(&s->subject_motion_seq,memory_order_seq_cst);
+        const uint64_t stamp=atomic_load_explicit(&s->subject_motion_stamp,memory_order_seq_cst),now=os_gettime_ns();
+        const bool valid=!(seq&1)&&stamp&&now>=stamp&&now-stamp<=UINT64_C(250000000)&&
+            atomic_load_explicit(&s->subject_motion_generation,memory_order_seq_cst)==request&&
+            atomic_load_explicit(&s->subject_motion_available,memory_order_seq_cst);
+        if(valid)for(unsigned i=0;i<3;i++){
+            uint32_t bits=atomic_load_explicit(&s->subject_motion_bits[i],memory_order_seq_cst);
+            memcpy(&s->render_subject_motion[i],&bits,sizeof(bits));
+        }
+        s->render_subject_motion_valid=valid&&seq==atomic_load_explicit(&s->subject_motion_seq,memory_order_seq_cst)&&
+            request==atomic_load_explicit(&s->subject_motion_request,memory_order_acquire);
+    }
+    bind_subject_motion(s);
+}
 static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, uint32_t height)
 {
     if (s->effect && width && height) workload_touch_draw(s);
@@ -5561,6 +5643,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
         gs_effect_set_float(s->ep_sight_motion_present,motion?1.f:0.f);
     if (s->ep_sight_motion_energy)
         gs_effect_set_float(s->ep_sight_motion_energy,motion?s->sight_motion_energy:0.f);
+    snapshot_subject_motion(s,sight_selected);
     const bool subject = sight_selected && s->sight_matte_present && s->sight_subject_present;
     if (s->ep_sight_subject_present)
         gs_effect_set_float(s->ep_sight_subject_present, subject ? 1.f : 0.f);
@@ -6112,6 +6195,7 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     bind_sprite_atlases(s);
     bind_stereo(s);
     bind_gesture_masks(s);
+    bind_subject_motion(s);
 	for (int i = 0; i < 8; i++) {
 		if (s->ep_audio_band[i])
 			gs_effect_set_float(s->ep_audio_band[i], s->render_audio_bands[i]);
