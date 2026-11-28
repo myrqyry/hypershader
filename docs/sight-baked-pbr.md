@@ -10,9 +10,11 @@ change the existing nine-style Semantic Materials effect or its saved settings.
    Optional analysis-only depth, subject matte and linked optical flow
    producers must operate on the same source before hypershader.
 2. Select **Sight: Baked PBR**, enable the shared Sight snapshot consumer,
-   and set **Texture Input 0** to Image File. Select the bundled
-   `materials/classic_red_brick/atlas.png` in hypershader's data directory,
-   or a packed atlas generated as below.
+   then open Play → **HypBR material → Browse materials…**. Select a
+   bundled material or open a local `material.json` next to its packed
+   `atlas.png` and three source maps. After validation, click **Use material**.
+   For non-Qt builds or direct texture selection, set **Texture Input 0**
+   to Image File and select the packed atlas manually.
 3. Set category IDs (A, B, C in priority order, -1 disables a slot), tint
    (white retains baked color) and mix. All three categories share the same
    atlas in this filter instance. Tile Repeat controls screen-space repeat;
@@ -44,7 +46,7 @@ Generate a verified material bundle using the Sand3D Studio baker and then
 pack it with Python + Pillow (e.g. the installed HypBR environment):
 
 ```sh
-python scripts/pack-hypbr-atlas.py /path/to/bundle /path/to/new-atlas.png
+python scripts/pack-hypbr-atlas.py /path/to/bundle /path/to/bundle/atlas.png
 ```
 
 The packer checks the pinned engine, receipt QA, source dimensions and
@@ -54,6 +56,50 @@ render qualification. Bundled source maps and material receipt are from
 HypBR commit 83a0cb859ad03324185632019402ba01ba31f242 (MIT; license included).
 No external generation service or runtime Python required.
 
+## Local material browser
+
+The browser lists up to 64 installed material directories with a local
+`material.json`. It can also open a manifest in an explicitly chosen
+external bundle; no remote catalog, download, generation or asset copy
+is performed. The initial bundled catalog contains Classic Red Brick.
+The selected bundle is verified on a worker thread before it can be
+applied. Preview is derived from the checked atlas's albedo rather than
+an unverified preview file. Resolution and physical tile dimensions are
+displayed as information, not automatically applied to the screen-space
+tile-repeat control.
+
+The loader accepts the packer's pinned HypBR schema 1/engine revision,
+passed verification receipt, safe recipe ID, supported map size and
+normal/ORM/color-space conventions. It verifies SHA-256 of the three
+used source maps and compares every RGB atlas texel (including periodic
+gutters) to those decoded maps. It rejects missing or wrong-sized PNGs,
+alpha-bearing atlases, symlinked bundle files and malformed or oversized
+inputs. Manifest reads are capped at 256 KiB, each PNG at 64 MiB and
+decoded dimensions at the supported sizes. Height and preview files are
+not required or verified by this loader because they are not consumed.
+The receipt is not a signed proof of provenance or material quality.
+
+Only the current, ready Baked PBR instance receives the selected atlas,
+through the existing channel0 image-file setting. Cancel, removal,
+selection/revision changes or conflicting input edits cannot apply to a
+different source. The chosen path persists in OBS settings; keep the
+bundle at that path. Validation is a selection-time check, not a
+continuous integrity monitor, so later external file edits or moves are
+not covered. The old manual texture path remains available. The browser
+does not change shader math or render callbacks; applying still uses
+OBS's existing image decode/upload path, which can incur a one-time
+load cost. Worker validation is asynchronous; cancel discards its result,
+and teardown joins any outstanding bounded validation job.
+
+Run `scripts/verify-hypbr-browser.sh MODULE DATA` for the manifest tests,
+isolated native Play dialog (bundled selection, external manifest picker,
+cancellation, target and input conflict guards, saved path and actual
+texture sampling), and the Baked PBR native shader pixel test. Synthetic
+1024/2048 bundles validate the layout and loader but do not qualify
+native rendering at those resolutions. Linux Qt6/Mesa qualification;
+other OS/native file dialog backends and physical GPU load latency remain
+unmeasured.
+
 ## Boundaries
 
 This is screen-space approximate material relighting, not metric 3D
@@ -62,7 +108,7 @@ routing follows the existing Sight semantic bounds and mask, not precise
 per-instance geometry. Missing semantic analysis or wrong-shaped atlas
 passes through exactly (except explicit coordinate diagnostic view).
 Source alpha is preserved. Depth and matte are optional. One atlas per
-filter; no live catalog or multi-atlas material slots, displacement,
+filter; no online catalog or multi-atlas material slots, displacement,
 per-frame synthesis or timing benchmark.
 
 ## Verification

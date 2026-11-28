@@ -540,4 +540,5 @@ The repository includes the GNU General Public License version 2 text in [`LICEN
 
 **Sight: Baked PBR** adds local HypBR surface maps to semantic regions
 using a repeat-safe packed atlas and the native depth/matte/persistent-UV
-bridge. See [setup and atlas packing](docs/sight-baked-pbr.md).
+bridge. Browse verified bundled and local HypBR material manifests in
+the Play dock. See [setup and atlas packing](docs/sight-baked-pbr.md).

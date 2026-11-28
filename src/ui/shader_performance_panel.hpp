@@ -5,6 +5,7 @@
 #include "shader/live-controls.h"
 #include "shader_live_slider.hpp"
 #include "reaction_preview.hpp"
+#include "hypbr_browser.hpp"
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -301,6 +302,7 @@ private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
  using Data=std::unique_ptr<obs_data_t,decltype(&obs_data_release)>;
  Target targetUuid;
+ QPointer<HSHypbrBrowser> hypbrDialog;
  QString identity,signature,modSelected;QByteArray formShape;bool formReady=false;double resumeSpeed=1;
  std::vector<std::function<void(obs_data_t*)>> fieldSync;
  struct OverlayBinding {QPointer<HSLiveSlider> slider;QString key;int slot=-1;};
@@ -694,6 +696,68 @@ private:
    b.slider->setLiveValue((packed&HS_LIVE_CONTROL_VALID)!=0,hs_live_control_unpack(packed));
   }
  }
+ static QString moduleAsset(const char*relative){
+  auto*module=obs_get_module("hypershader");
+  char*path=module?obs_find_module_file(module,relative):nullptr;
+  const QString result=path?QString::fromUtf8(path):QString();bfree(path);return result;
+ }
+ static bool bakedMaterialShader(const QString&path){
+  const QString relative="shaders/root/filter.sight_baked_pbr.effect";
+  if(path==relative)return true;
+  const auto bundled=QFileInfo(moduleAsset(relative.toUtf8().constData())).canonicalFilePath();
+  return !bundled.isEmpty()&&QFileInfo(path).canonicalFilePath()==bundled;
+ }
+ void addHypbrBrowser(QVBoxLayout*l,obs_data_t*s){
+  if(!bakedMaterialShader(string(s,"shader_file")))return;
+  auto*g=new QGroupBox("HypBR material");auto*row=new QVBoxLayout(g);
+  row->setContentsMargins(5,7,5,5);row->setSpacing(4);
+  auto*current=new QLabel(g);current->setWordWrap(true);current->setTextFormat(Qt::PlainText);
+  auto sync=[=](obs_data_t*d){
+   const QString path=string(d,"channel0_file");
+   current->setText(obs_data_get_int(d,"channel0_type")==1&&!path.isEmpty()?
+       QFileInfo(path).dir().dirName()+" / "+QFileInfo(path).fileName():"No atlas selected");
+  };
+  sync(s);fieldSync.push_back(sync);row->addWidget(current);
+  auto*button=new QPushButton("Browse materials…",g);button->setObjectName("hsHypbrBrowse");row->addWidget(button);
+  connect(button,&QPushButton::clicked,this,[this,token=identity]{
+   if(token!=identity)return;
+   if(hypbrDialog){hypbrDialog->raise();return;}
+   // Snapshot the exact instance and input; a later accepted signal
+   // cannot overwrite a different target or a concurrently changed input.
+   auto target=resolve();if(!target||obs_source_removed(target.get()))return;
+   auto weak=std::shared_ptr<obs_weak_source_t>(obs_source_get_weak_source(target.get()),obs_weak_source_release);
+   QString oldFile,oldSource,oldUuid;long long oldType=-1;bool eligible=false;
+   withTarget([&](obs_source_t*src,obs_data_t*d){
+    if(src!=target.get()||!bakedMaterialShader(string(d,"shader_file")))return;
+    oldFile=string(d,"channel0_file");oldType=obs_data_get_int(d,"channel0_type");
+    oldSource=string(d,"channel0_source");oldUuid=string(d,"channel0_uuid");eligible=true;
+   });
+   if(!eligible)return;
+   auto*dialog=new HSHypbrBrowser(moduleAsset("materials"),this);
+   hypbrDialog=dialog;dialog->setAttribute(Qt::WA_DeleteOnClose);
+   connect(dialog,&QDialog::accepted,this,[this,dialog,token,weak,oldFile,oldType,oldSource,oldUuid]{
+    if(token!=identity)return;
+    const auto material=dialog->selected();if(!material.valid)return;
+    auto exact=Source(obs_weak_source_get_source(weak.get()),obs_source_release);
+    if(!exact||obs_source_removed(exact.get()))return;
+    bool applied=false;
+    withTarget([&](obs_source_t*src,obs_data_t*d){
+     if(src!=exact.get()||!bakedMaterialShader(string(d,"shader_file"))||
+        oldFile!=string(d,"channel0_file")||oldType!=obs_data_get_int(d,"channel0_type")||
+        oldSource!=string(d,"channel0_source")||oldUuid!=string(d,"channel0_uuid"))return;
+     obs_data_set_string(d,"channel0_file",material.atlas.toUtf8().constData());
+     obs_data_set_int(d,"channel0_type",1);
+     obs_data_set_string(d,"channel0_uuid","");
+     obs_data_set_string(d,"channel0_source","");
+     obs_source_update(src,d);applied=true;
+    });
+    if(applied)QTimer::singleShot(0,this,[this]{refresh(true);});
+    else status->setText("Material not applied: texture input changed while browsing.");
+   });
+   dialog->open();
+  });
+  l->addWidget(g);
+ }
  void replaceForm(obs_properties_t*p,obs_data_t*s){
   fieldSync.clear();overlayBindings.clear();overlayGeneration=0;overlayUuid.clear();
   int y=scroll->verticalScrollBar()->value();
@@ -711,6 +775,7 @@ private:
    if(auto*v=obs_properties_get(p,"stereo_analysis");v&&obs_property_visible(v))addField(il,v,s);
    if(il->rowCount())l->insertWidget(0,inputs);else delete inputs;
    if(auto*v=obs_properties_get(p,"scope_trigger_group");v&&obs_property_visible(v))addGroup(l,v,s);
+   addHypbrBrowser(l,s);
    addModulation(l,s);
    for(const char*key:{"shader_params_group","global_overrides_group"})
     if(auto*v=obs_properties_get(p,key))addGroup(l,v,s);
