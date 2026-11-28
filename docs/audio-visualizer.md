@@ -189,6 +189,22 @@ paired left/right PCM, phase correlation, width and balance via separate
 native textures and optional shader signals. It preserves the original
 mono scope and FFT texture contract.
 
-## Ecosystem boundary
+## Ecosystem architecture
 
-HyperShader owns standalone lightweight visual analysis and visualization. Actual gain dynamics and noise gating belong in HyperDSP; Sound owns model-based classification, speech and other semantic analysis. The Sound repository already publishes versioned sound_signal_list_v1 and sound_signal_read_v1 procedures (see src/interop/sound_signal_client.hpp); HyperDSP already consumes the broker in src/interop/external_inputs.cpp. Prefer optional consumption of existing signals over implementing duplicate inference or audio processors. No Sound or HyperDSP runtime dependency is introduced by HyperShader. Visual Response Smoothing is independent of beat timing and never changes output audio. The legacy audio_update_rate setting is retired; existing scenes can retain the unused key.
+The four related plugins form a deterministic/neural × visual/audio
+matrix: HyperShader (deterministic visual), HyperDSP (deterministic
+audio), Live Latent Lab Sight (neural visual), and Live Latent Lab Sound
+(neural audio). Analysis is not restricted to one plugin. Put the
+implementation where its mechanism and purpose fit; use shared
+deterministic primitives and optional provider interfaces when they
+offer a practical benefit. HyperShader can retain standalone audio
+analysis and visual signal conditioning. Audio dynamics that modify
+the stream belong in HyperDSP; neural analysis belongs in the relevant
+Live Latent Lab plugin. Sound already publishes versioned
+sound_signal_list_v1 and sound_signal_read_v1 procedures
+(src/interop/sound_signal_client.hpp); HyperDSP consumes that broker
+in src/interop/external_inputs.cpp. No mandatory sibling runtime
+dependency is introduced. Visual Response Smoothing is independent
+of beat timing and never changes output audio. The legacy
+audio_update_rate setting is retired; existing scenes can retain
+the unused key.
