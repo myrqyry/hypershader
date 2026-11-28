@@ -3009,6 +3009,80 @@ static void hs_live_status(void *data, calldata_t *out)
 	calldata_set_int(out, "signals", fresh ? atomic_load(&s->live_signal_flags) : 0);
 }
 
+/* All writers already own the graphics context. Readers use one bounded
+ * atomic snapshot attempt, never enter graphics, and discard torn samples. */
+static void hs_live_control_begin(struct hypershader_data *s)
+{
+    atomic_fetch_add_explicit(&s->live_control_seq,1,memory_order_seq_cst);
+}
+static void hs_live_control_end(struct hypershader_data *s)
+{
+    atomic_fetch_add_explicit(&s->live_control_seq,1,memory_order_seq_cst);
+}
+static void hs_live_control_invalidate(struct hypershader_data *s)
+{
+    if(!atomic_load_explicit(&s->live_control_ns,memory_order_relaxed))return;
+    hs_live_control_begin(s);
+    atomic_store_explicit(&s->live_control_ns,0,memory_order_seq_cst);
+    hs_live_control_end(s);
+}
+static void hs_live_control_new_schema(struct hypershader_data *s)
+{
+    hs_live_control_begin(s);
+    atomic_fetch_add_explicit(&s->live_control_generation,1,memory_order_seq_cst);
+    atomic_store_explicit(&s->live_control_ns,0,memory_order_seq_cst);
+    for(unsigned i=0;i<HS_LIVE_CONTROL_LIMIT;i++)
+        atomic_store_explicit(&s->live_control_values[i],0,memory_order_seq_cst);
+    s->live_control_count=0;
+    s->live_control_was_active=false;
+    hs_live_control_end(s);
+}
+static void hs_live_control_schema_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    struct hs_live_control_schema *out=calldata_ptr(cd,"buffer");
+    calldata_set_bool(cd,"valid",false);
+    if(!out||calldata_int(cd,"size")!=sizeof *out)return;
+    const char *path=calldata_string(cd,"path");
+    if(!path)return;
+    obs_enter_graphics();
+    obs_data_t *priv=obs_source_get_private_settings(s->context);
+    if(s->metadata_rc && s->performance_compiled_path && priv &&
+       !strcmp(path,s->performance_compiled_path) &&
+       !strcmp(path,obs_data_get_string(priv,"hypershader_live_path")) &&
+       !strcmp("ready",obs_data_get_string(priv,"hypershader_live_state")) &&
+       calldata_int(cd,"revision")==obs_data_get_int(priv,"hypershader_live_revision")){
+        out->generation=atomic_load_explicit(&s->live_control_generation,memory_order_relaxed);
+        out->count=s->live_control_count;
+        for(size_t i=0;i<s->metadata_rc->meta.num;i++){
+            const struct shader_param_meta *m=&s->metadata_rc->meta.array[i];
+            if(m->live_slot)memcpy(out->keys[m->live_slot-1],m->render_key,sizeof m->render_key);
+        }
+        calldata_set_bool(cd,"valid",true);
+    }
+    if(priv)obs_data_release(priv);
+    obs_leave_graphics();
+}
+static void hs_live_control_values_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    struct hs_live_control_values *out=calldata_ptr(cd,"buffer");
+    calldata_set_bool(cd,"valid",false);
+    if(!out||calldata_int(cd,"size")!=sizeof *out||!obs_source_enabled(s->context))return;
+    const uint64_t seq=atomic_load_explicit(&s->live_control_seq,memory_order_seq_cst);
+    if(seq&1)return;
+    const uint64_t generation=atomic_load_explicit(&s->live_control_generation,memory_order_seq_cst);
+    const uint64_t stamp=atomic_load_explicit(&s->live_control_ns,memory_order_seq_cst);
+    const uint64_t now=os_gettime_ns();
+    if(!stamp||now<stamp||now-stamp>HS_LIVE_CONTROL_FRESH_NS ||
+       generation!=(uint64_t)calldata_int(cd,"generation"))return;
+    for(unsigned i=0;i<HS_LIVE_CONTROL_LIMIT;i++)
+        out->values[i]=atomic_load_explicit(&s->live_control_values[i],memory_order_seq_cst);
+    if(seq!=atomic_load_explicit(&s->live_control_seq,memory_order_seq_cst))return;
+    out->generation=generation;
+    calldata_set_bool(cd,"valid",true);
+}
+
 /* Token + state + permille progress form one coherent atomic status.
  * Routine UI polls do not acquire the graphics context. Deadline handling
  * also permits a hidden/non-drawing instance to terminate a timed run. */
@@ -3133,6 +3207,10 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->last_audio_capture_ns, 0);
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
+    atomic_init(&s->live_control_generation,0);
+    atomic_init(&s->live_control_seq,0);
+    atomic_init(&s->live_control_ns,0);
+    for(unsigned i=0;i<HS_LIVE_CONTROL_LIMIT;i++)atomic_init(&s->live_control_values[i],0);
     atomic_init(&s->morph_deadline_ns,0);
 	atomic_init(&s->mod_motion_requested, false);
 	atomic_init(&s->history_reset_requested, false);
@@ -3305,6 +3383,10 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	proc_handler_add(obs_source_get_proc_handler(context),
 		"void hypershader_live_status(out bool rendering, out bool audio, out int level, out int signals)",
 		hs_live_status, s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_live_control_schema(string path, int revision, ptr buffer, int size, out bool valid)",hs_live_control_schema_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_live_control_values(int generation, ptr buffer, int size, out bool valid)",hs_live_control_values_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_morph_start(string values, string path, int revision, float seconds, bool beat, out int token)",hs_morph_start_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -4040,6 +4122,7 @@ static void shader_load_complete_task(void *param)
 		res->audio_values = NULL;
 
 		/* Resolve binding descriptors once per accepted compiled effect. */
+        hs_live_control_new_schema(s);
 		for (size_t i = 0; i < s->metadata_rc->meta.num; ++i) {
 			struct shader_param_meta *m = &s->metadata_rc->meta.array[i];
 			if (!m->name || !m->cached_param || hs_runtime_uniform(s, m->name))
@@ -4049,6 +4132,12 @@ static void shader_load_complete_task(void *param)
 			m->render_type = info.type;
 			m->render_audio_signal = hs_metadata_signal_resolve(m->audio_tag);
 			snprintf(m->render_key, sizeof(m->render_key), "param_%s", m->name);
+            m->live_slot=0;m->live_packed=0;
+            if(info.type==GS_SHADER_PARAM_FLOAT && !m->audio_tag &&
+               m->has_min && m->has_max && isfinite(m->min) && isfinite(m->max) &&
+               m->min<m->max && m->min>-1000.f && m->max<1000.f &&
+               s->live_control_count<HS_LIVE_CONTROL_LIMIT)
+                m->live_slot=++s->live_control_count;
 			if (m->has_default && m->default_val_str) {
 				struct vec4 *v = &m->render_default_color;
 				if (info.type == GS_SHADER_PARAM_VEC3)
@@ -5183,6 +5272,7 @@ static float performance_modulated_value(struct hypershader_data *s,
 static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *settings)
 {
     if (!settings) return;
+    hs_live_control_invalidate(s);
     s->render_scale_percent = s->kind == HYPER_KIND_TRANSITION ? 100 :
         hs_render_scale_percent(obs_data_get_int(settings,"render_scale_percent"));
     const char *shader = obs_data_get_string(settings,"shader_file");
@@ -5368,10 +5458,18 @@ static void graph_snapshot_controls(struct hypershader_data *s)
             hs_data_driver_read_many(s->data_driver,s->mod_data_keys,s->mod_data_count,s->mod_data_samples);
     }
     const bool morphing=s->morph_clock.state==HS_MORPH_RUNNING || s->morph_clock.state==HS_MORPH_DONE;
+    const bool publish=s->live_control_count && (morphing||s->mod_route_count||s->live_control_was_active);
+    bool active=false;
+    if(publish)hs_live_control_begin(s);
     for (size_t i=0;i<s->metadata_rc->meta.num;i++) {
         struct shader_param_meta *m=&s->metadata_rc->meta.array[i];
-        if (!m->render_valid || m->render_type!=GS_SHADER_PARAM_FLOAT)
+        if (!m->render_valid || m->render_type!=GS_SHADER_PARAM_FLOAT){
+            if(publish&&m->live_slot&&m->live_packed){
+                atomic_store_explicit(&s->live_control_values[m->live_slot-1],0,memory_order_seq_cst);
+                m->live_packed=0;
+            }
             continue;
+        }
         if (m->audio_tag && s->meta_audio_values && i<s->meta_audio_count)
             m->render_value.scalar=s->meta_audio_values[i];
         else {
@@ -5383,6 +5481,21 @@ static void graph_snapshot_controls(struct hypershader_data *s)
             }
             m->render_value.scalar=performance_modulated_value(s,m,base);
         }
+        if(publish&&m->live_slot){
+            const bool animated=m->render_mod_route || (morphing&&m->morph_member);
+            const uint64_t packed=animated&&isfinite(m->render_value.scalar)?
+                hs_live_control_pack(m->render_value.scalar):0;
+            active|=packed!=0;
+            if(packed!=m->live_packed){
+                atomic_store_explicit(&s->live_control_values[m->live_slot-1],packed,memory_order_seq_cst);
+                m->live_packed=packed;
+            }
+        }
+    }
+    if(publish){
+        s->live_control_was_active=active;
+        atomic_store_explicit(&s->live_control_ns,active?os_gettime_ns():0,memory_order_seq_cst);
+        hs_live_control_end(s);
     }
 }
 

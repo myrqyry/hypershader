@@ -60,6 +60,15 @@ the editor. The normal OBS property panel remains available.
   or capture path, no per-frame settings writes. Source bindings stay
   explicit. Sight motion reads the existing source-local producer and
   pinch reads the chosen channel; missing input remains at base.
+- Live slider overlay: the ordinary editable handle and spin box continue
+  to display the saved control. A second, paint-only marker beneath the
+  track displays the evaluated bounded float uniform, including modulation
+  and active timed morphs. Hover for its numerical value. Missing/stale
+  modulation input displays the actual base fallback; clearing a route or
+  finishing a morph removes its marker. Markers follow the Qt palette and
+  do not intercept mouse/keyboard interaction. The visible Play dock polls
+  at 20 Hz; hiding the dock stops polling. No interpolation is synthesized
+  on the UI side.
 - Library: compatible role-matched installed native effects load without
   copying into a managed revision. Existing exact-path async compiler
   tracking and rollback on failure are shared with Builder. Other files
@@ -175,3 +184,31 @@ deduplicated polling with distinct freshness windows (three polls per UUID
 in the measured run). The performance panel probe also renders real PCM
 and an oscillator together, then verifies stale PCM returns red to 64 while
 the oscillator remains green 153.
+
+### Live slider telemetry contract
+
+The native in-process schema procedure resolves exact parameter keys to
+at most 256 immutable slots per compiled effect. The schema lookup uses
+the existing graphics context only at form construction/rebuild and
+checks the compiled path and revision. Subsequent polls use caller-owned
+fixed-size storage, one bounded atomic snapshot attempt, and a generation
+and 300 ms monotonic freshness check. Contended or stale samples are
+discarded. Settings updates invalidate old snapshots, and the selected
+source UUID is checked before applying values to widgets. The renderer
+publishes the same evaluated control used for graph passes, not a separate
+prediction or GPU readback. A failed downstream draw may still have an
+evaluated uniform; this is not a presentation-success timestamp.
+
+Publication is skipped for ordinary unmodulated controls; active entries
+are updated only when their packed value changes. There is no additional
+render mutex, per-frame allocation, settings access or source update in
+this telemetry path. The native schema and snapshot procedures are
+in-process implementation interfaces, not a public websocket API.
+
+The Qt/libobs test checks the real 0.75 oscillator uniform alongside the
+saved 0.25 thumb and spin box, preserves a drag, checks that no source
+updates occur from polling, compares the painted widget pixels with and
+without the annotation, and verifies expiry/recovery, stale generation
+rejection and source selection isolation. The actual URL Source test checks
+three simultaneous overlays (0.75, 0.4, 0.6), independent fallback and
+route-specific removal.

@@ -102,15 +102,26 @@ int main(int argc,char**argv){
  auto rgb=pixel(shader);int rr=rgb[0],gg=rgb[1],bb=rgb[2];
  check("multi_bind",bound2&&bound3&&abs(rr-191)<=2&&abs(gg-102)<=2&&abs(bb-153)<=2);
  std::cout<<"MULTI_PIXELS rgb="<<rr<<","<<gg<<","<<bb<<std::endl;
+ auto liveSlider=[&](const char*key)->HSLiveSlider*{
+  auto*row=panel.findChild<QWidget*>(QString("hsLive_")+key);
+  return row?dynamic_cast<HSLiveSlider*>(row->findChild<QSlider*>()):nullptr;
+ };
+ auto matchesLive=[&](const char*key,double value){
+  auto*slider=liveSlider(key);
+  return slider&&slider->hasLiveValue()&&std::abs(slider->liveValue()-value)<.015;
+ };
+ check("multi_overlay",matchesLive("param_amount",.75)&&matchesLive("param_tint",.4)&&matchesLive("param_pulse",.6)&&
+  liveSlider("param_amount")->value()==250&&liveSlider("param_tint")->value()==100&&liveSlider("param_pulse")->value()==200);
  auto*serialized=obs_save_source(shader);auto*decoded=obs_data_create_from_json(obs_data_get_json(serialized));
  auto*loaded=obs_data_get_obj(decoded,"settings");struct hs_mod_route routes[HS_MOD_MAX_ROUTES]{};
  check("serialized_routes",hs_mod_routes_read(loaded,routes)==3);
  obs_data_release(loaded);obs_data_release(decoded);obs_data_release(serialized);
  auto*d2=providerSettings("/string",true);obs_source_update(provider2,d2);obs_data_release(d2);
- settle(35);check("independent_fallback",abs(channel(shader)-191)<=2&&abs(channel(shader,1)-26)<=2&&abs(channel(shader,2)-153)<=2);
+ settle(35);check("overlay_fallback",matchesLive("param_amount",.75)&&matchesLive("param_tint",.1)&&matchesLive("param_pulse",.6));check("independent_fallback",abs(channel(shader)-191)<=2&&abs(channel(shader,1)-26)<=2&&abs(channel(shader,2)-153)<=2);
  d2=providerSettings("/low",true);obs_source_update(provider2,d2);obs_data_release(d2);
  settle(35);check("second_recovers",abs(channel(shader,1)-102)<=2);
  check("clear_only_oscillator",clearRoute("param_pulse"));settle(10);
+ check("overlay_clear",liveSlider("param_pulse")&&!liveSlider("param_pulse")->hasLiveValue()&&matchesLive("param_tint",.4));
  check("remaining_routes",abs(channel(shader)-191)<=2&&abs(channel(shader,1)-102)<=2&&abs(channel(shader,2)-51)<=2);
  panel.refresh(true);drain();
  obs_source_set_name(provider,"Renamed test provider");settle(15);check("rename",channel(shader)>=189&&channel(shader)<=193);

@@ -38,6 +38,7 @@
 #include "interop/sight_surface.h"
 #include "interop/data_driver.h"
 #include "shader/modulation-routes.h"
+#include "shader/live-controls.h"
 
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
@@ -143,6 +144,8 @@ struct shader_param_meta {
     bool morph_member;
     float morph_a,morph_b,morph_base;
 	int render_mod_route; /* one-based index; zero is unbound */
+    unsigned live_slot; /* one-based, immutable for compiled metadata */
+    uint64_t live_packed;
 	struct vec4 render_default_color, render_color;
 	union { float scalar; int integer; bool boolean; } render_value;
 
@@ -270,6 +273,10 @@ struct hypershader_data {
      * No OBS settings object or string pointer is retained by the render path. */
     struct hs_mod_route mod_routes[HS_MOD_MAX_ROUTES];
     size_t mod_route_count;
+    unsigned live_control_count;
+    bool live_control_was_active;
+    atomic_uint_fast64_t live_control_generation,live_control_seq,live_control_ns;
+    atomic_uint_fast64_t live_control_values[HS_LIVE_CONTROL_LIMIT];
     hs_data_key mod_data_keys[HS_MOD_MAX_ROUTES];
     hs_data_sample mod_data_samples[HS_MOD_MAX_ROUTES];
     size_t mod_data_count;

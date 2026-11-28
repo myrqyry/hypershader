@@ -2,6 +2,8 @@
 #include "shader_named_looks.hpp"
 #include "shader/morph-clock.h"
 #include "shader/modulation-routes.h"
+#include "shader/live-controls.h"
+#include "shader_live_slider.hpp"
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -111,6 +113,8 @@ public:
   lookStatus=new QLabel("Lock individual sliders to protect them from variations.",looks);lookStatus->setWordWrap(true);vl->addWidget(lookStatus);l->addWidget(looks);
   scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);l->addWidget(scroll,1);
   timer=new QTimer(this);timer->setInterval(500);connect(timer,&QTimer::timeout,this,[this]{if(isVisible())refresh(false);});timer->start();
+  overlayTimer=new QTimer(this);overlayTimer->setInterval(50);
+  connect(overlayTimer,&QTimer::timeout,this,[this]{pollOverlay();});
   setReady(false);
  }
  ~ShaderPerformancePanel() override {cancelTimed(false);}
@@ -151,15 +155,22 @@ public:
   fields=hsPerformanceFields(props.get());
   auto shape=shapeOf(props.get(),s.get());
   if(formReady&&shape==formShape){for(const auto&sync:fieldSync)sync(s.get());}
-  else {replaceForm(props.get(),s.get());formShape=shape;}
+  else {replaceForm(props.get(),s.get());formShape=shape;bindOverlay(src.get(),path,obs_data_get_int(p.get(),"hypershader_live_revision"));}
   signature=sig;formReady=true;syncNamed(s.get(),path);setReady(true);
  }
+protected:
+ void showEvent(QShowEvent*e) override {QWidget::showEvent(e);overlayTimer->start();}
+ void hideEvent(QHideEvent*e) override {overlayTimer->stop();clearOverlayValues();QWidget::hideEvent(e);}
 private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
  using Data=std::unique_ptr<obs_data_t,decltype(&obs_data_release)>;
  Target targetUuid;
  QString identity,signature,modSelected;QByteArray formShape;bool formReady=false;double resumeSpeed=1;
  std::vector<std::function<void(obs_data_t*)>> fieldSync;
+ struct OverlayBinding {QPointer<HSLiveSlider> slider;QString key;int slot=-1;};
+ QVector<OverlayBinding> overlayBindings;
+ QTimer*overlayTimer;
+ quint64 overlayGeneration=0;QString overlayUuid;
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
@@ -174,7 +185,7 @@ private:
  void syncLooks(){const bool endpoints=!lookA.isEmpty()&&!lookB.isEmpty();
   undoButton->setEnabled(!undo.isEmpty()&&!timedToken);morph->setEnabled(endpoints&&!timedToken);
   playAB->setEnabled(endpoints&&!timedToken);playBA->setEnabled(endpoints&&!timedToken);stopMorph->setEnabled(timedToken!=0);lookStatus->setText(QString("A %1  ·  B %2  ·  %3 locked").arg(lookA.isEmpty()?"empty":"saved",lookB.isEmpty()?"empty":"saved").arg(locks.size()));}
- void setReady(bool ready){freeze->setEnabled(ready);looks->setEnabled(ready&&!fields.isEmpty());scroll->setEnabled(ready);syncLooks();syncNamedButtons();}
+ void setReady(bool ready){if(!ready)clearOverlayValues();freeze->setEnabled(ready);looks->setEnabled(ready&&!fields.isEmpty());scroll->setEnabled(ready);syncLooks();syncNamedButtons();}
  template<class F>void withTarget(F f){
   auto src=resolve();if(!src||obs_source_removed(src.get()))return;
   auto s=settings(src.get()),p=privateSettings(src.get());const QString path=string(s.get(),"shader_file");
@@ -392,8 +403,43 @@ private:
   auto val=uint32_t(obs_data_get_int(s,k.constData()));
   return QColor(val&255,(val>>8)&255,(val>>16)&255,(val>>24)&255);
  }
+ void clearOverlayValues(){
+  for(auto&b:overlayBindings)if(b.slider)b.slider->setLiveValue(false);
+ }
+ void bindOverlay(obs_source_t*src,const QString&path,long long revision){
+  overlayGeneration=0;overlayUuid.clear();
+  if(overlayBindings.isEmpty())return;
+  auto schema=std::make_unique<hs_live_control_schema>();
+  calldata_t cd;calldata_init(&cd);
+  calldata_set_string(&cd,"path",path.toUtf8().constData());calldata_set_int(&cd,"revision",revision);
+  calldata_set_ptr(&cd,"buffer",schema.get());calldata_set_int(&cd,"size",sizeof *schema);
+  const bool valid=proc_handler_call(obs_source_get_proc_handler(src),"hypershader_live_control_schema",&cd)&&calldata_bool(&cd,"valid");
+  calldata_free(&cd);
+  if(!valid||!schema->generation||schema->count>HS_LIVE_CONTROL_LIMIT)return;
+  QMap<QString,int> slotMap;
+  for(unsigned i=0;i<schema->count;i++)slotMap.insert(QString::fromUtf8(schema->keys[i]),int(i));
+  for(auto&b:overlayBindings)b.slot=slotMap.value(b.key,-1);
+  overlayGeneration=schema->generation;overlayUuid=targetUuid();
+ }
+ void pollOverlay(){
+  if(!overlayGeneration||overlayBindings.isEmpty()||targetUuid()!=overlayUuid||!formReady){
+   clearOverlayValues();return;
+  }
+  auto src=resolve();
+  if(!src||obs_source_removed(src.get())||!obs_source_enabled(src.get())){clearOverlayValues();return;}
+  hs_live_control_values sample{};
+  calldata_t cd;calldata_init(&cd);
+  calldata_set_int(&cd,"generation",static_cast<long long>(overlayGeneration));
+  calldata_set_ptr(&cd,"buffer",&sample);calldata_set_int(&cd,"size",sizeof sample);
+  const bool valid=proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_live_control_values",&cd)&&calldata_bool(&cd,"valid");
+  calldata_free(&cd);
+  for(auto&b:overlayBindings)if(b.slider){
+   const uint64_t packed=valid&&sample.generation==overlayGeneration&&b.slot>=0?sample.values[b.slot]:0;
+   b.slider->setLiveValue((packed&HS_LIVE_CONTROL_VALID)!=0,hs_live_control_unpack(packed));
+  }
+ }
  void replaceForm(obs_properties_t*p,obs_data_t*s){
-  fieldSync.clear();
+  fieldSync.clear();overlayBindings.clear();overlayGeneration=0;overlayUuid.clear();
   int y=scroll->verticalScrollBar()->value();
   auto*body=new QWidget;auto*l=new QVBoxLayout(body);l->setContentsMargins(0,0,0,0);l->setSpacing(5);
   if(p&&s){
@@ -573,7 +619,7 @@ private:
    fieldSync.push_back([=](obs_data_t*d){QSignalBlocker b(spin);spin->setValue(integer?obs_data_get_int(d,k.constData()):obs_data_get_double(d,k.constData()));});
    auto it=std::find_if(fields.begin(),fields.end(),[&](const auto&f){return f.key==key;});
    if(it!=fields.end()){
-    auto*slider=new QSlider(Qt::Horizontal);slider->setRange(0,1000);slider->setValue(qRound((spin->value()-lo)/(hi-lo)*1000));r->addWidget(slider,1);
+    auto*slider=new HSLiveSlider(lo,hi);overlayBindings.push_back({slider,key,-1});slider->setRange(0,1000);slider->setValue(qRound((spin->value()-lo)/(hi-lo)*1000));r->addWidget(slider,1);
     connect(slider,&QSlider::valueChanged,spin,[=](int v){QSignalBlocker b(spin);spin->setValue(lo+(hi-lo)*v/1000.);});
     connect(slider,&QSlider::sliderReleased,this,[=]{write(key,spin->value(),token);});
     fieldSync.push_back([=](obs_data_t*){QSignalBlocker b(slider);slider->setValue(qRound((spin->value()-lo)/(hi-lo)*1000));});

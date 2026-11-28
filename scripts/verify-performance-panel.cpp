@@ -209,10 +209,16 @@ int main(int argc,char**argv){
   pump(12);
   unsigned updatesBefore=applied.load();
   playAB->click();pump(18);middlePixel=red(c);
-  bool midOk=stop->isEnabled()&&middlePixel>75&&middlePixel<200&&std::abs(get(c,"param_amount")-.25)<.001&&applied.load()==updatesBefore;
+  auto*midRow=panel.findChild<QWidget*>("hsLive_param_amount");
+  QPointer<HSLiveSlider> morphMarker=midRow?dynamic_cast<HSLiveSlider*>(midRow->findChild<QSlider*>()):nullptr;
+  const bool morphOverlay=morphMarker&&morphMarker->hasLiveValue()&&
+    std::abs(morphMarker->liveValue()-middlePixel/255.)<.13&&morphMarker->value()==250;
+  bool midOk=morphOverlay&&stop->isEnabled()&&middlePixel>75&&middlePixel<200&&std::abs(get(c,"param_amount")-.25)<.001&&applied.load()==updatesBefore;
   std::cout<<"PERFORMANCE_MORPH_MID stop="<<stop->isEnabled()<<" pixel="<<middlePixel<<" base="<<get(c,"param_amount")<<" updates="<<(applied.load()-updatesBefore)<<" PASS="<<midOk<<std::endl;timed&=midOk;
   pump(32);finalPixel=red(c);
-  bool endOk=!stop->isEnabled()&&std::abs(finalPixel-217)<=2&&std::abs(get(c,"param_amount")-.85)<.001;
+  const bool morphCleared=morphMarker&&!morphMarker->hasLiveValue()&&morphMarker->value()==850;
+  std::cout<<"PERFORMANCE_OVERLAY_MORPH intermediate="<<morphOverlay<<" cleared="<<morphCleared<<" PASS="<<(morphOverlay&&morphCleared)<<std::endl;
+  bool endOk=morphCleared&&!stop->isEnabled()&&std::abs(finalPixel-217)<=2&&std::abs(get(c,"param_amount")-.85)<.001;
   std::cout<<"PERFORMANCE_MORPH_END stop="<<stop->isEnabled()<<" pixel="<<finalPixel<<" base="<<get(c,"param_amount")<<" PASS="<<endOk<<std::endl;timed&=endOk;
   undo->click();pump(5);std::cout<<"PERFORMANCE_MORPH_UNDO red="<<red(c)<<" base="<<get(c,"param_amount")<<std::endl;timed&=std::abs(red(c)-64)<=2;
   // Reverse can be stopped without committing any intermediate values.
@@ -227,6 +233,44 @@ int main(int argc,char**argv){
  }
  std::cout<<"PERFORMANCE_TIMED_MORPH mid="<<middlePixel<<" final="<<finalPixel<<" PASS="<<timed<<std::endl;
  configure(1,"shaders/tests/performance_modulation_probe.effect");int lfo=red(c);
+ panel.refresh(true);drain();pump(8);
+ auto*amountRow=panel.findChild<QWidget*>("hsLive_param_amount");
+ auto*baseSlider=amountRow?amountRow->findChild<QSlider*>():nullptr;
+ auto*baseSpin=amountRow?amountRow->findChild<QDoubleSpinBox*>():nullptr;
+ auto liveCheck=[&](double expected){
+  auto*row=panel.findChild<QWidget*>("hsLive_param_amount");
+  auto*slider=row?row->findChild<QSlider*>():nullptr;
+  auto*live=dynamic_cast<HSLiveSlider*>(slider);
+  return live&&live->hasLiveValue()&&std::abs(live->liveValue()-expected)<.015;
+ };
+ bool overlay=baseSlider&&baseSpin&&liveCheck(.75)&&baseSlider->value()==250&&std::abs(baseSpin->value()-.25)<.001;
+ QPointer<QSlider> sameSlider=baseSlider;
+ unsigned overlayBefore=applied.load();
+ pump(12);overlay&=liveCheck(.75)&&sameSlider&&applied.load()==overlayBefore;
+ // A genuine drag changes only the editable handle; the live marker is read-only.
+ if(sameSlider){sameSlider->setSliderDown(true);sameSlider->setSliderPosition(400);pump(5);
+  overlay&=sameSlider->sliderPosition()==400&&liveCheck(.75)&&std::abs(get(c,"param_amount")-.25)<.001;
+  {QSignalBlocker block(sameSlider);sameSlider->setSliderPosition(250);sameSlider->setSliderDown(false);}
+ }
+ panel.refresh(true);drain();
+ // Expiry must reflect a stopped draw, not a synthesized oscillator.
+ for(int i=0;i<22;i++){drain();std::this_thread::sleep_for(20ms);}
+ auto*liveSlider=dynamic_cast<HSLiveSlider*>(sameSlider.data());
+ bool expired=liveSlider&&!liveSlider->hasLiveValue();
+ pump(8);
+ bool recovered=liveCheck(.75);
+ // Verify the actual paint-only marker changes pixels, not the thumb.
+ HSLiveSlider paintProbe(0,1);paintProbe.setRange(0,1000);paintProbe.setValue(250);
+ paintProbe.resize(180,22);paintProbe.show();drain();
+ const auto ordinary=paintProbe.grab().toImage();
+ paintProbe.setLiveValue(true,.75);drain();
+ const auto annotated=paintProbe.grab().toImage();
+ paintProbe.setLiveValue(false);drain();
+ bool painted=ordinary!=annotated&&ordinary==paintProbe.grab().toImage()&&paintProbe.value()==250;
+ paintProbe.hide();
+ overlay&=expired&&recovered&&painted;
+ std::cout<<"PERFORMANCE_OVERLAY_LIFECYCLE expired="<<expired<<" recovered="<<recovered<<" painted="<<painted<<" PASS="<<(expired&&recovered&&painted)<<std::endl;
+ std::cout<<"PERFORMANCE_OVERLAY oscillator="<<liveCheck(.75)<<" base="<<get(c,"param_amount")<<" PASS="<<overlay<<std::endl;
  configure(2,"shaders/tests/performance_modulation_probe.effect");int absentAudio=red(c);
  auto*props=obs_source_properties(c);auto*ap=obs_properties_get(props,"audio_source");bool modPicker=ap&&obs_property_visible(ap);obs_properties_destroy(props);
  auto*pcm=obs_source_create("hs_performance_pcm","Performance tone",nullptr,nullptr);
@@ -294,9 +338,24 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_PCM peak="<<pcmPeak<<" baseline="<<baseline<<" stale="<<stale<<" fresh="<<pcmLive<<" PASS="<<pcmWorks<<std::endl;
  bool modulated=updateBoundary&&baseUpdates&&pcmWorks&&baseline>55&&baseline<75&&lfo>baseline+80&&std::abs(absentAudio-baseline)<3&&std::abs(wrong-baseline)<3&&get(c,"param_amount")==.25&&modPicker;
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
+ // Verify the native generation guard and immediate target isolation.
+ configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(8);
+ auto*rowBefore=panel.findChild<QWidget*>("hsLive_param_amount");
+ QPointer<HSLiveSlider> oldMarker=rowBefore?dynamic_cast<HSLiveSlider*>(rowBefore->findChild<QSlider*>()):nullptr;
+ bool beforeSwitch=oldMarker&&oldMarker->hasLiveValue();
+ hs_live_control_values badGeneration{};
+ calldata_t bad;calldata_init(&bad);calldata_set_int(&bad,"generation",-1);
+ calldata_set_ptr(&bad,"buffer",&badGeneration);calldata_set_int(&bad,"size",sizeof badGeneration);
+ bool rejected=proc_handler_call(obs_source_get_proc_handler(c),"hypershader_live_control_values",&bad)&&!calldata_bool(&bad,"valid");calldata_free(&bad);
+ target=QString::fromUtf8(obs_source_get_uuid(b));pump(6);
+ bool isolated=!oldMarker||!oldMarker->hasLiveValue();
+ panel.refresh(true);drain();
+ bool noOldField=!panel.findChild<QWidget*>("hsLive_param_amount");
+ overlay&=beforeSwitch&&rejected&&isolated&&noOldField;
+ std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

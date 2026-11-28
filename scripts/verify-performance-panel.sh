@@ -23,4 +23,4 @@ SHADER
 if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 35 "$work/panel" "$module" "$work/data") >"$work/result.log" 2>&1; then
  grep -E "^PERFORMANCE_|morph_start|morph_status" "$work/result.log" || true; tail -65 "$work/result.log";exit 1
 fi
-grep -E '^PERFORMANCE_(PANEL|MODULATION|PCM|IN_PLACE|CACHE|NAMED_LOOK|TIMED_MORPH|BEAT_MORPH|MORPH_(MID|END|UNDO|STOP|EXTERNAL|WAIT)|MULTI_PCM)' "$work/result.log"
+grep -E '^PERFORMANCE_(PANEL|MODULATION|PCM|IN_PLACE|CACHE|NAMED_LOOK|TIMED_MORPH|BEAT_MORPH|MORPH_(MID|END|UNDO|STOP|EXTERNAL|WAIT)|MULTI_PCM|OVERLAY(_LIFECYCLE|_TARGET|_MORPH)?)' "$work/result.log"
