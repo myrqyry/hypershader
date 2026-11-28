@@ -222,3 +222,8 @@ The Play dock also displays [sampled render and graph-memory telemetry](render-t
 For an enabled filter, the Compare selector offers a temporary
 [before/after wipe](compare-wipe.md). This changes live program output;
 it is not a preview-only display.
+
+[Per-instance Look hotkeys](look-hotkeys.md) provide four saved slot
+assignments, each with Recall and Morph actions in OBS Settings →
+Hotkeys. They can also be triggered by compatible MIDI/automation
+plugins.

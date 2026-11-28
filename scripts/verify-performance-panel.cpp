@@ -150,10 +150,19 @@ int main(int argc,char**argv){
  auto*save=panel.findChild<QPushButton*>("hsNamedLookSave");
  auto*recall=panel.findChild<QPushButton*>("hsNamedLookRecall");
  auto*erase=panel.findChild<QPushButton*>("hsNamedLookDelete");
+ auto*slot=panel.findChild<QComboBox*>("hsLookHotkeySlot");
+ auto*assign=panel.findChild<QPushButton*>("hsLookHotkeyBind");
+ auto*unassign=panel.findChild<QPushButton*>("hsLookHotkeyClear");
+ auto*slotLabel=panel.findChild<QLabel*>("hsLookHotkeyStatus");
+ bool hotkeyUi=slot&&assign&&unassign&&slotLabel;
  bool named=name&&list&&save&&recall&&erase;
  if(named){
   name->setText("Soft");save->click();drain();
   named&=list->count()==1&&list->currentText()=="Soft";
+  if(hotkeyUi){
+   slot->setCurrentIndex(2);assign->click();drain();
+   hotkeyUi&=text(c,"perf_hotkey_3_look")=="Soft"&&text(c,"perf_hotkey_3_shader")=="shaders/tests/performance_modulation_probe.effect"&&slotLabel->text().contains("Soft");
+  }
   name->setText("soft");save->click();drain();named&=list->count()==1;
   changeBase(.6);recall->click();drain();
   for(int i=0;i<10;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
@@ -178,6 +187,11 @@ int main(int argc,char**argv){
    for(int i=0;i<50;i++){drain();render(d);std::this_thread::sleep_for(15ms);}
    panel.refresh(true);drain();
    named&=list->count()==1&&list->currentText()=="Soft";
+   if(hotkeyUi){
+    hotkeyUi&=text(d,"perf_hotkey_3_look")=="Soft"&&slotLabel->text().contains("Soft");
+    unassign->click();drain();
+    hotkeyUi&=text(d,"perf_hotkey_3_look").isEmpty()&&text(c,"perf_hotkey_3_look")=="Soft";
+   }
    recall->click();drain();
    for(int i=0;i<10;i++){drain();render(d);std::this_thread::sleep_for(15ms);}
    int reloaded=red(d);named&=std::abs(reloaded-64)<=2;
@@ -188,7 +202,9 @@ int main(int argc,char**argv){
    obs_source_dec_showing(d);obs_source_remove(d);obs_source_release(d);
   }else named=false;
   erase->click();drain();named&=list->count()==0;
+  if(hotkeyUi){hotkeyUi&=slotLabel->text().contains("missing Look");unassign->click();drain();hotkeyUi&=text(c,"perf_hotkey_3_look").isEmpty();}
  }
+ std::cout<<"PERFORMANCE_HOTKEY_UI PASS="<<hotkeyUi<<std::endl;
  changeBase(.25);
  // The actual native overlay must animate pixels without changing saved
  // controls or publishing per-frame OBS source updates.
@@ -457,7 +473,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

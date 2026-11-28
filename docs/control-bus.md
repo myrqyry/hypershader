@@ -92,3 +92,7 @@ feedback, named Look/morph-specific hotkeys, Windows/macOS builds,
 and integration with other HyperShader ecosystem plugins remain
 unqualified or unimplemented. Direct MIDI forwarding to the standalone
 Linux virtual port remains an optional alternative.
+
+For discrete controller buttons, the [per-instance Look hotkeys](look-hotkeys.md)
+offer stable native recall/morph slot actions in addition to the
+continuous Control Bus. No additional MIDI listener is needed.

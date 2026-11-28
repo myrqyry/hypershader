@@ -184,6 +184,7 @@ if(ENABLE_QT)
     ${CMAKE_PROJECT_NAME}
     PRIVATE
       src/interop/vendor_api.cpp
+      src/interop/look_hotkeys.cpp
       src/interop/controller_bridge.cpp
       src/ui/shader_modulation_model.hpp
       src/ui/shader_builder_dock.cpp
@@ -217,6 +218,9 @@ if(ENABLE_QT)
 
   set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HAVE_SHADER_BUILDER_DOCK)
+  if(ENABLE_FRONTEND_API)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_LOOK_HOTKEYS_FRONTEND)
+  endif()
   if(ENABLE_WEBSOCKET_VENDOR AND ENABLE_FRONTEND_API)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_ENABLE_WEBSOCKET_VENDOR)
   endif()

@@ -144,6 +144,50 @@ int main(int argc,char**argv){
  check("QUEUED",accepted.value("ok").toBool()&&!pendingResult.value("done").toBool()&&pixel(src)<70);
  check("SET",await(accepted).value("ok").toBool()&&waitPixel(191));
  check("SAVE_B",call(command("SaveLook",{{"name","B"}})).value("ok").toBool());
+ // Stable native OBS key IDs and source-local named Look slot mapping.
+ auto keyFor=[](obs_source_t*source,const char*name){
+  struct Search{obs_source_t*src;const char*name;obs_hotkey_id id=OBS_INVALID_HOTKEY_ID;} k{source,name};
+  obs_enum_hotkeys([](void*data,obs_hotkey_id id,obs_hotkey_t*key){
+   auto*k=static_cast<Search*>(data);
+   if(obs_hotkey_get_registerer_type(key)==OBS_HOTKEY_REGISTERER_SOURCE&&
+      obs_weak_source_references_source(static_cast<obs_weak_source_t*>(obs_hotkey_get_registerer(key)),k->src)&&
+      !strcmp(obs_hotkey_get_name(key),k->name))k->id=id;
+   return true;
+  },&k);return k.id;
+ };
+ auto bindSlot=[&](obs_source_t*source,int slot,const char*look){
+  auto*s=obs_source_get_settings(source);
+  const auto prefix=QString("perf_hotkey_%1_").arg(slot).toUtf8();
+  obs_data_set_string(s,(prefix+"shader").constData(),path.toUtf8().constData());
+  obs_data_set_string(s,(prefix+"look").constData(),look);
+  obs_data_set_double(s,(prefix+"seconds").constData(),.6);
+  obs_source_update(source,s);obs_data_release(s);
+ };
+ obs_hotkey_enable_callback_rerouting(true);
+ auto fire=[](obs_hotkey_id key){
+  if(key==OBS_INVALID_HOTKEY_ID)return false;
+  std::thread worker([&]{obs_hotkey_trigger_routed_callback(key,true);obs_hotkey_trigger_routed_callback(key,false);});worker.join();return true;
+ };
+ const auto recallKey=keyFor(src,"effect.look_1_recall"),morphKey=keyFor(src,"effect.look_2_morph");
+ bindSlot(src,1,"A");bindSlot(src,2,"B");
+ bool hotkeys=fire(recallKey)&&waitPixel(64)&&fire(morphKey);
+ QElapsedTimer hk;hk.start();bool hotkeyIntermediate=false;
+ while(hk.elapsed()<1000){pump();int r=pixel(src);hotkeyIntermediate|=r>85&&r<170;}
+ hotkeys&=hotkeyIntermediate&&waitPixel(191);
+ auto*hkSettings=obs_source_get_settings(src);hotkeys&=std::abs(obs_data_get_double(hkSettings,"param_amount")-.75)<.001;obs_data_release(hkSettings);
+ // Explicit next-beat hotkey must wait, and a same-instance recall
+ // cancels the hotkey-owned run without a queued endpoint write.
+ auto*beatCfg=obs_source_get_settings(src);
+ obs_data_set_bool(beatCfg,"perf_hotkey_1_beat",true);
+ obs_source_update(src,beatCfg);obs_data_release(beatCfg);
+ bool beatKey=fire(keyFor(src,"effect.look_1_morph"));
+ for(int i=0;i<30;i++){pump();beatKey&=std::abs(pixel(src)-191)<=2;}
+ beatKey&=fire(recallKey)&&waitPixel(64);
+ for(int i=0;i<70;i++){pump();beatKey&=std::abs(pixel(src)-64)<=2;}
+ beatKey&=fire(morphKey)&&waitPixel(191);
+ for(int i=0;i<15;i++){pump();pixel(src);}
+ check("HOTKEY_BEAT_CANCEL",beatKey);
+ check("LOOK_HOTKEYS",hotkeys);
  check("RECALL",call(command("RecallLook",{{"name","A"}})).value("ok").toBool()&&waitPixel(64));
  auto morph=submit(command("MorphLooks",{{"name","B"},{"seconds",.6}}));
  QElapsedTimer t;t.start();bool intermediate=false;
@@ -308,6 +352,23 @@ int main(int argc,char**argv){
   auto fresult=call(change);
   auto*cfg=obs_source_get_settings(filter);const bool fvalue=std::abs(obs_data_get_double(cfg,"param_amount")-.6)<.001;obs_data_release(cfg);
   cfg=obs_source_get_settings(src);const bool parent=std::abs(obs_data_get_double(cfg,"param_amount")-.75)<.001;obs_data_release(cfg);
+  // Same native key name on another source, including private filter.
+  auto saveFilter=change;saveFilter.insert("operation","SaveLook");saveFilter.insert("name","Filter Look");
+  bool filterKeys=call(saveFilter).value("ok").toBool();
+  bindSlot(filter,1,"Filter Look");
+  auto changeFilter=change;changeFilter.insert("values",QJsonObject{{"param_amount",.1}});
+  filterKeys&=call(changeFilter).value("ok").toBool();
+  auto privateKey=keyFor(filter,"effect.look_1_recall");
+  filterKeys&=privateKey!=recallKey&&fire(privateKey);
+  for(int i=0;i<15;i++){pump();pixel(src);}
+  cfg=obs_source_get_settings(filter);filterKeys&=std::abs(obs_data_get_double(cfg,"param_amount")-.6)<.001;obs_data_release(cfg);
+  cfg=obs_source_get_settings(src);filterKeys&=std::abs(obs_data_get_double(cfg,"param_amount")-.75)<.001;obs_data_release(cfg);
+  obs_key_combination_t combo{0,OBS_KEY_F9};obs_hotkey_load_bindings(privateKey,&combo,1);
+  auto*hotkeyData=obs_hotkeys_save_source(filter);
+  auto*binding=obs_data_get_array(hotkeyData,"effect.look_1_recall");
+  filterKeys&=binding&&obs_data_array_count(binding)==1;obs_data_array_release(binding);obs_data_release(hotkeyData);
+  check("PRIVATE_LOOK_HOTKEY",filterKeys);
+  fire(privateKey); // remove before queued execution
   auto removal=submit(change);
   obs_source_filter_remove(src,filter);obs_source_remove(filter);obs_source_release(filter);
   filterOk=listed&&fs.value("ready").toBool()&&fresult.value("ok").toBool()&&fvalue&&parent&&

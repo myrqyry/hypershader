@@ -121,6 +121,17 @@ public:
   namedRecall=new QPushButton("Recall",looks);namedRecall->setObjectName("hsNamedLookRecall");
   namedDelete=new QPushButton("Delete",looks);namedDelete->setObjectName("hsNamedLookDelete");
   recallRow->addWidget(namedList,1);recallRow->addWidget(namedRecall);recallRow->addWidget(namedDelete);vl->addLayout(recallRow);
+  auto*hotkeyRow=new QHBoxLayout;
+  hotkeySlot=new QComboBox(looks);hotkeySlot->setObjectName("hsLookHotkeySlot");
+  for(int i=1;i<=4;i++)hotkeySlot->addItem(QString("Key slot %1").arg(i),i);
+  hotkeyBind=new QPushButton("Assign Look",looks);hotkeyBind->setObjectName("hsLookHotkeyBind");
+  hotkeyClear=new QPushButton("Clear",looks);hotkeyClear->setObjectName("hsLookHotkeyClear");
+  hotkeyRow->addWidget(hotkeySlot);hotkeyRow->addWidget(hotkeyBind);hotkeyRow->addWidget(hotkeyClear);vl->addLayout(hotkeyRow);
+  hotkeyStatus=new QLabel(looks);hotkeyStatus->setObjectName("hsLookHotkeyStatus");hotkeyStatus->setWordWrap(true);hotkeyStatus->setTextFormat(Qt::PlainText);vl->addWidget(hotkeyStatus);
+  hotkeyBind->setToolTip("Assign the selected named Look and current Duration / Next beat to this slot. Bind Recall and Morph in OBS Settings → Hotkeys.");
+  connect(hotkeySlot,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{withTarget([&](obs_source_t*,obs_data_t*s){syncHotkeySlot(s);});});
+  connect(hotkeyBind,&QPushButton::clicked,this,[this]{editHotkeySlot(false);});
+  connect(hotkeyClear,&QPushButton::clicked,this,[this]{editHotkeySlot(true);});
   namedStatus=new QLabel(looks);namedStatus->setTextFormat(Qt::PlainText);namedStatus->setWordWrap(true);namedStatus->hide();vl->addWidget(namedStatus);
   connect(namedName,&QLineEdit::textChanged,this,[this]{syncNamedButtons();});
   connect(namedList,&QComboBox::currentIndexChanged,this,[this]{syncNamedButtons();});
@@ -213,6 +224,7 @@ private:
  QDoubleSpinBox*duration;QCheckBox*nextBeat;QPushButton*playAB,*playBA,*stopMorph;QLabel*timedStatus;QTimer*timedTimer;
  quint64 timedToken=0;QString timedUuid;HSLook timedEnd,timedOriginal;QVector<HSPerformanceField> timedFields;
  QLineEdit*namedName;QComboBox*namedList;QPushButton*namedSave,*namedRecall,*namedDelete;QLabel*namedStatus;
+ QComboBox*hotkeySlot;QPushButton*hotkeyBind,*hotkeyClear;QLabel*hotkeyStatus;
  static QString string(obs_data_t*s,const char*k){return s?QString::fromUtf8(obs_data_get_string(s,k)):QString();}
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
@@ -253,6 +265,7 @@ private:
   namedSave->setEnabled(!namedName->text().trimmed().isEmpty());
   namedRecall->setEnabled(namedList->currentIndex()>=0);
   namedDelete->setEnabled(namedList->currentIndex()>=0);
+  hotkeyBind->setEnabled(namedList->currentIndex()>=0);
  }
  void syncNamed(obs_data_t*s,const QString&path,const QString&preferred={}){
   const QString selected=preferred.isEmpty()?namedList->currentText():preferred;
@@ -263,7 +276,32 @@ private:
   }
   const int index=namedList->findText(selected,Qt::MatchFixedString);
   if(index>=0)namedList->setCurrentIndex(index);
-  syncNamedButtons();
+  syncNamedButtons();syncHotkeySlot(s);
+ }
+ QByteArray hotkeyPrefix()const{return QString("perf_hotkey_%1_").arg(hotkeySlot->currentData().toInt()).toUtf8();}
+ void syncHotkeySlot(obs_data_t*s){
+  const auto prefix=hotkeyPrefix();
+  const auto path=string(s,(prefix+"shader").constData()),name=string(s,(prefix+"look").constData());
+  const bool assigned=!path.isEmpty()&&!name.isEmpty();
+  hotkeyClear->setEnabled(assigned);
+  if(!assigned){hotkeyStatus->setText("Unassigned · Bind keys in OBS Settings → Hotkeys");return;}
+  const bool current=path==string(s,"shader_file");
+  const bool present=current&&!hsNamedLook(s,path,name,fields).isEmpty();
+  hotkeyStatus->setText(QString("%1 · %2 s%3%4").arg(name).arg(obs_data_get_double(s,(prefix+"seconds").constData()),0,'f',1)
+     .arg(obs_data_get_bool(s,(prefix+"beat").constData())?" · next beat":"")
+     .arg(!current?" · other shader":!present?" · missing Look":""));
+ }
+ void editHotkeySlot(bool clear){
+  withTarget([&](obs_source_t*src,obs_data_t*s){
+   const auto prefix=hotkeyPrefix();
+   const auto path=string(s,"shader_file"),name=namedList->currentText();
+   if(!clear&&hsNamedLook(s,path,name,fields).isEmpty())return;
+   obs_data_set_string(s,(prefix+"shader").constData(),clear?"":path.toUtf8().constData());
+   obs_data_set_string(s,(prefix+"look").constData(),clear?"":name.toUtf8().constData());
+   obs_data_set_double(s,(prefix+"seconds").constData(),duration->value());
+   obs_data_set_bool(s,(prefix+"beat").constData(),nextBeat->isChecked());
+   obs_source_update(src,s);syncHotkeySlot(s);
+  });refresh(true);
  }
  void namedMessage(const QString&message){namedStatus->setText(message);namedStatus->setVisible(!message.isEmpty());}
  void saveNamed(){

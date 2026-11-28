@@ -111,6 +111,26 @@ static bool history_cancel_pressed(void *data, obs_hotkey_pair_id id, obs_hotkey
     return pressed && s && atomic_exchange_explicit(&s->history_reset_requested, false, memory_order_acq_rel);
 }
 
+#ifdef HAVE_SHADER_BUILDER_DOCK
+extern bool hs_look_hotkeys_enqueue(obs_source_t*,uint64_t,unsigned,bool);
+static bool look_hotkey_pressed(void *data,obs_hotkey_pair_id id,obs_hotkey_t *key,bool pressed)
+{
+    UNUSED_PARAMETER(id);
+    struct hypershader_data *s=data;
+    if(!pressed||!s)return false;
+    const char *name=obs_hotkey_get_name(key);
+    unsigned slot=0;
+    char action[8]={0};
+    if(!name||sscanf(name,"effect.look_%u_%7s",&slot,action)!=2)return false;
+    return hs_look_hotkeys_enqueue(s->context,atomic_load_explicit(&s->live_control_generation,memory_order_acquire),slot,!strcmp(action,"morph"));
+}
+static void hs_hotkey_generation(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(cd,"generation",atomic_load_explicit(&s->live_control_generation,memory_order_acquire));
+}
+#endif
+
 /* All graph allocations, nested renders, swaps and destruction are
  * serialized by libobs's graphics context, not an extra render-path lock. */
 static void hs_telemetry_reset(struct hypershader_data *s);
@@ -1715,6 +1735,7 @@ static void filter_destroy(void *data)
 	s->data_driver = NULL;
 	effect_hotkeys_unregister(s->effect_hotkeys);
 	effect_hotkeys_unregister(s->history_reset_hotkeys);
+    for(unsigned i=0;i<4;i++)effect_hotkeys_unregister(s->look_hotkeys[i]);
 	blog(LOG_DEBUG, "[hypershader] filter_destroy: START");
 
 	/* 1. Stop worker thread FIRST */
@@ -3332,6 +3353,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	s->data_driver = hs_data_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->history_reset_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
+    for(unsigned i=0;i<4;i++)s->look_hotkeys[i]=OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
 	s->scene = NULL;
 
@@ -3504,7 +3526,21 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
             history_reset_pressed, history_cancel_pressed, s, s);
     }
 
+#ifdef HAVE_SHADER_BUILDER_DOCK
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_hotkey_generation(out int generation)",hs_hotkey_generation,s);
+    for(unsigned i=0;i<4;i++){
+        char recall[32],morph[32],recall_label[64],morph_label[64];
+        snprintf(recall,sizeof recall,"effect.look_%u_recall",i+1);
+        snprintf(morph,sizeof morph,"effect.look_%u_morph",i+1);
+        snprintf(recall_label,sizeof recall_label,"HyperShader: Recall Look slot %u",i+1);
+        snprintf(morph_label,sizeof morph_label,"HyperShader: Morph to Look slot %u",i+1);
+        s->look_hotkeys[i]=obs_hotkey_pair_register_source(context,recall,recall_label,morph,morph_label,
+            look_hotkey_pressed,look_hotkey_pressed,s,s);
+    }
+#endif
 
+
+	s->effect_hotkeys = effect_hotkeys_register(context);
 	/* Ensure sound settings follow any updated 'audio_mix' setting as default */
 	if (settings) {
 		s->sound_mix = (int)obs_data_get_int(settings, "sound_mix");
@@ -3517,8 +3553,6 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 static void *filter_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
 	struct hypershader_data *s = hypershader_create(settings, context, HYPER_KIND_FILTER);
-	if (s)
-		s->effect_hotkeys = effect_hotkeys_register(context);
 	return s;
 }
 

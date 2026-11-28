@@ -18,6 +18,7 @@ QElapsedTimer elapsed;
 QString ticket,uuid;
 obs_source_t *source=nullptr;
 int phase=0,revision=0;
+obs_hotkey_id recallKey=OBS_INVALID_HOTKEY_ID;
 QJsonObject call(const char *type,QJsonObject body={}){
  QJsonObject envelope{{"vendorName","hypershader"},{"requestType",type},{"requestData",body}};
  auto bytes=QJsonDocument(envelope).toJson(QJsonDocument::Compact);
@@ -97,6 +98,26 @@ void tick(){
   }
   blog(LOG_INFO,"VENDOR_HOST_STATE=%d",found);
   if(!reply.value("ok").toBool()||!found){finish(false);return;}
+  auto*s=obs_source_get_settings(source);
+  obs_data_set_string(s,"perf_named_looks",R"({"version":1,"looks":[{"shader":"shaders/tests/vendor_probe.effect","name":"Host Look","values":{"param_amount":0.25}}]})");
+  obs_data_set_string(s,"perf_hotkey_1_shader","shaders/tests/vendor_probe.effect");
+  obs_data_set_string(s,"perf_hotkey_1_look","Host Look");
+  obs_source_update(source,s);obs_data_release(s);
+  obs_enum_hotkeys([](void*,obs_hotkey_id id,obs_hotkey_t*key){
+   if(obs_hotkey_get_registerer_type(key)==OBS_HOTKEY_REGISTERER_SOURCE&&
+      obs_weak_source_references_source(static_cast<obs_weak_source_t*>(obs_hotkey_get_registerer(key)),source)&&
+      !strcmp(obs_hotkey_get_name(key),"effect.look_1_recall"))recallKey=id;
+   return true;
+  },nullptr);
+  if(recallKey==OBS_INVALID_HOTKEY_ID){finish(false);return;}
+  obs_hotkey_trigger_routed_callback(recallKey,true);obs_hotkey_trigger_routed_callback(recallKey,false);
+  phase=30;
+ }else if(phase==30){
+  auto*s=obs_source_get_settings(source);const bool recalled=std::abs(obs_data_get_double(s,"param_amount")-.25)<.001;
+  if(!recalled){obs_data_release(s);return;}
+  blog(LOG_INFO,"VENDOR_HOST_LOOK_HOTKEY=1");
+  obs_data_set_double(s,"param_amount",.75);obs_source_update(source,s);obs_data_release(s);
+  obs_hotkey_trigger_routed_callback(recallKey,true);obs_hotkey_trigger_routed_callback(recallKey,false);
   // Switch only the disposable host's scene collection while a ticket
   // is pending. Old collection work must not be replayed into the new one.
   ticket=call("Submit",{{"operation","ListInstances"}}).value("ticket").toString();
@@ -112,7 +133,10 @@ void tick(){
   auto reply=call("GetResult",{{"ticket",ticket}});
   if(!reply.value("done").toBool())return;
   blog(LOG_INFO,"VENDOR_HOST_COLLECTION_RESUME=%d",reply.value("ok").toBool());
-  finish(reply.value("ok").toBool());
+  auto*s=obs_source_get_settings(source);
+  bool cancelled=std::abs(obs_data_get_double(s,"param_amount")-.75)<.001;obs_data_release(s);
+  blog(LOG_INFO,"VENDOR_HOST_LOOK_COLLECTION_CANCEL=%d",cancelled);
+  finish(reply.value("ok").toBool()&&cancelled);
  }
 }
 void event(enum obs_frontend_event e,void*){
