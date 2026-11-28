@@ -405,6 +405,10 @@ int main(int argc,char**argv){
   if(auto*clear=panel.findChild<QPushButton*>("hsModClear")){clear->click();pump(5);}
   else busUi=false;
  }
+ panel.refresh(true);pump(20);panel.refresh(true);
+ auto*renderStats=panel.findChild<QLabel*>("hsRenderTelemetry");
+ bool renderTelemetry=renderStats&&renderStats->text().contains("CPU ")&&renderStats->text().contains("GPU ")&&renderStats->text().contains("Graph reserved")&&renderStats->text().contains("100% scale")&&renderStats->text().contains(" ms");
+ std::cout<<"PERFORMANCE_RENDER_TELEMETRY PASS="<<renderTelemetry<<std::endl;
  std::cout<<"PERFORMANCE_CONTROL_BUS_UI PASS="<<busUi<<std::endl;
  // Verify the native generation guard and immediate target isolation.
  configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(8);
@@ -423,7 +427,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

@@ -117,6 +117,18 @@ int main(int argc,char**argv){
  auto state=call({{"operation","GetState"},{"sourceUuid",uuid}});
  const int revision=state.value("revision").toInt();
  check("STATE",state.value("ok").toBool()&&state.value("ready").toBool()&&revision>0&&state.value("controls").toArray().size()==2);
+ // A request enables a short GPU sampling lease. Render several
+ // frames, then read the actual native vendor telemetry snapshot.
+ auto telemetry=[&](){return call({{"operation","GetState"},{"sourceUuid",uuid}}).value("telemetry").toObject();};
+ auto metric=telemetry();
+ bool gpu=false;
+ QElapsedTimer perf;perf.start();
+ while(perf.elapsed()<2200){
+  pump();pixel(src);metric=telemetry();
+  if(metric.value("gpuValid").toBool()){gpu=true;break;}
+ }
+ check("RENDER_TELEMETRY",metric.value("cpuValid").toBool()&&metric.value("cpuMs").toDouble()>=0&&
+       metric.value("graphReservedBytes").toDouble()==0&&metric.value("graphBudgetBytes").toDouble()>0&&gpu&&metric.value("gpuMs").toDouble()>=0);
  auto list=call({{"operation","ListInstances"}});
  bool found=false;for(const auto&entry:list.value("instances").toArray())found|=entry.toObject().value("sourceUuid").toString()==uuid;
  check("LIST",found);

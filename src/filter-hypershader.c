@@ -113,7 +113,9 @@ static bool history_cancel_pressed(void *data, obs_hotkey_pair_id id, obs_hotkey
 
 /* All graph allocations, nested renders, swaps and destruction are
  * serialized by libobs's graphics context, not an extra render-path lock. */
+static void hs_telemetry_reset(struct hypershader_data *s);
 static uint64_t graph_reserved_total;
+static atomic_uint_fast64_t telemetry_graph_total;
 static uint64_t graph_aggregate_limit=HS_GRAPH_AGGREGATE_DEFAULT_MIB*HS_GRAPH_MIB;
 
 void hs_graph_budget_init(void)
@@ -168,6 +170,8 @@ static void graph_release_targets(struct hypershader_data *s)
         s->output_transparent=NULL;
     }
     hs_graph_unreserve(&graph_reserved_total,&s->graph_reserved_bytes);
+    atomic_store(&s->telemetry_graph_bytes,s->graph_reserved_bytes);
+    atomic_store(&telemetry_graph_total,graph_reserved_total);
 }
 
 /* Read immutable resource descriptors once, on successful shader replacement.
@@ -1850,6 +1854,7 @@ static void filter_destroy(void *data)
 			s->history[i] = NULL;
 		}
 	}
+    hs_telemetry_reset(s);
     graph_release_targets(s);
     if (s->output_compositor) {
         gs_effect_destroy(s->output_compositor);
@@ -3009,6 +3014,67 @@ static void hs_live_status(void *data, calldata_t *out)
 	calldata_set_int(out, "signals", fresh ? atomic_load(&s->live_signal_flags) : 0);
 }
 
+/* A consumer renews a short lease; idle instances never create timing
+ * queries. All GL operations are graphics-owned. CPU and GPU samples
+ * are independently timestamped, not presented as one synchronized frame. */
+static void hs_telemetry_status(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    const uint64_t now=os_gettime_ns();
+    atomic_store(&s->telemetry_lease,now);
+    const uint64_t cpu=atomic_load(&s->telemetry_cpu_stamp),gpu=atomic_load(&s->telemetry_gpu_stamp);
+    const bool enabled=obs_source_enabled(s->context);
+    calldata_set_bool(out,"cpu_valid",enabled&&cpu&&now>=cpu&&now-cpu<UINT64_C(1000000000));
+    calldata_set_bool(out,"gpu_valid",enabled&&gpu&&now>=gpu&&now-gpu<UINT64_C(1000000000));
+    calldata_set_float(out,"cpu_ms",(double)atomic_load(&s->telemetry_cpu_ns)/1e6);
+    calldata_set_float(out,"gpu_ms",(double)atomic_load(&s->telemetry_gpu_ns)/1e6);
+    calldata_set_int(out,"graph_reserved_bytes",atomic_load(&s->telemetry_graph_bytes));
+    calldata_set_int(out,"graph_total_bytes",atomic_load(&telemetry_graph_total));
+    calldata_set_int(out,"graph_budget_bytes",graph_aggregate_limit);
+    calldata_set_int(out,"render_scale",atomic_load(&s->telemetry_scale));
+    calldata_set_int(out,"graph_rejection",atomic_load(&s->telemetry_rejection));
+}
+static void hs_telemetry_reset(struct hypershader_data *s)
+{
+    hs_gpu_timer_reset(&s->gpu_timer);
+    s->telemetry_next_ns=0;s->telemetry_poll_ns=0;
+    atomic_store(&s->telemetry_cpu_stamp,0);
+    atomic_store(&s->telemetry_gpu_stamp,0);
+}
+typedef void (*hs_render_fn)(void *,gs_effect_t *);
+static void hs_telemetry_render(void *data,gs_effect_t *effect,hs_render_fn render)
+{
+    struct hypershader_data *s=data;
+    if(!s||s->channel_capture_active||s->telemetry_in_render){render(data,effect);return;}
+    uint_fast64_t lease=atomic_load(&s->telemetry_lease);
+    if(!lease){render(data,effect);return;}
+    const uint64_t now=os_gettime_ns();
+    if(now>=lease&&now-lease>UINT64_C(2000000000)){
+        if(atomic_compare_exchange_strong(&s->telemetry_lease,&lease,0))
+            hs_telemetry_reset(s);
+        render(data,effect);return;
+    }
+    s->telemetry_in_render=true;
+    uint64_t gpu=0;
+    if(s->gpu_timer.pending&&now>=s->telemetry_poll_ns){
+      s->telemetry_poll_ns=now+UINT64_C(25000000);
+      if(hs_gpu_timer_poll(&s->gpu_timer,now,&gpu)){
+        atomic_store(&s->telemetry_gpu_ns,gpu);
+        atomic_store(&s->telemetry_gpu_stamp,s->gpu_timer.started);
+      }
+    }
+    const bool sample=now>=s->telemetry_next_ns;
+    const bool timing=sample&&s->effect&&hs_gpu_timer_begin(&s->gpu_timer,now);
+    if(sample)s->telemetry_next_ns=now+UINT64_C(250000000);
+    render(data,effect);
+    if(timing)hs_gpu_timer_end(&s->gpu_timer);
+    s->telemetry_in_render=false;
+    if(sample){
+        atomic_store(&s->telemetry_cpu_ns,os_gettime_ns()-now);
+        atomic_store(&s->telemetry_cpu_stamp,now);
+        atomic_store(&s->telemetry_scale,s->render_scale_percent);
+    }
+}
 /* All writers already own the graphics context. Readers use one bounded
  * atomic snapshot attempt, never enter graphics, and discard torn samples. */
 static void hs_live_control_begin(struct hypershader_data *s)
@@ -3207,6 +3273,10 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->last_audio_capture_ns, 0);
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
+    atomic_init(&s->telemetry_lease,0);
+    atomic_init(&s->telemetry_cpu_ns,0);atomic_init(&s->telemetry_gpu_ns,0);
+    atomic_init(&s->telemetry_cpu_stamp,0);atomic_init(&s->telemetry_gpu_stamp,0);
+    atomic_init(&s->telemetry_graph_bytes,0);atomic_init(&s->telemetry_scale,100);atomic_init(&s->telemetry_rejection,0);
     atomic_init(&s->live_control_generation,0);
     atomic_init(&s->live_control_seq,0);
     atomic_init(&s->live_control_ns,0);
@@ -3380,6 +3450,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		s->ep_audio_band[i] = NULL;
 	}
 
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_render_telemetry(out bool cpu_valid, out bool gpu_valid, out float cpu_ms, out float gpu_ms, out int graph_reserved_bytes, out int graph_total_bytes, out int graph_budget_bytes, out int render_scale, out int graph_rejection)",hs_telemetry_status,s);
 	proc_handler_add(obs_source_get_proc_handler(context),
 		"void hypershader_live_status(out bool rendering, out bool audio, out int level, out int signals)",
 		hs_live_status, s);
@@ -4170,6 +4242,8 @@ static void shader_load_complete_task(void *param)
 		s->graph = res->graph;
 		s->graph_budget_rejected = false;
         s->graph_aggregate_rejected = false;
+        hs_telemetry_reset(s);
+        atomic_store(&s->telemetry_rejection,0);
 		s->ep_graph_frame = gs_effect_get_param_by_name(s->effect, "hs_graph_frame");
 		if (s->graph.enabled && s->graph.valid) {
 			if (s->graph.named)
@@ -5279,6 +5353,7 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
     hs_live_control_invalidate(s);
     s->render_scale_percent = s->kind == HYPER_KIND_TRANSITION ? 100 :
         hs_render_scale_percent(obs_data_get_int(settings,"render_scale_percent"));
+    atomic_store(&s->telemetry_scale,s->render_scale_percent);
     const char *shader = obs_data_get_string(settings,"shader_file");
     s->mod_route_count=hs_mod_routes_read(settings,s->mod_routes);
     bool motion=false;
@@ -6010,6 +6085,7 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
         if (s->graph_reserved_bytes || s->graph_width)
             graph_release_targets(s);
         s->graph_aggregate_rejected=false;
+        atomic_store(&s->telemetry_rejection,1);
 		if (!s->graph_budget_rejected) {
 			blog(LOG_WARNING, "[hypershader] Graph resource budget exceeded (%ux%u, bytes=%" PRIu64
 			     ", limit=%" PRIu64 ", overflow=%d); %s",
@@ -6038,6 +6114,7 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
         !hs_graph_reserve(&graph_reserved_total,&s->graph_reserved_bytes,bytes,graph_aggregate_limit)) {
         if (s->graph_reserved_bytes)
             graph_release_targets(s);
+        atomic_store(&s->telemetry_rejection,2);
         if (!s->graph_aggregate_rejected) {
             blog(LOG_WARNING,"[hypershader] Aggregate graph budget exceeded (requested=%" PRIu64
                 ", reserved=%" PRIu64 ", limit=%" PRIu64 "); %s",
@@ -6047,6 +6124,11 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
         }
         return false;
     }
+    if(atomic_load_explicit(&s->telemetry_graph_bytes,memory_order_relaxed)!=s->graph_reserved_bytes){
+        atomic_store(&s->telemetry_graph_bytes,s->graph_reserved_bytes);
+        atomic_store(&telemetry_graph_total,graph_reserved_total);
+    }
+    atomic_store_explicit(&s->telemetry_rejection,0,memory_order_relaxed);
     if (s->graph_aggregate_rejected) {
         blog(LOG_INFO,"[hypershader] Aggregate graph budget recovered (%ux%u)",width,height);
         s->graph_aggregate_rejected=false;
@@ -6229,7 +6311,7 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
 	return true;
 }
 
-static void filter_video_render(void *data, gs_effect_t *effect)
+static void filter_video_render_impl(void *data, gs_effect_t *effect)
 {
 	UNUSED_PARAMETER(effect);
 	struct hypershader_data *s = data;
@@ -6628,6 +6710,11 @@ static void workload_filter_removed(void *data, obs_source_t *parent)
     atomic_store_explicit(&s->workload_last_draw_ns,0,memory_order_release);
 }
 
+static void filter_video_render(void *data,gs_effect_t *effect)
+{
+    hs_telemetry_render(data,effect,filter_video_render_impl);
+}
+
 struct obs_source_info hypershader_filter_info = {
 	.id = "hypershader_filter",
 	.type = OBS_SOURCE_TYPE_FILTER,
@@ -6688,7 +6775,7 @@ static uint32_t source_get_height(void *data)
 	return (uint32_t)s->source_height;
 }
 
-static void source_video_render(void *data, gs_effect_t *effect)
+static void source_video_render_impl(void *data, gs_effect_t *effect)
 {
 	UNUSED_PARAMETER(effect);
 	struct hypershader_data *s = data;
@@ -6833,6 +6920,11 @@ static void source_video_render(void *data, gs_effect_t *effect)
 	update_performance_stats(s, duration_ms);
 }
 
+static void source_video_render(void *data,gs_effect_t *effect)
+{
+    hs_telemetry_render(data,effect,source_video_render_impl);
+}
+
 struct obs_source_info hypershader_source_info = {
 	.id = "hypershader_source",
 	.type = OBS_SOURCE_TYPE_INPUT,
@@ -6930,7 +7022,7 @@ static enum gs_color_space transition_get_color_space(void *data, size_t count, 
 	return GS_CS_SRGB;
 }
 
-static void transition_video_render(void *data, gs_effect_t *effect)
+static void transition_video_render_impl(void *data, gs_effect_t *effect)
 {
 	struct hypershader_data *s = data;
 	if (!s)
@@ -6973,6 +7065,11 @@ static bool transition_audio_render(void *data, uint64_t *ts_out, struct obs_sou
 
 	return obs_transition_audio_render(s->context, ts_out, audio_output, mixers, channels, sample_rate,
 					   transition_mix_audio, NULL);
+}
+
+static void transition_video_render(void *data,gs_effect_t *effect)
+{
+    hs_telemetry_render(data,effect,transition_video_render_impl);
 }
 
 struct obs_source_info hypershader_transition_info = {

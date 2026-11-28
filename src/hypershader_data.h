@@ -39,6 +39,7 @@
 #include "interop/data_driver.h"
 #include "shader/modulation-routes.h"
 #include "shader/live-controls.h"
+#include "interop/gpu_timing.h"
 
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
@@ -374,6 +375,12 @@ struct hypershader_data {
 	enum gs_color_format graph_format;
 	bool graph_budget_rejected;
     bool graph_aggregate_rejected;
+    struct hs_gpu_timer gpu_timer;
+    bool telemetry_in_render;
+    uint64_t telemetry_next_ns,telemetry_poll_ns; /* graphics-owned */
+    atomic_uint_fast64_t telemetry_lease,telemetry_cpu_ns,telemetry_gpu_ns,telemetry_graph_bytes;
+    atomic_uint_fast64_t telemetry_cpu_stamp,telemetry_gpu_stamp;
+    atomic_uint telemetry_scale,telemetry_rejection;
     uint64_t graph_reserved_bytes; /* graphics context only */
 
 	unsigned graph_write_idx;

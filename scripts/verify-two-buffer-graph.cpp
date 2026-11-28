@@ -1,3 +1,4 @@
+#include <array>
 // End-to-end hypershader/libobs graphics regression: real module,
 // async shader loader, moving pixel fixture, feedback and clean I-frame.
 // Uses the real plugin and measured P-frame results.
@@ -509,6 +510,15 @@ int main(int argc,char** argv) {
    if(i>20&&diff(out,fixed)==0)++bypass;
    std::this_thread::sleep_for(30ms);
   }
+  auto stats=[&](obs_source_t*target){
+   calldata_t cd;calldata_init(&cd);
+   const bool called=proc_handler_call(obs_source_get_proc_handler(target),"hypershader_render_telemetry",&cd);
+   const auto bytes=calldata_int(&cd,"graph_reserved_bytes"),total=calldata_int(&cd,"graph_total_bytes");
+   const auto rejection=calldata_int(&cd,"graph_rejection"),scale=calldata_int(&cd,"render_scale");
+   calldata_free(&cd);
+   return std::array<long long,5>{called,bytes,total,rejection,scale};
+  };
+  auto rejected=stats(filter);
   scale(50);
   int seed=-1,mature=-1,valid=0;
   size_t pos=4*(H/2*W+W/2);
@@ -520,6 +530,7 @@ int main(int argc,char** argv) {
    }
    std::this_thread::sleep_for(30ms);
   }
+  auto admitted=stats(filter);
   scale(100);
   int again=0;
   for(int i=0;i<15;i++){
@@ -527,6 +538,7 @@ int main(int argc,char** argv) {
    if(diff(out,fixed)==0)++again;
    std::this_thread::sleep_for(30ms);
   }
+  auto released=stats(filter);
   scale(50);
   int restart=-1;
   for(int i=0;i<15;i++){
@@ -534,7 +546,14 @@ int main(int argc,char** argv) {
    if(out.size()==W*H*4 && diff(out,fixed)!=0 && out[pos+2]<=3){restart=out[pos];break;}
    std::this_thread::sleep_for(30ms);
   }
-  bool pass=bypass==19&&seed>=0&&seed<15&&mature>seed+20&&valid>=25&&again>=10&&restart>=0&&restart<15&&
+  auto recovered=stats(filter);
+  const bool telemetry=rejected[0]&&rejected[1]==0&&rejected[2]==0&&rejected[3]==1&&rejected[4]==100&&
+       admitted[1]==554884&&admitted[2]==admitted[1]&&admitted[3]==0&&admitted[4]==50&&
+       released[1]==0&&released[2]==0&&released[3]==1&&released[4]==100&&
+       recovered[1]==admitted[1]&&recovered[2]==admitted[1]&&recovered[3]==0&&recovered[4]==50;
+  std::cout<<"TWO_BUFFER_TELEMETRY rejected="<<rejected[1]<<" admitted="<<admitted[1]<<" aggregate="<<admitted[2]
+           <<" released="<<released[1]<<" recovered="<<recovered[1]<<" PASS="<<telemetry<<"\n";
+  bool pass=telemetry&&bypass==19&&seed>=0&&seed<15&&mature>seed+20&&valid>=25&&again>=10&&restart>=0&&restart<15&&
       obs_source_get_width(source)==W&&obs_source_get_height(source)==H;
   std::cout<<"TWO_BUFFER_BUDGET_SCALE bypass="<<bypass<<" seed="<<seed<<" mature="<<mature<<" valid="<<valid
            <<" bypass_again="<<again<<" restart="<<restart<<" PASS="<<pass<<"\n";

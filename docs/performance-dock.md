@@ -216,3 +216,5 @@ route-specific removal.
 External MIDI CC/note and loopback OSC input can drive independent
 modulation routes. See [controller bridge](controller-bridge.md) for
 transport setup, limits and native verification.
+
+The Play dock also displays [sampled render and graph-memory telemetry](render-telemetry.md), with demand-driven nonblocking OpenGL timestamp queries where supported.

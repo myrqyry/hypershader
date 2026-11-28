@@ -155,3 +155,5 @@ Timeline-specific action widget has been qualified by these tests.
 Timeline already uses CallVendorRequest for other integrations; a
 HyperShader-specific macro action can use the same envelope and ticket
 contract.
+
+GetState includes a telemetry object with independently sampled CPU/GPU durations, validity flags, graph reservation and aggregate budget bytes, render scale, and graph rejection. See [render telemetry](render-telemetry.md) for units and scope.

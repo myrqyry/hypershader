@@ -46,6 +46,8 @@ public:
   status=new QLabel("Select a hypershader instance above.",this);status->setWordWrap(true);
   status->setTextFormat(Qt::PlainText);status->setObjectName("hsPerformanceStatus");l->addWidget(status);
   signalLabel=new QLabel(this);signalLabel->setTextFormat(Qt::PlainText);signalLabel->setWordWrap(true);signalLabel->setObjectName("hsPerformanceSignals");l->addWidget(signalLabel);
+  telemetryLabel=new QLabel(this);telemetryLabel->setObjectName("hsRenderTelemetry");telemetryLabel->setWordWrap(true);telemetryLabel->setTextFormat(Qt::PlainText);
+  telemetryLabel->setToolTip("Sampled inclusive render callback CPU time and GPU timestamp span (includes nested rendering). Graph reservation is logical texture payload, not actual device VRAM. GPU unavailable on unsupported backends or without recent samples.");l->addWidget(telemetryLabel);
   meter=new QProgressBar(this);meter->setRange(0,1000);meter->setTextVisible(false);meter->setFixedHeight(6);meter->hide();l->addWidget(meter);
   auto*transport=new QHBoxLayout;
   enabled=new QPushButton("Bypass",this);enabled->setCheckable(true);enabled->setObjectName("hsPerformanceBypass");
@@ -121,7 +123,7 @@ public:
  void refresh(bool force=false){
   if(!isVisible()&&!force)return;
   auto src=resolve();
-  if(!src){if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();meter->hide();return;}
+  if(!src){if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
   auto s=settings(src.get());auto p=privateSettings(src.get());
   const QString path=string(s.get(),"shader_file"),state=string(p.get(),"hypershader_live_state");
   const bool ready=!path.isEmpty()&&state=="ready"&&path==string(p.get(),"hypershader_live_path");
@@ -142,6 +144,20 @@ public:
    signalLabel->setText(!rendering?"No recent render":active.isEmpty()?"No live input signals":active.join(" · "));
    meter->setVisible(audio);meter->setValue(int(calldata_int(&cd,"level")));
   }else{signalLabel->clear();meter->hide();}
+  calldata_free(&cd);
+  calldata_init(&cd);
+  if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_render_telemetry",&cd)){
+   const QString cpu=calldata_bool(&cd,"cpu_valid")?QString::number(calldata_float(&cd,"cpu_ms"),'f',2)+" ms":"—";
+   const QString gpu=calldata_bool(&cd,"gpu_valid")?QString::number(calldata_float(&cd,"gpu_ms"),'f',2)+" ms":"—";
+   constexpr double MiB=1048576.;
+   const auto reserved=calldata_int(&cd,"graph_reserved_bytes");
+   const auto total=calldata_int(&cd,"graph_total_bytes"),budget=calldata_int(&cd,"graph_budget_bytes");
+   const int rejection=int(calldata_int(&cd,"graph_rejection"));
+   QString line=QString("CPU %1 · GPU %2 · %3% scale\\nGraph reserved %4 MiB · pool %5 / %6 MiB")
+       .arg(cpu,gpu).arg(calldata_int(&cd,"render_scale")).arg(reserved/MiB,0,'f',2).arg(total/MiB,0,'f',2).arg(budget/MiB,0,'f',0);
+   if(rejection)line+=rejection==1?" · instance budget rejected":" · aggregate budget rejected";
+   telemetryLabel->setText(line);
+  }else telemetryLabel->clear();
   calldata_free(&cd);
   if(next!=identity){identity=next;clearLooks();signature.clear();formShape.clear();force=true;}
   if(!ready){cancelTimed();if(formReady){replaceForm(nullptr,nullptr);formReady=false;}setReady(false);return;}
@@ -172,7 +188,7 @@ private:
  QTimer*overlayTimer;
  quint64 overlayGeneration=0;QString overlayUuid;
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
- QLabel*status,*lookStatus,*signalLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
+ QLabel*status,*lookStatus,*signalLabel,*telemetryLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
  QDoubleSpinBox*duration;QCheckBox*nextBeat;QPushButton*playAB,*playBA,*stopMorph;QLabel*timedStatus;QTimer*timedTimer;
  quint64 timedToken=0;QString timedUuid;HSLook timedEnd,timedOriginal;QVector<HSPerformanceField> timedFields;

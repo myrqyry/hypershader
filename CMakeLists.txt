@@ -61,6 +61,7 @@ set(
   src/interop/controller_signals.cpp
   src/interop/control_bus.cpp
   src/interop/readback_fence.c
+  src/interop/gpu_timing.c
   src/channel_image_compat.c
   src/shader/shader_metadata.c
   src/shader/shader_visibility.c
@@ -89,6 +90,7 @@ if(MSVC)
     src/plugin-main.c
     src/filter-hypershader.c
     src/interop/readback_fence.c
+    src/interop/gpu_timing.c
     src/channel_image_compat.c
     src/shader/shader_visibility.c
     src/shader/shader_metadata.c

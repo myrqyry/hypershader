@@ -139,6 +139,19 @@ QJsonObject getState(obs_source_t*src,obs_data_t*s,obs_data_t*p){
   result.insert("audio",calldata_bool(&cd,"audio"));
  }
  calldata_free(&cd);
+ calldata_init(&cd);
+ if(proc_handler_call(obs_source_get_proc_handler(src),"hypershader_render_telemetry",&cd)){
+  QJsonObject telemetry{
+   {"cpuValid",calldata_bool(&cd,"cpu_valid")},{"gpuValid",calldata_bool(&cd,"gpu_valid")},
+   {"graphReservedBytes",double(calldata_int(&cd,"graph_reserved_bytes"))},
+   {"graphTotalBytes",double(calldata_int(&cd,"graph_total_bytes"))},
+   {"graphBudgetBytes",double(calldata_int(&cd,"graph_budget_bytes"))},
+   {"renderScale",int(calldata_int(&cd,"render_scale"))},{"graphRejection",int(calldata_int(&cd,"graph_rejection"))}};
+  if(calldata_bool(&cd,"cpu_valid"))telemetry.insert("cpuMs",calldata_float(&cd,"cpu_ms"));
+  if(calldata_bool(&cd,"gpu_valid"))telemetry.insert("gpuMs",calldata_float(&cd,"gpu_ms"));
+  result.insert("telemetry",telemetry);
+ }
+ calldata_free(&cd);
  result.insert("controls",controls);result.insert("looks",looks);result.insert("modulation",modulation);
  return success(result);
 }
