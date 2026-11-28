@@ -1,4 +1,4 @@
-#include "ui/shader_performance_model.hpp"
+#include "ui/shader_named_looks.hpp"
 #include <cassert>
 #include <iostream>
 int main(){
@@ -30,6 +30,31 @@ int main(){
  assert(obs_data_get_double(s,"speed")==1&&obs_data_get_double(s,"param_hidden")==.2);
  assert(std::string(obs_data_get_string(s,"audio_source"))=="my source");
  assert(obs_data_get_double(s,"param_amount")==1.5);
+ // Persist within the actual OBS source settings JSON, scoped to the shader.
+ assert(hsSaveNamedLook(s,"shader/a.effect"," First ",a));
+ assert(!hsSaveNamedLook(s,"shader/a.effect","first",b));
+ assert(hsSaveNamedLook(s,"shader/b.effect","First",b));
+ assert(hsSaveNamedLook(s,"shader/a.effect","Second",b));
+ auto*restored=obs_data_create_from_json(obs_data_get_json(s));
+ assert(restored&&hsNamedLookNames(restored,"shader/a.effect")==QStringList({"First","Second"}));
+ assert(hsNamedLook(restored,"shader/a.effect","First",fields)==a);
+ assert(hsNamedLook(restored,"shader/b.effect","First",fields)==b);
+ assert(hsNamedLook(restored,"other.effect","First",fields).isEmpty());
+ QVector<HSPerformanceField> narrower={{"param_amount",0,.25,.01}};
+ auto adapted=hsNamedLook(restored,"shader/a.effect","First",narrower);
+ assert(adapted.size()==1&&adapted["param_amount"]==.25);
+ assert(hsDeleteNamedLook(restored,"shader/a.effect","First"));
+ assert(hsNamedLook(restored,"shader/a.effect","First",fields).isEmpty());
+ assert(hsNamedLook(restored,"shader/b.effect","First",fields)==b);
+ assert(!hsDeleteNamedLook(restored,"shader/a.effect","First"));
+ assert(!hsSaveNamedLook(restored,"shader/a.effect","",a));
+ for(int i=0;i<62;i++)assert(hsSaveNamedLook(restored,"shader/a.effect",QString::number(i),a));
+ assert(!hsSaveNamedLook(restored,"shader/a.effect","overflow",a));
+ obs_data_release(restored);
+ auto*corrupt=obs_data_create();obs_data_set_string(corrupt,"perf_named_looks","{broken");
+ assert(!hsSaveNamedLook(corrupt,"shader/a.effect","New",a));
+ assert(QString::fromUtf8(obs_data_get_string(corrupt,"perf_named_looks"))=="{broken");
+ obs_data_release(corrupt);
  obs_properties_destroy(p);obs_data_release(s);
  std::cout<<"PERFORMANCE_MODEL_PASS=1\n";
 }

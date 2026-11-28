@@ -142,6 +142,54 @@ int main(int argc,char**argv){
  int explicitZero=changeBase(0.0), changedBase=changeBase(.6), restoredBase=changeBase(.25);
  bool baseUpdates=updateBoundary&&explicitZero<=2&&std::abs(changedBase-153)<=2&&std::abs(restoredBase-baseline)<=2;
  std::cout<<"PERFORMANCE_CACHE explicit_zero="<<explicitZero<<" changed="<<changedBase<<" restored="<<restoredBase<<" PASS="<<baseUpdates<<std::endl;
+ // Named Looks use real source settings, survive the dock target switch
+ // and actual libobs source serialization, and apply to rendered pixels.
+ target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+ auto*name=panel.findChild<QLineEdit*>("hsNamedLookName");
+ auto*list=panel.findChild<QComboBox*>("hsNamedLookList");
+ auto*save=panel.findChild<QPushButton*>("hsNamedLookSave");
+ auto*recall=panel.findChild<QPushButton*>("hsNamedLookRecall");
+ auto*erase=panel.findChild<QPushButton*>("hsNamedLookDelete");
+ bool named=name&&list&&save&&recall&&erase;
+ if(named){
+  name->setText("Soft");save->click();drain();
+  named&=list->count()==1&&list->currentText()=="Soft";
+  name->setText("soft");save->click();drain();named&=list->count()==1;
+  changeBase(.6);recall->click();drain();
+  for(int i=0;i<10;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
+  int recalled=red(c);
+  named&=std::abs(recalled-64)<=2&&std::abs(get(c,"param_amount")-.25)<.001;
+  undo->click();drain();
+  for(int i=0;i<10;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
+  int undone=red(c);named&=std::abs(undone-153)<=2;
+  target=QString::fromUtf8(obs_source_get_uuid(b));
+  // A stale click must not write to the newly selected instance.
+  recall->click();panel.refresh(true);drain();named&=list->count()==0;
+  target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+  named&=list->count()==1;
+  auto*saved=obs_save_source(c);
+  auto*decoded=obs_data_create_from_json(obs_data_get_json(saved));
+  auto*loadedSettings=obs_data_get_obj(decoded,"settings");
+  auto*d=obs_source_create("hypershader_source","Reloaded named look",loadedSettings,nullptr);
+  obs_data_release(loadedSettings);obs_data_release(decoded);obs_data_release(saved);
+  if(d){
+   obs_source_inc_showing(d);
+   target=QString::fromUtf8(obs_source_get_uuid(d));
+   for(int i=0;i<50;i++){drain();render(d);std::this_thread::sleep_for(15ms);}
+   panel.refresh(true);drain();
+   named&=list->count()==1&&list->currentText()=="Soft";
+   recall->click();drain();
+   for(int i=0;i<10;i++){drain();render(d);std::this_thread::sleep_for(15ms);}
+   int reloaded=red(d);named&=std::abs(reloaded-64)<=2;
+   erase->click();drain();named&=list->count()==0;
+   target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+   named&=list->count()==1; // Independent persisted copy.
+   std::cout<<"PERFORMANCE_NAMED_LOOK recalled="<<recalled<<" undo="<<undone<<" reloaded="<<reloaded<<" PASS="<<named<<std::endl;
+   obs_source_dec_showing(d);obs_source_remove(d);obs_source_release(d);
+  }else named=false;
+  erase->click();drain();named&=list->count()==0;
+ }
+ changeBase(.25);
  configure(1,"shaders/tests/performance_modulation_probe.effect");int lfo=red(c);
  configure(2,"shaders/tests/performance_modulation_probe.effect");int absentAudio=red(c);
  auto*props=obs_source_properties(c);auto*ap=obs_properties_get(props,"audio_source");bool modPicker=ap&&obs_property_visible(ap);obs_properties_destroy(props);
@@ -172,7 +220,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

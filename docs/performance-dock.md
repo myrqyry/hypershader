@@ -17,6 +17,18 @@ the editor. The normal OBS property panel remains available.
   and cleared on target or compile revision changes. Morph commits on
   release (keyboard changes commit directly) rather than causing expensive
   source updates on every mouse event.
+- Named Looks: save the currently selected instance's bounded shader sliders
+  under a user-defined name, recall with one-step undo, or explicitly delete.
+  Looks persist in OBS source settings and are scoped to the exact logical
+  shader path. Selecting another shader or instance never imports its looks.
+  On a changed property schema, only still-compatible visible bounded sliders
+  are applied and values are clamped to their current declared range.
+  Recalling a look never changes routing, modes, modulation bindings or the
+  shader file. Names are case-insensitively unique per shader; save does not
+  overwrite a duplicate. Up to 64 looks across shaders per instance,
+  256 values per look, 80-character names, and a 512 KiB serialized cap.
+  Unsupported or damaged storage is not silently overwritten. A/B endpoints
+  and undo remain session-local; recall then Set A or Set B to use a saved look.
 - Modulation: one mapping per instance stored in scene settings and bound
   to the exact shader path. Oscillator is bipolar; measured signals add a
   nonnegative excursion as a fraction of the declared range. All outputs
@@ -73,6 +85,7 @@ Real Qt widget + isolated libobs/OpenGL checks:
 
 - typed native controls, bounded variations, locks and selected instance
   safety; A/B numeric interpolation and undo; bypass and freeze/resume;
+- named Look save/duplicate rejection/recall/undo, target isolation, real OBS source serialization and recreation, deletion; rendered red values 64 → 153 → 64 across recall/undo/reload;
 - native status procedure; modulation UI bind and clear;
 - actual shader pixel readback: saved base .25 (red=64), oscillator
   .75 (red=191), real selected PCM increases output (red=93 in this run),
@@ -86,7 +99,7 @@ uses the existing compiler/rollback infrastructure and was compiled and
 statically checked; the full OBS dock GUI and live Sight modulation
 producer have not been interactively exercised. Windows/macOS unqualified.
 
-Not implemented: authored look collections, persistent A/B snapshots,
+Not implemented: cross-instance/shared look libraries, persistent A/B snapshots,
 multiple simultaneous mappings, attack/release controls, animated library
 previews, favorites/recent history, MIDI/hotkey mappings or a live GPU
 preview surface. These are separate follow-up capabilities.

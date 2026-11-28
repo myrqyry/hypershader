@@ -1,5 +1,5 @@
 #pragma once
-#include "shader_performance_model.hpp"
+#include "shader_named_looks.hpp"
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -71,6 +71,24 @@ public:
   connect(b,&QPushButton::clicked,this,[this]{withTarget([&](obs_source_t*,obs_data_t*s){lookB=hsCaptureLook(fields,s);});syncLooks();});
   connect(morph,&QSlider::valueChanged,this,[this](int value){if(!morph->isSliderDown())applyMorph(value);});
   connect(morph,&QSlider::sliderReleased,this,[this]{applyMorph(morph->value());});
+  auto*namedRow=new QHBoxLayout;
+  namedName=new QLineEdit(looks);namedName->setPlaceholderText("Name this look");namedName->setMaxLength(80);
+  namedName->setObjectName("hsNamedLookName");
+  namedSave=new QPushButton("Save",looks);namedSave->setObjectName("hsNamedLookSave");
+  namedRow->addWidget(namedName,1);namedRow->addWidget(namedSave);vl->addLayout(namedRow);
+  auto*recallRow=new QHBoxLayout;
+  namedList=new QComboBox(looks);namedList->setObjectName("hsNamedLookList");
+  namedList->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  namedList->setMinimumContentsLength(8);
+  namedRecall=new QPushButton("Recall",looks);namedRecall->setObjectName("hsNamedLookRecall");
+  namedDelete=new QPushButton("Delete",looks);namedDelete->setObjectName("hsNamedLookDelete");
+  recallRow->addWidget(namedList,1);recallRow->addWidget(namedRecall);recallRow->addWidget(namedDelete);vl->addLayout(recallRow);
+  namedStatus=new QLabel(looks);namedStatus->setTextFormat(Qt::PlainText);namedStatus->setWordWrap(true);namedStatus->hide();vl->addWidget(namedStatus);
+  connect(namedName,&QLineEdit::textChanged,this,[this]{syncNamedButtons();});
+  connect(namedList,&QComboBox::currentIndexChanged,this,[this]{syncNamedButtons();});
+  connect(namedSave,&QPushButton::clicked,this,[this]{saveNamed();});
+  connect(namedRecall,&QPushButton::clicked,this,[this]{recallNamed();});
+  connect(namedDelete,&QPushButton::clicked,this,[this]{deleteNamed();});
   lookStatus=new QLabel("Lock individual sliders to protect them from variations.",looks);lookStatus->setWordWrap(true);vl->addWidget(lookStatus);l->addWidget(looks);
   scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);l->addWidget(scroll,1);
   timer=new QTimer(this);timer->setInterval(500);connect(timer,&QTimer::timeout,this,[this]{if(isVisible())refresh(false);});timer->start();
@@ -114,7 +132,7 @@ public:
   auto shape=shapeOf(props.get(),s.get());
   if(formReady&&shape==formShape){for(const auto&sync:fieldSync)sync(s.get());}
   else {replaceForm(props.get(),s.get());formShape=shape;}
-  signature=sig;formReady=true;setReady(true);
+  signature=sig;formReady=true;syncNamed(s.get(),path);setReady(true);
  }
 private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
@@ -125,19 +143,66 @@ private:
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
+ QLineEdit*namedName;QComboBox*namedList;QPushButton*namedSave,*namedRecall,*namedDelete;QLabel*namedStatus;
  static QString string(obs_data_t*s,const char*k){return s?QString::fromUtf8(obs_data_get_string(s,k)):QString();}
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
  static Data privateSettings(obs_source_t*s){return Data(obs_source_get_private_settings(s),obs_data_release);}
- void clearLooks(){fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
+ void clearLooks(){namedName->clear();namedList->clear();namedStatus->hide();fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
  void syncLooks(){undoButton->setEnabled(!undo.isEmpty());morph->setEnabled(!lookA.isEmpty()&&!lookB.isEmpty());lookStatus->setText(QString("A %1  ·  B %2  ·  %3 locked").arg(lookA.isEmpty()?"empty":"saved",lookB.isEmpty()?"empty":"saved").arg(locks.size()));}
- void setReady(bool ready){freeze->setEnabled(ready);looks->setEnabled(ready&&!fields.isEmpty());scroll->setEnabled(ready);syncLooks();}
+ void setReady(bool ready){freeze->setEnabled(ready);looks->setEnabled(ready&&!fields.isEmpty());scroll->setEnabled(ready);syncLooks();syncNamedButtons();}
  template<class F>void withTarget(F f){
   auto src=resolve();if(!src||obs_source_removed(src.get()))return;
   auto s=settings(src.get()),p=privateSettings(src.get());const QString path=string(s.get(),"shader_file");
   const QString now=targetUuid()+"\n"+path+"\n"+QString::number(obs_data_get_int(p.get(),"hypershader_live_revision"));
   if(now!=identity||path!=string(p.get(),"hypershader_live_path")||string(p.get(),"hypershader_live_state")!="ready")return;
   f(src.get(),s.get());
+ }
+ void syncNamedButtons(){
+  namedSave->setEnabled(!namedName->text().trimmed().isEmpty());
+  namedRecall->setEnabled(namedList->currentIndex()>=0);
+  namedDelete->setEnabled(namedList->currentIndex()>=0);
+ }
+ void syncNamed(obs_data_t*s,const QString&path,const QString&preferred={}){
+  const QString selected=preferred.isEmpty()?namedList->currentText():preferred;
+  const auto names=hsNamedLookNames(s,path);
+  QStringList old;for(int i=0;i<namedList->count();++i)old<<namedList->itemText(i);
+  if(old!=names){
+   QSignalBlocker block(namedList);namedList->clear();namedList->addItems(names);
+  }
+  const int index=namedList->findText(selected,Qt::MatchFixedString);
+  if(index>=0)namedList->setCurrentIndex(index);
+  syncNamedButtons();
+ }
+ void namedMessage(const QString&message){namedStatus->setText(message);namedStatus->setVisible(!message.isEmpty());}
+ void saveNamed(){
+  const QString name=namedName->text().trimmed();
+  withTarget([&](obs_source_t*src,obs_data_t*s){
+   const QString path=string(s,"shader_file");
+   if(!hsSaveNamedLook(s,path,name,hsCaptureLook(fields,s))){
+    namedMessage("Could not save: use a unique name, with room for up to 64 looks per instance.");return;
+   }
+   obs_source_update(src,s);syncNamed(s,path,name);namedName->clear();namedMessage("Look saved.");
+  });
+  refresh(true);
+ }
+ void recallNamed(){
+  const QString name=namedList->currentText();
+  withTarget([&](obs_source_t*src,obs_data_t*s){
+   const auto saved=hsNamedLook(s,string(s,"shader_file"),name,fields);
+   if(saved.isEmpty()){namedMessage("No compatible controls in this look.");return;}
+   undo=hsCaptureLook(fields,s);hsWriteLook(fields,s,saved);obs_source_update(src,s);namedMessage("Look recalled.");
+  });
+  refresh(true);
+ }
+ void deleteNamed(){
+  const QString name=namedList->currentText();
+  withTarget([&](obs_source_t*src,obs_data_t*s){
+   const QString path=string(s,"shader_file");
+   if(!hsDeleteNamedLook(s,path,name)){namedMessage("Could not delete look.");return;}
+   obs_source_update(src,s);syncNamed(s,path);namedMessage("Look deleted.");
+  });
+  refresh(true);
  }
  void applyMorph(int value){
   if(lookA.isEmpty()||lookB.isEmpty())return;

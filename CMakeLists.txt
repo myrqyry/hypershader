@@ -180,6 +180,7 @@ if(ENABLE_QT)
       src/ui/shader_builder_dock.cpp
       src/ui/shader_builder_dock.hpp
       src/ui/shader_performance_model.hpp
+      src/ui/shader_named_looks.hpp
       src/ui/shader_performance_panel.hpp
   )
 
