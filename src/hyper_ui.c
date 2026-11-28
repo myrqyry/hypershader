@@ -556,6 +556,10 @@ void properties_add_global_overrides(obs_properties_t *props, struct hypershader
             "Changing scale restarts temporal history. Lower values trade detail for fewer shader pixels.");
     }
     properties_add_compositing_controls(global);
+    if(!s||s->kind!=HYPER_KIND_TRANSITION){
+        obs_property_t *limit=obs_properties_add_float_slider(global,"compose_change_limit","Output Change Limit",0.,10.,.5);
+        obs_property_set_long_description(limit,"0 disables. Other values limit normalized RGBA change per second on the final SDR output. May cause trails; bypassed during comparison, HDR or resource failure. Not a photosensitivity safety filter.");
+    }
     obs_properties_add_group(props, "global_overrides_group", "Global Overrides",
                              OBS_GROUP_NORMAL, global);
 }
@@ -3082,6 +3086,7 @@ void hyper_ui_get_defaults(obs_data_t *settings)
     obs_data_set_default_double(settings,"perf_tempo_bpm",120.);
     obs_data_set_default_int(settings,"perf_tempo_rate",1);
     obs_data_set_default_int(settings,"perf_tempo_nudge",0);
+    obs_data_set_default_double(settings,"compose_change_limit",0.);
     obs_data_set_default_double(settings, "compose_base_opacity", 1.0);
     obs_data_set_default_double(settings, "compose_effect_opacity", 1.0);
     obs_data_set_default_int(settings, "compose_blend_mode", 0);

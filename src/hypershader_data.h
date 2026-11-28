@@ -237,6 +237,15 @@ struct hypershader_data {
 	float time_scale;
 	float time_accumulator;
     float shader_frame_count; /* hs_frame_index scales with global speed; physical frame_count does not */
+    float compose_change_limit;
+    gs_texrender_t *soften_history[2];
+    gs_eparam_t *soften_previous,*soften_delta;
+    uint64_t soften_stamp,soften_bytes;
+    unsigned soften_index,soften_epoch;
+    uint32_t soften_width,soften_height;
+    bool soften_warned;
+    bool soften_technique;
+    atomic_uint_fast64_t soften_status; /* monotonic ms and state */
     float compose_base_opacity;
     float compose_effect_opacity;
     int compose_blend_mode;

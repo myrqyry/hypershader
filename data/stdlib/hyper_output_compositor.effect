@@ -10,6 +10,8 @@ uniform int blendMode;
 uniform int wipeMode;
 uniform float wipePosition;
 uniform int wipeRaw;
+uniform texture2d previousOutput;
+uniform float maxChange;
 sampler_state layerSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v) {
@@ -33,8 +35,8 @@ float4 PSComposite(VertData v):TARGET {
  if(wipeMode!=0) {
    float coordinate=wipeMode==1?v.uv.x:v.uv.y;
    if(coordinate<wipePosition)return base;
-   if(wipeRaw!=0)return effect;
  }
+ if(wipeRaw!=0)return effect;
  float baseA=saturate(base.a*baseOpacity);
  float effectA=saturate(effect.a*effectOpacity);
  float3 combined=blendColor(base.rgb,effect.rgb);
@@ -47,3 +49,10 @@ float4 PSComposite(VertData v):TARGET {
  return float4(rgb,alpha);
 }
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSComposite(v);}}
+
+float4 PSSoften(VertData v):TARGET {
+ float4 current=PSComposite(v);
+ float4 previous=previousOutput.Sample(layerSampler,v.uv);
+ return previous+clamp(current-previous,-maxChange,maxChange);
+}
+technique Soften {pass {vertex_shader=VSDefault(v);pixel_shader=PSSoften(v);}}

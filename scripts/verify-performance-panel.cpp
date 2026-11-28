@@ -572,6 +572,22 @@ int main(int argc,char**argv){
   obs_source_filter_remove(c,compareFilter);obs_source_remove(compareFilter);obs_source_release(compareFilter);pump(5);
  }
  std::cout<<"PERFORMANCE_COMPARE_UI PASS="<<compareUi<<std::endl;
+ // Native output limiter control and live applied/bypass status.
+ target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+ auto limiterEditor=[&](){
+  auto*row=panel.findChild<QWidget*>("hsLive_compose_change_limit");
+  return row?row->findChild<QDoubleSpinBox*>():nullptr;
+ };
+ bool limiterUi=limiterEditor()&&limiterEditor()->value()==0.;
+ if(auto*editor=limiterEditor()){
+  editor->setValue(1.);QMetaObject::invokeMethod(editor,"editingFinished");pump(12);panel.refresh(true);drain();
+  auto*limiterLabel=panel.findChild<QLabel*>("hsPerformanceSignals");
+  limiterUi&=get(c,"compose_change_limit")==1.&&limiterLabel&&limiterLabel->text().contains("Output limiter: active");
+  if(auto*restore=limiterEditor()){restore->setValue(0.);QMetaObject::invokeMethod(restore,"editingFinished");pump(12);panel.refresh(true);drain();}
+  else limiterUi=false;
+  limiterUi&=get(c,"compose_change_limit")==0.&&limiterLabel&&!limiterLabel->text().contains("Output limiter:");
+ }
+ std::cout<<"PERFORMANCE_LIMITER_UI PASS="<<limiterUi<<std::endl;
  // Verify the native generation guard and immediate target isolation.
  configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(8);
  auto*rowBefore=panel.findChild<QWidget*>("hsLive_param_amount");
@@ -589,7 +605,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=smoothingUi&&stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=limiterUi&&smoothingUi&&stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

@@ -179,11 +179,39 @@ static void graph_reset(struct hypershader_data *s)
 	s->graph_width = s->graph_height = 0;
 }
 
+/* Separate bounded payload pool for optional presentation history.
+ * All ownership is serialized by the existing graphics context. */
+static uint64_t soften_reserved_total;
+enum {HS_SOFTEN_OFF,HS_SOFTEN_WAITING,HS_SOFTEN_ACTIVE,HS_SOFTEN_COMPARE,HS_SOFTEN_HDR,HS_SOFTEN_UNAVAILABLE};
+static void soften_publish(struct hypershader_data *s,unsigned state)
+{
+    atomic_store_explicit(&s->soften_status,((os_gettime_ns()/UINT64_C(1000000))<<3)|state,memory_order_release);
+}
+static void soften_status_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    const uint64_t snapshot=atomic_load_explicit(&s->soften_status,memory_order_acquire);
+    unsigned state=snapshot&7;
+    const uint64_t now=os_gettime_ns()/UINT64_C(1000000),stamp=snapshot>>3;
+    if(state&&(!obs_source_enabled(s->context)||!stamp||now<stamp||now-stamp>250))state=HS_SOFTEN_WAITING;
+    calldata_set_int(cd,"state",state);
+}
+static void soften_release(struct hypershader_data *s)
+{
+    for(unsigned i=0;i<2;i++){
+        if(s->soften_history[i])gs_texrender_destroy(s->soften_history[i]);
+        s->soften_history[i]=NULL;
+    }
+    hs_graph_unreserve(&soften_reserved_total,&s->soften_bytes);
+    s->soften_stamp=0;s->soften_width=s->soften_height=0;
+    s->soften_index=0;
+}
 /* Release only the graph's render targets. Shared effect, channels and
  * non-graph assets have independent lifetimes. */
 static void graph_release_targets(struct hypershader_data *s)
 {
 	graph_reset(s);
+    soften_release(s);
 	gs_texrender_t **targets[] = {&s->feedback_input, &s->output_composite_fx,
 				       &s->output_composite_base};
 	for (unsigned i = 0; i < 3; i++) {
@@ -2736,6 +2764,11 @@ static void filter_update(void *data, obs_data_t *settings)
 			}
 		}
 	}
+    double limit=obs_data_get_double(settings,"compose_change_limit");
+    float change_limit=s->kind!=HYPER_KIND_TRANSITION&&isfinite(limit)&&limit>0?(float)fmin(10.,fmax(.5,limit)):0.f;
+    if(change_limit!=s->compose_change_limit)soften_publish(s,change_limit?HS_SOFTEN_WAITING:HS_SOFTEN_OFF);
+    s->compose_change_limit=change_limit;
+    if(!s->compose_change_limit&&s->soften_bytes)soften_release(s);
     s->compose_base_opacity = fminf(1.0f, fmaxf(0.0f,
         (float)obs_data_get_double(settings, "compose_base_opacity")));
     s->compose_effect_opacity = fminf(1.0f, fmaxf(0.0f,
@@ -3483,6 +3516,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->scope_route_epoch,1);
     atomic_init(&s->scope_live_snapshot,0);
     atomic_init(&s->compare_request,0);
+    atomic_init(&s->soften_status,0);
     atomic_init(&s->telemetry_lease,0);
     atomic_init(&s->telemetry_cpu_ns,0);atomic_init(&s->telemetry_gpu_ns,0);
     atomic_init(&s->telemetry_cpu_stamp,0);atomic_init(&s->telemetry_gpu_stamp,0);
@@ -3661,6 +3695,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		s->ep_audio_band[i] = NULL;
 	}
 
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_output_limit_status(out int state)",soften_status_proc,s);
     if(kind==HYPER_KIND_FILTER)proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_compare_wipe(int mode, int position, out bool ok)",hs_compare_wipe,s);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -4467,6 +4502,7 @@ static void shader_load_complete_task(void *param)
 		s->ep_sample_rate = gs_effect_get_param_by_name(s->effect, "hs_sample_rate");
 		s->ep_pointer = gs_effect_get_param_by_name(s->effect, "hs_pointer");
 		s->ep_history = gs_effect_get_param_by_name(s->effect, "hs_history");
+        soften_release(s);
 		/* Both graph forms use the same validated schedule and GPU owners. */
 		if (s->graph.enabled || res->graph.enabled)
 			graph_release_targets(s);
@@ -5992,7 +6028,7 @@ static bool output_artist_composition_enabled(const struct hypershader_data *s)
 
 static bool output_composition_enabled(const struct hypershader_data *s)
 {
-    return s&&(s->compare_mode||output_artist_composition_enabled(s));
+    return s&&(s->compare_mode||s->compose_change_limit>0.f||output_artist_composition_enabled(s));
 }
 
 /* OBS graphics lock is held by all callers. Keep compositing AFTER the shader's
@@ -6023,6 +6059,9 @@ static bool output_compositor_prepare(struct hypershader_data *s, enum gs_color_
         s->compose_wipe_mode = gs_effect_get_param_by_name(s->output_compositor, "wipeMode");
         s->compose_wipe_position = gs_effect_get_param_by_name(s->output_compositor, "wipePosition");
         s->compose_wipe_raw = gs_effect_get_param_by_name(s->output_compositor, "wipeRaw");
+        s->soften_previous=gs_effect_get_param_by_name(s->output_compositor,"previousOutput");
+        s->soften_delta=gs_effect_get_param_by_name(s->output_compositor,"maxChange");
+        s->soften_technique=gs_effect_get_technique(s->output_compositor,"Soften")!=NULL;
     }
     if (s->output_composite_fx && s->output_composite_format != format) {
         gs_texrender_destroy(s->output_composite_fx);
@@ -6068,18 +6107,61 @@ static gs_texture_t *output_render_effect(struct hypershader_data *s,
     gs_eparam_t *param = s->ep_image;
     if (param)
         gs_effect_set_texture(param, image);
-    if (s->render_scale_percent != 100 || (s->compare_mode&&!output_artist_composition_enabled(s))) {
+    if (s->render_scale_percent != 100 || ((s->compare_mode||s->compose_change_limit>0.f)&&!output_artist_composition_enabled(s))) {
         gs_blend_state_push();
         gs_enable_blending(false);
     }
     while (gs_effect_loop(s->effect, "Draw"))
         gs_draw_sprite(image, 0, width, height);
-    if (s->render_scale_percent != 100 || (s->compare_mode&&!output_artist_composition_enabled(s)))
+    if (s->render_scale_percent != 100 || ((s->compare_mode||s->compose_change_limit>0.f)&&!output_artist_composition_enabled(s)))
         gs_blend_state_pop();
     gs_matrix_pop();
     gs_projection_pop();
     gs_texrender_end(s->output_composite_fx);
     return gs_texrender_get_texture(s->output_composite_fx);
+}
+
+static bool output_draw_raw(gs_texture_t *texture,uint32_t width,uint32_t height);
+
+/* Post-composite normalized RGBA slew. Never read back from the GPU,
+ * modify graph state, or advance twice for the same OBS video frame. */
+static bool output_soften(struct hypershader_data *s,gs_texture_t *effect,uint32_t w,uint32_t h)
+{
+    if(s->soften_width!=w||s->soften_height!=h){
+        soften_release(s);
+        uint64_t bytes=0;
+        if(!hs_graph_add_surface(&bytes,w,h,4,2)||bytes>64*HS_GRAPH_MIB||
+           !hs_graph_reserve(&soften_reserved_total,&s->soften_bytes,bytes,256*HS_GRAPH_MIB))
+            return false;
+        s->soften_width=w;s->soften_height=h;
+        for(unsigned i=0;i<2;i++)s->soften_history[i]=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
+        if(!s->soften_history[0]||!s->soften_history[1]){soften_release(s);return false;}
+    }
+    if(!s->soften_previous||!s->soften_delta||
+       !s->soften_technique)return false;
+    uint64_t now=obs_get_video_frame_time();
+    unsigned epoch=atomic_load_explicit(&s->workload_epoch,memory_order_acquire);
+    bool valid=s->soften_stamp&&now>=s->soften_stamp&&now-s->soften_stamp<=UINT64_C(250000000)&&epoch==s->soften_epoch;
+    gs_texture_t *prev=valid?gs_texrender_get_texture(s->soften_history[s->soften_index]):NULL;
+    if(prev&&now==s->soften_stamp)return output_draw_raw(prev,w,h);
+    unsigned write=1-s->soften_index;
+    gs_texrender_t *target=s->soften_history[write];
+    gs_texrender_reset(target);
+    if(!gs_texrender_begin(target,w,h)){soften_release(s);return false;}
+    gs_projection_push();gs_matrix_push();gs_matrix_identity();
+    gs_ortho(0,(float)w,0,(float)h,-100,100);
+    gs_blend_state_push();gs_enable_blending(false);
+    if(prev){
+        float step=fminf(1.f,s->compose_change_limit*(float)((double)(now-s->soften_stamp)/1e9));
+        gs_effect_set_texture(s->soften_previous,prev);
+        gs_effect_set_float(s->soften_delta,step);
+    }
+    while(gs_effect_loop(s->output_compositor,prev?"Soften":"Draw"))gs_draw_sprite(effect,0,w,h);
+    gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(target);
+    gs_texture_t *out=gs_texrender_get_texture(target);
+    if(!out){soften_release(s);return false;}
+    s->soften_index=write;s->soften_stamp=now;s->soften_epoch=epoch;
+    return output_draw_raw(out,w,h);
 }
 
 static bool output_draw_composited(struct hypershader_data *s,
@@ -6106,6 +6188,18 @@ static bool output_draw_composited(struct hypershader_data *s,
     gs_effect_set_int(s->compose_wipe_mode,base?(int)s->compare_mode:0);
     gs_effect_set_float(s->compose_wipe_position,(float)s->compare_position/1000.0f);
     gs_effect_set_int(s->compose_wipe_raw,!output_artist_composition_enabled(s));
+    if(s->compose_change_limit>0.f&&!s->compare_mode&&format==GS_RGBA){
+        if(output_soften(s,effect,width,height)){s->soften_warned=false;soften_publish(s,HS_SOFTEN_ACTIVE);return true;}
+        soften_release(s);
+        soften_publish(s,HS_SOFTEN_UNAVAILABLE);
+        if(!s->soften_warned){
+            blog(LOG_WARNING,"[hypershader] Output change limiter unavailable; presenting unsoftened output");
+            s->soften_warned=true;
+        }
+    }else{
+        if(s->soften_bytes)soften_release(s);
+        if(s->compose_change_limit>0.f)soften_publish(s,s->compare_mode?HS_SOFTEN_COMPARE:HS_SOFTEN_HDR);
+    }
     while (gs_effect_loop(compositor, "Draw"))
         gs_draw_sprite(effect, 0, width, height);
     return true;

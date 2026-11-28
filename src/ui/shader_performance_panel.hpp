@@ -226,6 +226,14 @@ public:
   }else{signalLabel->clear();meter->hide();}
   calldata_free(&cd);
   calldata_init(&cd);
+  if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_output_limit_status",&cd)){
+   const auto state=calldata_int(&cd,"state");
+   if(state>0&&state<=5){
+    const char*labels[]={"","waiting for render","active","comparison bypass","HDR bypass","resource bypass"};
+    signalLabel->setText(signalLabel->text()+QString(" · Output limiter: ")+labels[state]);
+   }
+  }
+  calldata_free(&cd);calldata_init(&cd);
   if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_scope_status",&cd)&&calldata_bool(&cd,"triggered")){
    const auto state=calldata_int(&cd,"state");
    signalLabel->setText(signalLabel->text()+QString(" · Scope: ")+(state==3?"locked":state==2?"free-running fallback":"waiting for trigger"));

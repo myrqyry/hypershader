@@ -240,3 +240,8 @@ with a live locked / waiting / free-running fallback indicator when enabled.
 control with live channel RMS, correlation and width feedback.
 
 Visual Response Smoothing adjusts level, peak and band signals only. A value of 0 uses the current analysis window; 1 holds the previous smoothed values until analysis state resets. Onset and tempo timing, FFT texture, waveform and actual audio remain independent.
+
+[Output Change Limit](output-change-limit.md) in Global Overrides
+optionally softens rapid final SDR pixel changes. Play displays
+the actual native operating/bypass status. It can introduce trails
+and is not a photosensitivity safety filter.
