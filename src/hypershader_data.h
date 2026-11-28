@@ -6,6 +6,7 @@
 #include <obs-module.h>
 #include "audio_thread.h"
 #include "audio/music_timing.h"
+#include "audio/tempo-clock.h"
 #include "shader/morph-clock.h"
 #include "audio/metadata_signal.h"
 #include "audio/audio_ring.h"
@@ -419,6 +420,12 @@ struct hypershader_data {
 	float audio_beat;         /* short onset impulse, ~60ms decay */
 	float audio_envelope;     /* sustained beat envelope (0..1) */
     hs_music_timing music_timing;
+    uint64_t audio_music_stamp; /* audio_results_lock */
+    double audio_music_phase8;
+    struct hs_tempo_clock tempo_clock; /* graphics owner */
+    bool render_tempo_grid;
+    uint64_t render_tempo_beat;
+    atomic_uint_fast64_t tempo_status;
     float audio_music[HS_MUSIC_FIELDS];
     float render_audio_music[HS_MUSIC_FIELDS];
 	float render_audio_level; /* render-thread snapshot shared by graph passes */

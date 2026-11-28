@@ -10,6 +10,7 @@ typedef struct hs_music_timing {
     unsigned previous_count, sample_rate;
     double seconds,last_kick,last_snare,period,bar_beats,silence_since;
     float bpm,confidence,kick,snare,flux,beat_phase,bar_phase;
+    double phase8; // continuous eight-beat cycle for half/double grid
     unsigned reliable_intervals;
     bool have_kick,have_snare;
 } hs_music_timing;

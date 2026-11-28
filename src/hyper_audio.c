@@ -163,7 +163,7 @@ void hyper_audio_update_settings(struct hypershader_data *s, obs_data_t *setting
 }
 
 void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *out_peak, float *out_bands,
-			  float *out_beat, float *out_envelope, float *out_music, uint8_t *out_texture)
+			  float *out_beat, float *out_envelope, float *out_music, uint8_t *out_texture, double *out_phase8, uint64_t *out_music_stamp)
 {
 	if (!s)
 		return;
@@ -178,6 +178,8 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
         if(out_beat)*out_beat=0;
         if(out_envelope)*out_envelope=0;
         if(out_music)memset(out_music,0,HS_MUSIC_FIELDS*sizeof(float));
+        if(out_phase8)*out_phase8=0;
+        if(out_music_stamp)*out_music_stamp=0;
         if(out_texture){
             memset(out_texture,0,AUDIO_TEX_WIDTH);
             memset(out_texture+AUDIO_TEX_WIDTH,128,AUDIO_TEX_WIDTH);
@@ -206,6 +208,8 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
 		*out_envelope = s->audio_envelope;
 	if (out_music)
         memcpy(out_music,s->audio_music,sizeof(s->audio_music));
+    if(out_phase8)*out_phase8=s->audio_music_phase8;
+    if(out_music_stamp)*out_music_stamp=s->audio_music_stamp;
 
 	// out_texture should be AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT bytes (512*2 typically)
 	if (out_texture) {

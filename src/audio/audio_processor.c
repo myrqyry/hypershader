@@ -304,6 +304,7 @@ static void reset_beat_state(struct hypershader_data *s)
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     hs_music_reset(&s->music_timing);
     memset(s->audio_music,0,sizeof(s->audio_music));
+    s->audio_music_stamp=0;s->audio_music_phase8=0;
 	pthread_mutex_unlock(&s->audio_results_lock);
 }
 
@@ -520,6 +521,7 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n)
         s->audio_music[HS_MUSIC_BEAT_PHASE]=s->music_timing.beat_phase;
         s->audio_music[HS_MUSIC_BAR_PHASE]=s->music_timing.bar_phase;
         s->audio_music[HS_MUSIC_CONFIDENCE]=s->music_timing.confidence;
+        s->audio_music_stamp=now_ns;s->audio_music_phase8=s->music_timing.phase8;
 		s->audio_beat_snapshot = s->audio_beat;
 		s->audio_envelope_snapshot = s->audio_envelope;
 	}
@@ -633,6 +635,7 @@ static void reset_suspended_audio(struct hypershader_data *s)
     memset(s->audio_bands,0,sizeof(s->audio_bands));
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     memset(s->audio_music,0,sizeof(s->audio_music));
+    s->audio_music_stamp=0;s->audio_music_phase8=0;
     hs_music_reset(&s->music_timing);
     memset(s->audio_texture_data,0,AUDIO_TEX_WIDTH);
     memset(s->audio_texture_data+AUDIO_TEX_WIDTH,128,AUDIO_TEX_WIDTH);

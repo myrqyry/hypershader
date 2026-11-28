@@ -142,6 +142,40 @@ int main(int argc,char**argv){
  int explicitZero=changeBase(0.0), changedBase=changeBase(.6), restoredBase=changeBase(.25);
  bool baseUpdates=updateBoundary&&explicitZero<=2&&std::abs(changedBase-153)<=2&&std::abs(restoredBase-baseline)<=2;
  std::cout<<"PERFORMANCE_CACHE explicit_zero="<<explicitZero<<" changed="<<changedBase<<" restored="<<restoredBase<<" PASS="<<baseUpdates<<std::endl;
+ // Full tempo controls on real Qt dock: apply, show and restore source
+ // settings without affecting the selected shader's artist values.
+ target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+ auto*tm=panel.findChild<QComboBox*>("hsTempoMode");
+ auto*tb=panel.findChild<QDoubleSpinBox*>("hsTempoBpm");
+ auto*tr=panel.findChild<QComboBox*>("hsTempoRate");
+ auto*tf=panel.findChild<QPushButton*>("hsTempoPhaseForward");
+ auto*tk=panel.findChild<QPushButton*>("hsTempoPhaseBack");
+ auto*tz=panel.findChild<QPushButton*>("hsTempoPhaseReset");
+ auto*tt=panel.findChild<QPushButton*>("hsTempoTap");
+ auto*ts=panel.findChild<QLabel*>("hsTempoStatus");
+ bool tempoUi=tm&&tb&&tr&&tf&&tk&&tz&&tt&&ts;
+ if(tempoUi){
+  tm->setCurrentIndex(1);tb->setValue(100);QMetaObject::invokeMethod(tb,"editingFinished");
+  tr->setCurrentIndex(2);tf->click();tf->click();tk->click();
+  for(int i=0;i<12;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
+  panel.refresh(true);drain();
+  std::cout<<"PERFORMANCE_TEMPO_VALUES mode="<<get(c,"perf_tempo_mode")<<" bpm="<<get(c,"perf_tempo_bpm")<<" rate="<<get(c,"perf_tempo_rate")<<" nudge="<<get(c,"perf_tempo_nudge")<<" label="<<ts->text().toStdString()<<std::endl;
+  tempoUi&=get(c,"perf_tempo_mode")==1&&get(c,"perf_tempo_bpm")==100&&get(c,"perf_tempo_rate")==2&&get(c,"perf_tempo_nudge")==1&&ts->text().contains("200.0 BPM");
+  target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
+  std::cout<<"PERFORMANCE_TEMPO_PEER mode="<<tm->currentIndex()<<" rate="<<tr->currentIndex()<<std::endl;
+  tempoUi&=tm->currentIndex()==0&&tr->currentIndex()==1;
+  target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
+  std::cout<<"PERFORMANCE_TEMPO_RESTORE mode="<<tm->currentIndex()<<" rate="<<tr->currentIndex()<<" bpm="<<tb->value()<<std::endl;
+  tempoUi&=tm->currentIndex()==1&&tr->currentIndex()==2&&tb->value()==100;
+  tz->click();tr->setCurrentIndex(1);tm->setCurrentIndex(0);tt->click();
+  std::this_thread::sleep_for(500ms);tt->click();
+  for(int i=0;i<12;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
+  panel.refresh(true);drain();
+  std::cout<<"PERFORMANCE_TEMPO_TAP mode="<<tm->currentIndex()<<" bpm="<<tb->value()<<" nudge="<<get(c,"perf_tempo_nudge")<<" label="<<ts->text().toStdString()<<std::endl;
+  tempoUi&=tm->currentIndex()==1&&tb->value()>105&&tb->value()<125&&get(c,"perf_tempo_nudge")==0;
+  tm->setCurrentIndex(0);drain();
+ }
+ std::cout<<"PERFORMANCE_TEMPO_UI PASS="<<tempoUi<<std::endl;
  // Named Looks use real source settings, survive the dock target switch
  // and actual libobs source serialization, and apply to rendered pixels.
  target=QString::fromUtf8(obs_source_get_uuid(c));panel.refresh(true);drain();
@@ -503,7 +537,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

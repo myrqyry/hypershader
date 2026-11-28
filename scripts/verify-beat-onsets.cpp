@@ -13,6 +13,7 @@
 #include <cstring>
 #include <thread>
 #include <chrono>
+#include <mutex>
 
 constexpr unsigned W = 128, H = 128;
 using Frame = std::vector<uint8_t>;
@@ -105,6 +106,68 @@ static Frame render(obs_source_t *source)
 	return frame;
 }
 
+// Same native PCM fixture, with realistic monotonic half-second pulses
+// and explicit teardown for the new tempo regression.
+static std::mutex uiMutex;
+static std::vector<std::pair<obs_task_t,void*>> uiTasks;
+static void queueUI(obs_task_t task,void*arg,bool wait){
+ if(wait)std::abort();std::lock_guard<std::mutex> lock(uiMutex);uiTasks.emplace_back(task,arg);
+}
+static void drainUI(){
+ std::vector<std::pair<obs_task_t,void*>> local;
+ {std::lock_guard<std::mutex> lock(uiMutex);local.swap(uiTasks);}
+ for(auto&t:local)t.first(t.second);
+}
+static bool tempoFixture(obs_source_t*source,obs_source_t*filter){
+ using namespace std::chrono;
+ const auto start=steady_clock::now();
+ auto deadline=start;
+ double phase=0;
+ auto frame=[&](bool pcm){
+  if(pcm){
+   const double elapsed=duration<double>(steady_clock::now()-start).count();
+   bool tone=std::fmod(elapsed,.5)<.065;
+   std::array<float,1024> l{};
+   for(auto&v:l){v=tone?.7f*std::sin(phase):0;phase+=6.283185307179586*94./48000.;if(phase>6.283185307179586)phase-=6.283185307179586;}
+   obs_source_audio a{};a.frames=l.size();a.samples_per_sec=48000;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.timestamp=os_gettime_ns();
+   a.data[0]=a.data[1]=reinterpret_cast<const uint8_t*>(l.data());obs_source_output_audio(source,&a);
+  }
+  drainUI();auto f=render(source);deadline+=milliseconds(21);
+  if(deadline<steady_clock::now())deadline=steady_clock::now();
+  std::this_thread::sleep_until(deadline);
+  return f;
+ };
+ auto rate=[&](int n){auto*s=obs_source_get_settings(filter);obs_data_set_int(s,"perf_tempo_rate",n);obs_source_update(filter,s);obs_data_release(s);};
+ auto measure=[&](int frames,double min,double max){
+  int count=0,phaseLow=255,phaseHigh=0;
+  for(int i=0;i<frames;i++){
+   auto f=frame(true);
+   calldata_t cd;calldata_init(&cd);
+   bool called=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_tempo_status",&cd);
+   double bpm=calldata_float(&cd,"bpm"),confidence=calldata_float(&cd,"confidence");
+   if(i>12&&called&&calldata_bool(&cd,"valid")&&confidence>=.66&&bpm>=min&&bpm<=max&&f.size()==W*H*4&&
+      std::abs(double(f[0])-bpm*255/480)<3){
+    ++count;phaseLow=std::min(phaseLow,int(f[1]));phaseHigh=std::max(phaseHigh,int(f[1]));
+   }
+   calldata_free(&cd);
+  }
+  std::printf("TEMPO_PCM range=%.0f:%.0f valid=%d phase=%d:%d\n",min,max,count,phaseLow,phaseHigh);
+  return count>=15&&phaseHigh-phaseLow>75;
+ };
+ // Let the actual onset estimator acquire the pulse train.
+ for(int i=0;i<175;i++)frame(true);
+ bool normal=measure(65,100,145);
+ rate(0);bool half=measure(80,50,72.5);
+ rate(2);bool twice=measure(65,200,290);
+ for(int i=0;i<24;i++)frame(false);
+ auto f=frame(false);
+ calldata_t cd;calldata_init(&cd);
+ bool stale=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_tempo_status",&cd)&&!calldata_bool(&cd,"valid")&&f.size()==W*H*4&&f[0]<=2&&f[1]<=2&&f[2]<=2;
+ calldata_free(&cd);
+ const bool ok=normal&&half&&twice&&stale;
+ std::printf("TEMPO_PCM_PROBE normal=%d half=%d double=%d stale=%d PASS=%d\n",normal,half,twice,stale,ok);
+ return ok;
+}
 int main(int argc, char **argv)
 {
 	if (argc < 4) {
@@ -113,6 +176,8 @@ int main(int argc, char **argv)
 	}
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 3;
+    const bool tempoMode=argc>4&&!strcmp(argv[4],"tempo");
+    if(tempoMode)obs_set_ui_task_handler(queueUI);
 	obs_audio_info audio{};
 	audio.samples_per_sec = 48000;
 	audio.speakers = SPEAKERS_STEREO;
@@ -153,6 +218,14 @@ int main(int argc, char **argv)
 	obs_source_filter_add(source, filter);
 	obs_source_inc_showing(source);
 	obs_set_output_source(0, source);
+
+ if(tempoMode){
+  const bool ok=tempoFixture(source,filter);
+  obs_set_output_source(0,nullptr);obs_source_dec_showing(source);
+  obs_source_filter_remove(source,filter);obs_source_remove(filter);obs_source_release(filter);
+  obs_source_remove(source);obs_source_release(source);drainUI();obs_wait_for_destroy_queue();drainUI();obs_shutdown();
+  return ok?0:1;
+ }
 
 	// Pulse: 4 frames of tone, 7 frames of silence, repeated. Onsets must fire.
 	int maxR = 0, maxG = 0, maxB = 0;

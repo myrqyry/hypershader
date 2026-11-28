@@ -19,6 +19,7 @@ void hs_music_step(hs_music_timing *s, const float *magnitude, unsigned bins,
 {
     if (!s) return;
     s->kick = s->snare = s->flux = 0.f;
+    s->phase8=0.;
     if (!magnitude || bins < 8 || bins > HS_MUSIC_MAX_BINS || !sample_rate ||
         fft_size < bins * 2 || fft_size > 16384 || !isfinite(dt) || dt <= 0.f ||
         dt > .25f) {
@@ -99,5 +100,6 @@ void hs_music_step(hs_music_timing *s, const float *magnitude, unsigned bins,
         const double elapsed = s->seconds - s->last_kick;
         s->beat_phase = (float)fmod(elapsed / s->period, 1.);
         s->bar_phase = (float)(fmod(s->bar_beats + elapsed / s->period, 4.) / 4.);
+        s->phase8=fmod(s->bar_beats+elapsed/s->period,8.);
     }
 }

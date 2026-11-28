@@ -560,6 +560,22 @@ void properties_add_global_overrides(obs_properties_t *props, struct hypershader
                              OBS_GROUP_NORMAL, global);
 }
 
+/* Native settings controllers and non-Qt builds use this group.
+ * The Play dock has its own compact tempo editor. */
+static void properties_add_tempo_grid(obs_properties_t *props)
+{
+    obs_properties_t *grid=obs_properties_create();
+    obs_property_t *mode=obs_properties_add_list(grid,"perf_tempo_mode","Tempo Mode",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(mode,"Auto (audio)",0);obs_property_list_add_int(mode,"Locked",1);
+    obs_property_t *bpm=obs_properties_add_float(grid,"perf_tempo_bpm","Locked BPM",30.,240.,.01);
+    obs_property_set_long_description(bpm,"Base BPM used in Locked mode, before the rate multiplier.");
+    obs_property_t *rate=obs_properties_add_list(grid,"perf_tempo_rate","Tempo Multiplier",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(rate,"Half (0.5x)",0);obs_property_list_add_int(rate,"Normal (1x)",1);obs_property_list_add_int(rate,"Double (2x)",2);
+    obs_property_t *nudge=obs_properties_add_int(grid,"perf_tempo_nudge","Phase Offset (1/16 beat)",-16,16,1);
+    obs_property_set_long_description(nudge,"Advance or delay the effective beat grid. Zero is unadjusted.");
+    obs_properties_add_group(props,"tempo_grid_group","Tempo Grid",OBS_GROUP_NORMAL,grid);
+}
+
 /* OBS's OBS_TEXT_INFO QLabel can interpret markup. Effect headers come from
  * third parties; escape markup instead of allowing a downloaded shader to
  * inject rich-text URLs or styling into the native settings panel. */
@@ -3030,6 +3046,10 @@ void hyper_ui_get_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "input_mode", INPUT_MODE_SOURCE);
 	obs_data_set_default_double(settings, "speed", 1.0);
     obs_data_set_default_int(settings, "render_scale_percent", 100);
+    obs_data_set_default_int(settings,"perf_tempo_mode",0);
+    obs_data_set_default_double(settings,"perf_tempo_bpm",120.);
+    obs_data_set_default_int(settings,"perf_tempo_rate",1);
+    obs_data_set_default_int(settings,"perf_tempo_nudge",0);
     obs_data_set_default_double(settings, "compose_base_opacity", 1.0);
     obs_data_set_default_double(settings, "compose_effect_opacity", 1.0);
     obs_data_set_default_int(settings, "compose_blend_mode", 0);
@@ -3147,6 +3167,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 
 	/* Global playback/compositing is separate from shader-local parameters. */
     properties_add_global_overrides(props, s);
+    properties_add_tempo_grid(props);
 
 	/* Source dimensions (only for standalone source instances) */
 	if (s && s->kind == HYPER_KIND_SOURCE) {

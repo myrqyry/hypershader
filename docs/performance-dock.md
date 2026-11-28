@@ -227,3 +227,8 @@ it is not a preview-only display.
 assignments, each with Recall and Morph actions in OBS Settings →
 Hotkeys. They can also be triggered by compatible MIDI/automation
 plugins.
+
+The [Tempo grid](tempo-grid.md) offers automatic or locked BPM,
+tap tempo, half/double rate and phase correction. Locked/adjusted
+tempo also drives next-beat morphs without replacing real audio
+transients.

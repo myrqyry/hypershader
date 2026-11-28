@@ -35,7 +35,7 @@ static void pump(){
  QApplication::processEvents();
  QThread::msleep(10);
 }
-static int pixel(obs_source_t*src,int *green=nullptr){
+static int pixel(obs_source_t*src,int *green=nullptr,int *blue=nullptr){
  int v=-1;
  obs_enter_graphics();
  auto*t=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(128,128,GS_RGBA);
@@ -44,7 +44,7 @@ static int pixel(obs_source_t*src,int *green=nullptr){
   gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);
   obs_source_video_render(src);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);
   gs_stage_texture(stage,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;
-  if(gs_stagesurface_map(stage,&p,&pitch)){v=p[64*pitch+64*4];if(green)*green=p[64*pitch+64*4+1];gs_stagesurface_unmap(stage);}
+  if(gs_stagesurface_map(stage,&p,&pitch)){v=p[64*pitch+64*4];if(green)*green=p[64*pitch+64*4+1];if(blue)*blue=p[64*pitch+64*4+2];gs_stagesurface_unmap(stage);}
  }
  gs_stagesurface_destroy(stage);gs_texrender_destroy(t);obs_leave_graphics();return v;
 }
@@ -399,6 +399,87 @@ int main(int argc,char**argv){
      await(removal).value("error").toString()=="source_not_found";
  }
  check("FILTER_UUID",filterOk);
+ // Manual clock must drive actual shader uniforms even without PCM,
+ // and @audio bpm aliases must agree while real transients remain zero.
+ auto*tcfg=obs_data_create();
+ obs_data_set_string(tcfg,"shader_file","shaders/tests/tempo_probe.effect");
+ obs_data_set_int(tcfg,"source_width",128);obs_data_set_int(tcfg,"source_height",128);
+ obs_data_set_int(tcfg,"perf_tempo_mode",1);obs_data_set_double(tcfg,"perf_tempo_bpm",120);
+ auto*tempo=obs_source_create("hypershader_source","Tempo fixture",tcfg,nullptr);obs_data_release(tcfg);
+ bool tempoOk=tempo!=nullptr;
+ if(tempo){
+  obs_source_inc_showing(tempo);
+  auto*props=obs_source_properties(tempo);
+  auto*group=obs_properties_get(props,"tempo_grid_group");
+  auto*grid=group?obs_property_group_content(group):nullptr;
+  auto*mode=grid?obs_properties_get(grid,"perf_tempo_mode"):nullptr;
+  auto*bpm=grid?obs_properties_get(grid,"perf_tempo_bpm"):nullptr;
+  auto*rate=grid?obs_properties_get(grid,"perf_tempo_rate"):nullptr;
+  auto*nudge=grid?obs_properties_get(grid,"perf_tempo_nudge"):nullptr;
+  const bool nativeTempo=mode&&bpm&&rate&&nudge&&obs_property_get_type(mode)==OBS_PROPERTY_LIST&&obs_property_get_type(bpm)==OBS_PROPERTY_FLOAT&&obs_property_get_type(rate)==OBS_PROPERTY_LIST&&obs_property_get_type(nudge)==OBS_PROPERTY_INT;
+  check("TEMPO_NATIVE_PROPERTIES",nativeTempo);tempoOk&=nativeTempo;
+  obs_properties_destroy(props);
+  auto getTempo=[&](){
+   calldata_t cd;calldata_init(&cd);
+   bool called=proc_handler_call(obs_source_get_proc_handler(tempo),"hypershader_tempo_status",&cd);
+   QJsonObject m{{"valid",called&&calldata_bool(&cd,"valid")},{"bpm",calldata_float(&cd,"bpm")},{"phase",calldata_float(&cd,"phase")},{"bar",calldata_float(&cd,"bar")}};
+   calldata_free(&cd);return m;
+  };
+  auto waitTempo=[&](double bpm){
+   QElapsedTimer t;t.start();
+   while(t.elapsed()<2500){
+    pump();int green=-1,blue=-1;int red=pixel(tempo,&green,&blue);
+    const auto m=getTempo();
+    if(m.value("valid").toBool()&&std::abs(m.value("bpm").toDouble()-bpm)<.02&&
+       std::abs(red-bpm*255/480)<=2&&std::abs(green-m.value("phase").toDouble()*255)<=2&&blue<=2)return true;
+   }return false;
+  };
+  auto setTempo=[&](int mode,double bpm,int rate,int nudge){
+   auto*d=obs_source_get_settings(tempo);obs_data_set_int(d,"perf_tempo_mode",mode);obs_data_set_double(d,"perf_tempo_bpm",bpm);
+   obs_data_set_int(d,"perf_tempo_rate",rate);obs_data_set_int(d,"perf_tempo_nudge",nudge);obs_source_update(tempo,d);obs_data_release(d);
+  };
+  tempoOk&=waitTempo(120);
+  const auto a=getTempo().value("phase").toDouble();
+  QThread::msleep(110);pump();pixel(tempo);
+  const auto b=getTempo().value("phase").toDouble();
+  double delta=b-a;if(delta<0)delta+=1;
+  tempoOk&=delta>.15&&delta<.45;
+  setTempo(1,120,0,0);tempoOk&=waitTempo(60);
+  setTempo(1,120,2,0);tempoOk&=waitTempo(240);
+  setTempo(1,60,0,0);tempoOk&=waitTempo(30);
+  double oldPhase=getTempo().value("phase").toDouble();
+  setTempo(1,60,0,8);tempoOk&=waitTempo(30);
+  // Wait a video tick so the new nudge has reached the graphics cache.
+  for(int i=0;i<6;i++){pump();pixel(tempo);}
+  double shift=getTempo().value("phase").toDouble()-oldPhase;if(shift<0)shift+=1;
+  tempoOk&=shift>.45&&shift<.7;
+  std::cout<<"VENDOR_TEMPO_PHASE_NUDGE="<<shift<<std::endl;
+  setTempo(0,120,1,0);
+  for(int i=0;i<12;i++){pump();pixel(tempo);}
+  tempoOk&=pixel(tempo)==0&&!getTempo().value("valid").toBool();
+  auto tap=[&](){
+   calldata_t cd;calldata_init(&cd);
+   bool called=proc_handler_call(obs_source_get_proc_handler(tempo),"hypershader_tempo_tap",&cd);
+   const double bpm=called&&calldata_bool(&cd,"ready")?calldata_float(&cd,"bpm"):0;
+   calldata_free(&cd);return bpm;
+  };
+  tempoOk&=tap()==0;QThread::msleep(500);double tapped=tap();
+  tempoOk&=tapped>=110&&tapped<=125&&waitTempo(tapped);
+  auto*d=obs_source_get_settings(tempo);
+  tempoOk&=obs_data_get_int(d,"perf_tempo_mode")==1&&std::abs(obs_data_get_double(d,"perf_tempo_bpm")-tapped)<.01;
+  obs_data_release(d);
+  std::cout<<"VENDOR_TEMPO_TAPPED_BPM="<<tapped<<std::endl;
+  obs_source_dec_showing(tempo);obs_source_remove(tempo);obs_source_release(tempo);
+ }
+ check("TEMPO_NATIVE_UNIFORMS",tempoOk);
+ // A next-beat morph runs against the locked clock even in silence.
+ auto*gridCfg=obs_source_get_settings(src);
+ obs_data_set_int(gridCfg,"perf_tempo_mode",1);obs_data_set_double(gridCfg,"perf_tempo_bpm",120);
+ obs_source_update(src,gridCfg);obs_data_release(gridCfg);
+ for(int i=0;i<12;i++){pump();pixel(src);}
+ auto gridMorph=submit(command("MorphLooks",{{"name","A"},{"seconds",.4},{"nextBeat",true}}));
+ bool gridOk=await(gridMorph,2500).value("ok").toBool()&&waitPixel(64);
+ check("TEMPO_LOCKED_NEXT_BEAT",gridOk);
  // Fill without pumping: bounded admission must reject excess work.
  std::vector<QJsonObject> tickets;
  for(int i=0;i<32;i++)tickets.push_back(submit({{"operation","ListInstances"}}));

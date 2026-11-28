@@ -76,6 +76,47 @@ public:
     obs_source_update(src,s);
   });refresh(true);});
   connect(refreshButton,&QPushButton::clicked,this,[this]{refresh(true);});
+  tempoBox=new QGroupBox("Tempo",this);auto*tempoLayout=new QVBoxLayout(tempoBox);tempoLayout->setContentsMargins(5,7,5,5);tempoLayout->setSpacing(4);
+  auto*tempoRow=new QHBoxLayout;
+  tempoMode=new QComboBox(tempoBox);tempoMode->setObjectName("hsTempoMode");tempoMode->addItems({"Auto","Locked"});
+  tempoBpm=new QDoubleSpinBox(tempoBox);tempoBpm->setObjectName("hsTempoBpm");tempoBpm->setRange(30,240);tempoBpm->setDecimals(2);tempoBpm->setSingleStep(1);tempoBpm->setValue(120);tempoBpm->setSuffix(" BPM");tempoBpm->setKeyboardTracking(false);
+  tempoRate=new QComboBox(tempoBox);tempoRate->setObjectName("hsTempoRate");tempoRate->addItems({"½×","1×","2×"});tempoRate->setCurrentIndex(1);
+  tempoRow->addWidget(tempoMode);tempoRow->addWidget(tempoBpm,1);tempoRow->addWidget(tempoRate);tempoLayout->addLayout(tempoRow);
+  auto*phaseRow=new QHBoxLayout;
+  tempoTap=new QPushButton("Tap",tempoBox);tempoTap->setObjectName("hsTempoTap");
+  auto*phaseBack=new QPushButton("− phase",tempoBox);phaseBack->setObjectName("hsTempoPhaseBack");
+  auto*phaseForward=new QPushButton("+ phase",tempoBox);phaseForward->setObjectName("hsTempoPhaseForward");
+  auto*phaseReset=new QPushButton("Reset",tempoBox);phaseReset->setObjectName("hsTempoPhaseReset");
+  phaseBack->setToolTip("Delay the grid by 1/16 of an effective beat");phaseForward->setToolTip("Advance the grid by 1/16 of an effective beat");phaseReset->setToolTip("Reset phase offset to zero");
+  phaseRow->addWidget(tempoTap);phaseRow->addWidget(phaseBack);phaseRow->addWidget(phaseForward);phaseRow->addWidget(phaseReset);tempoLayout->addLayout(phaseRow);
+  tempoStatus=new QLabel(tempoBox);tempoStatus->setWordWrap(true);tempoStatus->setObjectName("hsTempoStatus");tempoLayout->addWidget(tempoStatus);l->addWidget(tempoBox);
+  tempoBox->setEnabled(false);
+  connect(tempoMode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int mode){
+   withTarget([&](obs_source_t*src,obs_data_t*s){
+    double bpm=tempoBpm->value();
+    if(mode==1&&obs_data_get_int(s,"perf_tempo_mode")!=1){
+     calldata_t cd;calldata_init(&cd);
+     if(proc_handler_call(obs_source_get_proc_handler(src),"hypershader_tempo_status",&cd)&&calldata_bool(&cd,"valid")&&calldata_float(&cd,"confidence")>=.66){
+      const double rate=tempoRate->currentIndex()==0?.5:tempoRate->currentIndex()==2?2.:1.;
+      bpm=std::clamp(calldata_float(&cd,"bpm")/rate,30.,240.);
+     }
+     calldata_free(&cd);
+    }
+    obs_data_set_int(s,"perf_tempo_mode",mode);obs_data_set_double(s,"perf_tempo_bpm",bpm);obs_source_update(src,s);
+   });refresh(true);
+  });
+  connect(tempoBpm,&QDoubleSpinBox::editingFinished,this,[this]{editTempo("perf_tempo_bpm",tempoBpm->value(),true);});
+  connect(tempoRate,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int rate){editTempo("perf_tempo_rate",rate,false);});
+  connect(phaseBack,&QPushButton::clicked,this,[this]{nudgeTempo(-1);});
+  connect(phaseForward,&QPushButton::clicked,this,[this]{nudgeTempo(1);});
+  connect(phaseReset,&QPushButton::clicked,this,[this]{editTempo("perf_tempo_nudge",0,false);});
+  connect(tempoTap,&QPushButton::clicked,this,[this]{
+   bool tapped=false;
+   withTarget([&](obs_source_t*src,obs_data_t*){
+    calldata_t cd;calldata_init(&cd);
+    tapped=proc_handler_call(obs_source_get_proc_handler(src),"hypershader_tempo_tap",&cd)&&calldata_bool(&cd,"ready");calldata_free(&cd);
+   });tempoTap->setText(tapped?"Tap":"Tap again");refresh(true);
+  });
   looks=new QGroupBox("Variations · bounded shader controls",this);auto*vl=new QVBoxLayout(looks);vl->setContentsMargins(5,7,5,5);vl->setSpacing(4);
   auto*vr=new QHBoxLayout;auto*random=new QPushButton("Vary",looks);random->setObjectName("hsPerformanceVary");
   strength=new QSlider(Qt::Horizontal,looks);strength->setRange(0,100);strength->setValue(25);strength->setToolTip("Variation amount (% of declared range)");
@@ -97,7 +138,7 @@ public:
   duration->setSingleStep(.5);duration->setValue(2);duration->setSuffix(" s");
   duration->setObjectName("hsTimedMorphDuration");
   nextBeat=new QCheckBox("Next beat",looks);nextBeat->setObjectName("hsTimedMorphBeat");
-  nextBeat->setToolTip("Wait for a fresh, confident beat from the selected audio input; cancel after 8 seconds.");
+  nextBeat->setToolTip("Wait for the active tempo grid, or a fresh confident audio beat in unmodified Auto; cancel after 8 seconds.");
   timingRow->addWidget(new QLabel("Duration",looks));timingRow->addWidget(duration,1);timingRow->addWidget(nextBeat);vl->addLayout(timingRow);
   auto*playRow=new QHBoxLayout;
   playAB=new QPushButton("A → B",looks);playBA=new QPushButton("B → A",looks);stopMorph=new QPushButton("Stop",looks);
@@ -152,7 +193,7 @@ public:
  void refresh(bool force=false){
   if(!isVisible()&&!force)return;
   auto src=resolve();
-  if(!src){cancelCompare();compareRow->hide();if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
+  if(!src){tempoBox->setEnabled(false);tempoStatus->clear();tempoTap->setText("Tap");cancelCompare();compareRow->hide();if(force||!identity.isEmpty()){identity.clear();clearLooks();replaceForm(nullptr,nullptr);formReady=false;setReady(false);status->setText("Select a hypershader instance above.");}enabled->setEnabled(false);signalLabel->clear();telemetryLabel->clear();meter->hide();return;}
   auto s=settings(src.get());auto p=privateSettings(src.get());
   const QString path=string(s.get(),"shader_file"),state=string(p.get(),"hypershader_live_state");
   const bool ready=!path.isEmpty()&&state=="ready"&&path==string(p.get(),"hypershader_live_path");
@@ -161,6 +202,8 @@ public:
   status->setText(QFileInfo(path).fileName()+" · "+(ready?(obs_source_showing(src.get())?"Showing":"Not showing"):(state=="failed"?"Compile failed":"Waiting for native compilation")));
   {QSignalBlocker eb(enabled),fb(freeze);enabled->setChecked(!obs_source_enabled(src.get()));freeze->setChecked(obs_data_get_double(s.get(),"speed")==0);}
   enabled->setEnabled(ready);
+  if(next!=identity)tempoTap->setText("Tap");
+  syncTempo(src.get(),s.get(),ready,next!=identity);
   const int current=ready?currentMorph(src.get(),false):HS_MORPH_IDLE;
   externalMorph=current==HS_MORPH_RUNNING||current==HS_MORPH_WAITING||current==HS_MORPH_DONE;
   stopMorph->setEnabled(timedToken||externalMorph);
@@ -227,6 +270,7 @@ private:
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel,*telemetryLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
  QWidget*compareRow;QComboBox*compareMode;QSlider*comparePosition;QLabel*compareWarning;QString compareUuid,compareIdentity;
+ QGroupBox*tempoBox;QComboBox*tempoMode,*tempoRate;QDoubleSpinBox*tempoBpm;QPushButton*tempoTap;QLabel*tempoStatus;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
  QDoubleSpinBox*duration;QCheckBox*nextBeat;QPushButton*playAB,*playBA,*stopMorph;QLabel*timedStatus;QTimer*timedTimer;
  bool externalMorph=false;quint64 timedToken=0;QString timedUuid;HSLook timedEnd,timedOriginal;QVector<HSPerformanceField> timedFields;
@@ -236,6 +280,35 @@ private:
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
  static Data privateSettings(obs_source_t*s){return Data(obs_source_get_private_settings(s),obs_data_release);}
+ void editTempo(const char*key,double value,bool floating){
+  withTarget([&](obs_source_t*src,obs_data_t*s){
+   if(floating)obs_data_set_double(s,key,value);else obs_data_set_int(s,key,static_cast<long long>(value));
+   obs_source_update(src,s);
+  });refresh(true);
+ }
+ void nudgeTempo(int delta){
+  withTarget([&](obs_source_t*src,obs_data_t*s){
+   const auto n=std::clamp(obs_data_get_int(s,"perf_tempo_nudge"),-16LL,16LL);
+   obs_data_set_int(s,"perf_tempo_nudge",std::clamp(n+delta,-16LL,16LL));obs_source_update(src,s);
+  });refresh(true);
+ }
+ void syncTempo(obs_source_t*src,obs_data_t*s,bool ready,bool targetChanged){
+  tempoBox->setEnabled(ready&&obs_source_enabled(src));
+  QSignalBlocker modeBlock(tempoMode),rateBlock(tempoRate),bpmBlock(tempoBpm);
+  const int mode=obs_data_get_int(s,"perf_tempo_mode")==1?1:0;
+  tempoMode->setCurrentIndex(mode);tempoBpm->setEnabled(mode==1);
+  const long long rate=obs_data_get_int(s,"perf_tempo_rate");tempoRate->setCurrentIndex(rate>=0&&rate<=2?int(rate):1);
+  if(targetChanged||!tempoBpm->hasFocus()){
+   const double bpm=obs_data_get_double(s,"perf_tempo_bpm");tempoBpm->setValue(std::isfinite(bpm)&&bpm>=30&&bpm<=240?bpm:120.);
+  }
+  calldata_t cd;calldata_init(&cd);
+  QString value="Waiting for audio tempo";
+  if(ready&&proc_handler_call(obs_source_get_proc_handler(src),"hypershader_tempo_status",&cd)&&calldata_bool(&cd,"valid"))
+   value=QString("%1 BPM · %2").arg(calldata_float(&cd,"bpm"),0,'f',1).arg(mode==1?"locked grid":QString("%1% confidence").arg(int(calldata_float(&cd,"confidence")*100)));
+  else if(mode==1)value="Locked · waiting for render";
+  calldata_free(&cd);
+  tempoStatus->setText(value+QString(" · phase %1/16").arg(obs_data_get_int(s,"perf_tempo_nudge")));
+ }
  static bool compareCall(obs_source_t*src,int mode,int position){
   if(!src)return false;
   calldata_t cd;calldata_init(&cd);calldata_set_int(&cd,"mode",mode);calldata_set_int(&cd,"position",position);
@@ -364,6 +437,8 @@ private:
   if(!timedToken)return;
   Source src(obs_get_source_by_uuid(timedUuid.toUtf8().constData()),obs_source_release);
   if(src)timedCall(src.get(),true);
+  const int state=src&&targetUuid()==timedUuid?currentMorph(src.get(),false):HS_MORPH_IDLE;
+  externalMorph=state==HS_MORPH_RUNNING||state==HS_MORPH_WAITING||state==HS_MORPH_DONE;
   timedToken=0;timedTimer->stop();
   if(message)timedMessage("Morph stopped; saved controls unchanged.");else timedStatus->hide();
   syncLooks();
@@ -422,7 +497,10 @@ private:
     hsWriteLook(timedFields,s,timedEnd);obs_source_update(src,s);
     timedToken=0;timedTimer->stop();timedMessage("Morph complete.");refresh(true);
    }else{
-    timedToken=0;timedTimer->stop();timedMessage("Morph cancelled; no saved controls changed.");
+    timedToken=0;timedTimer->stop();
+    const int current=currentMorph(src,false);
+    externalMorph=current==HS_MORPH_WAITING||current==HS_MORPH_RUNNING||current==HS_MORPH_DONE;
+    timedMessage("Morph cancelled; no saved controls changed.");
    }
    syncLooks();
   });

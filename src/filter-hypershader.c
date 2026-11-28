@@ -3321,6 +3321,85 @@ static void hs_morph_status_proc(void *data,calldata_t *cd)
 /* Current native owner, regardless of whether the dock, vendor or
  * hotkey dispatcher started the run. Token cancellation prevents a
  * previous owner from committing its endpoint. */
+/* Tempo settings are cached under the existing graphics ownership.
+ * Manual taps are control-thread commands; only a successful estimate
+ * persists a source setting. The audio worker never sees tempo edits. */
+static void hs_tempo_configure_settings(struct hypershader_data *s,obs_data_t *settings,uint64_t now,bool reset_taps)
+{
+    const long long mode=obs_data_get_int(settings,"perf_tempo_mode");
+    const long long rate=obs_data_get_int(settings,"perf_tempo_rate"),nudge=obs_data_get_int(settings,"perf_tempo_nudge");
+    double bpm=obs_data_get_double(settings,"perf_tempo_bpm");
+    if(!isfinite(bpm)||bpm<30||bpm>240)bpm=120.;
+    if(reset_taps&&s->tempo_clock.initialized&&(s->tempo_clock.locked!=(mode==1)||s->tempo_clock.bpm!=bpm))
+        memset(&s->tempo_clock.taps,0,sizeof(s->tempo_clock.taps));
+    hs_tempo_configure(&s->tempo_clock,mode==1,bpm,rate>=0&&rate<=2?(int)rate:1,
+        nudge>=-16&&nudge<=16?(int)nudge:0,now);
+}
+static void hs_tempo_tap_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    calldata_set_bool(cd,"ready",false);
+    if(!obs_source_enabled(s->context))return;
+    const uint64_t now=os_gettime_ns();
+    double bpm=0.;
+    obs_data_t *settings=obs_source_get_settings(s->context);
+    if(!settings)return;
+    obs_enter_graphics();
+    // The UI can tap immediately after a queued OBS settings edit.
+    // Consume its current settings before accepting the first tap.
+    hs_tempo_configure_settings(s,settings,now,true);
+    bool ready=hs_tempo_tap(&s->tempo_clock.taps,now,&bpm);
+    if(ready){
+        obs_data_set_int(settings,"perf_tempo_mode",1);
+        obs_data_set_double(settings,"perf_tempo_bpm",bpm);
+        hs_tempo_configure_settings(s,settings,now,false);
+        hs_tempo_anchor(&s->tempo_clock,now,0.);
+    }
+    obs_leave_graphics();
+    if(ready){
+        obs_source_update(s->context,settings);
+        calldata_set_bool(cd,"ready",true);calldata_set_float(cd,"bpm",bpm);
+    }
+    obs_data_release(settings);
+}
+static void hs_tempo_status_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    const uint64_t now=os_gettime_ns();
+    const uint64_t render=atomic_load_explicit(&s->live_render_ns,memory_order_acquire);
+    const uint64_t packed=atomic_load_explicit(&s->tempo_status,memory_order_acquire);
+    const bool valid=obs_source_enabled(s->context)&&render&&now>=render&&now-render<UINT64_C(1000000000)&&(packed&(UINT64_C(1)<<49));
+    calldata_set_bool(cd,"valid",valid);
+    calldata_set_float(cd,"bpm",valid?(double)(packed&524287)/1000.:0.);
+    calldata_set_float(cd,"phase",valid?(double)((packed>>19)&1023)/1000.:0.);
+    calldata_set_float(cd,"bar",valid?(double)((packed>>29)&1023)/1000.:0.);
+    calldata_set_float(cd,"confidence",valid?(double)((packed>>39)&1023)/1000.:0.);
+}
+static void hs_tempo_apply(struct hypershader_data *s,float *music,double phase8,uint64_t stamp)
+{
+    const uint64_t now=os_gettime_ns();
+    const uint64_t pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+    if(!pcm||now<pcm||now-pcm>HS_TEMPO_FRESH_NS)stamp=0;
+    struct hs_tempo_sample sample=hs_tempo_sample(&s->tempo_clock,now,music[HS_MUSIC_BPM],music[HS_MUSIC_CONFIDENCE],phase8,stamp);
+    // Unmodified Auto retains the original worker uniforms and onset
+    // behavior; the status also reflects those exact rendered phases.
+    if(sample.valid&&!sample.grid){
+        sample.phase=music[HS_MUSIC_BEAT_PHASE];
+        sample.bar=music[HS_MUSIC_BAR_PHASE];
+    }
+    s->render_tempo_grid=sample.grid;
+    s->render_tempo_beat=sample.beat;
+    if(sample.grid){
+        music[HS_MUSIC_BPM]=(float)sample.bpm;
+        music[HS_MUSIC_BEAT_PHASE]=(float)sample.phase;
+        music[HS_MUSIC_BAR_PHASE]=(float)sample.bar;
+        music[HS_MUSIC_CONFIDENCE]=(float)sample.confidence;
+    }
+    const uint64_t packed=sample.valid?((UINT64_C(1)<<49)|(uint64_t)llround(sample.bpm*1000.)|
+        ((uint64_t)(sample.phase*1000.)<<19)|((uint64_t)(sample.bar*1000.)<<29)|
+        ((uint64_t)llround(sample.confidence*1000.)<<39)):0;
+    atomic_store_explicit(&s->tempo_status,packed,memory_order_release);
+}
 static void hs_morph_current_proc(void *data,calldata_t *cd)
 {
     struct hypershader_data *s=data;
@@ -3351,6 +3430,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->last_audio_capture_ns, 0);
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
+    atomic_init(&s->tempo_status,0);
     atomic_init(&s->compare_request,0);
     atomic_init(&s->telemetry_lease,0);
     atomic_init(&s->telemetry_cpu_ns,0);atomic_init(&s->telemetry_gpu_ns,0);
@@ -3545,6 +3625,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         "void hypershader_morph_start(string values, string path, int revision, float seconds, bool beat, out int token)",hs_morph_start_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_morph_status(int token, bool cancel, bool finish, out int state, out float progress)",hs_morph_status_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_tap(out bool ready,out float bpm)",hs_tempo_tap_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_status(out bool valid,out float bpm,out float phase,out float bar,out float confidence)",hs_tempo_status_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_morph_current(bool cancel, out int state, out float progress, out bool stopped)",hs_morph_current_proc,s);
     if (kind != HYPER_KIND_TRANSITION) {
         proc_handler_add(obs_source_get_proc_handler(context),
@@ -4920,7 +5002,9 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	uint8_t tex_data_snap[AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT];
 
     float music_snap[HS_MUSIC_FIELDS]={0};
-	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap);
+    double phase8=0;uint64_t music_stamp=0;
+	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap,&phase8,&music_stamp);
+    hs_tempo_apply(s,music_snap,phase8,music_stamp);
     memcpy(s->render_audio_music,music_snap,sizeof(music_snap));
 	s->render_audio_level = level_snap;
 	s->render_audio_peak = peak_snap;
@@ -5451,6 +5535,7 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 {
     if (!settings) return;
     hs_live_control_invalidate(s);
+    hs_tempo_configure_settings(s,settings,os_gettime_ns(),true);
     s->render_scale_percent = s->kind == HYPER_KIND_TRANSITION ? 100 :
         hs_render_scale_percent(obs_data_get_int(settings,"render_scale_percent"));
     atomic_store(&s->telemetry_scale,s->render_scale_percent);
@@ -5617,7 +5702,8 @@ static void graph_snapshot_controls(struct hypershader_data *s)
         const uint64_t now=os_gettime_ns();
         if(s->morph_clock.state==HS_MORPH_WAITING){
             const uint64_t pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
-            if(pcm && now>=pcm && now-pcm<=UINT64_C(250000000) &&
+            if(s->render_tempo_grid)beat=s->render_tempo_beat;
+            else if(pcm && now>=pcm && now-pcm<=UINT64_C(250000000) &&
                atomic_load_explicit(&s->audio_capture_admitted,memory_order_acquire) &&
                atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)==
                    atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst))
