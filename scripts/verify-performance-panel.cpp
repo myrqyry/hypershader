@@ -23,11 +23,11 @@ static void render(obs_source_t*s){
  if(gs_texrender_begin(t,128,128)){gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);obs_source_video_render(s);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);}
  gs_texrender_destroy(t);obs_leave_graphics();
 }
-static int red(obs_source_t*s){
+static int red(obs_source_t*s,int*green=nullptr){
  int value=-1;obs_enter_graphics();auto*t=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(128,128,GS_RGBA);
  if(gs_texrender_begin(t,128,128)){struct vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);
  gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);obs_source_video_render(s);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);
- gs_stage_texture(stage,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;if(gs_stagesurface_map(stage,&p,&pitch)){value=p[64*pitch+64*4];gs_stagesurface_unmap(stage);}}
+ gs_stage_texture(stage,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;if(gs_stagesurface_map(stage,&p,&pitch)){value=p[64*pitch+64*4];if(green)*green=p[64*pitch+64*4+1];gs_stagesurface_unmap(stage);}}
  gs_stagesurface_destroy(stage);gs_texrender_destroy(t);obs_leave_graphics();return value;
 }
 static const char* audioName(void*){return "Performance PCM fixture";}
@@ -234,19 +234,32 @@ int main(int argc,char**argv){
  obs_source_inc_showing(pcm);obs_set_output_source(1,pcm);
  auto*cfg=obs_source_get_settings(c);
  obs_data_set_string(cfg,"audio_source","Performance tone");obs_data_set_bool(cfg,"enable_sound",true);
- obs_data_set_double(cfg,"perf_mod_depth",1);obs_source_update(c,cfg);obs_data_release(cfg);
- double phase=0;int pcmPeak=0;
+ obs_data_set_double(cfg,"perf_mod_depth",1);
+ auto*extraRoutes=obs_data_array_create();auto*route=obs_data_create();
+ obs_data_set_string(route,"shader","shaders/tests/performance_modulation_probe.effect");
+ obs_data_set_string(route,"param","param_extra");obs_data_set_int(route,"driver",1);
+ obs_data_set_double(route,"depth",.4);obs_data_set_double(route,"hz",1);
+ obs_data_array_push_back(extraRoutes,route);obs_data_release(route);
+ obs_data_set_array(cfg,HS_MOD_EXTRA_KEY,extraRoutes);obs_data_array_release(extraRoutes);
+ apply(cfg);
+ double phase=0;int pcmPeak=0;bool simultaneous=false;
  for(int i=0;i<100;i++){
   std::array<float,1024> samples{};
   for(float&x:samples){x=.85f*std::sin(phase);phase+=6.28318530718*440./48000.;}
   obs_source_audio pcmData{};pcmData.frames=samples.size();pcmData.samples_per_sec=48000;
   pcmData.speakers=SPEAKERS_STEREO;pcmData.format=AUDIO_FORMAT_FLOAT_PLANAR;pcmData.timestamp=os_gettime_ns();
   pcmData.data[0]=pcmData.data[1]=reinterpret_cast<const uint8_t*>(samples.data());
-  obs_source_output_audio(pcm,&pcmData);drain();pcmPeak=std::max(pcmPeak,red(c));std::this_thread::sleep_for(22ms);
+  obs_source_output_audio(pcm,&pcmData);drain();int green=-1;int r=red(c,&green);pcmPeak=std::max(pcmPeak,r);
+  simultaneous|=r>baseline+8&&std::abs(green-153)<=2;
+  std::this_thread::sleep_for(22ms);
  }
  calldata_t live;calldata_init(&live);bool pcmLive=proc_handler_call(obs_source_get_proc_handler(c),"hypershader_live_status",&live)&&calldata_bool(&live,"audio");calldata_free(&live);
  for(int i=0;i<30;i++){drain();render(c);std::this_thread::sleep_for(18ms);}
- int stale=red(c);
+ int staleGreen=-1;int stale=red(c,&staleGreen);
+ bool mixedRoutes=simultaneous&&std::abs(stale-baseline)<3&&std::abs(staleGreen-153)<=2;
+ std::cout<<"PERFORMANCE_MULTI_PCM simultaneous="<<simultaneous<<" stale_red="<<stale<<" oscillator_green="<<staleGreen<<" PASS="<<mixedRoutes<<std::endl;
+ cfg=obs_source_get_settings(c);extraRoutes=obs_data_array_create();
+ obs_data_set_array(cfg,HS_MOD_EXTRA_KEY,extraRoutes);obs_data_array_release(extraRoutes);apply(cfg);
  bool beatTimed=false;
  if(duration&&beatMode&&playAB&&stop&&timedStatus){
   configure(0,"shaders/tests/performance_modulation_probe.effect");
@@ -283,7 +296,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

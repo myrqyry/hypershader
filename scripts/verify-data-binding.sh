@@ -17,14 +17,16 @@ mkdir -p "$work/data/shaders/tests"
 cat > "$work/data/shaders/tests/data_binding_probe.effect" <<'SHADER'
 #include "../../stdlib/hypershader_standard.glsl"
 uniform float amount; // @min 0 @max 1 @step 0.01 @default 0.25
-void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,0,0,1);}
+uniform float tint; // @min 0 @max 1 @step 0.01 @default 0.1
+uniform float pulse; // @min 0 @max 1 @step 0.01 @default 0.2
+void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,tint,pulse,1);}
 HYPERSHADER_PIXEL_WRAPPER
 SHADER
 python3 - "$work" <<'PY' &
 import http.server,sys,pathlib,json
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
-  values={"/high":.75,"/over":2,"/string":"0.75","/bool":True}
+  values={"/high":.75,"/low":.4,"/over":2,"/string":"0.75","/bool":True}
   body=json.dumps({"value":values.get(self.path)}).encode()
   self.send_response(200);self.send_header("Content-Type","application/json");self.end_headers();self.wfile.write(body)
 server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
@@ -35,6 +37,6 @@ server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 for i in $(seq 1 30); do [[ -s "$work/port" ]] && break; sleep .1; done
 if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 NO_PROXY=127.0.0.1 xvfb-run -a timeout 35 "$work/probe" "$module" "$work/data" "$provider" "$providerData" "http://127.0.0.1:$(cat "$work/port")") >"$work/result.log" 2>&1; then
- tail -65 "$work/result.log";exit 1
+ grep "^DATA_BINDING " "$work/result.log" || true; tail -65 "$work/result.log";exit 1
 fi
-grep '^DATA_BINDING ' "$work/result.log"
+grep -E '^(DATA_BINDING |MULTI_PIXELS)' "$work/result.log"

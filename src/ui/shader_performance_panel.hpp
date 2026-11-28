@@ -1,6 +1,7 @@
 #pragma once
 #include "shader_named_looks.hpp"
 #include "shader/morph-clock.h"
+#include "shader/modulation-routes.h"
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -157,7 +158,7 @@ private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
  using Data=std::unique_ptr<obs_data_t,decltype(&obs_data_release)>;
  Target targetUuid;
- QString identity,signature;QByteArray formShape;bool formReady=false;double resumeSpeed=1;
+ QString identity,signature,modSelected;QByteArray formShape;bool formReady=false;double resumeSpeed=1;
  std::vector<std::function<void(obs_data_t*)>> fieldSync;
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
@@ -169,7 +170,7 @@ private:
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
  static Data privateSettings(obs_source_t*s){return Data(obs_source_get_private_settings(s),obs_data_release);}
- void clearLooks(){cancelTimed(false);timedStatus->hide();namedName->clear();namedList->clear();namedStatus->hide();fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
+ void clearLooks(){modSelected.clear();cancelTimed(false);timedStatus->hide();namedName->clear();namedList->clear();namedStatus->hide();fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
  void syncLooks(){const bool endpoints=!lookA.isEmpty()&&!lookB.isEmpty();
   undoButton->setEnabled(!undo.isEmpty()&&!timedToken);morph->setEnabled(endpoints&&!timedToken);
   playAB->setEnabled(endpoints&&!timedToken);playBA->setEnabled(endpoints&&!timedToken);stopMorph->setEnabled(timedToken!=0);lookStatus->setText(QString("A %1  ·  B %2  ·  %3 locked").arg(lookA.isEmpty()?"empty":"saved",lookB.isEmpty()?"empty":"saved").arg(locks.size()));}
@@ -368,6 +369,15 @@ private:
   out<<string(s,"perf_mod_shader")<<string(s,"perf_mod_param")<<string(s,"perf_mod_data_uuid")
      <<qint64(obs_data_get_int(s,"perf_mod_source"))<<qint64(obs_data_get_int(s,"perf_mod_data_age_ms"))
      <<obs_data_get_double(s,"perf_mod_depth")<<obs_data_get_double(s,"perf_mod_hz");
+  auto*extra=obs_data_get_array(s,HS_MOD_EXTRA_KEY);
+  if(extra){
+   const auto count=obs_data_array_count(extra);out<<quint64(count);
+   if(count<HS_MOD_MAX_ROUTES)for(size_t i=0;i<count;i++){
+    auto*item=obs_data_array_item(extra,i);
+    if(item){out<<QString::fromUtf8(obs_data_get_json(item));obs_data_release(item);}
+   }
+   obs_data_array_release(extra);
+  }else out<<quint64(0);
   QStringList providers;
   obs_enum_sources([](void*data,obs_source_t*source){
    if(!obs_source_removed(source)&&!strcmp(obs_source_get_id(source),"url_source")){
@@ -402,19 +412,59 @@ private:
   }
   l->addStretch();auto*old=scroll->takeWidget();scroll->setWidget(body);if(old){for(auto*child:old->findChildren<QWidget*>())child->blockSignals(true);old->deleteLater();}scroll->verticalScrollBar()->setValue(y);
  }
+ // The original scalar keys remain a first-class primary route. Extra
+ // records are stored separately, without rewriting other shader paths.
+ static bool editExtra(obs_data_t*cfg,const QString&path,const QString&param,
+                       int driver,double depth,double hz,const QString&uuid,int age){
+  auto*old=obs_data_get_array(cfg,HS_MOD_EXTRA_KEY);
+  const size_t count=old?obs_data_array_count(old):0;
+  if(count>=HS_MOD_MAX_ROUTES){if(old)obs_data_array_release(old);return false;}
+  auto*next=obs_data_array_create();
+  bool found=false;
+  for(size_t i=0;i<count;i++){
+   auto*item=obs_data_array_item(old,i);
+   if(item){
+    if(string(item,"shader")==path&&string(item,"param")==param)found=true;
+    else obs_data_array_push_back(next,item);
+    obs_data_release(item);
+   }
+  }
+  if(old)obs_data_array_release(old);
+  if(driver){
+   if(obs_data_array_count(next)>=HS_MOD_MAX_ROUTES-1){obs_data_array_release(next);return false;}
+   auto*item=obs_data_create();
+   obs_data_set_string(item,"shader",path.toUtf8().constData());
+   obs_data_set_string(item,"param",param.toUtf8().constData());
+   obs_data_set_int(item,"driver",driver);obs_data_set_double(item,"depth",depth);obs_data_set_double(item,"hz",hz);
+   obs_data_set_string(item,"uuid",uuid.toUtf8().constData());obs_data_set_int(item,"age_ms",age);
+   obs_data_array_push_back(next,item);obs_data_release(item);
+  }
+  if(found||driver)obs_data_set_array(cfg,HS_MOD_EXTRA_KEY,next);
+  obs_data_array_release(next);return true;
+ }
  void addModulation(QVBoxLayout*l,obs_data_t*s){
   if(fields.isEmpty())return;
   auto*g=new QGroupBox("Modulation",this);auto*f=new QFormLayout(g);
   f->setContentsMargins(5,7,5,5);f->setRowWrapPolicy(QFormLayout::WrapLongRows);
   auto*param=new QComboBox(g);param->setObjectName("hsModParameter");param->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);param->setMinimumContentsLength(7);
-  for(const auto&field:fields){QString label=field.key.mid(6);label.replace('_',' ');param->addItem(label,field.key);}
+  struct hs_mod_route routes[HS_MOD_MAX_ROUTES]{};
+  const auto count=hs_mod_routes_read(s,routes);
+  QMap<QString,hs_mod_route> byParam;
+  for(size_t i=0;i<count;i++)byParam.insert(QString::fromUtf8(routes[i].param),routes[i]);
+  for(const auto&field:fields){
+   QString label=field.key.mid(6);label.replace('_',' ');
+   if(byParam.contains(field.key))label+=" · bound";
+   param->addItem(label,field.key);
+  }
+  int selected=param->findData(modSelected);
+  if(selected<0&&count)selected=param->findData(QString::fromUtf8(routes[0].param));
+  param->setCurrentIndex(std::max(0,selected));
   auto*driver=new QComboBox(g);driver->setObjectName("hsModDriver");
   driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value"});
   auto*depth=new QDoubleSpinBox(g);depth->setObjectName("hsModDepth");depth->setRange(0,100);depth->setSuffix("%");depth->setValue(25);
-  auto*hz=new QDoubleSpinBox(g);hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
+  auto*hz=new QDoubleSpinBox(g);hz->setObjectName("hsModFrequency");hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
   auto*provider=new QComboBox(g);provider->setObjectName("hsModDataSource");
-  provider->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  provider->setMinimumContentsLength(7);
+  provider->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);provider->setMinimumContentsLength(7);
   provider->addItem("Select Data Source…","");
   obs_enum_sources([](void*data,obs_source_t*source){
    auto*list=static_cast<QComboBox*>(data);
@@ -422,58 +472,77 @@ private:
     list->addItem(QString::fromUtf8(obs_source_get_name(source)),QString::fromUtf8(obs_source_get_uuid(source)));
    return true;
   },provider);
-  const auto savedProvider=string(s,"perf_mod_data_uuid");
-  int providerIndex=provider->findData(savedProvider);
-  if(providerIndex<0&&!savedProvider.isEmpty()){
-   provider->addItem("Saved source (unavailable)",savedProvider);providerIndex=provider->count()-1;
-  }
-  provider->setCurrentIndex(std::max(0,providerIndex));
   auto*age=new QSpinBox(g);age->setObjectName("hsModDataAge");age->setRange(100,60000);
-  age->setSuffix(" ms");age->setSingleStep(100);auto savedAge=obs_data_get_int(s,"perf_mod_data_age_ms");
-  age->setValue(savedAge>0?int(std::min(60000LL,savedAge)):5000);
+  age->setSuffix(" ms");age->setSingleStep(100);age->setValue(5000);
   const auto path=string(s,"shader_file"),token=identity;
-  bool bound=path==string(s,"perf_mod_shader")&&obs_data_get_int(s,"perf_mod_source")>0;
-  if(bound){
-   param->setCurrentIndex(param->findData(string(s,"perf_mod_param")));
-   driver->setCurrentIndex(std::clamp(int(obs_data_get_int(s,"perf_mod_source")),0,8));
-   depth->setValue(obs_data_get_double(s,"perf_mod_depth")*100);
-   hz->setValue(obs_data_get_double(s,"perf_mod_hz"));
-  }
   auto*apply=new QPushButton("Bind",g);apply->setObjectName("hsModBind");
-  auto*clear=new QPushButton("Clear",g);clear->setObjectName("hsModClear");clear->setEnabled(bound);
+  auto*clear=new QPushButton("Clear route",g);clear->setObjectName("hsModClear");
   auto*row=new QWidget(g);auto*buttons=new QHBoxLayout(row);buttons->setContentsMargins(0,0,0,0);buttons->addWidget(apply);buttons->addWidget(clear);
-  auto*description=new QLabel(bound?"Mapping active for this shader. Base slider stays unchanged.":"One live mapping per instance. Bind an oscillator or a real input signal.",g);description->setWordWrap(true);
+  auto*description=new QLabel(g);description->setWordWrap(true);
   f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Max age",age);f->addRow(row);f->addRow(description);
   auto visibility=[=](int i){
    auto show=[&](QWidget*w,bool visible){w->setVisible(visible);if(auto*label=f->labelForField(w))label->setVisible(visible);};
-   show(hz,i==1);show(depth,i!=8);show(provider,i==8);show(age,i==8);
-   apply->setEnabled(i!=8||!provider->currentData().toString().isEmpty());
-   description->setText(i==8?"Select a shared numeric or boolean result in URL Source. Stale or missing data uses the saved slider.":bound?"Mapping active for this shader. Base slider stays unchanged.":"One live mapping per instance.");
+   show(hz,i==1);show(depth,i>0&&i!=8);show(provider,i==8);show(age,i==8);
+   apply->setEnabled(i>0&&(i!=8||!provider->currentData().toString().isEmpty()));
+   clear->setEnabled(byParam.contains(param->currentData().toString()));
+   description->setText(QString("%1 active route(s). ").arg(count)+(i==8?
+    "Stale or missing data uses the saved slider.":"Choose a parameter to bind or edit its independent route."));
   };
-  visibility(driver->currentIndex());
+  auto selectRoute=[=]{
+   const auto key=param->currentData().toString();
+   modSelected=key;
+   const bool bound=byParam.contains(key);
+   const auto route=byParam.value(key);
+   QSignalBlocker d(driver),p(provider);
+   driver->setCurrentIndex(bound?route.driver:0);
+   depth->setValue(bound?route.depth*100.:25.);
+   hz->setValue(bound?route.hz:.5);
+   age->setValue(bound?route.data.age_ms:5000);
+   const auto uuid=QString::fromUtf8(route.data.uuid);
+   int index=provider->findData(uuid);
+   if(index<0&&!uuid.isEmpty()){provider->addItem("Saved source (unavailable)",uuid);index=provider->count()-1;}
+   provider->setCurrentIndex(std::max(0,index));
+   visibility(driver->currentIndex());
+  };
+  selectRoute();
+  connect(param,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){selectRoute();});
   connect(driver,qOverload<int>(&QComboBox::currentIndexChanged),g,visibility);
   connect(provider,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(apply,&QPushButton::clicked,this,[=]{
-   if(token!=identity||param->currentIndex()<0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty()))return;
+   if(token!=identity||param->currentIndex()<0||driver->currentIndex()==0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty()))return;
+   bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
-    obs_data_set_string(cfg,"perf_mod_shader",path.toUtf8().constData());
-    obs_data_set_string(cfg,"perf_mod_param",param->currentData().toString().toUtf8().constData());
-    obs_data_set_int(cfg,"perf_mod_source",driver->currentIndex());
-    obs_data_set_double(cfg,"perf_mod_depth",depth->value()/100.);
-    obs_data_set_double(cfg,"perf_mod_hz",hz->value());
-    obs_data_set_string(cfg,"perf_mod_data_uuid",provider->currentData().toString().toUtf8().constData());
-    obs_data_set_int(cfg,"perf_mod_data_age_ms",age->value());
-    obs_source_update(src,cfg);
-   });QTimer::singleShot(0,this,[this]{refresh(true);});
+    const auto key=param->currentData().toString();
+    const bool primary=obs_data_get_int(cfg,"perf_mod_source")>0;
+    const bool same=string(cfg,"perf_mod_shader")==path&&string(cfg,"perf_mod_param")==key;
+    if(same||(!primary&&!byParam.contains(key))){
+     obs_data_set_string(cfg,"perf_mod_shader",path.toUtf8().constData());
+     obs_data_set_string(cfg,"perf_mod_param",key.toUtf8().constData());
+     obs_data_set_int(cfg,"perf_mod_source",driver->currentIndex());
+     obs_data_set_double(cfg,"perf_mod_depth",depth->value()/100.);
+     obs_data_set_double(cfg,"perf_mod_hz",hz->value());
+     obs_data_set_string(cfg,"perf_mod_data_uuid",provider->currentData().toString().toUtf8().constData());
+     obs_data_set_int(cfg,"perf_mod_data_age_ms",age->value());
+    }else if(!editExtra(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),provider->currentData().toString(),age->value())){
+     description->setText("Route storage full (8 total) or incompatible. Clear an existing route first.");return;
+    }
+    obs_source_update(src,cfg);changed=true;
+   });if(changed)QTimer::singleShot(0,this,[this]{refresh(true);});
   });
   connect(clear,&QPushButton::clicked,this,[=]{
    if(token!=identity)return;
+   bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
-    obs_data_set_int(cfg,"perf_mod_source",0);
-    obs_data_set_string(cfg,"perf_mod_data_uuid","");
-    obs_data_set_string(cfg,"perf_mod_shader","");obs_data_set_string(cfg,"perf_mod_param","");
-    obs_source_update(src,cfg);
-   });QTimer::singleShot(0,this,[this]{refresh(true);});
+    const auto key=param->currentData().toString();
+    if(string(cfg,"perf_mod_shader")==path&&string(cfg,"perf_mod_param")==key){
+     obs_data_set_int(cfg,"perf_mod_source",0);
+     obs_data_set_string(cfg,"perf_mod_data_uuid","");
+     obs_data_set_string(cfg,"perf_mod_shader","");obs_data_set_string(cfg,"perf_mod_param","");
+    }else if(!editExtra(cfg,path,key,0,0,0,"",5000)){
+     description->setText("Incompatible route storage; no changes made.");return;
+    }
+    obs_source_update(src,cfg);changed=true;
+   });if(changed)QTimer::singleShot(0,this,[this]{refresh(true);});
   });
   l->addWidget(g);
  }

@@ -2,6 +2,7 @@
 #include <obs.h>
 #include <util/platform.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -38,37 +39,52 @@ static bool parseScalar(const char *data,size_t n,float &value){
     stream>>std::noskipws>>value;
     return !stream.fail()&&stream.eof()&&std::isfinite(value);
 }
+static bool sameKey(const hs_data_key &a,const hs_data_key &b){
+    return a.age_ms==b.age_ms&&!std::strcmp(a.uuid,b.uuid);
+}
+struct Entry {
+    hs_data_key key{};
+    hs_data_sample sample{};
+    Clock::time_point deadline{};
+};
 struct hs_data_driver {
     std::mutex mutex;
     std::condition_variable cv;
     std::thread thread;
-    bool stop=false,valid=false;
-    std::string uuid;
-    int age=5000;
+    bool stop=false;
+    std::array<Entry,HS_DATA_MAX_KEYS> entries{};
+    size_t count=0;
     uint64_t generation=0;
-    float value=0;
-    Clock::time_point deadline;
     urlsource_snapshot_v1_fn fixture=nullptr;
     void run(){
         std::unique_lock<std::mutex> lock(mutex);
         while(!stop){
-            cv.wait(lock,[&]{return stop||!uuid.empty();});
+            cv.wait(lock,[&]{return stop||count;});
             if(stop)break;
-            const auto id=uuid;const int limit=age;const auto revision=generation;
+            auto next=entries;const auto size=count;const auto revision=generation;
             lock.unlock();
-            const auto start=Clock::now();
-            char buffer[128]={};uint64_t seq=0,elapsed=0;float next=0;
-            bool ok=false;
-            try{
-                auto reader=fixture?fixture:resolveReader();
-                const auto n=reader?reader(id.c_str(),buffer,sizeof buffer,&seq,&elapsed):0;
-                ok=n&&n<=sizeof buffer&&seq&&elapsed<static_cast<uint64_t>(limit)&&parseScalar(buffer,n,next);
-            }catch(...){ok=false;}
-            lock.lock();
-            if(generation==revision&&!stop){
-                valid=ok;value=next;
-                deadline=ok?start+std::chrono::milliseconds(limit-elapsed):start;
+            // One poll per provider UUID, even when consumers use different
+            // freshness windows. Each cache entry gets its own expiry.
+            for(size_t i=0;i<size;++i){
+                auto &e=next[i];
+                bool reused=false;
+                for(size_t j=0;j<i;++j)if(!std::strcmp(e.key.uuid,next[j].key.uuid)){reused=true;break;}
+                if(reused)continue;
+                const auto start=Clock::now();
+                char buffer[128]={};uint64_t seq=0,elapsed=0;float value=0;bool ok=false;
+                try{
+                    auto reader=fixture?fixture:resolveReader();
+                    const auto n=reader?reader(e.key.uuid,buffer,sizeof buffer,&seq,&elapsed):0;
+                    ok=n&&n<=sizeof buffer&&seq&&parseScalar(buffer,n,value);
+                }catch(...){ok=false;}
+                for(size_t j=i;j<size;++j)if(!std::strcmp(e.key.uuid,next[j].key.uuid)){
+                    auto &item=next[j];const auto limit=static_cast<uint64_t>(item.key.age_ms);
+                    item.sample={ok&&elapsed<limit,value};
+                    item.deadline=item.sample.valid?start+std::chrono::milliseconds(limit-elapsed):start;
+                }
             }
+            lock.lock();
+            if(generation==revision&&!stop)entries=next;
             cv.wait_for(lock,100ms,[&]{return stop||generation!=revision;});
         }
     }
@@ -87,24 +103,56 @@ extern "C" void hs_data_driver_destroy(hs_data_driver *d){
     if(d->thread.joinable())d->thread.join();
     delete d;
 }
-extern "C" void hs_data_driver_configure(hs_data_driver *d,const char *id,int age){
+extern "C" void hs_data_driver_configure_many(hs_data_driver *d,const hs_data_key *keys,size_t count){
     if(!d)return;
-    try{
-        const std::string next=validUuid(id)?id:"";
-        age=std::clamp(age,100,60000);
-        std::lock_guard<std::mutex> lock(d->mutex);
-        if(d->uuid==next&&d->age==age)return;
-        d->uuid=next;d->age=age;d->valid=false;++d->generation;
-        if(!next.empty()&&!d->thread.joinable()){
-            try{d->thread=std::thread([d]{d->run();});}
-            catch(...){d->uuid.clear();}
+    std::array<Entry,HS_DATA_MAX_KEYS> next{};size_t size=0;
+    for(size_t i=0;keys&&i<std::min(count,size_t(HS_DATA_MAX_KEYS));++i){
+        if(!std::memchr(keys[i].uuid,0,sizeof keys[i].uuid)||!validUuid(keys[i].uuid))continue;
+        hs_data_key key=keys[i];key.age_ms=std::clamp(key.age_ms,100,60000);
+        bool duplicate=false;
+        for(size_t j=0;j<size;++j)duplicate|=sameKey(key,next[j].key);
+        if(!duplicate)next[size++].key=key;
+    }
+    std::lock_guard<std::mutex> lock(d->mutex);
+    bool same=size==d->count;
+    for(size_t i=0;i<size&&same;++i)same=sameKey(next[i].key,d->entries[i].key);
+    if(same)return;
+    // Retain unaffected cached providers when adding/removing a route.
+    for(size_t i=0;i<size;++i)for(size_t j=0;j<d->count;++j)
+        if(sameKey(next[i].key,d->entries[j].key)){next[i]=d->entries[j];break;}
+    d->entries=next;d->count=size;++d->generation;
+    if(size&&!d->thread.joinable()){
+        try{d->thread=std::thread([d]{d->run();});}
+        catch(...){d->count=0;}
+    }
+    d->cv.notify_all();
+}
+extern "C" void hs_data_driver_read_many(hs_data_driver *d,const hs_data_key *keys,size_t count,hs_data_sample *samples){
+    if(!samples)return;
+    count=std::min(count,size_t(HS_DATA_MAX_KEYS));
+    for(size_t i=0;i<count;++i)samples[i]={};
+    if(!d||!keys||!count)return;
+    std::unique_lock<std::mutex> lock(d->mutex,std::try_to_lock);
+    if(!lock)return;
+    const auto now=Clock::now();
+    for(size_t i=0;i<count;++i){
+        if(!std::memchr(keys[i].uuid,0,sizeof keys[i].uuid))continue;
+        auto key=keys[i];key.age_ms=std::clamp(key.age_ms,100,60000);
+        for(size_t j=0;j<d->count;++j){
+            const auto &e=d->entries[j];
+            if(sameKey(key,e.key)&&e.sample.valid&&now<e.deadline){samples[i]=e.sample;break;}
         }
-        d->cv.notify_all();
-    }catch(...){}
+    }
+}
+extern "C" void hs_data_driver_configure(hs_data_driver *d,const char *id,int age){
+    hs_data_key key{};
+    if(validUuid(id))std::memcpy(key.uuid,id,37);
+    key.age_ms=age;hs_data_driver_configure_many(d,&key,1);
 }
 extern "C" bool hs_data_driver_read(hs_data_driver *d,const char *id,int age,float *value){
-    if(!d||!id||!value)return false;
-    std::unique_lock<std::mutex> lock(d->mutex,std::try_to_lock);
-    if(!lock||!d->valid||d->uuid!=id||d->age!=std::clamp(age,100,60000)||Clock::now()>=d->deadline)return false;
-    *value=d->value;return true;
+    if(!value||!validUuid(id))return false;
+    hs_data_key key{};std::memcpy(key.uuid,id,37);key.age_ms=age;
+    hs_data_sample sample{};hs_data_driver_read_many(d,&key,1,&sample);
+    if(sample.valid)*value=sample.value;
+    return sample.valid;
 }

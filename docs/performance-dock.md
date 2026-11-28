@@ -48,8 +48,12 @@ the editor. The normal OBS property panel remains available.
   256 values per look, 80-character names, and a 512 KiB serialized cap.
   Unsupported or damaged storage is not silently overwritten. A/B endpoints
   and undo remain session-local; recall then Set A or Set B to use a saved look.
-- Modulation: one mapping per instance stored in scene settings and bound
-  to the exact shader path. Oscillator is bipolar; measured signals add a
+- Modulation: up to eight independent parameter routes per instance stored
+  in scene settings and bound to their exact shader paths. Select a bounded
+  parameter, choose its driver, and Bind or Clear route. Bound parameters
+  are marked in the selector. Each parameter has at most one route. The
+  original scalar settings remain the primary slot, with up to seven
+  additional records in perf_mod_extra_routes across shader paths. Oscillator is bipolar; measured signals add a
   nonnegative excursion as a fraction of the declared range. All outputs
   clamp to the uniform's declared bounds. Inactive signal returns to
   saved base; audio PCM freshness expires after 250ms. No new inference
@@ -77,14 +81,16 @@ The optional provider ABI comes from the local URL/API Source fork
    renaming; a missing provider does not silently select another source.
 3. The selected result is applied directly (true/false become 1/0), clamped
    to the declared range. Depth and frequency are not used for this driver.
-   Only one modulation per instance is supported. Shader-owned audio
+   Multiple independent parameters can use different providers. Shader-owned audio
    mappings and host-owned uniforms are not targets for the new driver.
 
-A lazily started worker reads at up to 10 Hz, with a fixed 128-byte buffer
-for scalar JSON. The draw path uses a nonblocking cached read and a
-monotonic expiry deadline. Unavailable, expired, nonnumeric, oversized,
-nonfinite or contended reads use the saved base control. Unbinding stops
-polling; the idle worker is joined at destruction. Bound instances continue
+One lazily started worker per instance polls distinct provider UUIDs at
+up to 10 Hz, with a fixed 128-byte buffer for scalar JSON. Identical
+provider UUIDs share a poll even with different maximum ages. Each
+route retains its own expiry policy. The draw path snapshots all
+provider values in one nonblocking cached read per render. Unavailable, expired, nonnumeric, oversized,
+nonfinite or contended reads use the saved base control. Unbinding a provider stops polling it when no remaining route needs it;
+the idle worker is joined at destruction. Bound instances continue
 to poll their cached provider while hidden; the consumer never activates
 the provider or performs networking. The default freshness limit is 5 s
 (configurable 100–60000 ms); removal and opt-out are seen on the next
@@ -120,7 +126,7 @@ statically checked; the full OBS dock GUI and live Sight modulation
 producer have not been interactively exercised. Windows/macOS unqualified.
 
 Not implemented: cross-instance/shared look libraries, persistent A/B snapshots,
-multiple simultaneous mappings, attack/release controls, animated library
+stacked drivers on one parameter, attack/release controls, animated library
 previews, favorites/recent history, MIDI/hotkey mappings or a live GPU
 preview surface. These are separate follow-up capabilities.
 
@@ -157,3 +163,15 @@ Qt panel fixture also feeds actual synthetic bass PCM to the existing
 timing worker and checks next-onset launch and persisted endpoint pixels.
 These are Linux isolated libobs/OpenGL tests, not sample-accurate timing or
 production hardware/OBS desktop qualification.
+
+### Multi-route verification
+
+The native URL Source integration probe binds two distinct real HTTP-backed
+providers and an oscillator through the Qt Play dock. A single rendered
+pixel reads RGB 191,102,153; an invalid second-provider value falls back
+independently, recovery and clearing individual routes preserve the others,
+and OBS source JSON preserves all three routes. The worker fixture checks
+deduplicated polling with distinct freshness windows (three polls per UUID
+in the measured run). The performance panel probe also renders real PCM
+and an oscillator together, then verifies stale PCM returns red to 64 while
+the oscillator remains green 153.

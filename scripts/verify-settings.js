@@ -6,6 +6,7 @@ const path = require('path');
 const sourceFiles = [
   path.join(__dirname, '..', 'src', 'hyper_ui.c'),
   path.join(__dirname, '..', 'src', 'filter-hypershader.c'),
+  path.join(__dirname, '..', 'src', 'shader', 'modulation-routes.h'),
 ];
 const uiSourceFile = sourceFiles[0];
 const sourceByFile = new Map(sourceFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));

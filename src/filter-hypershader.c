@@ -2520,12 +2520,11 @@ static void filter_update(void *data, obs_data_t *settings)
 		return;
 
 	hyper_ui_migrate_legacy_preset(settings);
-    const char *data_uuid = "";
-    if (obs_data_get_int(settings,"perf_mod_source")==8 &&
-        !strcmp(obs_data_get_string(settings,"perf_mod_shader"),obs_data_get_string(settings,"shader_file")))
-        data_uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
-    long long data_age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-    hs_data_driver_configure(s->data_driver,data_uuid,data_age>0?(int)fmin(60000.,(double)data_age):5000);
+    struct hs_mod_route requested_routes[HS_MOD_MAX_ROUTES];
+    hs_data_key keys[HS_MOD_MAX_ROUTES];
+    size_t requested_count=hs_mod_routes_read(settings,requested_routes);
+    size_t key_count=hs_mod_data_keys(requested_routes,requested_count,keys);
+    hs_data_driver_configure_many(s->data_driver,keys,key_count);
 	hs_source_audio_defaults(s, settings);
 	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
@@ -5136,27 +5135,25 @@ static void update_performance_stats(struct hypershader_data *s, double render_t
 static float performance_modulated_value(struct hypershader_data *s,
         const struct shader_param_meta *m, float base)
 {
-    const int driver = m->render_mod_driver;
-    if (!driver)
-        return base;
-    if (driver == 8) {
-        float value=0;
-        if (!hs_data_driver_read(s->data_driver,s->mod_uuid,s->mod_age_ms,&value))
-            return base;
-        return fmaxf(m->min,fminf(m->max,value));
+    if(!m->render_mod_route)return base;
+    const size_t index=(size_t)(m->render_mod_route-1);
+    const struct hs_mod_route *route=&s->mod_routes[index];
+    const int driver=route->driver;
+    if(driver==8){
+        const int data_index=s->mod_data_index[index];
+        if(data_index<0 || !s->mod_data_samples[data_index].valid)return base;
+        return fmaxf(m->min,fminf(m->max,s->mod_data_samples[data_index].value));
     }
 	float signal = 0.f;
-	const float depth = s->mod_depth;
+	const float depth = route->depth;
 	if (!isfinite(depth) || depth <= 0.f)
 		return base;
 	if (driver == 1) {
-		const float hz = s->mod_hz;
+		const float hz = route->hz;
 		signal = cosf(6.28318530718f * s->time_accumulator *
 			(isfinite(hz) ? fmaxf(.01f, fminf(hz, 10.f)) : 1.f));
 	} else if (driver <= 5) {
-		uint64_t pcm = atomic_load_explicit(&s->last_audio_capture_ns, memory_order_acquire);
-		uint64_t now = os_gettime_ns();
-		if (!pcm || now < pcm || now - pcm > 250000000ULL)
+		if (!s->mod_audio_fresh)
 			return base;
 		switch (driver) {
 		case 2: signal = s->render_audio_level; break;
@@ -5189,20 +5186,20 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
     s->render_scale_percent = s->kind == HYPER_KIND_TRANSITION ? 100 :
         hs_render_scale_percent(obs_data_get_int(settings,"render_scale_percent"));
     const char *shader = obs_data_get_string(settings,"shader_file");
-    const char *mod_shader = obs_data_get_string(settings,"perf_mod_shader");
-    const char *mod_param = obs_data_get_string(settings,"perf_mod_param");
-    const int mod_driver = (int)obs_data_get_int(settings,"perf_mod_source");
-    const bool requested = *shader && !strcmp(shader,mod_shader);
-    atomic_store_explicit(&s->mod_motion_requested,requested && mod_driver==6,memory_order_relaxed);
-    const bool driver_valid = requested && s->performance_compiled_path &&
-        !strcmp(shader,s->performance_compiled_path) && mod_driver>=1 && mod_driver<=8;
-    s->mod_depth=(float)obs_data_get_double(settings,"perf_mod_depth");
-    s->mod_hz=(float)obs_data_get_double(settings,"perf_mod_hz");
-    const char *uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
-    s->mod_uuid[0]=0;
-    if(strlen(uuid)==36) memcpy(s->mod_uuid,uuid,37);
-    const long long age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-    s->mod_age_ms=age>0?(int)fmin(60000.,(double)age):5000;
+    s->mod_route_count=hs_mod_routes_read(settings,s->mod_routes);
+    bool motion=false;
+    s->mod_data_count=0;
+    for(size_t i=0;i<s->mod_route_count;i++){
+        const struct hs_mod_route *route=&s->mod_routes[i];
+        motion|=route->driver==6;
+        s->mod_data_index[i]=-1;
+        if(route->driver==8 && route->data.uuid[0]){
+            s->mod_data_index[i]=(int)s->mod_data_count;
+            s->mod_data_keys[s->mod_data_count++]=route->data;
+        }
+    }
+    atomic_store_explicit(&s->mod_motion_requested,motion,memory_order_relaxed);
+    const bool driver_valid=s->performance_compiled_path && !strcmp(shader,s->performance_compiled_path);
     int driver=(int)obs_data_get_int(settings,"param_response_driver");
     const char *source=obs_data_get_string(settings,"audio_source");
     bool mix=obs_data_get_int(settings,"input_mode")==INPUT_MODE_AUDIO;
@@ -5268,7 +5265,7 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 	for (size_t i = 0; i < s->metadata_rc->meta.num; i++) {
 		struct shader_param_meta *m = &s->metadata_rc->meta.array[i];
 		m->render_valid = false;
-		m->render_mod_driver = 0;
+		m->render_mod_route = 0;
 		if (!settings || !m->render_key[0])
 			continue;
 		const char *prop = m->render_key;
@@ -5287,20 +5284,22 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
 			if(morph_active && m->morph_member && base!=m->morph_base)morph_changed=true;
             m->render_base = base;
             m->render_value.scalar = base;
-            if (driver_valid && !strcmp(mod_param, prop) &&
-                m->has_min && m->has_max && isfinite(m->min) &&
-                isfinite(m->max) && m->min < m->max) {
-                bool mapped = false;
-                if (mod_driver == 8) {
-                    for (int j=0;j<AUDIO_MAP_SLOTS;j++) {
-                        char key[64];
-                        snprintf(key,sizeof(key),"mapping_%d_name",j);
-                        if (!strcmp(obs_data_get_string(settings,key),m->name))
-                            mapped = true;
+            if(driver_valid && m->has_min && m->has_max && isfinite(m->min) &&
+               isfinite(m->max) && m->min<m->max){
+                for(size_t j=0;j<s->mod_route_count;j++){
+                    const struct hs_mod_route *route=&s->mod_routes[j];
+                    if(strcmp(route->param,prop))continue;
+                    bool mapped=false;
+                    if(route->driver==8){
+                        for(int k=0;k<AUDIO_MAP_SLOTS;k++){
+                            char key[64];
+                            snprintf(key,sizeof(key),"mapping_%d_name",k);
+                            if(!strcmp(obs_data_get_string(settings,key),m->name))mapped=true;
+                        }
                     }
+                    if(!mapped)m->render_mod_route=(int)j+1;
+                    break;
                 }
-                if (!mapped)
-                    m->render_mod_driver = mod_driver;
             }
 			m->render_valid = true;
 			break;
@@ -5357,6 +5356,16 @@ static void graph_snapshot_controls(struct hypershader_data *s)
         }
         hs_morph_tick(&s->morph_clock,now,beat);
         hs_morph_publish(s);
+    }
+    if(s->mod_route_count){
+        const uint64_t pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+        const uint64_t now=os_gettime_ns();
+        s->mod_audio_fresh=pcm && now>=pcm && now-pcm<=UINT64_C(250000000) &&
+            atomic_load_explicit(&s->audio_capture_admitted,memory_order_acquire) &&
+            atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)==
+                atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst);
+        if(s->mod_data_count)
+            hs_data_driver_read_many(s->data_driver,s->mod_data_keys,s->mod_data_count,s->mod_data_samples);
     }
     const bool morphing=s->morph_clock.state==HS_MORPH_RUNNING || s->morph_clock.state==HS_MORPH_DONE;
     for (size_t i=0;i<s->metadata_rc->meta.num;i++) {

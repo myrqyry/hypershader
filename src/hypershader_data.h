@@ -37,6 +37,7 @@
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
 #include "interop/data_driver.h"
+#include "shader/modulation-routes.h"
 
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
@@ -141,7 +142,7 @@ struct shader_param_meta {
 	float render_base;
     bool morph_member;
     float morph_a,morph_b,morph_base;
-	int render_mod_driver;
+	int render_mod_route; /* one-based index; zero is unbound */
 	struct vec4 render_default_color, render_color;
 	union { float scalar; int integer; bool boolean; } render_value;
 
@@ -267,9 +268,13 @@ struct hypershader_data {
     atomic_uint_fast64_t morph_snapshot,morph_deadline_ns;
     /* Written only in the graphics context by settings update/effect load.
      * No OBS settings object or string pointer is retained by the render path. */
-    float mod_depth, mod_hz;
-    char mod_uuid[37];
-    int mod_age_ms;
+    struct hs_mod_route mod_routes[HS_MOD_MAX_ROUTES];
+    size_t mod_route_count;
+    hs_data_key mod_data_keys[HS_MOD_MAX_ROUTES];
+    hs_data_sample mod_data_samples[HS_MOD_MAX_ROUTES];
+    size_t mod_data_count;
+    int mod_data_index[HS_MOD_MAX_ROUTES];
+    bool mod_audio_fresh;
     atomic_bool mod_motion_requested;
     int reaction_driver, animation_policy;
     bool reaction_enabled;
