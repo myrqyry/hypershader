@@ -15,7 +15,7 @@ static std::string read(const char* path) {
  std::ifstream f(path);return {std::istreambuf_iterator<char>(f),{}};
 }
 int main(int argc,char**argv){
- if(argc!=4||!obs_startup("en-US",nullptr,nullptr))return 2;
+ if((argc!=4&&argc!=5&&argc!=8)||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
  v.base_width=v.output_width=W;v.base_height=v.output_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
  if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS)return 3;
@@ -69,7 +69,8 @@ int main(int argc,char**argv){
   vec3 resolution;vec3_set(&resolution,W,H,float(W)/H);if(auto*x=p("hs_resolution"))gs_effect_set_vec3(x,&resolution);
   real("hs_sight_semantic_present",present);integer("hs_sight_semantic_count",count);
   integer("category_a",a);integer("category_b",b);integer("category_c",c);
-  color("color_a",1,0,0);color("color_b",0,1,0);color("color_c",0,0,1);
+  if(pbr>=8){color("color_a",1,1,1);color("color_b",1,1,1);color("color_c",1,1,1);}
+  else{color("color_a",1,0,0);color("color_b",0,1,0);color("color_c",0,0,1);}
   texture("hs_sight_depth",depth==2?dr:df);
   texture("hs_segmentation",matte);
   real("hs_sight_depth_present",depth!=0);real("hs_sight_matte_present",subject);
@@ -78,9 +79,10 @@ int main(int argc,char**argv){
   real("depth_mix",fusion);real("surface_relief",.5f);
   real("matte_mix",fusion);real("normal_radius",4);real("edge_tolerance",.2f);
   texture("hs_input0",atlas);
-  vec4 dims;vec4_set(&dims,pbr==3?1542:0,pbr==3?514:0,3,0);
+  vec4 dims;const float aw=float(gs_texture_get_width(atlas)),ah=float(gs_texture_get_height(atlas));
+  vec4_set(&dims,pbr==3||pbr>=8?aw:0,pbr==8?aw*2/3:pbr==3||pbr>=9?ah:0,3,0);
   if(auto*q=p("hs_input_resolution0"))gs_effect_set_vec4(q,&dims);
-  real("pbr_tiles",2);real("pbr_normal_strength",1);real("pbr_light",1);
+  real("pbr_tiles",2);real("pbr_normal_strength",1);real("pbr_light",pbr==9||pbr==8?0:1);
   real("mix_a",mix);real("mix_b",mix);real("mix_c",mix);
   while(gs_effect_loop(effect,"Draw"))gs_draw_sprite(input,0,W,H);
   gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(target);
@@ -104,6 +106,35 @@ int main(int argc,char**argv){
  bool fallback=render(false,3,1,-1,1,false,-1,1,false,1,1,1,3)==src&&
    render(true,3,1,-1,0,false,-1,1,false,1,1,1,3)==src;
  bool pass=maps&&tracked&&normal&&clip&&fallback&&pbr==order;
+ if(argc>=5){
+  gs_texture_destroy(atlas);atlas=gs_texture_create_from_file(argv[4]);if(!atlas)return 8;
+  auto tri=render(true,3,1,0,1,false,9,0,false,0,0,0,9);
+  auto swapped=render(true,3,0,1,1,false,9,0,false,0,0,0,9);
+  auto bad=render(true,3,1,0,1,false,9,0,false,0,0,0,8);
+  auto dominant=[&](const Frame&f,unsigned x,unsigned y,unsigned channel){
+   if(f.size()!=src.size())return false;
+   auto i=(y*W+x)*4;
+   return f[i+channel]>220&&f[i+(channel+1)%3]<20&&f[i+(channel+2)%3]<20;
+  };
+  bool regions=dominant(tri,20,32,0)&&dominant(tri,70,32,1)&&dominant(tri,90,32,2);
+  bool priority=dominant(tri,45,32,0)&&dominant(swapped,45,32,0)&&dominant(swapped,20,32,1)&&dominant(swapped,70,32,0);
+  bool bypass=same(tri,2,2)&&bad==src;
+  bool rowMaps=true;
+  if(argc==8){
+   auto lit=render(true,3,1,0,1,false,9,0,false,0,0,0,10);
+   const unsigned xs[]={20,70,90};
+   for(unsigned i=0;i<3;i++){
+    gs_texture_destroy(atlas);atlas=gs_texture_create_from_file(argv[5+i]);if(!atlas)return 9;
+    auto single=render(true,3,1,0,1,false,9,0,false,0,0,0,11);
+    const size_t at=(32*W+xs[i])*4;
+    if(lit.size()!=src.size()||single.size()!=src.size())rowMaps=false;
+    else for(unsigned c=0;c<4;c++)if(std::abs(int(lit[at+c])-int(single[at+c]))>1)rowMaps=false;
+   }
+  }
+
+  printf("MULTI_PBR_GPU regions=%d priority=%d bypass=%d row_maps=%d PASS=%d\n",regions,priority,bypass,rowMaps,regions&&priority&&bypass&&rowMaps);
+  pass&=regions&&priority&&bypass&&rowMaps;
+ }
  printf("BAKED_PBR_GPU maps=%d tracked=%d depth=%d matte=%d fallback=%d order=%d PASS=%d\n",maps,tracked,normal,clip,fallback,pbr==order,pass);
  gs_texture_destroy(atlas);
  for(auto*t:anchor)gs_texture_destroy(t);

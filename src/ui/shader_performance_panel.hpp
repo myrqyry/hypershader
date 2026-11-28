@@ -719,7 +719,8 @@ private:
   };
   sync(s);fieldSync.push_back(sync);row->addWidget(current);
   auto*button=new QPushButton("Browse materials…",g);button->setObjectName("hsHypbrBrowse");row->addWidget(button);
-  connect(button,&QPushButton::clicked,this,[this,token=identity]{
+  auto*multi=new QPushButton("Build three-material atlas…",g);multi->setObjectName("hsHypbrMultiBrowse");row->addWidget(multi);
+  auto launch=[this,token=identity](bool three){
    if(token!=identity)return;
    if(hypbrDialog){hypbrDialog->raise();return;}
    // Snapshot the exact instance and input; a later accepted signal
@@ -733,7 +734,14 @@ private:
     oldSource=string(d,"channel0_source");oldUuid=string(d,"channel0_uuid");eligible=true;
    });
    if(!eligible)return;
-   auto*dialog=new HSHypbrBrowser(moduleAsset("materials"),this);
+   QString cache;
+   if(three){
+    auto*module=obs_get_module("hypershader");
+    char*path=module?obs_module_get_config_path(module,"material-atlases"):nullptr;
+    cache=path?QString::fromUtf8(path):QString();bfree(path);
+    if(cache.isEmpty()){status->setText("Material cache unavailable.");return;}
+   }
+   auto*dialog=new HSHypbrBrowser(moduleAsset("materials"),this,cache);
    hypbrDialog=dialog;dialog->setAttribute(Qt::WA_DeleteOnClose);
    connect(dialog,&QDialog::accepted,this,[this,dialog,token,weak,oldFile,oldType,oldSource,oldUuid]{
     if(token!=identity)return;
@@ -755,7 +763,9 @@ private:
     else status->setText("Material not applied: texture input changed while browsing.");
    });
    dialog->open();
-  });
+  };
+  connect(button,&QPushButton::clicked,this,[launch]{launch(false);});
+  connect(multi,&QPushButton::clicked,this,[launch]{launch(true);});
   l->addWidget(g);
  }
  void replaceForm(obs_properties_t*p,obs_data_t*s){

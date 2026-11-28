@@ -10,6 +10,8 @@
 #include <QImageReader>
 #include <QImage>
 #include <QBuffer>
+#include <QSaveFile>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -18,7 +20,7 @@ struct HSHypbrMaterial {
     QString id,manifest,atlas,error;
     int size=0;
     double widthM=0,heightM=0;
-    QImage preview;
+    QImage preview,packed;
 };
 inline QByteArray hsHypbrRead(const QDir&root,const QString&name,qint64 limit)
 {
@@ -40,7 +42,7 @@ inline QImage hsHypbrDecode(QByteArray&bytes,QSize expected,bool requireOpaque=f
     if(image.size()!=expected||(requireOpaque&&image.hasAlphaChannel()))return {};
     return image.convertToFormat(QImage::Format_RGB32);
 }
-inline HSHypbrMaterial hsLoadHypbr(const QString&manifest)
+inline HSHypbrMaterial hsLoadHypbr(const QString&manifest,bool retainAtlas=false)
 {
     HSHypbrMaterial m;
     auto fail=[&](const QString&why){m.error=why;return m;};
@@ -92,5 +94,47 @@ inline HSHypbrMaterial hsLoadHypbr(const QString&manifest)
     // Thumbnail derived from the verified albedo, not untrusted preview metadata.
     m.preview=atlas.copy(1,1,m.size,m.size).scaled(192,192,Qt::KeepAspectRatio,Qt::SmoothTransformation);
     m.manifest=info.canonicalFilePath();m.atlas=root.filePath("atlas.png");m.valid=true;
+    if(retainAtlas)m.packed=std::move(atlas);
     return m;
+}
+
+// A/B/C each occupy a row of three guttered maps. No resampling, new
+// sampler or runtime texture assembly. Only previously verified images
+// from the worker are accepted here.
+inline HSHypbrMaterial hsBuildHypbrMulti(const std::array<HSHypbrMaterial,3>&materials,const QString&directory)
+{
+    HSHypbrMaterial result;
+    auto fail=[&](const QString&reason){result.error=reason;return result;};
+    const int n=materials[0].size;
+    if(n!=512&&n!=1024)return fail("Three-material atlases support 512 or 1024 px per map.");
+    const int pitch=n+2;
+    for(const auto&m:materials)
+        if(!m.valid||m.size!=n||m.packed.size()!=QSize(3*pitch,pitch)||m.packed.format()!=QImage::Format_RGB32)
+            return fail("Assign three verified bundles with the same map size.");
+    QImage atlas(3*pitch,3*pitch,QImage::Format_RGB32);
+    if(atlas.isNull())return fail("Could not allocate packed atlas.");
+    for(int row=0;row<3;row++)
+        for(int y=0;y<pitch;y++)
+            std::memcpy(atlas.scanLine(row*pitch+y),materials[row].packed.constScanLine(y),size_t(3*pitch)*4);
+    QByteArray png;QBuffer buffer(&png);
+    if(!buffer.open(QIODevice::WriteOnly)||!atlas.save(&buffer,"PNG")||png.isEmpty()||png.size()>64*1024*1024)
+        return fail("Could not encode packed atlas.");
+    buffer.close();
+    if(directory.isEmpty()||!QDir().mkpath(directory))return fail("Could not create material cache.");
+    const QString canonical=QFileInfo(directory).canonicalFilePath();
+    if(QFileInfo(directory).isSymLink()||canonical.isEmpty())return fail("Invalid material cache.");
+    const QDir root(canonical);
+    const auto hash=QString::fromLatin1(QCryptographicHash::hash(png,QCryptographicHash::Sha256).toHex());
+    const QString name="multi-v1-"+hash+".png";
+    const QString path=root.filePath(name);
+    if(QFileInfo::exists(path)||QFileInfo(path).isSymLink()){
+        if(hsHypbrRead(root,name,64*1024*1024)!=png)return fail("Existing cached atlas has changed; no file overwritten.");
+    }else{
+        QSaveFile file(path);file.setDirectWriteFallback(false);
+        if(!file.open(QIODevice::WriteOnly)||file.write(png)!=png.size()||!file.commit())
+            return fail("Could not save packed atlas.");
+    }
+    result.valid=true;result.size=n;result.atlas=path;
+    result.id=materials[0].id+" / "+materials[1].id+" / "+materials[2].id;
+    return result;
 }

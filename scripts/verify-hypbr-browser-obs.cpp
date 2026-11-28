@@ -111,6 +111,42 @@ int main(int argc,char**argv){
  bool conflict=open(3)&&get(filter,"channel0_type")==0&&text(filter,"channel0_file")=="external-change.png";
  bool applied=open(0)&&get(filter,"channel0_type")==1&&QFileInfo(text(filter,"channel0_file")).isFile()&&get(peer,"channel0_type")==0;
  bool imported=open(4)&&text(filter,"channel0_file")==externalDir.filePath("atlas.png");
+ // Assign three distinct verified bundles through the actual Play dialog.
+ auto*multi=panel.findChild<QPushButton*>("hsHypbrMultiBrowse");
+ bool assigned=false,packed=false;int row=0;bool requested=false;QTimer mt;mt.setInterval(30);
+ QObject::connect(&mt,&QTimer::timeout,&panel,[&]{
+  auto*dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;
+  auto*list=dialog->findChild<QComboBox*>("hsHypbrCatalog");
+  auto*assign=dialog->findChild<QPushButton*>("hsHypbrApply");
+  auto*build=dialog->findChild<QPushButton*>("hsHypbrBuild");
+  auto*rows=dialog->findChild<QComboBox*>("hsHypbrRow");
+  if(!list||!assign||!build||!rows||list->count()<4)return;
+  if(row<3){
+   if(!requested&&list->isEnabled()){
+    rows->setCurrentIndex(row);list->setCurrentIndex(row+1);
+    QMetaObject::invokeMethod(list,"activated",Q_ARG(int,row+1));requested=true;
+   }else if(requested&&assign->isEnabled()){
+    assign->click();
+    if(!rows->itemText(row).contains("unassigned")){row++;requested=false;}
+   }
+  }else if(build->isEnabled()){
+   assigned=true;build->click();
+  }
+ });
+ if(multi){mt.start();multi->click();
+  for(int i=0;i<600;i++){drain();std::this_thread::sleep_for(15ms);if(assigned&&!QApplication::activeModalWidget())break;}
+  mt.stop();pump(12);
+  QImage composed(text(filter,"channel0_file"));
+  packed=assigned&&composed.size()==QSize(1542,1542)&&text(filter,"channel0_file").contains("multi-v1-");
+  QDir catalog(QString::fromUtf8(argv[2])+"/materials");
+  const char*names[]={"classic_red_brick","z_test_green","z_test_blue"};
+  // The two z fixtures are enumerated alphabetically: blue then green.
+  const char*ordered[]={names[0],names[2],names[1]};
+  for(int i=0;i<3&&packed;i++){
+   QImage expected(catalog.filePath(QString(ordered[i])+"/atlas.png"));
+   packed=composed.copy(0,i*514,1542,514).convertToFormat(QImage::Format_RGB32)==expected.convertToFormat(QImage::Format_RGB32);
+  }
+ }
  pump(20);
  calldata_t cd;calldata_init(&cd);bool live=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_live_status",&cd)&&(calldata_int(&cd,"signals")&256);calldata_free(&cd);
  // The same native input path must survive settings serialization, and
@@ -122,8 +158,8 @@ int main(int argc,char**argv){
  pump(60);int g=-1;int r=red(source,&g);
  bool pixels=std::abs(r-191)<=2&&std::abs(g-64)<=2;
  bool hidden=panel.findChild<QPushButton*>("hsHypbrBrowse")==nullptr;
- ok=canceled&&guarded&&conflict&&applied&&imported&&live&&persisted&&pixels&&hidden;
- std::cout<<"HYPBR_UI canceled="<<canceled<<" target_guard="<<guarded<<" conflict="<<conflict<<" applied="<<applied<<" imported="<<imported<<" live="<<live<<" persisted="<<persisted<<" pixel="<<r<<","<<g<<" sampled="<<pixels<<" hidden="<<hidden<<" PASS="<<ok<<std::endl;
+ ok=canceled&&guarded&&conflict&&applied&&imported&&packed&&live&&persisted&&pixels&&hidden;
+ std::cout<<"HYPBR_UI canceled="<<canceled<<" target_guard="<<guarded<<" conflict="<<conflict<<" applied="<<applied<<" imported="<<imported<<" multi_assigned="<<assigned<<" multi_packed="<<packed<<" live="<<live<<" persisted="<<persisted<<" pixel="<<r<<","<<g<<" sampled="<<pixels<<" hidden="<<hidden<<" PASS="<<ok<<std::endl;
  }
  obs_set_output_source(0,nullptr);obs_source_dec_showing(source);obs_source_filter_remove(source,filter);obs_source_release(filter);obs_source_release(peer);obs_source_release(source);obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;
 }

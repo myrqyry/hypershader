@@ -17,7 +17,8 @@ change the existing nine-style Semantic Materials effect or its saved settings.
    to Image File and select the packed atlas manually.
 3. Set category IDs (A, B, C in priority order, -1 disables a slot), tint
    (white retains baked color) and mix. All three categories share the same
-   atlas in this filter instance. Tile Repeat controls screen-space repeat;
+   material with a legacy single-row atlas; alternatively build a three-row
+   atlas in Play to give A, B and C independent materials. Tile Repeat controls screen-space repeat;
    Normal Detail and Relight Strength control the texture-light response.
 4. Persistent Surface Coordinates defaults to full lock when a linked
    flow-derived coordinate field exists. Coordinate offset/confidence views
@@ -100,6 +101,55 @@ native rendering at those resolutions. Linux Qt6/Mesa qualification;
 other OS/native file dialog backends and physical GPU load latency remain
 unmeasured.
 
+## Three-material atlas
+
+In Play, choose **Build three-material atlas…**. Select a verified local or
+bundled material, select row A, B or C, and assign it. Repeat for all three
+rows, then click **Build and use atlas**. The same material may be reused
+for more than one row; unused category slots can be assigned any verified
+material. Select another bundle and reassign a row to replace it before
+building. To change the common resolution, start a new composition.
+
+The layout is three columns (albedo, normal, ORM) by three rows (A, B, C).
+All nine maps have the existing one-pixel repeat gutters. Bundles must
+share a 512 or 1024 px map size, giving a 1542×1542 or 3078×3078 texture.
+No map is resized or resampled. The compositor copies the decoded,
+already-verified atlas rows on its worker thread; it does not reopen source
+maps after validation. A single 2048 px material remains supported;
+three 2048 px materials or mixed resolutions are intentionally rejected
+to bound memory and avoid implicit resampling.
+
+The native shader recognizes the three-row layout from actual input
+dimensions. Category routing keeps the existing A > B > C priority,
+tints, mixes, shared lighting/tiling controls, depth, matte and surface
+locking. Old 3:1 single-row atlases still use row zero for every category.
+Malformed two-row or unsupported layouts bypass. Manual texture selection
+of a correctly packed three-row image also works without Qt. Exactly eight
+shader samplers remain in use; the selected row only changes coordinates
+within the existing atlas sampler.
+
+Composition writes a content-addressed PNG atomically to the plugin's
+per-user material-atlases configuration directory. An identical encoded
+atlas reuses the same file; an altered existing cache entry is rejected
+rather than overwritten. The file is self-contained, so the original
+bundles are not needed to render after composition. The saved OBS texture
+path must remain accessible. Assignment labels are session-local; to
+edit the material combination, build a replacement atlas. There is no
+automatic deletion or eviction: existing scenes may refer to old atlas
+files. Cancel or target conflict after a composition starts may leave
+an unused cache file, but does not change the filter. The existing
+texture decode/upload on apply is unchanged.
+
+Maximum RGBA8 texture payload (excluding driver overhead) is about 9.1
+MiB at 512 and 36.1 MiB at 1024. Native tests exercise both sizes,
+independent region colors, overlap priority, malformed layout bypass,
+and lit output matching each standalone row with different normal and
+ORM maps. The real Play dialog validates and packs three separate
+bundles, checks all three rows pixel-for-pixel, persists the native
+texture binding and samples the actual texture. Test-only fixture
+materials are not shipped. This is Linux Mesa software-rendering
+qualification, not a hardware load-latency or cross-platform benchmark.
+
 ## Boundaries
 
 This is screen-space approximate material relighting, not metric 3D
@@ -108,7 +158,7 @@ routing follows the existing Sight semantic bounds and mask, not precise
 per-instance geometry. Missing semantic analysis or wrong-shaped atlas
 passes through exactly (except explicit coordinate diagnostic view).
 Source alpha is preserved. Depth and matte are optional. One atlas per
-filter; no online catalog or multi-atlas material slots, displacement,
+filter (single material or three material rows); no online catalog, displacement,
 per-frame synthesis or timing benchmark.
 
 ## Verification

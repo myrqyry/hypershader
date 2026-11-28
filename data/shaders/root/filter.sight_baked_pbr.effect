@@ -1,5 +1,5 @@
 // @label "Sight: Baked PBR"
-// @description "Apply a packed HypBR atlas to semantic regions with depth-normal lighting, persistent surface coordinates and optional matte clipping. Input 0: packed PBR atlas."
+// @description "Apply a packed HypBR atlas to semantic regions with depth-normal lighting, persistent surface coordinates and optional matte clipping. Input 0: single or three-material packed PBR atlas."
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float3 hs_resolution;
@@ -14,7 +14,7 @@ uniform texture2d hs_segmentation;
 uniform float hs_sight_matte_present;
 uniform texture2d hs_sight_surface_uv;
 uniform float hs_sight_surface_present;
-// Existing image-channel bindings: one reusable baked bundle per filter.
+// One existing image channel: three map columns, one or three material rows.
 uniform texture2d hs_input0;
 uniform float4 hs_input_resolution0;
 uniform float pbr_tiles; // @label "Tile Repeat" @min 0.25 @max 16 @step 0.25 @default 2 @group "Material"
@@ -68,15 +68,18 @@ float3 semantic_normal(float2 uv,float4 b,float2 res) {
 }
 
 bool atlas_ready(){
-    float pitch=hs_input_resolution0.y;
-    return (pitch==514.0||pitch==1026.0||pitch==2050.0)&&hs_input_resolution0.x==pitch*3.0;
+    float pitch=hs_input_resolution0.x/3.0;
+    bool single=(pitch==514.0||pitch==1026.0||pitch==2050.0)&&hs_input_resolution0.y==pitch;
+    bool multi=(pitch==514.0||pitch==1026.0)&&hs_input_resolution0.y==pitch*3.0;
+    return single||multi;
 }
-float3 atlas_map(float2 uv,float index){
-    float pitch=hs_input_resolution0.y;
-    float2 pixel=frac(uv)*(pitch-2.0)+float2(index*pitch+1.0,1.0);
+float3 atlas_map(float2 uv,float index,int slot){
+    float pitch=hs_input_resolution0.x/3.0;
+    float row=hs_input_resolution0.y==pitch?0.0:float(slot);
+    float2 pixel=frac(uv)*(pitch-2.0)+float2(index*pitch+1.0,row*pitch+1.0);
     return hs_input0.Sample(pbrSampler,pixel/hs_input_resolution0.xy).rgb;
 }
-float3 shade_pbr(float3 original,float3 tint,float2 uv,float4 b){
+float3 shade_pbr(float3 original,float3 tint,float2 uv,float4 b,int slot){
     float2 resolution=max(hs_resolution.xy,float2(1,1));
     float2 local=hs_semantic_local(uv,b);
     if(surface_lock>0.0&&hs_sight_surface_present>0.5){
@@ -90,10 +93,10 @@ float3 shade_pbr(float3 original,float3 tint,float2 uv,float4 b){
         local+=float2(N.x,-N.y)*0.12*saturate(depth_mix);
     }
     float2 texUV=local*max(pbr_tiles,0.25);
-    float3 albedo=pow(saturate(atlas_map(texUV,0.0)),float3(2.2,2.2,2.2));
-    float3 detail=atlas_map(texUV,1.0)*2.0-1.0;
+    float3 albedo=pow(saturate(atlas_map(texUV,0.0,slot)),float3(2.2,2.2,2.2));
+    float3 detail=atlas_map(texUV,1.0,slot)*2.0-1.0;
     detail=normalize(float3(detail.x*pbr_normal_strength,-detail.y*pbr_normal_strength,max(detail.z,0.05)));
-    float3 orm=saturate(atlas_map(texUV,2.0));
+    float3 orm=saturate(atlas_map(texUV,2.0,slot));
     N=normalize(lerp(float3(0,0,1),N,saturate(depth_mix)));
     float3 T=normalize(cross(float3(0,1,0),N));
     float3 B=normalize(cross(N,T));
@@ -131,6 +134,6 @@ float4 PSMain(VertData v):TARGET {
     if(matte_mix>0.0&&hs_sight_matte_present>0.5)
         blend_amount*=lerp(1.0,saturate(hs_segmentation.Sample(sourceSampler,v.uv).r),saturate(matte_mix));
     if(blend_amount<=0.0)return original;
-    return float4(lerp(original.rgb,shade_pbr(original.rgb,color.rgb,v.uv,b),saturate(blend_amount*color.a)),original.a);
+    return float4(lerp(original.rgb,shade_pbr(original.rgb,color.rgb,v.uv,b,slot),saturate(blend_amount*color.a)),original.a);
 }
 technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
