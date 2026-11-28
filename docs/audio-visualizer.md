@@ -208,3 +208,9 @@ dependency is introduced. Visual Response Smoothing is independent
 of beat timing and never changes output audio. The legacy
 audio_update_rate setting is retired; existing scenes can retain
 the unused key.
+
+[Native spectral descriptors and monophonic pitch](spectral-descriptors.md)
+are requested by explicit uniforms or metadata tags, with a reused
+HyperDSP estimator and no additional FFT or capture.
+See the [four-plugin inventory](plugin-ecosystem-inventory.md)
+for existing capability and interoperability boundaries.

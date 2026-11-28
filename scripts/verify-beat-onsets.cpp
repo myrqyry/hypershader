@@ -168,6 +168,34 @@ static bool tempoFixture(obs_source_t*source,obs_source_t*filter){
  std::printf("TEMPO_PCM_PROBE normal=%d half=%d double=%d stale=%d PASS=%d\n",normal,half,twice,stale,ok);
  return ok;
 }
+static bool spectralFixture(obs_source_t*source,obs_source_t*filter,unsigned rate){
+ double phase=0;
+ auto sample=[&](double hz,bool send=true){
+  std::array<float,1024> pcm{};
+  for(auto&v:pcm){v=hz>0?.7f*std::sin(phase):0.f;phase+=6.283185307179586*hz/rate;}
+  obs_source_audio a{};a.frames=pcm.size();a.samples_per_sec=rate;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.timestamp=os_gettime_ns();
+  a.data[0]=a.data[1]=reinterpret_cast<const uint8_t*>(pcm.data());if(send)obs_source_output_audio(source,&a);
+  drainUI();auto f=render(source);std::this_thread::sleep_for(std::chrono::milliseconds(22));return f;
+ };
+ auto at=[](const Frame&f,unsigned y,unsigned channel){return f.size()==W*H*4?int(f[4*(y*W+W/2)+channel]):-1;};
+ bool ok=true;
+ for(double hz:{220.,440.,6000.}){
+  Frame f;for(int i=0;i<60;i++)f=sample(hz);
+  const double centroid=at(f,H/4,0)*8000./255.,rolloff=at(f,H/4,1)*8000./255.,pitch=at(f,H/4,2)*500./255.;
+  const bool descriptor=std::abs(centroid-hz)<65&&std::abs(rolloff-hz)<100&&at(f,3*H/4,0)>250;
+  const bool pitched=(hz>500?at(f,3*H/4,1)<=2&&pitch<4:(std::abs(pitch-hz)<6&&at(f,3*H/4,1)>250&&std::abs(at(f,3*H/4,2)-at(f,H/4,2))<=2));
+  printf("SPECTRAL_PCM hz=%.0f centroid=%.1f rolloff=%.1f pitch=%.1f descriptors=%d pitch_ok=%d PASS=%d\n",hz,centroid,rolloff,pitch,descriptor,pitched,descriptor&&pitched);
+  ok&=descriptor&&pitched;
+ }
+ Frame f;for(int i=0;i<35;i++)f=sample(0);
+ bool silence=at(f,H/4,0)<=2&&at(f,H/4,1)<=2&&at(f,H/4,2)<=2&&at(f,3*H/4,0)<=2&&at(f,3*H/4,1)<=2;
+ for(int i=0;i<50;i++)f=sample(440);
+ bool reacquired=at(f,3*H/4,0)>250&&at(f,3*H/4,1)>250;
+ for(int i=0;i<30;i++)f=sample(0,false);
+ bool stale=at(f,H/4,0)<=2&&at(f,H/4,1)<=2&&at(f,H/4,2)<=2&&at(f,3*H/4,0)<=2&&at(f,3*H/4,1)<=2;
+ printf("SPECTRAL_LIFECYCLE silence=%d reacquired=%d stale=%d PASS=%d\n",silence,reacquired,stale,silence&&reacquired&&stale);
+ return ok&&silence&&reacquired&&stale;
+}
 int main(int argc, char **argv)
 {
 	if (argc < 4) {
@@ -178,9 +206,10 @@ int main(int argc, char **argv)
 		return 3;
     const bool tempoMode=argc>4&&!strcmp(argv[4],"tempo");
     const bool holdMode=argc>4&&!strcmp(argv[4],"hold");
-    if(tempoMode||holdMode)obs_set_ui_task_handler(queueUI);
+    const bool spectralMode=argc>4&&!strcmp(argv[4],"spectral");
+    if(tempoMode||holdMode||spectralMode)obs_set_ui_task_handler(queueUI);
 	obs_audio_info audio{};
-	audio.samples_per_sec = 48000;
+	audio.samples_per_sec = spectralMode&&std::getenv("HS_TEST_44100")?44100:48000;
 	audio.speakers = SPEAKERS_STEREO;
 	if (!obs_reset_audio(&audio))
 		return 4;
@@ -221,8 +250,8 @@ int main(int argc, char **argv)
 	obs_source_inc_showing(source);
 	obs_set_output_source(0, source);
 
- if(tempoMode){
-  const bool ok=tempoFixture(source,filter);
+ if(tempoMode||spectralMode){
+  const bool ok=spectralMode?spectralFixture(source,filter,audio.samples_per_sec):tempoFixture(source,filter);
   obs_set_output_source(0,nullptr);obs_source_dec_showing(source);
   obs_source_filter_remove(source,filter);obs_source_remove(filter);obs_source_release(filter);
   obs_source_remove(source);obs_source_release(source);drainUI();obs_wait_for_destroy_queue();drainUI();obs_shutdown();

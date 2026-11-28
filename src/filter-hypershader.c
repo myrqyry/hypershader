@@ -3568,6 +3568,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->mp_epoch,1);
     atomic_init(&s->mp_result_epoch,0);
     atomic_init(&s->mp_analyze_trigger, false);
+    atomic_init(&s->spectral_request,0);
     atomic_init(&s->reaction_preview_supported,false);
     atomic_init(&s->reaction_preview_seq,0);
     atomic_init(&s->reaction_preview_stamp,0);
@@ -4686,9 +4687,21 @@ static void shader_load_complete_task(void *param)
 		s->ep_audio_envelope = gs_effect_get_param_by_name(s->effect, "audio_envelope");
         static const char *music_names[HS_MUSIC_FIELDS]={
             "audio_kick","audio_snare","audio_flux","audio_bpm",
-            "audio_beat_phase","audio_bar_phase","audio_beat_confidence"};
+            "audio_beat_phase","audio_bar_phase","audio_beat_confidence",
+            "audio_spectral_centroid_hz","audio_spectral_rolloff_hz","audio_spectral_valid","audio_pitch_hz","audio_pitch_valid"};
         for(int i=0;i<HS_MUSIC_FIELDS;++i)
             s->ep_audio_music[i]=gs_effect_get_param_by_name(s->effect,music_names[i]);
+
+        unsigned spectral_request=0;
+        for(unsigned i=HS_MUSIC_CENTROID;i<HS_MUSIC_FIELDS;i++)
+            if(s->ep_audio_music[i])spectral_request|=i>=HS_MUSIC_PITCH?HS_PITCH_REQUEST:HS_SPECTRAL_REQUEST;
+        for(size_t i=0;i<s->metadata_rc->meta.num;i++){
+            const struct shader_param_meta *m=&s->metadata_rc->meta.array[i];
+            const int signal=m->render_audio_signal;
+            if(m->audio_tag&&signal>=HS_META_MUSIC0+HS_MUSIC_CENTROID&&signal<HS_META_STEREO0)
+                spectral_request|=signal>=HS_META_MUSIC0+HS_MUSIC_PITCH?HS_PITCH_REQUEST:HS_SPECTRAL_REQUEST;
+        }
+        atomic_store_explicit(&s->spectral_request,spectral_request,memory_order_release);
 
         static const char *stereo_names[HS_ST_FIELDS]={"audio_stereo_left","audio_stereo_right","audio_stereo_correlation",
             "audio_stereo_width","audio_stereo_balance","audio_stereo_valid"};

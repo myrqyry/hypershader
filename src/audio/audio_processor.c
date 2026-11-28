@@ -1,4 +1,6 @@
 #include "audio_processor.h"
+#include "spectral-descriptors.h"
+#include "pitch-estimate.h"
 #include "../audio_thread.h"
 #include "../source-selection.h"
 #include <util/bmem.h>
@@ -282,6 +284,8 @@ bool start_source_audio_connection(struct hypershader_data *s)
 		obs_source_release(source);
 		return false;
 	}
+    audio_t *audio=obs_get_audio();
+    if(audio)atomic_store_explicit(&s->audio_sample_rate,(int)audio_output_get_sample_rate(audio),memory_order_release);
 	s->selected_audio_source = source;
 	obs_source_add_audio_capture_callback(source, source_audio_callback, s);
 	s->source_audio_connected = true;
@@ -344,7 +348,7 @@ bool start_obs_audio_connection(struct hypershader_data *s)
 
 	struct audio_convert_info conv;
 	memset(&conv, 0, sizeof(conv));
-	conv.samples_per_sec = s->audio_sample_rate;
+	conv.samples_per_sec = audio_output_get_sample_rate(a);
 	conv.format = AUDIO_FORMAT_FLOAT_PLANAR;
 	conv.speakers = SPEAKERS_STEREO;
 
@@ -357,7 +361,7 @@ bool start_obs_audio_connection(struct hypershader_data *s)
 	s->obs_audio = a;
 	s->audio_connected = true;
 	s->audio_mix_idx = mix_idx;
-	s->audio_sample_rate = audio_output_get_sample_rate(a);
+	atomic_store_explicit(&s->audio_sample_rate,(int)conv.samples_per_sec,memory_order_release);
 	blog(LOG_INFO, "[hypershader] Connected to OBS audio mix %zu (sr=%d)", mix_idx, s->audio_sample_rate);
 	return true;
 }
@@ -391,6 +395,7 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
 	if (!s || !window || n <= 0)
 		return;
 
+    const unsigned rate=(unsigned)atomic_load_explicit(&s->audio_sample_rate,memory_order_acquire);
 	/* Windowing (Apply Hanning/Hamming) */
 	/* Assumes n == s->audio_window_size */
 	if (n != s->audio_window_size) {
@@ -423,7 +428,7 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
 				       2000.0f, 4000.0f, 8000.0f};
 	float band_energy[8] = {0};
 	float band_vals[8] = {0};
-	const float bin_hz = (float)s->audio_sample_rate / (float)n;
+	const float bin_hz = (float)rate / (float)n;
 
 	for (int i = 0; i < bins; i++) {
 		float mag = sqrtf(s->fft_out[i].r * s->fft_out[i].r + s->fft_out[i].i * s->fft_out[i].i);
@@ -464,6 +469,27 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
         scope_state=hs_scope_render(view,scope,scope_row);
     }else hs_scope_free(window,(size_t)n,scope_row);
 
+    /* Existing music timing already consumes the complete magnitude spectrum.
+     * Build it once outside the results lock; descriptors use the same bins
+     * including the real-valued Nyquist endpoint. */
+    float magnitudes[HS_MUSIC_MAX_BINS+1];
+    unsigned count=s->fft_n>0?(unsigned)s->fft_n/2:0u;
+    if(!s->fft_out||!count||count>HS_MUSIC_MAX_BINS)count=0;
+    for(unsigned bin=0;count&&bin<=count;bin++){
+        const float re=s->fft_out[bin].r,im=s->fft_out[bin].i;
+        magnitudes[bin]=sqrtf(re*re+im*im)/(float)s->fft_n;
+    }
+    const unsigned request=atomic_load_explicit(&s->spectral_request,memory_order_acquire);
+    float centroid=0.f,rolloff=0.f,pitch=0.f;
+    bool spectral_valid=false;
+    if((request&HS_SPECTRAL_REQUEST)&&count)
+        spectral_valid=hs_spectral_descriptors(magnitudes,count+1,rate,(unsigned)s->fft_n,&centroid,&rolloff);
+    if((request&HS_PITCH_REQUEST)&&count&&hs_spectral_pitch_supported(magnitudes,count+1,rate,(unsigned)s->fft_n)){
+        const struct hs_audio_ring *r=&s->audio_lockfree_ring;
+        pitch=captured?hs_pitch_estimate(r->history,r->history_capacity,
+            (r->history_pos-r->history_count)&(r->history_capacity-1),r->history_count,rate):
+            hs_pitch_estimate(window,(size_t)n,0,(size_t)n,rate);
+    }
 	/* Update State (Smoothing) */
 	pthread_mutex_lock(&s->audio_results_lock);
     const float alpha=atomic_load_explicit(&s->audio_smoothing,memory_order_acquire);
@@ -523,17 +549,17 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
 		/* The beat impulse is much shorter than the envelope. */
 		s->audio_beat += (0.0f - s->audio_beat) * (1.0f - expf(-beat_dt / 0.06f));
 
-        // Reuse the existing FFT output without another audio capture or FFT.
-        float magnitudes[HS_MUSIC_MAX_BINS];
-        unsigned count=s->fft_n>0?(unsigned)s->fft_n/2:0u;
-        if(s->fft_out&&count>0&&count<=HS_MUSIC_MAX_BINS){
-            for(unsigned bin=0;bin<count;++bin){
-                const float re=s->fft_out[bin].r,im=s->fft_out[bin].i;
-                magnitudes[bin]=sqrtf(re*re+im*im)/(float)s->fft_n;
-            }
-            hs_music_step(&s->music_timing,magnitudes,count,
-                          (unsigned)s->audio_sample_rate,(unsigned)s->fft_n,beat_dt);
-        }else hs_music_reset(&s->music_timing);
+        if(count)hs_music_step(&s->music_timing,magnitudes,count,
+                          rate,(unsigned)s->fft_n,beat_dt);
+        else hs_music_reset(&s->music_timing);
+        s->audio_music[HS_MUSIC_CENTROID]=centroid;
+        s->audio_music[HS_MUSIC_ROLLOFF]=rolloff;
+        s->audio_music[HS_MUSIC_SPECTRAL_VALID]=spectral_valid?1.f:0.f;
+        s->audio_music[HS_MUSIC_PITCH]=pitch;
+        s->audio_music[HS_MUSIC_PITCH_VALID]=pitch>0.f?1.f:0.f;
+        s->spectral_result_request=request;
+        s->spectral_result_epoch=route_epoch;
+        s->spectral_result_stamp=now_ns;
         if (s->music_timing.kick>0.f && s->music_timing.confidence>=.66f)
             atomic_store_explicit(&s->morph_beat_ns,os_gettime_ns(),memory_order_release);
         s->audio_music[HS_MUSIC_KICK]=s->music_timing.kick;

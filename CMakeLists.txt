@@ -69,6 +69,7 @@ set(
   src/hyper_ui.c
   src/audio/audio_processor.c
     src/audio/music_timing.c
+  src/audio/pitch-estimate.cpp
   src/hyper_audio.c
   src/imgproc/canny_edge.c
   src/llm/llm_engine.cpp

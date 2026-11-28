@@ -18,7 +18,8 @@ bool hyper_audio_init(struct hypershader_data *s)
     memset(s->stereo_render.pcm,128,sizeof(s->stereo_render.pcm));
     memset(s->stereo_result.pcm,128,sizeof(s->stereo_result.pcm));
 	// Default settings
-	s->audio_sample_rate = 48000;
+	audio_t *audio=obs_get_audio();
+    atomic_init(&s->audio_sample_rate,audio?(int)audio_output_get_sample_rate(audio):48000);
 	s->audio_window_size = 1024;
 
 	// Initialize atomic locks for audio
@@ -251,6 +252,14 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
 		*out_envelope = s->audio_envelope;
 	if (out_music)
         memcpy(out_music,s->audio_music,sizeof(s->audio_music));
+    if(out_music){
+        const unsigned request=atomic_load_explicit(&s->spectral_request,memory_order_acquire);
+        const uint64_t now=request?os_gettime_ns():0,pcm=request?atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire):0;
+        const bool fresh=request&&request==s->spectral_result_request&&s->spectral_result_epoch==
+            atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire)&&pcm&&now>=pcm&&now-pcm<=UINT64_C(250000000)&&
+            s->spectral_result_stamp&&now>=s->spectral_result_stamp&&now-s->spectral_result_stamp<=UINT64_C(250000000);
+        if(!fresh)memset(out_music+HS_MUSIC_CENTROID,0,(HS_MUSIC_FIELDS-HS_MUSIC_CENTROID)*sizeof(float));
+    }
     if(out_phase8)*out_phase8=s->audio_music_phase8;
     if(out_music_stamp)*out_music_stamp=s->audio_music_stamp;
 

@@ -423,7 +423,7 @@ struct hypershader_data {
 	/* bool warned_missing_iMouseClick; // Removed */
 
 	/* Audio preprocessing */
-	int audio_sample_rate;      /* e.g., 48000 */
+	atomic_int audio_sample_rate; /* negotiated OBS sample rate */
 	int audio_window_size;      /* samples used for FFT / RMS */
 	pthread_mutex_t audio_lock; /* protect audio worker state */
 
@@ -438,6 +438,9 @@ struct hypershader_data {
 	float audio_beat;         /* short onset impulse, ~60ms decay */
 	float audio_envelope;     /* sustained beat envelope (0..1) */
     hs_music_timing music_timing;
+    atomic_uint spectral_request; /* effect-declared demand bits */
+    unsigned spectral_result_request;
+    uint64_t spectral_result_epoch,spectral_result_stamp;
     uint64_t audio_music_stamp; /* audio_results_lock */
     double audio_music_phase8;
     struct hs_tempo_clock tempo_clock; /* graphics owner */
@@ -754,6 +757,7 @@ static inline bool hs_audio_uniform(const char *name)
 		"audio_level", "audio_peak", "audio_beat", "audio_envelope",
 		"audio_kick", "audio_snare", "audio_flux", "audio_bpm",
 		"audio_beat_phase", "audio_bar_phase", "audio_beat_confidence",
+        "audio_spectral_centroid_hz","audio_spectral_rolloff_hz","audio_spectral_valid","audio_pitch_hz","audio_pitch_valid",
 		"audio_reaction_state", "audio_stereo_left", "audio_stereo_right",
         "audio_stereo_correlation", "audio_stereo_width", "audio_stereo_balance", "audio_stereo_valid",
         "hs_stereo_pcm", "hs_stereo_scope"

@@ -29,7 +29,10 @@ static inline enum hs_metadata_signal hs_metadata_signal_resolve(const char *tag
         [HS_MUSIC_KICK] = "kick", [HS_MUSIC_SNARE] = "snare",
         [HS_MUSIC_FLUX] = "flux", [HS_MUSIC_BPM] = "bpm",
         [HS_MUSIC_BEAT_PHASE] = "beat_phase", [HS_MUSIC_BAR_PHASE] = "bar_phase",
-        [HS_MUSIC_CONFIDENCE] = "beat_confidence"
+        [HS_MUSIC_CONFIDENCE] = "beat_confidence",
+        [HS_MUSIC_CENTROID] = "spectral_centroid_hz", [HS_MUSIC_ROLLOFF] = "spectral_rolloff_hz",
+        [HS_MUSIC_SPECTRAL_VALID] = "spectral_valid", [HS_MUSIC_PITCH] = "pitch_hz",
+        [HS_MUSIC_PITCH_VALID] = "pitch_valid"
     };
     static const char *const stereo[HS_ST_FIELDS]={"stereo_left","stereo_right","stereo_correlation","stereo_width","stereo_balance","stereo_valid"};
     if (hs_meta_ascii_equal(tag, "level")) return HS_META_LEVEL;
