@@ -82,8 +82,8 @@ public:
   auto*strengthLabel=new QLabel("25%",looks);connect(strength,&QSlider::valueChanged,this,[strengthLabel](int v){strengthLabel->setText(QString::number(v)+"%");});
   undoButton=new QPushButton("Undo",looks);undoButton->setObjectName("hsPerformanceUndo");
   vr->addWidget(random);vr->addWidget(strength,1);vr->addWidget(strengthLabel);vr->addWidget(undoButton);vl->addLayout(vr);
-  connect(random,&QPushButton::clicked,this,[this]{cancelTimed(false);withTarget([&](obs_source_t*src,obs_data_t*s){auto a=hsCaptureLook(fields,s);undo=a;hsWriteLook(fields,s,hsVaryLook(fields,a,locks,strength->value()/100.,QRandomGenerator::global()->generate()));obs_source_update(src,s);});refresh(true);});
-  connect(undoButton,&QPushButton::clicked,this,[this]{withTarget([&](obs_source_t*src,obs_data_t*s){auto previous=hsCaptureLook(fields,s);hsWriteLook(fields,s,undo);undo=previous;obs_source_update(src,s);});refresh(true);});
+  connect(random,&QPushButton::clicked,this,[this]{cancelTimed(false);withTarget([&](obs_source_t*src,obs_data_t*s){currentMorph(src,true);auto a=hsCaptureLook(fields,s);undo=a;hsWriteLook(fields,s,hsVaryLook(fields,a,locks,strength->value()/100.,QRandomGenerator::global()->generate()));obs_source_update(src,s);});refresh(true);});
+  connect(undoButton,&QPushButton::clicked,this,[this]{withTarget([&](obs_source_t*src,obs_data_t*s){currentMorph(src,true);auto previous=hsCaptureLook(fields,s);hsWriteLook(fields,s,undo);undo=previous;obs_source_update(src,s);});refresh(true);});
   auto*ab=new QHBoxLayout;auto*a=new QPushButton("Set A",looks);auto*b=new QPushButton("Set B",looks);
   a->setObjectName("hsPerformanceCaptureA");b->setObjectName("hsPerformanceCaptureB");
   morph=new QSlider(Qt::Horizontal,looks);morph->setRange(0,100);morph->setObjectName("hsPerformanceMorph");morph->setEnabled(false);
@@ -108,7 +108,7 @@ public:
   connect(timedTimer,&QTimer::timeout,this,[this]{pollTimed();});
   connect(playAB,&QPushButton::clicked,this,[this]{startTimed(false);});
   connect(playBA,&QPushButton::clicked,this,[this]{startTimed(true);});
-  connect(stopMorph,&QPushButton::clicked,this,[this]{cancelTimed();});
+  connect(stopMorph,&QPushButton::clicked,this,[this]{withTarget([&](obs_source_t*src,obs_data_t*){currentMorph(src,true);});cancelTimed();refresh(true);});
   auto*namedRow=new QHBoxLayout;
   namedName=new QLineEdit(looks);namedName->setPlaceholderText("Name this look");namedName->setMaxLength(80);
   namedName->setObjectName("hsNamedLookName");
@@ -126,11 +126,14 @@ public:
   for(int i=1;i<=4;i++)hotkeySlot->addItem(QString("Key slot %1").arg(i),i);
   hotkeyBind=new QPushButton("Assign Look",looks);hotkeyBind->setObjectName("hsLookHotkeyBind");
   hotkeyClear=new QPushButton("Clear",looks);hotkeyClear->setObjectName("hsLookHotkeyClear");
-  hotkeyRow->addWidget(hotkeySlot);hotkeyRow->addWidget(hotkeyBind);hotkeyRow->addWidget(hotkeyClear);vl->addLayout(hotkeyRow);
+  hotkeyUndo=new QPushButton("Undo key Look",looks);hotkeyUndo->setObjectName("hsLookHotkeyUndo");hotkeyUndo->setEnabled(false);
+  hotkeyUndo->setToolTip("Undo the last completed hotkey Look if its controls are still unchanged.");
+  hotkeyRow->addWidget(hotkeySlot);hotkeyRow->addWidget(hotkeyBind);hotkeyRow->addWidget(hotkeyClear);vl->addLayout(hotkeyRow);vl->addWidget(hotkeyUndo);
   hotkeyStatus=new QLabel(looks);hotkeyStatus->setObjectName("hsLookHotkeyStatus");hotkeyStatus->setWordWrap(true);hotkeyStatus->setTextFormat(Qt::PlainText);vl->addWidget(hotkeyStatus);
   hotkeyBind->setToolTip("Assign the selected named Look and current Duration / Next beat to this slot. Bind Recall and Morph in OBS Settings → Hotkeys.");
   connect(hotkeySlot,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{withTarget([&](obs_source_t*,obs_data_t*s){syncHotkeySlot(s);});});
   connect(hotkeyBind,&QPushButton::clicked,this,[this]{editHotkeySlot(false);});
+  connect(hotkeyUndo,&QPushButton::clicked,this,[this]{withTarget([&](obs_source_t*src,obs_data_t*){hotkeyUndoCall(src,true);});refresh(true);});
   connect(hotkeyClear,&QPushButton::clicked,this,[this]{editHotkeySlot(true);});
   namedStatus=new QLabel(looks);namedStatus->setTextFormat(Qt::PlainText);namedStatus->setWordWrap(true);namedStatus->hide();vl->addWidget(namedStatus);
   connect(namedName,&QLineEdit::textChanged,this,[this]{syncNamedButtons();});
@@ -158,6 +161,10 @@ public:
   status->setText(QFileInfo(path).fileName()+" · "+(ready?(obs_source_showing(src.get())?"Showing":"Not showing"):(state=="failed"?"Compile failed":"Waiting for native compilation")));
   {QSignalBlocker eb(enabled),fb(freeze);enabled->setChecked(!obs_source_enabled(src.get()));freeze->setChecked(obs_data_get_double(s.get(),"speed")==0);}
   enabled->setEnabled(ready);
+  const int current=ready?currentMorph(src.get(),false):HS_MORPH_IDLE;
+  externalMorph=current==HS_MORPH_RUNNING||current==HS_MORPH_WAITING||current==HS_MORPH_DONE;
+  stopMorph->setEnabled(timedToken||externalMorph);
+  hotkeyUndo->setEnabled(ready&&hotkeyUndoCall(src.get(),false));
   const bool canCompare=ready&&obs_source_get_type(src.get())==OBS_SOURCE_TYPE_FILTER&&obs_source_enabled(src.get());
   compareRow->setVisible(canCompare);
   if(!canCompare||next!=compareIdentity||targetUuid()!=compareUuid||!isVisible())cancelCompare();
@@ -222,9 +229,9 @@ private:
  QWidget*compareRow;QComboBox*compareMode;QSlider*comparePosition;QLabel*compareWarning;QString compareUuid,compareIdentity;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
  QDoubleSpinBox*duration;QCheckBox*nextBeat;QPushButton*playAB,*playBA,*stopMorph;QLabel*timedStatus;QTimer*timedTimer;
- quint64 timedToken=0;QString timedUuid;HSLook timedEnd,timedOriginal;QVector<HSPerformanceField> timedFields;
+ bool externalMorph=false;quint64 timedToken=0;QString timedUuid;HSLook timedEnd,timedOriginal;QVector<HSPerformanceField> timedFields;
  QLineEdit*namedName;QComboBox*namedList;QPushButton*namedSave,*namedRecall,*namedDelete;QLabel*namedStatus;
- QComboBox*hotkeySlot;QPushButton*hotkeyBind,*hotkeyClear;QLabel*hotkeyStatus;
+ QComboBox*hotkeySlot;QPushButton*hotkeyBind,*hotkeyClear,*hotkeyUndo;QLabel*hotkeyStatus;
  static QString string(obs_data_t*s,const char*k){return s?QString::fromUtf8(obs_data_get_string(s,k)):QString();}
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
@@ -249,10 +256,10 @@ private:
   withTarget([&](obs_source_t*src,obs_data_t*){ok=compareCall(src,compareMode->currentIndex(),comparePosition->value());});
   if(!ok)cancelCompare();
  }
- void clearLooks(){modSelected.clear();cancelTimed(false);timedStatus->hide();namedName->clear();namedList->clear();namedStatus->hide();fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
+ void clearLooks(){externalMorph=false;modSelected.clear();cancelTimed(false);timedStatus->hide();namedName->clear();namedList->clear();namedStatus->hide();fields.clear();locks.clear();lookA.clear();lookB.clear();undo.clear();resumeSpeed=1;QSignalBlocker block(morph);morph->setValue(0);syncLooks();}
  void syncLooks(){const bool endpoints=!lookA.isEmpty()&&!lookB.isEmpty();
   undoButton->setEnabled(!undo.isEmpty()&&!timedToken);morph->setEnabled(endpoints&&!timedToken);
-  playAB->setEnabled(endpoints&&!timedToken);playBA->setEnabled(endpoints&&!timedToken);stopMorph->setEnabled(timedToken!=0);lookStatus->setText(QString("A %1  ·  B %2  ·  %3 locked").arg(lookA.isEmpty()?"empty":"saved",lookB.isEmpty()?"empty":"saved").arg(locks.size()));}
+  playAB->setEnabled(endpoints&&!timedToken);playBA->setEnabled(endpoints&&!timedToken);stopMorph->setEnabled(timedToken!=0||externalMorph);lookStatus->setText(QString("A %1  ·  B %2  ·  %3 locked").arg(lookA.isEmpty()?"empty":"saved",lookB.isEmpty()?"empty":"saved").arg(locks.size()));}
  void setReady(bool ready){if(!ready)clearOverlayValues();freeze->setEnabled(ready);looks->setEnabled(ready&&!fields.isEmpty());scroll->setEnabled(ready);syncLooks();syncNamedButtons();}
  template<class F>void withTarget(F f){
   auto src=resolve();if(!src||obs_source_removed(src.get()))return;
@@ -321,7 +328,7 @@ private:
   withTarget([&](obs_source_t*src,obs_data_t*s){
    const auto saved=hsNamedLook(s,string(s,"shader_file"),name,fields);
    if(saved.isEmpty()){namedMessage("No compatible controls in this look.");return;}
-   undo=hsCaptureLook(fields,s);hsWriteLook(fields,s,saved);obs_source_update(src,s);namedMessage("Look recalled.");
+   currentMorph(src,true);undo=hsCaptureLook(fields,s);hsWriteLook(fields,s,saved);obs_source_update(src,s);namedMessage("Look recalled.");
   });
   refresh(true);
  }
@@ -335,6 +342,16 @@ private:
   refresh(true);
  }
  void timedMessage(const QString&message){timedStatus->setText(message);timedStatus->setVisible(!message.isEmpty());}
+ static bool hotkeyUndoCall(obs_source_t*src,bool apply){
+  calldata_t cd;calldata_init(&cd);calldata_set_bool(&cd,"apply",apply);
+  bool ok=proc_handler_call(obs_source_get_proc_handler(src),"hypershader_hotkey_undo",&cd)&&calldata_bool(&cd,"ok");
+  calldata_free(&cd);return ok;
+ }
+ static int currentMorph(obs_source_t*src,bool stop){
+  calldata_t cd;calldata_init(&cd);calldata_set_bool(&cd,"cancel",stop);
+  int state=proc_handler_call(obs_source_get_proc_handler(src),"hypershader_morph_current",&cd)?int(calldata_int(&cd,"state")):HS_MORPH_IDLE;
+  calldata_free(&cd);return state;
+ }
  int timedCall(obs_source_t*src,bool cancel,double*progress=nullptr,bool finish=false){
   calldata_t cd;calldata_init(&cd);
   calldata_set_int(&cd,"token",static_cast<long long>(timedToken));calldata_set_bool(&cd,"cancel",cancel);calldata_set_bool(&cd,"finish",finish);
@@ -414,7 +431,7 @@ private:
  void applyMorph(int value){
   cancelTimed(false);
   if(lookA.isEmpty()||lookB.isEmpty())return;
-  withTarget([&](obs_source_t*src,obs_data_t*s){undo=hsCaptureLook(fields,s);hsWriteLook(fields,s,hsMorphLook(fields,lookA,lookB,value/100.));obs_source_update(src,s);});
+  withTarget([&](obs_source_t*src,obs_data_t*s){currentMorph(src,true);undo=hsCaptureLook(fields,s);hsWriteLook(fields,s,hsMorphLook(fields,lookA,lookB,value/100.));obs_source_update(src,s);});
   refresh(true);
  }
  void write(const QString&key,const QVariant&value,const QString&token){

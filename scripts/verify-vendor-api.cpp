@@ -187,6 +187,30 @@ int main(int argc,char**argv){
  beatKey&=fire(morphKey)&&waitPixel(191);
  for(int i=0;i<15;i++){pump();pixel(src);}
  check("HOTKEY_BEAT_CANCEL",beatKey);
+ bool stopUndo=fire(recallKey)&&waitPixel(64);
+ stopUndo&=fire(keyFor(src,"effect.look_undo"))&&waitPixel(191);
+ stopUndo&=fire(recallKey)&&waitPixel(64)&&fire(morphKey);
+ QElapsedTimer st;st.start();bool moving=false;
+ while(st.elapsed()<400){pump();auto r=pixel(src);if(r>85&&r<170){moving=true;break;}}
+ stopUndo&=moving&&fire(keyFor(src,"effect.morph_stop"))&&waitPixel(64);
+ for(int i=0;i<70;i++){pump();stopUndo&=std::abs(pixel(src)-64)<=2;}
+ check("HOTKEY_STOP_UNDO",stopUndo);
+ stopUndo=fire(morphKey)&&waitPixel(191);
+ for(int i=0;i<20;i++){pump();pixel(src);}
+ stopUndo&=fire(keyFor(src,"effect.look_undo"))&&waitPixel(64);
+ check("HOTKEY_MORPH_UNDO",stopUndo);
+ bool cross=fire(morphKey);
+ for(int i=0;i<15;i++){pump();pixel(src);}
+ cross&=call(command("StopMorph")).value("ok").toBool()&&waitPixel(64);
+ for(int i=0;i<70;i++){pump();cross&=std::abs(pixel(src)-64)<=2;}
+ cross&=fire(morphKey)&&waitPixel(191);
+ for(int i=0;i<20;i++){pump();pixel(src);}
+ cross&=call(command("SetControls",{{"values",QJsonObject{{"param_amount",.4}}}})).value("ok").toBool()&&waitPixel(102);
+ cross&=fire(keyFor(src,"effect.look_undo"));
+ for(int i=0;i<20;i++){pump();cross&=std::abs(pixel(src)-102)<=2;}
+ check("HOTKEY_CROSS_OWNER_STALE_UNDO",cross);
+
+ fire(morphKey);waitPixel(191);for(int i=0;i<15;i++){pump();pixel(src);}
  check("LOOK_HOTKEYS",hotkeys);
  check("RECALL",call(command("RecallLook",{{"name","A"}})).value("ok").toBool()&&waitPixel(64));
  auto morph=submit(command("MorphLooks",{{"name","B"},{"seconds",.6}}));

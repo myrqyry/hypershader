@@ -171,6 +171,36 @@ int main(int argc,char**argv){
   undo->click();drain();
   for(int i=0;i<10;i++){drain();render(c);std::this_thread::sleep_for(15ms);}
   int undone=red(c);named&=std::abs(undone-153)<=2;
+  if(hotkeyUi){
+   auto findKey=[&](const char*name){
+    struct Lookup{obs_source_t*src;const char*name;obs_hotkey_id id=OBS_INVALID_HOTKEY_ID;} k{c,name};
+    obs_enum_hotkeys([](void*data,obs_hotkey_id id,obs_hotkey_t*key){
+     auto*k=static_cast<Lookup*>(data);
+     if(obs_hotkey_get_registerer_type(key)==OBS_HOTKEY_REGISTERER_SOURCE&&
+      obs_weak_source_references_source(static_cast<obs_weak_source_t*>(obs_hotkey_get_registerer(key)),k->src)&&
+      !strcmp(obs_hotkey_get_name(key),k->name))k->id=id;
+     return true;
+    },&k);return k.id;
+   };
+   obs_hotkey_enable_callback_rerouting(true);
+   auto trigger=[&](const char*name){auto k=findKey(name);if(k==OBS_INVALID_HOTKEY_ID)return false;obs_hotkey_trigger_routed_callback(k,true);obs_hotkey_trigger_routed_callback(k,false);return true;};
+   auto draw=[&](int n){for(int i=0;i<n;i++){drain();render(c);std::this_thread::sleep_for(15ms);}panel.refresh(true);drain();};
+   auto*keyUndo=panel.findChild<QPushButton*>("hsLookHotkeyUndo");
+   auto*stop=panel.findChild<QPushButton*>("hsTimedMorphStop");
+   hotkeyUi&=keyUndo&&stop&&trigger("effect.look_3_recall");
+   draw(12);hotkeyUi&=std::abs(red(c)-64)<=2&&keyUndo&&keyUndo->isEnabled();
+   if(keyUndo)keyUndo->click();
+   draw(12);hotkeyUi&=std::abs(red(c)-153)<=2&&keyUndo&&!keyUndo->isEnabled();
+   hotkeyUi&=trigger("effect.look_3_morph");
+   draw(22);const int mid=red(c);
+   hotkeyUi&=mid>65&&mid<151&&stop&&stop->isEnabled();
+   if(stop)stop->click();draw(12);
+   hotkeyUi&=std::abs(red(c)-153)<=2&&stop&&!stop->isEnabled();
+   hotkeyUi&=trigger("effect.look_3_recall");draw(12);
+   changeBase(.6);panel.refresh(true);drain();
+   hotkeyUi&=keyUndo&&!keyUndo->isEnabled()&&std::abs(red(c)-153)<=2;
+   std::cout<<"PERFORMANCE_EXTERNAL_HOTKEY mid="<<mid<<" PASS="<<hotkeyUi<<std::endl;
+  }
   target=QString::fromUtf8(obs_source_get_uuid(b));
   // A stale click must not write to the newly selected instance.
   recall->click();panel.refresh(true);drain();named&=list->count()==0;

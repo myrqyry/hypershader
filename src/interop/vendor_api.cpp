@@ -174,6 +174,11 @@ int morphCall(obs_source_t*src,quint64 token,bool cancel,bool complete,double*pr
  if(progress)*progress=called?calldata_float(&cd,"progress"):0;
  calldata_free(&cd);return state;
 }
+bool stopCurrent(obs_source_t*src){
+ calldata_t cd;calldata_init(&cd);calldata_set_bool(&cd,"cancel",true);
+ bool called=proc_handler_call(obs_source_get_proc_handler(src),"hypershader_morph_current",&cd);
+ bool stopped=called&&calldata_bool(&cd,"stopped");calldata_free(&cd);return stopped;
+}
 void pollMorphs(){
  for(auto it=morphs.begin();it!=morphs.end();){
   auto&m=*it;
@@ -228,8 +233,9 @@ QJsonObject run(const Job&job,bool&deferred){
  }
  if(op=="StopMorph"){
   auto it=std::find_if(morphs.begin(),morphs.end(),[&](const auto&m){return m.uuid==uuid&&m.path==path&&m.revision==revision;});
-  if(it==morphs.end())return failure("no_vendor_morph");
-  morphCall(src.get(),it->token,true,false);finish(it->id,failure("morph_cancelled"));morphs.erase(it);return success();
+  const bool stopped=stopCurrent(src.get());
+  if(it!=morphs.end()){finish(it->id,failure("morph_cancelled"));morphs.erase(it);return success();}
+  return stopped?success():failure("no_active_morph");
  }
  const auto fields=schema(src.get());
  if(fields.size()>256)return failure("control_limit");
@@ -244,7 +250,7 @@ QJsonObject run(const Job&job,bool&deferred){
    if(f==fields.end()||!number(i.value(),f->min,f->max))return failure("invalid_control_or_value");
    look[i.key()]=i.value().toDouble();
   }
-  hsWriteLook(fields,s.get(),look);obs_source_update(src.get(),s.get());return success();
+  stopCurrent(src.get());hsWriteLook(fields,s.get(),look);obs_source_update(src.get(),s.get());return success();
  }
  if(op=="SetModulation"){
   const auto key=r.value("key").toString();
@@ -286,7 +292,7 @@ QJsonObject run(const Job&job,bool&deferred){
  const auto destination=hsNamedLook(s.get(),path,name,fields);
  if(destination.isEmpty())return failure("look_not_found");
  if(op=="RecallLook"){
-  hsWriteLook(fields,s.get(),destination);obs_source_update(src.get(),s.get());return success();
+  stopCurrent(src.get());hsWriteLook(fields,s.get(),destination);obs_source_update(src.get(),s.get());return success();
  }
  if(op!="MorphLooks")return failure("unknown_operation");
  if(!number(r.value("seconds"),.1,60)||(r.contains("nextBeat")&&!r.value("nextBeat").isBool()))return failure("invalid_timing");

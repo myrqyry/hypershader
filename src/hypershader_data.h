@@ -229,7 +229,7 @@ struct hypershader_data {
 	obs_source_t *context;
 	obs_hotkey_pair_id effect_hotkeys;
 	obs_hotkey_pair_id history_reset_hotkeys;
-    obs_hotkey_pair_id look_hotkeys[4];
+    obs_hotkey_pair_id look_hotkeys[5];
 	gs_effect_t *effect;
 	float time_scale;
 	float time_accumulator;

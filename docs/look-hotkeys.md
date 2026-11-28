@@ -25,7 +25,17 @@ valid slot action cancels a hotkey-owned morph on that instance.
 Morph completion checks identity, schema and unchanged initial base
 values before saving the endpoint. Existing Play and vendor morphs
 use separate owners and the same native token; a new morph supersedes
-the previous token. Recall has no dock undo entry. Existing native
+the previous token. A dedicated native Stop morph (effect.morph_stop) action cancels the
+currently active native morph regardless of which owner started it.
+The Play Stop button and vendor StopMorph share the same cancellation
+boundary. Explicit recall and control writes cancel active morphs
+before applying new base values. A completed hotkey recall or morph
+records one runtime-only undo entry, accessible from Undo key Look in
+Play or effect.look_undo. Undo checks exact instance, shader revision,
+compatible schema and unchanged after-values, and refuses to overwrite
+a subsequent control edit. This history is separate from Play's ordinary
+Undo, bounded to 32 instances, and not persisted. Stop/undo are an OBS
+source hotkey pair. Existing native
 enable/disable (all shader kinds) and history reset/cancel (sources
 and filters) remain available.
 
@@ -53,5 +63,6 @@ actual Qt slot assignment/clear/missing/reload; isolated actual OBS
 host hotkey recall and pending hotkey cancellation on scene
 collection switch. Existing controller/vendor, history reset,
 render-settings, Play and catalog regressions pass. No new global
-hotkeys, arbitrary dynamic per-Look IDs, dedicated stop-morph hotkey,
-or cross-platform qualification in this batch.
+hotkeys, arbitrary dynamic per-Look IDs, or cross-platform qualification in this batch.
+
+Follow-up qualification: hotkey stop during an actual rendered morph, recall and morph undo, stale undo after external edits, Play Stop and Undo key Look, vendor StopMorph against a hotkey-owned run, and full existing Play regressions pass.

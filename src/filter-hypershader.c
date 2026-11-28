@@ -113,12 +113,19 @@ static bool history_cancel_pressed(void *data, obs_hotkey_pair_id id, obs_hotkey
 
 #ifdef HAVE_SHADER_BUILDER_DOCK
 extern bool hs_look_hotkeys_enqueue(obs_source_t*,uint64_t,unsigned,bool);
+extern bool hs_look_hotkeys_undo(obs_source_t*,bool);
+static void hs_hotkey_undo_proc(void *data,calldata_t *cd){
+    struct hypershader_data *s=data;
+    calldata_set_bool(cd,"ok",hs_look_hotkeys_undo(s->context,calldata_bool(cd,"apply")));
+}
 static bool look_hotkey_pressed(void *data,obs_hotkey_pair_id id,obs_hotkey_t *key,bool pressed)
 {
     UNUSED_PARAMETER(id);
     struct hypershader_data *s=data;
     if(!pressed||!s)return false;
     const char *name=obs_hotkey_get_name(key);
+    if(name&&!strcmp(name,"effect.morph_stop"))return hs_look_hotkeys_enqueue(s->context,0,5,false);
+    if(name&&!strcmp(name,"effect.look_undo"))return hs_look_hotkeys_enqueue(s->context,atomic_load_explicit(&s->live_control_generation,memory_order_acquire),6,false);
     unsigned slot=0;
     char action[8]={0};
     if(!name||sscanf(name,"effect.look_%u_%7s",&slot,action)!=2)return false;
@@ -1735,7 +1742,7 @@ static void filter_destroy(void *data)
 	s->data_driver = NULL;
 	effect_hotkeys_unregister(s->effect_hotkeys);
 	effect_hotkeys_unregister(s->history_reset_hotkeys);
-    for(unsigned i=0;i<4;i++)effect_hotkeys_unregister(s->look_hotkeys[i]);
+    for(unsigned i=0;i<5;i++)effect_hotkeys_unregister(s->look_hotkeys[i]);
 	blog(LOG_DEBUG, "[hypershader] filter_destroy: START");
 
 	/* 1. Stop worker thread FIRST */
@@ -3206,7 +3213,7 @@ static void hs_morph_publish(struct hypershader_data *s)
     const struct hs_morph_clock *c=&s->morph_clock;
     const uint64_t deadline=c->state==HS_MORPH_WAITING?c->armed+UINT64_C(8000000000):
         c->state==HS_MORPH_RUNNING?c->start+c->duration:0;
-    const uint64_t packed=(s->morph_token<<16)|((uint64_t)c->state<<10)|
+    const uint64_t packed=(s->morph_token<<16)|((uint64_t)c->state<<10)|((uint64_t)s->morph_commit_pending<<13)|
         (uint64_t)(c->progress*1000.);
     if(atomic_load_explicit(&s->morph_deadline_ns,memory_order_relaxed)!=deadline)
         atomic_store_explicit(&s->morph_deadline_ns,deadline,memory_order_release);
@@ -3311,6 +3318,29 @@ static void hs_morph_status_proc(void *data,calldata_t *cd)
     calldata_set_int(cd,"state",valid?(long long)((packed>>10)&7):HS_MORPH_CANCELLED);
     calldata_set_float(cd,"progress",valid?(double)(packed&1023)/1000.:0.);
 }
+/* Current native owner, regardless of whether the dock, vendor or
+ * hotkey dispatcher started the run. Token cancellation prevents a
+ * previous owner from committing its endpoint. */
+static void hs_morph_current_proc(void *data,calldata_t *cd)
+{
+    struct hypershader_data *s=data;
+    uint64_t packed=atomic_load_explicit(&s->morph_snapshot,memory_order_acquire);
+    unsigned state=(packed&(UINT64_C(1)<<13))?HS_MORPH_IDLE:(packed>>10)&7;
+    bool stopped=false;
+    if(calldata_bool(cd,"cancel")&&(state==HS_MORPH_WAITING||state==HS_MORPH_RUNNING||state==HS_MORPH_DONE)){
+        obs_enter_graphics();
+        if(!s->morph_commit_pending&&(s->morph_clock.state==HS_MORPH_WAITING||s->morph_clock.state==HS_MORPH_RUNNING||s->morph_clock.state==HS_MORPH_DONE)){
+            stopped=true;
+            s->morph_clock.state=HS_MORPH_CANCELLED;
+            hs_morph_publish(s);
+        }
+        packed=atomic_load_explicit(&s->morph_snapshot,memory_order_acquire);
+        obs_leave_graphics();
+    }
+    calldata_set_bool(cd,"stopped",stopped);
+    calldata_set_int(cd,"state",(packed&(UINT64_C(1)<<13))?HS_MORPH_IDLE:(packed>>10)&7);
+    calldata_set_float(cd,"progress",(double)(packed&1023)/1000.);
+}
 static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enum hypershader_instance_kind kind)
 {
 	struct hypershader_data *s = bzalloc(sizeof(struct hypershader_data));
@@ -3353,7 +3383,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	s->data_driver = hs_data_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->history_reset_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
-    for(unsigned i=0;i<4;i++)s->look_hotkeys[i]=OBS_INVALID_HOTKEY_PAIR_ID;
+    for(unsigned i=0;i<5;i++)s->look_hotkeys[i]=OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
 	s->scene = NULL;
 
@@ -3515,6 +3545,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         "void hypershader_morph_start(string values, string path, int revision, float seconds, bool beat, out int token)",hs_morph_start_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_morph_status(int token, bool cancel, bool finish, out int state, out float progress)",hs_morph_status_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_morph_current(bool cancel, out int state, out float progress, out bool stopped)",hs_morph_current_proc,s);
     if (kind != HYPER_KIND_TRANSITION) {
         proc_handler_add(obs_source_get_proc_handler(context),
             "void hypershader_reset_history()", request_history_reset_proc, s);
@@ -3527,6 +3558,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     }
 
 #ifdef HAVE_SHADER_BUILDER_DOCK
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_hotkey_undo(bool apply,out bool ok)",hs_hotkey_undo_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_hotkey_generation(out int generation)",hs_hotkey_generation,s);
     for(unsigned i=0;i<4;i++){
         char recall[32],morph[32],recall_label[64],morph_label[64];
@@ -3537,6 +3569,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         s->look_hotkeys[i]=obs_hotkey_pair_register_source(context,recall,recall_label,morph,morph_label,
             look_hotkey_pressed,look_hotkey_pressed,s,s);
     }
+    s->look_hotkeys[4]=obs_hotkey_pair_register_source(context,"effect.morph_stop","HyperShader: Stop morph","effect.look_undo","HyperShader: Undo last hotkey Look",look_hotkey_pressed,look_hotkey_pressed,s,s);
 #endif
 
 

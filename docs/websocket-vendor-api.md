@@ -88,7 +88,7 @@ returned by GetState):
 | RecallLook | name | Recall the compatible saved controls. |
 | DeleteLook | name | Delete the named Look for this shader. |
 | MorphLooks | name, seconds, optional fromLook, optional nextBeat | Animate from the current saved base (or named origin) to the named destination. Duration 0.1–60 seconds, optional next confident onset. Ticket completes after endpoint settings update. |
-| StopMorph | none | Stop an active vendor-owned morph on this exact target; its original ticket completes with morph_cancelled. |
+| StopMorph | none | Stop the active native morph on this exact target regardless of owner; a pending vendor morph ticket completes with morph_cancelled. |
 | SetModulation | key, driver, optional depth/hz/providerUuid/ageMs | Edit one route using the same storage as Play. Driver 0 clears the route. |
 | ResetHistory | none | Queue a native source/filter history reset for a later render. Transitions are unsupported. |
 | SetEnabled | enabled boolean | Enable/bypass the targeted OBS instance. |
