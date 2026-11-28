@@ -41,6 +41,9 @@ int main(int argc, char **argv)
     if (invalidDepth.buffer) bfree(invalidDepth.buffer);
     bool cannyStarted = mp_start_graph(runner, MP_GRAPH_CANNY);
     bool cannyProcessed = mp_process_frame(runner, blank.data(), 256, 256, 256*4);
+    bool cannyReserved = int(MP_GRAPH_CANNY)==6&&int(MP_GRAPH_PRIVACY)==7&&
+        mp_get_current_graph(runner)==MP_GRAPH_NONE&&!mp_graph_available(runner,MP_GRAPH_CANNY);
+    std::printf("MP_CANNY_RESERVED=%d\n",cannyReserved);
     std::printf("MP_UNSUPPORTED pose=%d/%d hand=%d/%d depth=%d/%d canny=%d/%d\n",
         poseStarted, poseProcessed, handStarted, handProcessed, depthStarted, depthProcessed,
         cannyStarted, cannyProcessed);
@@ -93,7 +96,7 @@ int main(int argc, char **argv)
         && !poseStarted && poseDisabled && !poseProcessed && !fakeDepth
         && !handStarted && !handProcessed
         && !depthStarted && !depthProcessed
-        && !cannyStarted && !cannyProcessed;
+        && !cannyStarted && !cannyProcessed && cannyReserved;
     if (argc > 2) pass &= positiveStatic && faceLandmarks == 468 && finiteCoords == 468 &&
         validCoords >= 400 && xMax-xMin>0.2f && yMax-yMin>0.2f;
     std::printf("MP_RUNNER missing_models_rejected=%d\n",missingModelsRejected);

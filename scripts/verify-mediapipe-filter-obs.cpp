@@ -291,11 +291,16 @@ int main(int argc,char**argv){
  auto* properties=obs_source_properties(filter);
  auto* modes=properties?obs_properties_get(properties,"mp_controlnet_model"):nullptr;
  if (modes) {
-    modeUi=obs_property_list_item_disabled(modes,2)&&
-        obs_property_list_item_disabled(modes,3)&&
-        obs_property_list_item_disabled(modes,4)&&
-        obs_property_list_item_disabled(modes,5)&&
-        !obs_property_list_item_disabled(modes,1);
+    bool retired=true,privacy=false,face=false;
+    unsigned disabled=0;
+    for(size_t i=0;i<obs_property_list_item_count(modes);i++){
+        const auto value=obs_property_list_item_int(modes,i);
+        if(value==6)retired=false;
+        if(value==7)privacy=!obs_property_list_item_disabled(modes,i);
+        if(value==2)face=!obs_property_list_item_disabled(modes,i);
+        if(value>=3&&value<=5&&obs_property_list_item_disabled(modes,i))++disabled;
+    }
+    modeUi=retired&&privacy&&face&&disabled==3;
  }
  if(properties)obs_properties_destroy(properties);
  // The face fixture is centered in its native 256x256 frame. Capturing

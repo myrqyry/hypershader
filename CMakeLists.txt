@@ -71,7 +71,6 @@ set(
     src/audio/music_timing.c
   src/audio/pitch-estimate.cpp
   src/hyper_audio.c
-  src/imgproc/canny_edge.c
   src/llm/llm_engine.cpp
   src/llm/tokenizer.c
   src/mediapipe/mp_wrapper.cpp
@@ -100,7 +99,6 @@ if(MSVC)
     src/audio/audio_processor.c
     src/audio/music_timing.c
     src/hyper_audio.c
-    src/imgproc/canny_edge.c
     src/mediapipe/face_surface.c
     src/llm/tokenizer.c
     vendor/kissfft/kiss_fftr.c

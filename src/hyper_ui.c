@@ -939,13 +939,12 @@ void properties_add_advanced_settings(obs_properties_t *props, struct hypershade
 	obs_property_list_add_int(mp_graph_prop, "Hand Tracking (not implemented)", MP_GRAPH_HAND_TRACKING);
 	obs_property_list_add_int(mp_graph_prop, "Pose Estimation (not implemented)", MP_GRAPH_POSE_ESTIMATION);
 	obs_property_list_add_int(mp_graph_prop, "Depth Estimation (not implemented)", MP_GRAPH_DEPTH_ESTIMATION);
-	obs_property_list_add_int(mp_graph_prop, "Canny Graph (not implemented)", MP_GRAPH_CANNY);
 	obs_property_list_add_int(mp_graph_prop, "Bystander Face Mask (no automatic blur)", MP_GRAPH_PRIVACY);
-	for (size_t i = 2; i <= 5; ++i)
+	for (size_t i = 2; i <= 4; ++i)
 		obs_property_list_item_disable(mp_graph_prop, i, true);
 	obs_property_set_long_description(
 		mp_graph_prop,
-		"Face Mesh uses ONNX inference. Face Region and Bystander Mask are approximate face-box masks, not semantic segmentation or automatic video blur. Other listed modes are not yet implemented.");
+		"Face Mesh uses ONNX inference. Face Region and Bystander Mask are approximate face-box masks, not semantic segmentation or automatic video blur. Other listed modes are not yet implemented. For Canny edge preprocessing, use Sight Preprocessors; the retired graph ID remains unsupported.");
 
 }
 

@@ -74,7 +74,6 @@ constexpr int FACE_DETECTOR_INPUT_SIZE = 256;
 constexpr int FACE_LANDMARK_INPUT_SIZE = 192;
 
 #ifdef USE_LITERT_MEDIAPIPE
-constexpr int CANNY_INPUT_SIZE = 512;
 #endif
 
 #if defined(USE_ONNX_MEDIAPIPE) || defined(USE_LITERT_MEDIAPIPE)
@@ -321,7 +320,6 @@ struct mp_runner {
 	// LiteRT 2.x Resources
 	std::unique_ptr<litert::CompiledModel> compiled_model_det;
 	std::unique_ptr<litert::CompiledModel> compiled_model_land;
-	std::unique_ptr<litert::CompiledModel> compiled_model_canny;
 	std::unique_ptr<litert::CompiledModel> compiled_model_hand_det;
 	std::unique_ptr<litert::CompiledModel> compiled_model_hand_land;
 
@@ -329,8 +327,6 @@ struct mp_runner {
 	std::vector<litert::TensorBuffer> det_outputs;
 	std::vector<litert::TensorBuffer> land_inputs;
 	std::vector<litert::TensorBuffer> land_outputs;
-	std::vector<litert::TensorBuffer> canny_inputs;
-	std::vector<litert::TensorBuffer> canny_outputs;
 	std::vector<litert::TensorBuffer> hand_det_inputs;
 	std::vector<litert::TensorBuffer> hand_det_outputs;
 	std::vector<litert::TensorBuffer> hand_land_inputs;
@@ -562,12 +558,11 @@ mp_runner_t *mp_create(bool use_gpu, const char *model_path)
 #ifdef USE_LITERT_MEDIAPIPE
 	try {
 		bool litert_found = false;
-		std::string det_path, land_path, canny_path;
+		std::string det_path, land_path;
 
 		if (!base_path.empty()) {
 			det_path = base_path + "face_detection_short_range.tflite";
 			land_path = base_path + "face_landmark.tflite";
-			canny_path = base_path + "canny_edge_plugin.tflite";
 
 			FILE *f1 = fopen(det_path.c_str(), "rb");
 			FILE *f2 = fopen(land_path.c_str(), "rb");
@@ -648,21 +643,6 @@ mp_runner_t *mp_create(bool use_gpu, const char *model_path)
 					fclose(f_h2);
 			}
 
-			FILE *f_canny = fopen(canny_path.c_str(), "rb");
-			if (f_canny) {
-				fclose(f_canny);
-				auto canny_res = litert::CompiledModel::Create(runner->env, canny_path, accelerator);
-				if (canny_res.ok()) {
-					runner->compiled_model_canny = std::move(*canny_res);
-					auto c_in = runner->compiled_model_canny->CreateInputBuffers(0);
-					auto c_out = runner->compiled_model_canny->CreateOutputBuffers(0);
-					if (c_in.ok() && c_out.ok()) {
-						runner->canny_inputs = std::move(*c_in);
-						runner->canny_outputs = std::move(*c_out);
-						blog(LOG_INFO, "[MediaPipe] LiteRT 2.x Canny model initialized!");
-					}
-				}
-			}
 		} else {
 			blog(LOG_WARNING, "[MediaPipe] LiteRT models not found in: %s", base_path.c_str());
 		}
@@ -880,9 +860,6 @@ bool mp_start_graph(mp_runner_t *ptr, mp_graph_type_t type)
 	case MP_GRAPH_DEPTH_ESTIMATION:
 		graph_name = "Depth Estimation";
 		break;
-	case MP_GRAPH_CANNY:
-		graph_name = "Canny Edge (ControlNet)";
-		break;
 	case MP_GRAPH_PRIVACY:
 		graph_name = "Privacy Filter (Blur Bystanders)";
 		break;
@@ -1048,23 +1025,11 @@ bool mp_process_frame(mp_runner_t *ptr, const uint8_t *data, int width, int heig
 	if (!ptr)
 		return false;
 	mp_runner *runner = (mp_runner *)ptr;
-	if (!data)
+	if (!data || runner->current_graph == MP_GRAPH_NONE || !mp_graph_available(ptr,runner->current_graph))
 		return false;
 
 #ifdef USE_LITERT_MEDIAPIPE
 	if (g_litert_available) {
-
-		// === Canny Edge Plugin (LiteRT 2.x) ===
-		if (runner->current_graph == MP_GRAPH_CANNY && runner->compiled_model_canny) {
-			resize_and_normalize(data, width, height, stride, runner->detector_input.data(),
-					     CANNY_INPUT_SIZE, CANNY_INPUT_SIZE);
-
-			runner->canny_inputs[0].Write(runner->detector_input.data());
-			if (runner->compiled_model_canny->Run(0, runner->canny_inputs, runner->canny_outputs).ok()) {
-				// Success
-			}
-			return true;
-		}
 
 		if (runner->compiled_model_det && runner->compiled_model_land) {
 			// === STAGE 1: Face Detection (LiteRT 2.x) ===

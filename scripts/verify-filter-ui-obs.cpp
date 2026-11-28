@@ -13,6 +13,17 @@
 #include <functional>
 // Black-box libobs validation of the real hypershader filter properties
 // and the preset change callback. No frontend UI or live camera required.
+static bool cannyGraphRetired(obs_property_t* graph){
+ bool retired=graph!=nullptr,privacy=false,mesh=false;
+ if(graph)for(size_t i=0;i<obs_property_list_item_count(graph);i++){
+   const auto value=obs_property_list_item_int(graph,i);
+   if(value==6)retired=false;
+   if(value==7)privacy=!obs_property_list_item_disabled(graph,i);
+   if(value==2)mesh=!obs_property_list_item_disabled(graph,i);
+ }
+ std::cout<<"CANNY_RETIRED="<<retired<<" PRIVACY_ID_PRESERVED="<<privacy<<" FACE_MESH_ID_PRESERVED="<<mesh<<"\n";
+ return retired&&privacy&&mesh;
+}
 int main(int argc,char** argv){
  if(argc!=3){std::cerr<<"usage: plugin data\n";return 2;}
  if(!obs_startup("en-US",nullptr,nullptr))return 1;
@@ -20,6 +31,13 @@ int main(int argc,char** argv){
  int code=obs_open_module(&module,argv[1],argv[2]);
  if(code!=MODULE_SUCCESS||!obs_init_module(module)){
    std::cerr<<"module failed "<<code<<"\n";obs_shutdown();return 1;
+ }
+ if(std::getenv("HS_TEST_CANNY_RETIREMENT")){
+   auto*props=obs_get_source_properties("hypershader_filter");
+   const bool ok=props&&cannyGraphRetired(obs_properties_get(props,"mp_controlnet_model"));
+   if(props)obs_properties_destroy(props);
+   obs_shutdown();
+   return ok?0:1;
  }
  // Real libobs scene hierarchy: source bindings identify sources (not scene items).
  obs_source_info fixtureInfo{};
@@ -279,6 +297,7 @@ int main(int argc,char** argv){
           <<" PLASMA_ID="<<plasmaId<<" RIKIYA_ID="<<rikiyaId<<"\n";
  if(path)passes &= !obs_property_visible(path);
  if(audio)passes &= !obs_property_visible(audio);
+ passes &= cannyGraphRetired(graph);
  if(graph)passes &= !obs_property_visible(graph);
  if(type)obs_properties_destroy(type);
  auto* filter=obs_source_create("hypershader_filter","UI probe",nullptr,nullptr);

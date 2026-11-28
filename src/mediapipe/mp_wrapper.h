@@ -20,8 +20,8 @@ typedef enum {
     MP_GRAPH_HAND_TRACKING,
     MP_GRAPH_POSE_ESTIMATION,
     MP_GRAPH_DEPTH_ESTIMATION,
-    MP_GRAPH_CANNY,
-    MP_GRAPH_PRIVACY
+    MP_GRAPH_CANNY = 6, /* retired; reserved for saved scenes */
+    MP_GRAPH_PRIVACY = 7
 } mp_graph_type_t;
 
 /**
