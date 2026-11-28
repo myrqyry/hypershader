@@ -235,3 +235,6 @@ transients.
 
 [Waveform Trigger](scope-trigger.md) mirrors the native audio properties in Play,
 with a live locked / waiting / free-running fallback indicator when enabled.
+
+[Stereo Analysis](stereo-analysis.md) is an optional requested-input
+control with live channel RMS, correlation and width feedback.

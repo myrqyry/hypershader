@@ -206,6 +206,9 @@ static void receive_audio_samples(struct hypershader_data *s, const struct audio
 
 	atomic_store_explicit(&s->last_audio_capture_ns, os_gettime_ns(), memory_order_release);
 
+    const uint64_t stereo=atomic_load_explicit(&s->stereo_request,memory_order_acquire);
+    if(stereo&1)hs_stereo_write(&s->stereo_ring,pl0,pl1,frames,muted,stereo);
+
 	/* Convert stereo to mono using pre-allocated scratch buffer (avoid RT allocation) */
 	float *mono_buf = s->audio_mono_scratch;
 	size_t use_frames = frames;
@@ -303,6 +306,7 @@ static void reset_beat_state(struct hypershader_data *s)
 	s->beat_cooldown = 0.0f;
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     atomic_fetch_add_explicit(&s->scope_route_epoch,1,memory_order_acq_rel);
+    atomic_fetch_add_explicit(&s->stereo_request,2,memory_order_acq_rel);
     s->scope_result_stamp=0;
     hs_music_reset(&s->music_timing);
     memset(s->audio_music,0,sizeof(s->audio_music));
@@ -634,7 +638,9 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
 static void reset_suspended_audio(struct hypershader_data *s)
 {
     atomic_fetch_add_explicit(&s->scope_route_epoch,1,memory_order_acq_rel);
+    atomic_fetch_add_explicit(&s->stereo_request,2,memory_order_acq_rel);
     hs_audio_ring_discard(&s->audio_lockfree_ring);
+    hs_stereo_drain(&s->stereo_ring,&s->stereo_window,atomic_load_explicit(&s->stereo_request,memory_order_acquire));
     atomic_store_explicit(&s->last_audio_capture_ns,0,memory_order_release);
     s->last_audio_ts=0;
     pthread_mutex_lock(&s->audio_results_lock);
@@ -650,6 +656,19 @@ static void reset_suspended_audio(struct hypershader_data *s)
     memset(s->audio_texture_data+AUDIO_TEX_WIDTH,128,AUDIO_TEX_WIDTH);
     if(s->fft_texture_history)
         memset(s->fft_texture_history,0,AUDIO_TEX_WIDTH*sizeof(float));
+    pthread_mutex_unlock(&s->audio_results_lock);
+}
+
+static void stereo_worker(struct hypershader_data *s)
+{
+    const uint64_t epoch=atomic_load_explicit(&s->stereo_request,memory_order_acquire);
+    if(!hs_stereo_drain(&s->stereo_ring,&s->stereo_window,epoch))return;
+    struct hs_stereo_result result;
+    hs_stereo_analyze(&s->stereo_window,&result);
+    result.epoch=epoch;result.stamp=os_gettime_ns();
+    pthread_mutex_lock(&s->audio_results_lock);
+    if(epoch==atomic_load_explicit(&s->stereo_request,memory_order_acquire))
+        memcpy(&s->stereo_result,&result,sizeof(result));
     pthread_mutex_unlock(&s->audio_results_lock);
 }
 
@@ -793,6 +812,8 @@ void *audio_worker(void *p)
 			atomic_store_explicit(&s->audio_reconfig_pending, false, memory_order_seq_cst);
 			pthread_mutex_unlock(&s->audio_lock);
 		}
+
+        stereo_worker(s);
 
 		/* make local copy of latest window from lock-free ring (use pre-allocated buffer) */
         const uint64_t route_epoch=atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire);

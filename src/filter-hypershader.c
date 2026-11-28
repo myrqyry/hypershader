@@ -1894,6 +1894,9 @@ static void filter_destroy(void *data)
 			s->channel_renders[i] = NULL;
 		}
 	}
+    if(s->stereo_pcm_texture)gs_texture_destroy(s->stereo_pcm_texture);
+    if(s->stereo_scope_texture)gs_texture_destroy(s->stereo_scope_texture);
+    s->stereo_pcm_texture=s->stereo_scope_texture=NULL;
 	if (s->audio_texture) {
 		gs_texture_destroy(s->audio_texture);
 		s->audio_texture = NULL;
@@ -2536,7 +2539,9 @@ static void hs_source_audio_defaults(struct hypershader_data *s, obs_data_t *set
     bool texture = path &&
         (strcmp(path, "shaders/root/source.phosphor_scope.effect") == 0 ||
          strcmp(path, "shaders/root/source.spectral_strata.effect") == 0);
-    bool audio = texture || (path &&
+    const bool stereo=path&&!strcmp(path,"shaders/root/source.stereo_vectorscope.effect");
+    obs_data_set_default_bool(settings,"stereo_analysis",stereo);
+    bool audio = texture || stereo || (path &&
         strcmp(path, "shaders/root/source.audio_spectrum_orbit.effect") == 0);
     obs_data_set_default_bool(settings, "enable_sound", audio);
     obs_data_set_default_int(settings, "input_mode",
@@ -3025,6 +3030,34 @@ static bool workload_demand(struct hypershader_data *s)
     return last && now>=last && now-last<=HS_WORKLOAD_DRAW_GRACE_NS;
 }
 
+/* UI-only status query, never wait for the worker. Values are the
+ * latest fresh capture analysis rather than a GPU readback. */
+static void hs_stereo_status(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    const uint64_t epoch=atomic_load_explicit(&s->stereo_request,memory_order_acquire);
+    calldata_set_bool(out,"enabled",epoch&1);
+    calldata_set_bool(out,"valid",false);
+    if(!(epoch&1)||!obs_source_enabled(s->context)||!atomic_load_explicit(&s->workload_active,memory_order_acquire)||
+       !atomic_load_explicit(&s->audio_capture_admitted,memory_order_acquire)||
+       atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)!=atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst)||
+       pthread_mutex_trylock(&s->audio_results_lock)!=0)return;
+    const uint64_t now=os_gettime_ns(),pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+    const struct hs_stereo_result *r=&s->stereo_result;
+    float values[HS_ST_FIELDS]={0};
+    bool valid=r->epoch==epoch&&r->stamp&&now>=r->stamp&&now-r->stamp<=HS_STEREO_FRESH_NS&&
+       pcm&&now>=pcm&&now-pcm<=HS_STEREO_FRESH_NS;
+    if(valid)memcpy(values,r->values,sizeof(values));
+    pthread_mutex_unlock(&s->audio_results_lock);
+    if(valid&&epoch==atomic_load_explicit(&s->stereo_request,memory_order_acquire)){
+        calldata_set_bool(out,"valid",true);
+        calldata_set_float(out,"left",values[HS_ST_LEFT]);
+        calldata_set_float(out,"right",values[HS_ST_RIGHT]);
+        calldata_set_float(out,"correlation",values[HS_ST_CORR]);
+        calldata_set_float(out,"width",values[HS_ST_WIDTH]);
+        calldata_set_float(out,"balance",values[HS_ST_BALANCE]);
+    }
+}
 static void hs_scope_status(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
@@ -3444,6 +3477,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
     atomic_init(&s->tempo_status,0);
+    atomic_init(&s->stereo_request,0);
     atomic_init(&s->scope_request,hs_scope_encode(0,0,1024,0,2));
     atomic_init(&s->scope_route_epoch,1);
     atomic_init(&s->scope_live_snapshot,0);
@@ -3641,6 +3675,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         "void hypershader_morph_start(string values, string path, int revision, float seconds, bool beat, out int token)",hs_morph_start_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_morph_status(int token, bool cancel, bool finish, out int state, out float progress)",hs_morph_status_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_stereo_status(out bool enabled,out bool valid,out float left,out float right,out float correlation,out float width,out float balance)",hs_stereo_status,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_scope_status(out bool triggered,out int state)",hs_scope_status,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_tap(out bool ready,out float bpm)",hs_tempo_tap_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_status(out bool valid,out float bpm,out float phase,out float bar,out float confidence)",hs_tempo_status_proc,s);
@@ -4576,6 +4611,14 @@ static void shader_load_complete_task(void *param)
         for(int i=0;i<HS_MUSIC_FIELDS;++i)
             s->ep_audio_music[i]=gs_effect_get_param_by_name(s->effect,music_names[i]);
 
+        static const char *stereo_names[HS_ST_FIELDS]={"audio_stereo_left","audio_stereo_right","audio_stereo_correlation",
+            "audio_stereo_width","audio_stereo_balance","audio_stereo_valid"};
+        for(int i=0;i<HS_ST_FIELDS;i++)s->ep_stereo[i]=gs_effect_get_param_by_name(s->effect,stereo_names[i]);
+        s->ep_stereo_pcm=gs_effect_get_param_by_name(s->effect,"hs_stereo_pcm");
+        s->ep_stereo_scope=gs_effect_get_param_by_name(s->effect,"hs_stereo_scope");
+        if(!s->ep_stereo_pcm&&s->stereo_pcm_texture){gs_texture_destroy(s->stereo_pcm_texture);s->stereo_pcm_texture=NULL;s->stereo_pcm_initialized=false;}
+        if(!s->ep_stereo_scope&&s->stereo_scope_texture){gs_texture_destroy(s->stereo_scope_texture);s->stereo_scope_texture=NULL;s->stereo_scope_initialized=false;}
+
 		/* Cache param views for UI (avoids gs_effect inspection in properties callback) */
 		cache_effect_params(s);
 
@@ -5002,6 +5045,32 @@ static void update_sprite_atlases(struct hypershader_data *s)
 }
 
 /* Helper: Update all standard uniforms and parameters shared by Filter and Source */
+static void bind_stereo(struct hypershader_data *s)
+{
+    for(int i=0;i<HS_ST_FIELDS;i++)if(s->ep_stereo[i])gs_effect_set_float(s->ep_stereo[i],s->stereo_render.values[i]);
+    if(s->ep_stereo_pcm)gs_effect_set_texture(s->ep_stereo_pcm,s->stereo_pcm_texture?s->stereo_pcm_texture:s->dummy_texture);
+    if(s->ep_stereo_scope)gs_effect_set_texture(s->ep_stereo_scope,s->stereo_scope_texture?s->stereo_scope_texture:s->dummy_texture);
+}
+static void update_stereo_textures(struct hypershader_data *s)
+{
+    const struct hs_stereo_result *r=&s->stereo_render;
+    if(s->ep_stereo_pcm){
+        if(!s->stereo_pcm_texture)s->stereo_pcm_texture=gs_texture_create(HS_STEREO_POINTS,1,GS_R8G8,1,NULL,GS_DYNAMIC);
+        if(s->stereo_pcm_texture&&(!s->stereo_pcm_initialized||s->stereo_pcm_uploaded!=r->stamp)){
+            gs_texture_set_image(s->stereo_pcm_texture,r->pcm,HS_STEREO_POINTS*2,false);
+            s->stereo_pcm_initialized=true;s->stereo_pcm_uploaded=r->stamp;
+        }
+    }
+    if(s->ep_stereo_scope){
+        if(!s->stereo_scope_texture)s->stereo_scope_texture=gs_texture_create(HS_STEREO_PLOT,HS_STEREO_PLOT,GS_R8,1,NULL,GS_DYNAMIC);
+        if(s->stereo_scope_texture&&(!s->stereo_scope_initialized||s->stereo_scope_uploaded!=r->stamp)){
+            gs_texture_set_image(s->stereo_scope_texture,r->plot,HS_STEREO_PLOT,false);
+            s->stereo_scope_initialized=true;s->stereo_scope_uploaded=r->stamp;
+        }
+    }
+    bind_stereo(s);
+}
+
 static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, uint32_t height)
 {
     if (s->effect && width && height) workload_touch_draw(s);
@@ -5021,6 +5090,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     float music_snap[HS_MUSIC_FIELDS]={0};
     double phase8=0;uint64_t music_stamp=0;
 	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap,&phase8,&music_stamp);
+    update_stereo_textures(s);
     hs_tempo_apply(s,music_snap,phase8,music_stamp);
     memcpy(s->render_audio_music,music_snap,sizeof(music_snap));
 	s->render_audio_level = level_snap;
@@ -5430,7 +5500,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 			 * worker snapshot. Metadata may modulate only shader-owned floats. */
 			if (m->audio_tag && m->render_key[0] && m->render_type == GS_SHADER_PARAM_FLOAT) {
                 float target = hs_metadata_signal_value(m->render_audio_signal,
-                    level_snap, peak_snap, beat_snap, envelope_snap, bands_snap, music_snap);
+                    level_snap, peak_snap, beat_snap, envelope_snap, bands_snap, music_snap,s->stereo_render.values);
                 target *= m->audio_gain;
 
 				float final_value;
@@ -5848,6 +5918,7 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
 
     bind_reaction_state(s);
     bind_sprite_atlases(s);
+    bind_stereo(s);
 	for (int i = 0; i < 8; i++) {
 		if (s->ep_audio_band[i])
 			gs_effect_set_float(s->ep_audio_band[i], s->render_audio_bands[i]);

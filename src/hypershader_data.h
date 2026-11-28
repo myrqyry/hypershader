@@ -8,6 +8,7 @@
 #include "audio/music_timing.h"
 #include "audio/tempo-clock.h"
 #include "audio/scope-trigger.h"
+#include "audio/stereo-analysis.h"
 #include "shader/morph-clock.h"
 #include "audio/metadata_signal.h"
 #include "audio/audio_ring.h"
@@ -349,6 +350,10 @@ struct hypershader_data {
 	gs_eparam_t *ep_audio_beat;
 	gs_eparam_t *ep_audio_envelope;
     gs_eparam_t *ep_audio_music[HS_MUSIC_FIELDS];
+    gs_eparam_t *ep_stereo[HS_ST_FIELDS],*ep_stereo_pcm,*ep_stereo_scope;
+    gs_texture_t *stereo_pcm_texture,*stereo_scope_texture;
+    uint64_t stereo_pcm_uploaded,stereo_scope_uploaded;
+    bool stereo_pcm_initialized,stereo_scope_initialized;
 	gs_eparam_t *ep_audio_band[8];   /* Cached handles for audio_band0-7 */
 	gs_eparam_t *ep_audio_band_array; /* Optional float array uniform audio_band[8] */
 
@@ -532,6 +537,11 @@ struct hypershader_data {
 	/* Audio texture: row 0 FFT magnitudes, row 1 waveform. */
 	gs_texture_t *audio_texture;
 	uint8_t audio_texture_data[AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT];
+    atomic_uint_fast64_t stereo_request; /* generation, low bit enabled */
+    struct hs_stereo_ring stereo_ring;
+    struct hs_stereo_window stereo_window; /* audio worker only */
+    struct hs_stereo_result stereo_result; /* audio_results_lock */
+    struct hs_stereo_result stereo_render; /* graphics owner */
     atomic_uint_fast64_t scope_request; /* config + revision */
     atomic_uint_fast64_t scope_route_epoch;
     uint64_t scope_result_request,scope_result_epoch,scope_result_stamp; /* results lock */
@@ -732,7 +742,9 @@ static inline bool hs_audio_uniform(const char *name)
 		"audio_level", "audio_peak", "audio_beat", "audio_envelope",
 		"audio_kick", "audio_snare", "audio_flux", "audio_bpm",
 		"audio_beat_phase", "audio_bar_phase", "audio_beat_confidence",
-		"audio_reaction_state"
+		"audio_reaction_state", "audio_stereo_left", "audio_stereo_right",
+        "audio_stereo_correlation", "audio_stereo_width", "audio_stereo_balance", "audio_stereo_valid",
+        "hs_stereo_pcm", "hs_stereo_scope"
 	};
 	for (size_t i = 0; i < sizeof(audio_names) / sizeof(audio_names[0]); ++i)
 		if (strcmp(name, audio_names[i]) == 0)

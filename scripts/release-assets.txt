@@ -137,3 +137,4 @@ include b589be9bfad3b87c52cb7427e289ab561284968b data/materials/classic_red_bric
 include abe3a7183158755d7ac0437efb27c7408058c507 data/materials/classic_red_brick/preview.png
 include 171fda962012d0cec8a6b381155f9e93088a8d94 data/shaders/root/source.wave_chamber.effect
 include 74ab2d5ce4b80e81b60e496281a2c4c15b7a321f data/shaders/root/source.chemical_garden.effect
+include 31db802a80ac61397784a9098a18f0a0b09cc9d0 data/shaders/root/source.stereo_vectorscope.effect

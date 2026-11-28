@@ -183,3 +183,8 @@ Logs: /tmp/hs-music-clock-final.log, /tmp/hs-music-dual-real.log,
  /tmp/hs-music-sight-interop.log, /tmp/hs-music-visualizer-retry.log,
  /tmp/hs-music-feedback.log. No installed OBS files, scenes, or
 source-selection/shader-builder working edits were touched.
+
+The [Stereo Vectorscope and stereo analysis](stereo-analysis.md) preset adds
+paired left/right PCM, phase correlation, width and balance via separate
+native textures and optional shader signals. It preserves the original
+mono scope and FFT texture contract.

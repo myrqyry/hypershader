@@ -92,6 +92,7 @@ static const Contract contracts[] = {
  {"source.reactive_sprite.effect",1,1,0,"1111",0,1},
  {"source.spectral_garden.effect",1,1,0,"0000",0,0},
  {"source.spectral_strata.effect",1,1,0,"1000",0,1},
+ {"source.stereo_vectorscope.effect",1,1,0,"0000",0,0},
  {"source.wave_chamber.effect",1,0,0,"0000",0,0},
  {"template.effect",0,0,0,"0000",0,0},
  {"warp_tape.effect",0,0,0,"0000",0,0},

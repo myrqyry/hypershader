@@ -15,6 +15,8 @@ bool hyper_audio_init(struct hypershader_data *s)
 	if (!s)
 		return false;
 
+    memset(s->stereo_render.pcm,128,sizeof(s->stereo_render.pcm));
+    memset(s->stereo_result.pcm,128,sizeof(s->stereo_result.pcm));
 	// Default settings
 	s->audio_sample_rate = 48000;
 	s->audio_window_size = 1024;
@@ -63,6 +65,11 @@ bool hyper_audio_init(struct hypershader_data *s)
 	atomic_store(&s->audio_lockfree_ring.reset_pos, 0);
 	atomic_store(&s->audio_lockfree_ring.reset_pending, false);
 
+    s->stereo_ring.capacity=4096;
+    s->stereo_ring.data=bzalloc(s->stereo_ring.capacity*sizeof(*s->stereo_ring.data));
+    if(!s->stereo_ring.data)s->stereo_ring.capacity=0;
+    atomic_init(&s->stereo_ring.write,0);atomic_init(&s->stereo_ring.read,0);
+
 	/* Initialize timestamp and latency monitoring */
 	s->last_audio_ts = 0;
 	s->audio_latency_monitor.avg_process_time_ns = 0;
@@ -106,6 +113,8 @@ void hyper_audio_destroy(struct hypershader_data *s)
 	bfree(s->fft_texture_history);
 	s->fft_texture_history = NULL;
 
+    bfree(s->stereo_ring.data);s->stereo_ring.data=NULL;s->stereo_ring.capacity=0;
+
 	/* Free pre-allocated scratch buffer */
 	bfree(s->audio_mono_scratch);
 	s->audio_mono_scratch = NULL;
@@ -145,6 +154,12 @@ void hyper_audio_update_settings(struct hypershader_data *s, obs_data_t *setting
 	if (new_fft <= 0)
 		new_fft = 1024;
 
+    const bool stereo=obs_data_get_bool(settings,"stereo_analysis")&&s->stereo_ring.data;
+    uint_fast64_t stereo_request=atomic_load_explicit(&s->stereo_request,memory_order_relaxed);
+    while((bool)(stereo_request&1)!=stereo){
+        const uint_fast64_t next=((stereo_request+2)&~UINT64_C(1))|(uint64_t)stereo;
+        if(atomic_compare_exchange_weak_explicit(&s->stereo_request,&stereo_request,next,memory_order_release,memory_order_relaxed))break;
+    }
     const uint32_t scope=hs_scope_encode(obs_data_get_int(settings,"scope_trigger_mode"),
         obs_data_get_int(settings,"scope_trigger_fallback"),obs_data_get_int(settings,"scope_trigger_samples"),
         obs_data_get_int(settings,"scope_trigger_level"),obs_data_get_int(settings,"scope_trigger_hysteresis"));
@@ -171,6 +186,11 @@ void hyper_audio_update_settings(struct hypershader_data *s, obs_data_t *setting
 	pthread_mutex_unlock(&s->audio_lock);
 }
 
+static void stereo_neutral(struct hs_stereo_result *r)
+{
+    if(!r->stamp)return;
+    memset(r,0,sizeof(*r));memset(r->pcm,128,sizeof(r->pcm));
+}
 void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *out_peak, float *out_bands,
 			  float *out_beat, float *out_envelope, float *out_music, uint8_t *out_texture, double *out_phase8, uint64_t *out_music_stamp)
 {
@@ -184,6 +204,7 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
         atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)!=
         atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst)) {
         atomic_store_explicit(&s->scope_live_snapshot,scope_request|((uint64_t)(triggered?HS_SCOPE_WAITING:HS_SCOPE_FREE)<<HS_SCOPE_STATE_SHIFT),memory_order_release);
+        stereo_neutral(&s->stereo_render);
         if(out_level)*out_level=0;
         if(out_peak)*out_peak=0;
         if(out_bands)memset(out_bands,0,8*sizeof(float));
@@ -199,6 +220,16 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
         return;
     }
 	pthread_mutex_lock(&s->audio_results_lock);
+    const uint64_t stereo_request=atomic_load_explicit(&s->stereo_request,memory_order_acquire);
+    if(stereo_request&1){
+        const uint64_t now=os_gettime_ns(),pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+        const struct hs_stereo_result *r=&s->stereo_result;
+        if(r->epoch==stereo_request&&r->stamp&&now>=r->stamp&&now-r->stamp<=HS_STEREO_FRESH_NS&&
+           pcm&&now>=pcm&&now-pcm<=HS_STEREO_FRESH_NS){
+            if(s->stereo_render.stamp!=r->stamp||s->stereo_render.epoch!=r->epoch)
+                memcpy(&s->stereo_render,r,sizeof(*r));
+        }else stereo_neutral(&s->stereo_render);
+    }else stereo_neutral(&s->stereo_render);
 
 	if (out_level)
 		*out_level = s->audio_level;

@@ -99,7 +99,8 @@ and FFT textures. Optional kick/snare-region energy, spectral flux,
 approximate tempo, beat phase, bar phase and confidence signals reuse the
 same worker. Drum-region names do not imply isolated instruments. The
 The ordinary Source includes spectrum orbit, phosphor oscilloscope and
-spectral history strata. See [audio visualizer](docs/audio-visualizer.md).
+spectral history strata, and a [Stereo Vectorscope](docs/stereo-analysis.md)
+with paired PCM and stereo metrics. See [audio visualizer](docs/audio-visualizer.md).
 
 ### Original Instruments — first-party shader collection
 

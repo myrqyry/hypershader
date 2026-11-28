@@ -1,10 +1,12 @@
 #ifndef HS_METADATA_SIGNAL_H
 #define HS_METADATA_SIGNAL_H
 #include "music_timing.h"
+#include "stereo-analysis.h"
 
 enum hs_metadata_signal {
     HS_META_NONE, HS_META_LEVEL, HS_META_PEAK, HS_META_BEAT, HS_META_ENVELOPE,
-    HS_META_BAND0, HS_META_MUSIC0 = HS_META_BAND0 + 8
+    HS_META_BAND0, HS_META_MUSIC0 = HS_META_BAND0 + 8,
+    HS_META_STEREO0 = HS_META_MUSIC0 + HS_MUSIC_FIELDS
 };
 
 static inline int hs_meta_ascii_equal(const char *a, const char *b)
@@ -29,6 +31,7 @@ static inline enum hs_metadata_signal hs_metadata_signal_resolve(const char *tag
         [HS_MUSIC_BEAT_PHASE] = "beat_phase", [HS_MUSIC_BAR_PHASE] = "bar_phase",
         [HS_MUSIC_CONFIDENCE] = "beat_confidence"
     };
+    static const char *const stereo[HS_ST_FIELDS]={"stereo_left","stereo_right","stereo_correlation","stereo_width","stereo_balance","stereo_valid"};
     if (hs_meta_ascii_equal(tag, "level")) return HS_META_LEVEL;
     if (hs_meta_ascii_equal(tag, "peak")) return HS_META_PEAK;
     if (hs_meta_ascii_equal(tag, "beat")) return HS_META_BEAT;
@@ -40,12 +43,13 @@ static inline enum hs_metadata_signal hs_metadata_signal_resolve(const char *tag
         if (hs_meta_ascii_equal(tag, bands[i])) return HS_META_BAND0 + i;
     for (int i = 0; i < HS_MUSIC_FIELDS; ++i)
         if (hs_meta_ascii_equal(tag, music[i])) return HS_META_MUSIC0 + i;
+    for(int i=0;i<HS_ST_FIELDS;i++)if(hs_meta_ascii_equal(tag,stereo[i]))return HS_META_STEREO0+i;
     return HS_META_NONE;
 }
 
 static inline float hs_metadata_signal_value(enum hs_metadata_signal signal,
     float level, float peak, float beat, float envelope,
-    const float bands[8], const float music[HS_MUSIC_FIELDS])
+    const float bands[8], const float music[HS_MUSIC_FIELDS], const float stereo[HS_ST_FIELDS])
 {
     switch (signal) {
     case HS_META_LEVEL: return level;
@@ -57,6 +61,7 @@ static inline float hs_metadata_signal_value(enum hs_metadata_signal signal,
             return bands[signal - HS_META_BAND0];
         if (signal >= HS_META_MUSIC0 && signal < HS_META_MUSIC0 + HS_MUSIC_FIELDS)
             return music[signal - HS_META_MUSIC0];
+        if(signal>=HS_META_STEREO0&&signal<HS_META_STEREO0+HS_ST_FIELDS)return stereo[signal-HS_META_STEREO0];
         return 0.f;
     }
 }

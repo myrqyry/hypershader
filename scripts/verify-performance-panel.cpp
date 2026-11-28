@@ -383,6 +383,10 @@ int main(int argc,char**argv){
   spinbox->setValue(value);QMetaObject::invokeMethod(spinbox,"editingFinished");drain();panel.refresh(true);drain();
   return get(c,key)==value;
  };
+ auto*stereoCheck=panel.findChild<QCheckBox*>("hsLive_stereo_analysis");
+ auto stereoSaved=[&]{auto*d=obs_source_get_settings(c);bool v=obs_data_get_bool(d,"stereo_analysis");obs_data_release(d);return v;};
+ bool stereoUi=stereoCheck&&!stereoCheck->isChecked()&&!stereoSaved();
+ if(stereoCheck){stereoCheck->setChecked(true);drain();panel.refresh(true);drain();stereoUi&=stereoSaved();}
  bool scopeUi=chooseScope("scope_trigger_mode",1)&&chooseScope("scope_trigger_samples",512)&&
   scopeNumber("scope_trigger_level",10)&&scopeNumber("scope_trigger_hysteresis",3)&&chooseScope("scope_trigger_fallback",1);
  double phase=0;int pcmPeak=0;bool simultaneous=false;
@@ -399,10 +403,17 @@ int main(int argc,char**argv){
  calldata_t live;calldata_init(&live);bool pcmLive=proc_handler_call(obs_source_get_proc_handler(c),"hypershader_live_status",&live)&&calldata_bool(&live,"audio");calldata_free(&live);
  panel.refresh(true);drain();
  auto*scopeLabel=panel.findChild<QLabel*>("hsPerformanceSignals");
+ bool stereoLive=scopeLabel&&scopeLabel->text().contains("correlation 1.00");
+ stereoUi&=stereoLive;
  bool scopeLocked=scopeLabel&&scopeLabel->text().contains("Scope: locked");
  scopeUi&=scopeLocked;
  for(int i=0;i<30;i++){drain();render(c);std::this_thread::sleep_for(18ms);}
  panel.refresh(true);drain();
+ bool stereoWaiting=scopeLabel&&scopeLabel->text().contains("Stereo: waiting for PCM");
+ stereoUi&=stereoWaiting;
+ stereoCheck=panel.findChild<QCheckBox*>("hsLive_stereo_analysis");
+ if(stereoCheck){stereoCheck->setChecked(false);drain();panel.refresh(true);drain();stereoUi&=!stereoSaved();}else stereoUi=false;
+ std::cout<<"PERFORMANCE_STEREO_UI live="<<stereoLive<<" waiting="<<stereoWaiting<<" PASS="<<stereoUi<<std::endl;
  bool scopeWaiting=scopeLabel&&scopeLabel->text().contains("Scope: waiting for trigger");
  scopeUi&=scopeWaiting;
  scopeUi&=chooseScope("scope_trigger_mode",0)&&chooseScope("scope_trigger_samples",1024)&&
@@ -566,7 +577,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

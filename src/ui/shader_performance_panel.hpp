@@ -232,6 +232,12 @@ public:
   }
   calldata_free(&cd);
   calldata_init(&cd);
+  if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_stereo_status",&cd)&&calldata_bool(&cd,"enabled")){
+   signalLabel->setText(signalLabel->text()+QString(" · Stereo: ")+(calldata_bool(&cd,"valid")?
+    QString("L %1% R %2% · correlation %3 · width %4%").arg(int(calldata_float(&cd,"left")*100)).arg(int(calldata_float(&cd,"right")*100))
+     .arg(calldata_float(&cd,"correlation"),0,'f',2).arg(int(calldata_float(&cd,"width")*100)):"waiting for PCM"));
+  }
+  calldata_free(&cd);calldata_init(&cd);
   if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_render_telemetry",&cd)){
    const QString cpu=calldata_bool(&cd,"cpu_valid")?QString::number(calldata_float(&cd,"cpu_ms"),'f',2)+" ms":"—";
    const QString gpu=calldata_bool(&cd,"gpu_valid")?QString::number(calldata_float(&cd,"gpu_ms"),'f',2)+" ms":"—";
@@ -647,6 +653,7 @@ private:
      addField(il,v,s);
     else if(key.startsWith("channel")&&key.endsWith("_group"))addGroup(l,v,s);
    }
+   if(auto*v=obs_properties_get(p,"stereo_analysis");v&&obs_property_visible(v))addField(il,v,s);
    if(il->rowCount())l->insertWidget(0,inputs);else delete inputs;
    if(auto*v=obs_properties_get(p,"scope_trigger_group");v&&obs_property_visible(v))addGroup(l,v,s);
    addModulation(l,s);
