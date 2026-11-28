@@ -188,3 +188,7 @@ The [Stereo Vectorscope and stereo analysis](stereo-analysis.md) preset adds
 paired left/right PCM, phase correlation, width and balance via separate
 native textures and optional shader signals. It preserves the original
 mono scope and FFT texture contract.
+
+## Ecosystem boundary
+
+HyperShader owns standalone lightweight visual analysis and visualization. Actual gain dynamics and noise gating belong in HyperDSP; Sound owns model-based classification, speech and other semantic analysis. The Sound repository already publishes versioned sound_signal_list_v1 and sound_signal_read_v1 procedures (see src/interop/sound_signal_client.hpp); HyperDSP already consumes the broker in src/interop/external_inputs.cpp. Prefer optional consumption of existing signals over implementing duplicate inference or audio processors. No Sound or HyperDSP runtime dependency is introduced by HyperShader. Visual Response Smoothing is independent of beat timing and never changes output audio. The legacy audio_update_rate setting is retired; existing scenes can retain the unused key.

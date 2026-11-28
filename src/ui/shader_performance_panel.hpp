@@ -653,6 +653,7 @@ private:
      addField(il,v,s);
     else if(key.startsWith("channel")&&key.endsWith("_group"))addGroup(l,v,s);
    }
+   if(auto*v=obs_properties_get(p,"audio_smoothing");v&&obs_property_visible(v))addField(il,v,s);
    if(auto*v=obs_properties_get(p,"stereo_analysis");v&&obs_property_visible(v))addField(il,v,s);
    if(il->rowCount())l->insertWidget(0,inputs);else delete inputs;
    if(auto*v=obs_properties_get(p,"scope_trigger_group");v&&obs_property_visible(v))addGroup(l,v,s);

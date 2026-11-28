@@ -383,6 +383,18 @@ int main(int argc,char**argv){
   spinbox->setValue(value);QMetaObject::invokeMethod(spinbox,"editingFinished");drain();panel.refresh(true);drain();
   return get(c,key)==value;
  };
+ auto smoothingEditor=[&](){
+  auto*row=panel.findChild<QWidget*>("hsLive_audio_smoothing");
+  return row?row->findChild<QDoubleSpinBox*>():nullptr;
+ };
+ bool smoothingUi=smoothingEditor()&&std::abs(smoothingEditor()->value()-.25)<.001;
+ if(auto*editor=smoothingEditor()){
+  editor->setValue(.85);QMetaObject::invokeMethod(editor,"editingFinished");drain();panel.refresh(true);drain();
+  smoothingUi&=std::abs(get(c,"audio_smoothing")-.85)<.001&&smoothingEditor()&&std::abs(smoothingEditor()->value()-.85)<.001;
+  if(auto*restore=smoothingEditor()){restore->setValue(.25);QMetaObject::invokeMethod(restore,"editingFinished");drain();panel.refresh(true);drain();}
+  smoothingUi&=std::abs(get(c,"audio_smoothing")-.25)<.001;
+ }
+ std::cout<<"PERFORMANCE_SMOOTHING_UI PASS="<<smoothingUi<<std::endl;
  auto*stereoCheck=panel.findChild<QCheckBox*>("hsLive_stereo_analysis");
  auto stereoSaved=[&]{auto*d=obs_source_get_settings(c);bool v=obs_data_get_bool(d,"stereo_analysis");obs_data_release(d);return v;};
  bool stereoUi=stereoCheck&&!stereoCheck->isChecked()&&!stereoSaved();
@@ -577,7 +589,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=smoothingUi&&stereoUi&&scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

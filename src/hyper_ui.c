@@ -884,6 +884,8 @@ void properties_add_audio_settings(obs_properties_t *props, struct hypershader_d
 								 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(audio_source, obs_module_text("NoneOption"), "");
 	populate_source_picker(audio_source, s, "audio_source", NULL, OBS_SOURCE_AUDIO);
+    obs_property_t *smoothing=obs_properties_add_float_slider(props,"audio_smoothing","Visual Response Smoothing",0.,1.,.01);
+    obs_property_set_long_description(smoothing,"Smooth level, peak and band uniforms only. 0 is immediate; 1 holds the previous value until analysis state resets. Beat timing, waveform, FFT texture and actual audio are unchanged.");
     properties_add_scope_trigger(props);
     obs_property_t *stereo=obs_properties_add_bool(props,"stereo_analysis","Stereo Analysis");
     obs_property_set_long_description(stereo,"Preserve paired left/right PCM for stereo shader signals and vectorscope; off by default except the stereo preset.");
@@ -1663,6 +1665,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     }
 	set_property_visible_if_present(props, "enable_sound", audio_required);
 	set_property_visible_if_present(props, "audio_source", audio_required);
+    set_property_visible_if_present(props,"audio_smoothing",audio_required);
     set_property_visible_if_present(props,"scope_trigger_group",audio_required);
     set_property_visible_if_present(props,"stereo_analysis",audio_required);
 	set_property_visible_if_present(props, "sight_use_tracking", sight_required);
@@ -3085,7 +3088,6 @@ void hyper_ui_get_defaults(obs_data_t *settings)
 	obs_data_set_default_bool(settings, "enable_sound", false);
 	obs_data_set_default_int(settings, "sound_mix", 0);
 	obs_data_set_default_int(settings, "audio_mix", 0);
-	obs_data_set_default_int(settings, "audio_update_rate", 20);
 	obs_data_set_default_double(settings, "audio_smoothing", 0.25);
 	obs_data_set_default_int(settings, "audio_fft_size", 1024);
 	obs_data_set_default_int(settings, "audio_window_type", AUDIO_WIN_HANN);

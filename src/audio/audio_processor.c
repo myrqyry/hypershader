@@ -302,6 +302,7 @@ static void reset_beat_state(struct hypershader_data *s)
 	s->audio_envelope = 0.0f;
 	s->audio_beat_snapshot = 0.0f;
 	s->audio_envelope_snapshot = 0.0f;
+    s->audio_onset_level=0.f;
 	s->beat_average = 0.0f;
 	s->beat_cooldown = 0.0f;
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
@@ -465,7 +466,9 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
 
 	/* Update State (Smoothing) */
 	pthread_mutex_lock(&s->audio_results_lock);
-	float alpha = s->audio_smoothing;
+    const float alpha=atomic_load_explicit(&s->audio_smoothing,memory_order_acquire);
+    /* Keep beat timing independent from the artist-facing visual smoother. */
+    s->audio_onset_level=s->audio_onset_level*.25f+rms*.75f;
 	s->audio_level = s->audio_level * alpha + rms * (1.0f - alpha);
 	s->audio_peak = s->audio_peak * alpha + peak * (1.0f - alpha);
 	for (int b = 0; b < 8; b++) {
@@ -492,7 +495,7 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n, bo
 		else if (beat_dt > 0.2f)
 			beat_dt = 0.2f;
 
-		float drive = fmaxf(0.0f, s->audio_level);
+		float drive = fmaxf(0.0f, s->audio_onset_level);
 		if (drive > 1.0f)
 			drive = 1.0f;
 
@@ -645,7 +648,7 @@ static void reset_suspended_audio(struct hypershader_data *s)
     s->last_audio_ts=0;
     pthread_mutex_lock(&s->audio_results_lock);
     s->audio_level=s->audio_peak=s->audio_beat=s->audio_envelope=0.f;
-    s->beat_average=s->beat_cooldown=0.f;
+    s->audio_onset_level=s->beat_average=s->beat_cooldown=0.f;
     memset(s->audio_bands,0,sizeof(s->audio_bands));
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
     memset(s->audio_music,0,sizeof(s->audio_music));

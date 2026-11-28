@@ -177,7 +177,8 @@ int main(int argc, char **argv)
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 3;
     const bool tempoMode=argc>4&&!strcmp(argv[4],"tempo");
-    if(tempoMode)obs_set_ui_task_handler(queueUI);
+    const bool holdMode=argc>4&&!strcmp(argv[4],"hold");
+    if(tempoMode||holdMode)obs_set_ui_task_handler(queueUI);
 	obs_audio_info audio{};
 	audio.samples_per_sec = 48000;
 	audio.speakers = SPEAKERS_STEREO;
@@ -211,6 +212,7 @@ int main(int argc, char **argv)
 	obs_data_set_int(settings, "audio_fft_size", 1024);
 	obs_data_set_int(settings, "audio_window_type", 1);
 	obs_data_set_double(settings, "speed", 0.0);
+    if(holdMode)obs_data_set_double(settings,"audio_smoothing",1.);
 	auto *filter = obs_source_create("hypershader_filter", "Beat probe", settings, nullptr);
 	obs_data_release(settings);
 	if (!source || !filter)
@@ -290,6 +292,34 @@ int main(int argc, char **argv)
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(21));
 	}
+
+    if(holdMode){
+        auto*props=obs_source_properties(filter);
+        auto*control=obs_properties_get(props,"audio_smoothing");
+        bool property=control&&obs_property_visible(control)&&obs_property_get_type(control)==OBS_PROPERTY_FLOAT;
+        obs_properties_destroy(props);
+        bool held=maxR<=2&&maxG>8&&maxB>8&&silG<=2&&silB<=2;
+        auto*s=obs_source_get_settings(filter);
+        obs_data_set_double(s,"audio_smoothing",0.);obs_source_update(filter,s);obs_data_release(s);
+        int released=0;
+        for(int f=0;f<50;f++){
+            std::array<float,1024> samples{};
+            for(auto&v:samples){v=.7f*std::sin(phase);phase+=two_pi*440./48000.;}
+            obs_source_audio pcm{};pcm.frames=samples.size();pcm.samples_per_sec=48000;pcm.speakers=SPEAKERS_STEREO;
+            pcm.format=AUDIO_FORMAT_FLOAT_PLANAR;pcm.timestamp=os_gettime_ns();
+            pcm.data[0]=pcm.data[1]=reinterpret_cast<const uint8_t*>(samples.data());
+            obs_source_output_audio(source,&pcm);
+            drainUI();auto frame=render(source);
+            if(!frame.empty())released=std::max(released,int(frame[0]));
+            std::this_thread::sleep_for(std::chrono::milliseconds(22));
+        }
+        bool ok=property&&held&&released>8;
+        std::printf("VISUAL_SMOOTHING property=%d held_level=%d envelope=%d beat=%d released_level=%d PASS=%d\n",property,maxR,maxG,maxB,released,ok);
+        obs_set_output_source(0,nullptr);obs_source_dec_showing(source);
+        obs_source_filter_remove(source,filter);obs_source_remove(filter);obs_source_release(filter);
+        obs_source_remove(source);obs_source_release(source);drainUI();obs_wait_for_destroy_queue();drainUI();obs_shutdown();
+        return ok?0:1;
+    }
 
 	const bool pass = maxR > 8 && maxG > 8 && maxB > 8 && silG <= 2 && silB <= 2;
 	std::printf("BEAT_PROBE max_level=%d max_envelope=%d max_beat=%d "

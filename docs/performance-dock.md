@@ -238,3 +238,5 @@ with a live locked / waiting / free-running fallback indicator when enabled.
 
 [Stereo Analysis](stereo-analysis.md) is an optional requested-input
 control with live channel RMS, correlation and width feedback.
+
+Visual Response Smoothing adjusts level, peak and band signals only. A value of 0 uses the current analysis window; 1 holds the previous smoothed values until analysis state resets. Onset and tempo timing, FFT texture, waveform and actual audio remain independent.

@@ -2780,8 +2780,8 @@ static void filter_update(void *data, obs_data_t *settings)
 	/* Audio settings */
 	s->sound_enabled = (bool)obs_data_get_bool(settings, "enable_sound");
 	s->sound_mix = (int)obs_data_get_int(settings, "sound_mix");
-	s->audio_update_rate = (int)obs_data_get_int(settings, "audio_update_rate");
-	s->audio_smoothing = (float)obs_data_get_double(settings, "audio_smoothing");
+    const double smoothing=obs_data_get_double(settings,"audio_smoothing");
+    atomic_store_explicit(&s->audio_smoothing,isfinite(smoothing)?(float)fmax(0.,fmin(1.,smoothing)):.25f,memory_order_release);
 	bool prev_debug = s->audio_debug;
 	s->audio_test_tone = (bool)obs_data_get_bool(settings, "audio_test_tone");
 	s->audio_debug = (bool)obs_data_get_bool(settings, "audio_debug");
@@ -3477,6 +3477,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
     atomic_init(&s->tempo_status,0);
+    atomic_init(&s->audio_smoothing,.25f);
     atomic_init(&s->stereo_request,0);
     atomic_init(&s->scope_request,hs_scope_encode(0,0,1024,0,2));
     atomic_init(&s->scope_route_epoch,1);
@@ -3548,7 +3549,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		s->audio_system_healthy = true;
 	}
 
-	s->audio_update_rate = 20;
+
 	s->audio_test_tone = false;
 
 	/* Initialize Shader Loading worker thread */

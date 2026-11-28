@@ -496,8 +496,8 @@ struct hypershader_data {
 	struct shader_param_view *param_views; /* Array of cached param info */
 	size_t param_view_count;
 
-	float audio_smoothing; /* exponential smoothing factor (0..1) */
-	int audio_update_rate; /* updates per second for audio worker */
+	_Atomic float audio_smoothing; /* visual smoothing factor (0..1), control to worker */
+    float audio_onset_level; /* independent onset driver, audio_results_lock */
 	bool audio_test_tone;  /* generate a sine test tone when enabled */
 	bool audio_debug;      /* enable debug logging for audio (throttled) */
 	float audio_phase;     /* phase accumulator for test tone */

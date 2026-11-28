@@ -17,7 +17,6 @@ const INTERNAL_KEYS_WITHOUT_UI = new Set([
   'input_mode',
   'audio_mix',
   'sound_mix',
-  'audio_smoothing',
   'example_list',
 ]);
 
@@ -33,7 +32,6 @@ const DOCK_ONLY_KEYS = new Set([
   'raw_shader_code',
   'raw_edit_mode',
   'pg_insert_func',
-  'audio_update_rate',
   'audio_fft_size',
   'audio_window_type',
   'audio_test_tone',

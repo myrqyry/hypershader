@@ -63,11 +63,13 @@ technique Draw
 EOF
 
 if ! (cd "$work" && xvfb-run -a -s '-screen 0 1280x720x24' timeout 90 \
-      "$work/probe" "$module" "$work/data" "$work/data/shaders/root/beat_probe.effect") \
+      "$work/probe" "$module" "$work/data" "$work/data/shaders/root/beat_probe.effect" "${3:-}") \
       >"$work/result.log" 2>&1; then
     tail -30 "$work/result.log"
     exit 1
 fi
+if [[ "${3:-}" == hold ]];then grep "^VISUAL_SMOOTHING" "$work/result.log";exit 0;fi
+
 
 grep -q 'Shader load failed' "$work/result.log" && { tail -20 "$work/result.log"; exit 1; }
 grep -E '^BEAT_PROBE ' "$work/result.log"
