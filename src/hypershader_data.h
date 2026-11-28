@@ -273,6 +273,7 @@ struct hypershader_data {
      * No OBS settings object or string pointer is retained by the render path. */
     struct hs_mod_route mod_routes[HS_MOD_MAX_ROUTES];
     size_t mod_route_count;
+    hs_data_sample mod_controller_samples[HS_MOD_MAX_ROUTES];
     unsigned live_control_count;
     bool live_control_was_active;
     atomic_uint_fast64_t live_control_generation,live_control_seq,live_control_ns;

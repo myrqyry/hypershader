@@ -154,14 +154,17 @@ for (const [key, expected] of Object.entries(spriteSettings)) {
 // The Performance dock writes these persistent settings; they must
 // have exact typed native getter and Qt setter contracts.
 const performance = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'shader_performance_panel.hpp'), 'utf8');
+const modulationModel = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'shader_modulation_model.hpp'), 'utf8');
+if (!/hsEditModRoute\s*\(cfg,/.test(performance)) errors.push('Performance dock must use the shared route editor');
 for (const [key, kind] of Object.entries({
   perf_mod_shader: 'string', perf_mod_param: 'string',
   perf_mod_source: 'int', perf_mod_depth: 'double', perf_mod_hz: 'double',
   perf_mod_data_uuid: 'string', perf_mod_data_age_ms: 'int',
+  perf_mod_channel: 'int', perf_mod_number: 'int',
 })) {
   const defs = sourceTruth.get(key) || [];
   const setter = new RegExp('obs_data_set_' + kind + '\\s*\\(\\s*cfg\\s*,\\s*"' + key + '"');
-  if (!defs.length || defs.some(d => !d.origin.endsWith(':' + kind)) || !setter.test(performance)) {
+  if (!defs.length || defs.some(d => !d.origin.endsWith(':' + kind)) || !setter.test(modulationModel)) {
     errors.push('Performance setting missing typed native/dock contract: ' + key);
   }
   uiMap.set(key, [{key, type: typeAliases[kind], origin: 'dock:' + kind}]);

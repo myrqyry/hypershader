@@ -61,6 +61,8 @@ extern void register_shader_builder_dock(void);
 extern void unregister_shader_builder_dock(void);
 extern void hs_vendor_post_load(void);
 extern void hs_vendor_unload(void);
+extern void hs_controller_bridge_init(void);
+extern void hs_controller_bridge_free(void);
 #endif
 
 bool obs_module_load(void)
@@ -83,6 +85,7 @@ bool obs_module_load(void)
 	log_runtime_status();
 
 #ifdef HAVE_SHADER_BUILDER_DOCK
+    hs_controller_bridge_init();
 	register_shader_builder_dock();
 	blog(LOG_INFO, "[hypershader] └─ Dock bridge    : online");
 #endif
@@ -100,6 +103,7 @@ void obs_module_post_load(void)
 void obs_module_unload(void)
 {
 #ifdef HAVE_SHADER_BUILDER_DOCK
+    hs_controller_bridge_free();
     hs_vendor_unload();
 	unregister_shader_builder_dock();
 #endif

@@ -4,6 +4,7 @@
 #include <math.h>
 #include <string.h>
 #include "interop/data_driver.h"
+#include "interop/controller_signals.h"
 
 #define HS_MOD_MAX_ROUTES 8
 #define HS_MOD_EXTRA_KEY "perf_mod_extra_routes"
@@ -12,12 +13,14 @@ struct hs_mod_route {
     int driver;
     float depth,hz;
     hs_data_key data;
+    unsigned channel,number;
 };
 static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,long long driver,
-                                       double depth,double hz,const char *uuid,long long age)
+                                       double depth,double hz,const char *uuid,long long age,long long channel,long long number)
 {
     if(!param||strncmp(param,"param_",6)||!param[6]||strlen(param)>=sizeof r->param||
-       driver<1||driver>8)return false;
+       driver<1||driver>HS_DRIVER_OSC || (driver>=HS_DRIVER_MIDI_CC &&
+       (channel<0||channel>15||number<0||number>127||(driver==HS_DRIVER_OSC&&channel!=0))))return false;
     memset(r,0,sizeof *r);
     memcpy(r->param,param,strlen(param)+1);
     r->driver=(int)driver;
@@ -25,6 +28,7 @@ static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,
     r->hz=isfinite(hz)?(float)fmax(.01,fmin(10.,hz)):1.f;
     if(uuid&&strlen(uuid)==36)memcpy(r->data.uuid,uuid,37);
     r->data.age_ms=age>0?(int)fmax(100.,fmin(60000.,(double)age)):5000;
+    if(driver>=HS_DRIVER_MIDI_CC){r->channel=(unsigned)channel;r->number=(unsigned)number;}
     return true;
 }
 static inline size_t hs_mod_routes_read(obs_data_t *settings,struct hs_mod_route *out)
@@ -36,7 +40,7 @@ static inline size_t hs_mod_routes_read(obs_data_t *settings,struct hs_mod_route
        hs_mod_route_decode(out,obs_data_get_string(settings,"perf_mod_param"),
            obs_data_get_int(settings,"perf_mod_source"),obs_data_get_double(settings,"perf_mod_depth"),
            obs_data_get_double(settings,"perf_mod_hz"),obs_data_get_string(settings,"perf_mod_data_uuid"),
-           obs_data_get_int(settings,"perf_mod_data_age_ms")))++n;
+           obs_data_get_int(settings,"perf_mod_data_age_ms"),obs_data_get_int(settings,"perf_mod_channel"),obs_data_get_int(settings,"perf_mod_number")))++n;
     obs_data_array_t *items=obs_data_get_array(settings,HS_MOD_EXTRA_KEY);
     if(!items)return n;
     const size_t count=obs_data_array_count(items);
@@ -46,7 +50,7 @@ static inline size_t hs_mod_routes_read(obs_data_t *settings,struct hs_mod_route
         if(item && !strcmp(path,obs_data_get_string(item,"shader")) &&
            hs_mod_route_decode(&r,obs_data_get_string(item,"param"),obs_data_get_int(item,"driver"),
                obs_data_get_double(item,"depth"),obs_data_get_double(item,"hz"),
-               obs_data_get_string(item,"uuid"),obs_data_get_int(item,"age_ms"))){
+               obs_data_get_string(item,"uuid"),obs_data_get_int(item,"age_ms"),obs_data_get_int(item,"channel"),obs_data_get_int(item,"number"))){
             bool duplicate=false;
             for(size_t j=0;j<n;j++)if(!strcmp(out[j].param,r.param))duplicate=true;
             if(!duplicate)out[n++]=r;

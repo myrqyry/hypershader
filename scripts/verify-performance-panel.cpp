@@ -338,6 +338,39 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_PCM peak="<<pcmPeak<<" baseline="<<baseline<<" stale="<<stale<<" fresh="<<pcmLive<<" PASS="<<pcmWorks<<std::endl;
  bool modulated=updateBoundary&&baseUpdates&&pcmWorks&&baseline>55&&baseline<75&&lfo>baseline+80&&std::abs(absentAudio-baseline)<3&&std::abs(wrong-baseline)<3&&get(c,"param_amount")==.25&&modPicker;
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
+ // Exercise the actual route editor, including restoration after rebuild.
+ configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(5);
+ auto*controllerParam=panel.findChild<QComboBox*>("hsModParameter");
+ auto*controllerDriver=panel.findChild<QComboBox*>("hsModDriver");
+ auto*controllerChannel=panel.findChild<QSpinBox*>("hsModChannel");
+ auto*controllerNumber=panel.findChild<QSpinBox*>("hsModNumber");
+ auto*controllerAge=panel.findChild<QSpinBox*>("hsModDataAge");
+ auto*controllerBind=panel.findChild<QPushButton*>("hsModBind");
+ bool controllerUi=controllerParam&&controllerDriver&&controllerChannel&&controllerNumber&&controllerAge&&controllerBind;
+ if(controllerUi){
+  controllerParam->setCurrentIndex(controllerParam->findData("param_amount"));
+  controllerDriver->setCurrentIndex(9);controllerChannel->setValue(3);
+  controllerNumber->setValue(74);controllerAge->setValue(2000);controllerBind->click();
+  pump(8);
+  auto*saved=obs_source_get_settings(c);struct hs_mod_route routes[HS_MOD_MAX_ROUTES]{};
+  const size_t count=hs_mod_routes_read(saved,routes);
+  controllerUi&=count==1&&routes[0].driver==9&&routes[0].channel==2&&routes[0].number==74&&routes[0].data.age_ms==2000;
+  obs_data_release(saved);
+  panel.refresh(true);drain();
+  controllerDriver=panel.findChild<QComboBox*>("hsModDriver");
+  controllerChannel=panel.findChild<QSpinBox*>("hsModChannel");
+  controllerNumber=panel.findChild<QSpinBox*>("hsModNumber");
+  controllerAge=panel.findChild<QSpinBox*>("hsModDataAge");
+  controllerUi&=controllerDriver&&controllerChannel&&controllerNumber&&controllerAge&&controllerDriver->currentIndex()==9&&controllerChannel->value()==3&&controllerNumber->value()==74&&controllerAge->value()==2000;
+  if(controllerDriver){
+   controllerDriver->setCurrentIndex(11);
+   controllerUi&=controllerChannel&&controllerChannel->isHidden()&&controllerNumber&&!controllerNumber->isHidden();
+  }
+  auto*clearController=panel.findChild<QPushButton*>("hsModClear");
+  if(clearController){clearController->click();pump(5);}else controllerUi=false;
+  controllerUi&=std::abs(red(c)-64)<=2;
+ }
+ std::cout<<"PERFORMANCE_CONTROLLER_UI PASS="<<controllerUi<<std::endl;
  // Verify the native generation guard and immediate target isolation.
  configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(8);
  auto*rowBefore=panel.findChild<QWidget*>("hsLive_param_amount");
@@ -355,7 +388,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

@@ -379,7 +379,8 @@ private:
   QByteArray shape;QDataStream out(&shape,QIODevice::WriteOnly);appendShape(out,p);
   out<<string(s,"perf_mod_shader")<<string(s,"perf_mod_param")<<string(s,"perf_mod_data_uuid")
      <<qint64(obs_data_get_int(s,"perf_mod_source"))<<qint64(obs_data_get_int(s,"perf_mod_data_age_ms"))
-     <<obs_data_get_double(s,"perf_mod_depth")<<obs_data_get_double(s,"perf_mod_hz");
+     <<obs_data_get_double(s,"perf_mod_depth")<<obs_data_get_double(s,"perf_mod_hz")
+     <<qint64(obs_data_get_int(s,"perf_mod_channel"))<<qint64(obs_data_get_int(s,"perf_mod_number"));
   auto*extra=obs_data_get_array(s,HS_MOD_EXTRA_KEY);
   if(extra){
    const auto count=obs_data_array_count(extra);out<<quint64(count);
@@ -478,7 +479,7 @@ private:
   if(selected<0&&count)selected=param->findData(QString::fromUtf8(routes[0].param));
   param->setCurrentIndex(std::max(0,selected));
   auto*driver=new QComboBox(g);driver->setObjectName("hsModDriver");
-  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value"});
+  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","MIDI · CC","MIDI · note velocity","OSC · value"});
   auto*depth=new QDoubleSpinBox(g);depth->setObjectName("hsModDepth");depth->setRange(0,100);depth->setSuffix("%");depth->setValue(25);
   auto*hz=new QDoubleSpinBox(g);hz->setObjectName("hsModFrequency");hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
   auto*provider=new QComboBox(g);provider->setObjectName("hsModDataSource");
@@ -492,19 +493,47 @@ private:
   },provider);
   auto*age=new QSpinBox(g);age->setObjectName("hsModDataAge");age->setRange(100,60000);
   age->setSuffix(" ms");age->setSingleStep(100);age->setValue(5000);
+  auto*channel=new QSpinBox(g);channel->setObjectName("hsModChannel");channel->setRange(1,16);
+  auto*number=new QSpinBox(g);number->setObjectName("hsModNumber");number->setRange(0,127);
+  auto*bridge=new QWidget(g);auto*bl=new QVBoxLayout(bridge);bl->setContentsMargins(0,0,0,0);
+  auto*ports=new QHBoxLayout;
+  auto*midi=new QPushButton("Start MIDI",bridge);midi->setObjectName("hsMidiBridge");
+  auto*osc=new QPushButton("Start OSC",bridge);osc->setObjectName("hsOscBridge");
+  auto*port=new QSpinBox(bridge);port->setObjectName("hsOscPort");port->setRange(1024,65535);port->setValue(9001);
+  ports->addWidget(midi);ports->addWidget(osc);ports->addWidget(port);bl->addLayout(ports);
+  auto*bridgeStatus=new QLabel(bridge);bridgeStatus->setWordWrap(true);bl->addWidget(bridgeStatus);
+  auto bridgeCall=[=](int action){
+   calldata_t cd;calldata_init(&cd);calldata_set_int(&cd,"action",action);calldata_set_int(&cd,"port",port->value());
+   const bool called=proc_handler_call(obs_get_proc_handler(),"hypershader_controller_bridge",&cd);
+   const bool activeMidi=called&&calldata_int(&cd,"midi_client")>=0;
+   const int activeOsc=called?int(calldata_int(&cd,"osc_port")):0;
+   midi->setEnabled(called&&calldata_bool(&cd,"midi_available"));osc->setEnabled(called&&calldata_bool(&cd,"osc_available"));
+   midi->setText(activeMidi?"Stop MIDI":"Start MIDI");osc->setText(activeOsc?"Stop OSC":"Start OSC");
+   if(activeOsc)port->setValue(activeOsc);
+   port->setEnabled(!activeOsc);
+   QStringList info;
+   if(activeMidi)info<<QString("MIDI input %1:%2").arg(calldata_int(&cd,"midi_client")).arg(calldata_int(&cd,"midi_port"));
+   if(activeOsc)info<<QString("OSC 127.0.0.1:%1").arg(activeOsc);
+   if(action&&(!called||!calldata_bool(&cd,"ok")))info<<"Could not change input state.";
+   bridgeStatus->setText(info.isEmpty()?"Inputs off · start explicitly":info.join(" · "));
+   calldata_free(&cd);
+  };
+  connect(midi,&QPushButton::clicked,g,[=]{bridgeCall(midi->text()=="Stop MIDI"?2:1);});
+  connect(osc,&QPushButton::clicked,g,[=]{bridgeCall(osc->text()=="Stop OSC"?4:3);});
+  bridgeCall(0);
   const auto path=string(s,"shader_file"),token=identity;
   auto*apply=new QPushButton("Bind",g);apply->setObjectName("hsModBind");
   auto*clear=new QPushButton("Clear route",g);clear->setObjectName("hsModClear");
   auto*row=new QWidget(g);auto*buttons=new QHBoxLayout(row);buttons->setContentsMargins(0,0,0,0);buttons->addWidget(apply);buttons->addWidget(clear);
   auto*description=new QLabel(g);description->setWordWrap(true);
-  f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Max age",age);f->addRow(row);f->addRow(description);
+  f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Max age",age);f->addRow("MIDI channel",channel);f->addRow("CC / note / OSC slot",number);f->addRow(bridge);f->addRow(row);f->addRow(description);
   auto visibility=[=](int i){
    auto show=[&](QWidget*w,bool visible){w->setVisible(visible);if(auto*label=f->labelForField(w))label->setVisible(visible);};
-   show(hz,i==1);show(depth,i>0&&i!=8);show(provider,i==8);show(age,i==8);
+   show(hz,i==1);show(depth,i>0&&i<8);show(provider,i==8);show(age,i>=8);show(channel,i==9||i==10);show(number,i>=9);show(bridge,i>=9);if(i>=9)bridgeCall(0);
    apply->setEnabled(i>0&&(i!=8||!provider->currentData().toString().isEmpty()));
    clear->setEnabled(byParam.contains(param->currentData().toString()));
    description->setText(QString("%1 active route(s). ").arg(count)+(i==8?
-    "Stale or missing data uses the saved slider.":"Choose a parameter to bind or edit its independent route."));
+    "Stale or missing data uses the saved slider.":i==11?QString("Send normalized OSC to /hypershader/%1.").arg(number->value()):i>=9?"Connect a MIDI source to HyperShader MIDI. Values map to the full parameter range.":"Choose a parameter to bind or edit its independent route."));
   };
   auto selectRoute=[=]{
    const auto key=param->currentData().toString();
@@ -515,7 +544,7 @@ private:
    driver->setCurrentIndex(bound?route.driver:0);
    depth->setValue(bound?route.depth*100.:25.);
    hz->setValue(bound?route.hz:.5);
-   age->setValue(bound?route.data.age_ms:5000);
+   age->setValue(bound?route.data.age_ms:5000);channel->setValue(bound?int(route.channel)+1:1);number->setValue(bound?int(route.number):0);
    const auto uuid=QString::fromUtf8(route.data.uuid);
    int index=provider->findData(uuid);
    if(index<0&&!uuid.isEmpty()){provider->addItem("Saved source (unavailable)",uuid);index=provider->count()-1;}
@@ -526,12 +555,13 @@ private:
   connect(param,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){selectRoute();});
   connect(driver,qOverload<int>(&QComboBox::currentIndexChanged),g,visibility);
   connect(provider,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
+  connect(number,qOverload<int>(&QSpinBox::valueChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(apply,&QPushButton::clicked,this,[=]{
    if(token!=identity||param->currentIndex()<0||driver->currentIndex()==0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty()))return;
    bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
     const auto key=param->currentData().toString();
-    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),provider->currentData().toString(),age->value())){
+    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),provider->currentData().toString(),age->value(),driver->currentIndex()==11?0:channel->value()-1,number->value())){
      description->setText("Route storage full (8 total) or incompatible. Clear an existing route first.");return;
     }
     obs_source_update(src,cfg);changed=true;

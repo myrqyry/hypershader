@@ -5228,6 +5228,10 @@ static float performance_modulated_value(struct hypershader_data *s,
     const size_t index=(size_t)(m->render_mod_route-1);
     const struct hs_mod_route *route=&s->mod_routes[index];
     const int driver=route->driver;
+    if(driver>=HS_DRIVER_MIDI_CC){
+        const hs_data_sample *sample=&s->mod_controller_samples[index];
+        return sample->valid?m->min+sample->value*(m->max-m->min):base;
+    }
     if(driver==8){
         const int data_index=s->mod_data_index[index];
         if(data_index<0 || !s->mod_data_samples[data_index].valid)return base;
@@ -5380,7 +5384,7 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
                     const struct hs_mod_route *route=&s->mod_routes[j];
                     if(strcmp(route->param,prop))continue;
                     bool mapped=false;
-                    if(route->driver==8){
+                    if(route->driver>=8){
                         for(int k=0;k<AUDIO_MAP_SLOTS;k++){
                             char key[64];
                             snprintf(key,sizeof(key),"mapping_%d_name",k);
@@ -5456,6 +5460,12 @@ static void graph_snapshot_controls(struct hypershader_data *s)
                 atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst);
         if(s->mod_data_count)
             hs_data_driver_read_many(s->data_driver,s->mod_data_keys,s->mod_data_count,s->mod_data_samples);
+        for(size_t i=0;i<s->mod_route_count;i++){
+            const struct hs_mod_route *route=&s->mod_routes[i];
+            if(route->driver>=HS_DRIVER_MIDI_CC)
+                s->mod_controller_samples[i].valid=hs_controller_read(route->driver,route->channel,route->number,
+                    route->data.age_ms,now/UINT64_C(1000000),&s->mod_controller_samples[i].value);
+        }
     }
     const bool morphing=s->morph_clock.state==HS_MORPH_RUNNING || s->morph_clock.state==HS_MORPH_DONE;
     const bool publish=s->live_control_count && (morphing||s->mod_route_count||s->live_control_was_active);

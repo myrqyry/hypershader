@@ -6,6 +6,7 @@ project(${_name} VERSION ${_version})
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
+option(ENABLE_CONTROLLER_BRIDGE "Enable optional MIDI and OSC input transports" ON)
 option(ENABLE_WEBSOCKET_VENDOR "Enable optional OBS WebSocket vendor API in Qt builds" ON)
 
 option(USE_ONNX_RUNTIME "Enable ONNX Runtime for LLM and MediaPipe" OFF)
@@ -57,6 +58,7 @@ set(
   PLUGIN_SOURCES
   src/filter-hypershader.c
   src/interop/data_driver.cpp
+  src/interop/controller_signals.cpp
   src/interop/readback_fence.c
   src/channel_image_compat.c
   src/shader/shader_metadata.c
@@ -179,6 +181,7 @@ if(ENABLE_QT)
     ${CMAKE_PROJECT_NAME}
     PRIVATE
       src/interop/vendor_api.cpp
+      src/interop/controller_bridge.cpp
       src/ui/shader_modulation_model.hpp
       src/ui/shader_builder_dock.cpp
       src/ui/shader_builder_dock.hpp
@@ -192,6 +195,22 @@ if(ENABLE_QT)
     PRIVATE
       Qt6::Widgets
   )
+
+  if(ENABLE_CONTROLLER_BRIDGE)
+    find_package(Qt6 COMPONENTS Network QUIET)
+    if(TARGET Qt6::Network)
+      target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Network)
+      target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_CONTROLLER_OSC)
+    endif()
+    if(OS_LINUX)
+      find_package(ALSA QUIET)
+      if(TARGET ALSA::ALSA)
+        target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ALSA::ALSA)
+        target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_CONTROLLER_ALSA)
+      endif()
+    endif()
+
+  endif()
 
   set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HAVE_SHADER_BUILDER_DOCK)

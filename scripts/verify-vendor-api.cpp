@@ -1,6 +1,10 @@
 #include <obs-module.h>
 #include <obs-websocket-api.h>
 #include <QApplication>
+#ifdef HS_TEST_CONTROLLERS
+#include <QUdpSocket>
+#include <alsa/asoundlib.h>
+#endif
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
@@ -31,7 +35,7 @@ static void pump(){
  QApplication::processEvents();
  QThread::msleep(10);
 }
-static int pixel(obs_source_t*src){
+static int pixel(obs_source_t*src,int *green=nullptr){
  int v=-1;
  obs_enter_graphics();
  auto*t=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(128,128,GS_RGBA);
@@ -40,7 +44,7 @@ static int pixel(obs_source_t*src){
   gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);
   obs_source_video_render(src);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);
   gs_stage_texture(stage,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;
-  if(gs_stagesurface_map(stage,&p,&pitch)){v=p[64*pitch+64*4];gs_stagesurface_unmap(stage);}
+  if(gs_stagesurface_map(stage,&p,&pitch)){v=p[64*pitch+64*4];if(green)*green=p[64*pitch+64*4+1];gs_stagesurface_unmap(stage);}
  }
  gs_stagesurface_destroy(stage);gs_texrender_destroy(t);obs_leave_graphics();return v;
 }
@@ -143,6 +147,89 @@ int main(int argc,char**argv){
  check("BYPASS",call(command("SetEnabled",{{"enabled",false}})).value("ok").toBool()&&!obs_source_enabled(src));
  check("ENABLE",call(command("SetEnabled",{{"enabled",true}})).value("ok").toBool()&&obs_source_enabled(src));
  check("DELETE",call(command("DeleteLook",{{"name","B"}})).value("ok").toBool());
+#ifdef HS_TEST_CONTROLLERS
+ auto bridge=[&](int action,int port=0){
+  calldata_t cd;calldata_init(&cd);calldata_set_int(&cd,"action",action);calldata_set_int(&cd,"port",port);
+  const bool called=proc_handler_call(obs_get_proc_handler(),"hypershader_controller_bridge",&cd);
+  QJsonObject answer{{"ok",called&&calldata_bool(&cd,"ok")},{"midi",int(calldata_int(&cd,"midi_client"))},
+    {"midiPort",int(calldata_int(&cd,"midi_port"))},{"osc",int(calldata_int(&cd,"osc_port"))}};
+  calldata_free(&cd);return answer;
+ };
+ check("CONTROLLERS_OFF",bridge(0).value("midi").toInt()==-1&&bridge(0).value("osc").toInt()==0);
+ QUdpSocket sender;
+ // Reserve an ephemeral local port, then release it immediately before binding.
+ QUdpSocket reservation;reservation.bind(QHostAddress::LocalHost,0,QUdpSocket::DontShareAddress);
+ const int port=reservation.localPort();reservation.close();
+ check("OSC_START",bridge(3,port).value("ok").toBool());
+ auto oscRoute=command("SetModulation",{{"key","param_amount"},{"driver",11},{"number",7},{"ageMs",500}});
+ check("OSC_BIND",call(oscRoute).value("ok").toBool());
+ auto sendOsc=[&](const QByteArray&address,float value){
+  QByteArray packet=address;packet.append('\0');while(packet.size()%4)packet.append('\0');
+  packet.append(",f",2);packet.append('\0');packet.append('\0');
+  uint32_t bits;memcpy(&bits,&value,4);
+  for(int i=3;i>=0;--i)packet.append(char(bits>>(i*8)));
+  return sender.writeDatagram(packet,QHostAddress::LocalHost,quint16(port))==packet.size();
+ };
+ check("OSC_PIXEL",sendOsc("/hypershader/7",.4f)&&waitPixel(102));
+ check("OSC_ZERO",sendOsc("/hypershader/7",0.f)&&waitPixel(0));
+ check("OSC_EXPIRE",waitPixel(191));
+ check("OSC_WRONG_SLOT",sendOsc("/hypershader/8",.4f)&&waitPixel(191));
+ check("OSC_STOP_CLEAR",sendOsc("/hypershader/7",.4f)&&waitPixel(102)&&bridge(4).value("ok").toBool()&&waitPixel(191));
+ auto midi=bridge(1);
+ const int targetClient=midi.value("midi").toInt(),targetPort=midi.value("midiPort").toInt();
+ check("MIDI_START",midi.value("ok").toBool()&&targetClient>=0&&targetPort>=0);
+ snd_seq_t *out=nullptr;
+ int outPort=-1;
+ if(snd_seq_open(&out,"default",SND_SEQ_OPEN_OUTPUT,SND_SEQ_NONBLOCK)>=0)
+  outPort=snd_seq_create_simple_port(out,"HyperShader test sender",SND_SEQ_PORT_CAP_READ|SND_SEQ_PORT_CAP_SUBS_READ,SND_SEQ_PORT_TYPE_APPLICATION);
+ auto sendMidi=[&](int type,int channel,int number,int value){
+  if(!out||outPort<0||targetClient<0)return false;
+  snd_seq_event_t ev;snd_seq_ev_clear(&ev);snd_seq_ev_set_source(&ev,outPort);
+  snd_seq_ev_set_dest(&ev,targetClient,targetPort);snd_seq_ev_set_direct(&ev);
+  if(type==0)snd_seq_ev_set_controller(&ev,channel,number,value);
+  else if(type==1)snd_seq_ev_set_noteon(&ev,channel,number,value);
+  else snd_seq_ev_set_noteoff(&ev,channel,number,value);
+  return snd_seq_event_output_direct(out,&ev)>=0;
+ };
+ auto cc=command("SetModulation",{{"key","param_amount"},{"driver",9},{"channel",2},{"number",74},{"ageMs",1000}});
+ check("MIDI_BIND",call(cc).value("ok").toBool());
+ check("MIDI_CC",sendMidi(0,1,74,64)&&waitPixel(129));
+ check("MIDI_WRONG_CHANNEL",sendMidi(0,0,74,127)&&waitPixel(129));
+ auto note=command("SetModulation",{{"key","param_amount"},{"driver",10},{"channel",2},{"number",60},{"ageMs",1000}});
+ check("MIDI_NOTE",call(note).value("ok").toBool()&&sendMidi(1,1,60,127)&&waitPixel(255));
+ check("MIDI_NOTE_OFF",sendMidi(2,1,60,0)&&waitPixel(0));
+ // Concurrent transport inputs must use separate cached route samples,
+ // with no update to the stored artist controls.
+ auto badChannel=cc;badChannel.insert("channel",17);
+ check("MIDI_INVALID_CHANNEL",call(badChannel).value("error").toString()=="invalid_midi_channel");
+ check("OSC_RESTART",bridge(3,port).value("ok").toBool());
+ auto extraRoute=command("SetModulation",{{"key","param_extra"},{"driver",11},{"number",12},{"ageMs",1500}});
+ check("CONTROLLER_EXTRA_ROUTE",call(extraRoute).value("ok").toBool());
+ auto current=call({{"operation","GetState"},{"sourceUuid",uuid}});
+ bool midiState=false,oscState=false;
+ for(const auto&entry:current.value("modulation").toArray()){
+  auto r=entry.toObject();
+  midiState|=r.value("driver").toInt()==10&&r.value("channel").toInt()==2&&r.value("number").toInt()==60;
+  oscState|=r.value("driver").toInt()==11&&r.value("number").toInt()==12;
+ }
+ check("CONTROLLER_STATE",midiState&&oscState);
+ bool simultaneous=false;
+ if(sendMidi(1,1,60,64)&&sendOsc("/hypershader/12",.8f)){
+  for(int i=0;i<20;i++){pump();int g=-1,r=pixel(src,&g);if(abs(r-129)<=2&&abs(g-204)<=2){simultaneous=true;break;}}
+ }
+ auto*cfg=obs_source_get_settings(src);
+ bool savedBase=abs(obs_data_get_double(cfg,"param_amount")-.75)<.001&&abs(obs_data_get_double(cfg,"param_extra")-.2)<.001;
+ obs_data_release(cfg);
+ check("CONTROLLER_SIMULTANEOUS",simultaneous&&savedBase);
+ check("OSC_STOP_ONLY",bridge(4).value("ok").toBool());
+ bool independent=false;
+ for(int i=0;i<15;i++){pump();int g=-1,r=pixel(src,&g);if(abs(r-129)<=2&&abs(g-51)<=2){independent=true;break;}}
+ check("CONTROLLER_INDEPENDENT_STOP",independent);
+ check("CONTROLLER_CLEAR_EXTRA",call(command("SetModulation",{{"key","param_extra"},{"driver",0}})).value("ok").toBool());
+ check("MIDI_STOP_CLEAR",bridge(2).value("ok").toBool()&&waitPixel(191));
+ if(out)snd_seq_close(out);
+ check("CONTROLLER_CLEAR",call(command("SetModulation",{{"key","param_amount"},{"driver",0}})).value("ok").toBool());
+#endif
  // Attached filters are private OBS sources; UUID addressing must not
  // fall back to display names or accidentally edit the parent.
  d=obs_data_create();obs_data_set_string(d,"shader_file",path.toUtf8().constData());

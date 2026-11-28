@@ -15,7 +15,11 @@ void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amoun
 HYPERSHADER_PIXEL_WRAPPER
 SHADER
 inc="$(pkg-config --variable=includedir libobs)/obs"
-g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-vendor-api.cpp" -o "$work/probe" $(pkg-config --libs Qt6Widgets libobs)
+extra=()
+if [[ "${HS_TEST_CONTROLLERS:-0}" == 1 ]]; then
+ extra=(-DHS_TEST_CONTROLLERS $(pkg-config --cflags --libs Qt6Network alsa))
+fi
+g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-vendor-api.cpp" -o "$work/probe" $(pkg-config --libs Qt6Widgets libobs) "${extra[@]}"
 status=0
 (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 30 "$work/probe" "$module" "$work/data") >"$work/result.log" 2>&1 || status=$?
 grep '^VENDOR_' "$work/result.log" || tail -30 "$work/result.log"

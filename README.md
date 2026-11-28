@@ -158,7 +158,7 @@ variation/morph values. Working A/B looks and locks are session-local; named Loo
 
 Up to eight independent modulation routes per instance can drive bounded floats using
 an oscillator, audio level/bass/kick/beat, Sight motion, hand pinch, or an
-optional Data Source value.
+optional Data Source value, MIDI CC/note velocity or local OSC value.
 The runtime evaluates the modulation at draw time, never overwriting the
 stored base value. Missing/stale signals return to the base value; mappings
 are tied to the exact shader selection. Audio/Sight capture remains opt-in.
@@ -169,6 +169,9 @@ URL Source provider, select a numeric/boolean JSON Pointer result, then use
 (the saved binding uses its UUID), the parameter and maximum age. The value
 directly drives the bounded float, without changing its saved slider.
 No extra network request is made by hypershader.
+
+See [MIDI and OSC controller setup](docs/controller-bridge.md) for optional
+controller inputs and supported platforms.
 
 Library can load a compatible installed native effect directly on the
 selected instance, retaining its original include paths and checking
