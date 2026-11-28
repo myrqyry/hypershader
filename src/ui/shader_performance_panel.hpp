@@ -392,7 +392,7 @@ private:
   }else out<<quint64(0);
   QStringList providers;
   obs_enum_sources([](void*data,obs_source_t*source){
-   if(!obs_source_removed(source)&&!strcmp(obs_source_get_id(source),"url_source")){
+   if(!obs_source_removed(source)&&(!strcmp(obs_source_get_id(source),"url_source")||!strcmp(obs_source_get_id(source),HS_BUS_SOURCE_ID))){
     auto*list=static_cast<QStringList*>(data);
     *list<<QString::fromUtf8(obs_source_get_uuid(source))+"\n"+QString::fromUtf8(obs_source_get_name(source));
    }return true;
@@ -479,7 +479,7 @@ private:
   if(selected<0&&count)selected=param->findData(QString::fromUtf8(routes[0].param));
   param->setCurrentIndex(std::max(0,selected));
   auto*driver=new QComboBox(g);driver->setObjectName("hsModDriver");
-  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","MIDI · CC","MIDI · note velocity","OSC · value"});
+  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","MIDI · CC","MIDI · note velocity","OSC · value","OBS · Control Bus"});
   auto*depth=new QDoubleSpinBox(g);depth->setObjectName("hsModDepth");depth->setRange(0,100);depth->setSuffix("%");depth->setValue(25);
   auto*hz=new QDoubleSpinBox(g);hz->setObjectName("hsModFrequency");hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
   auto*provider=new QComboBox(g);provider->setObjectName("hsModDataSource");
@@ -491,6 +491,16 @@ private:
     list->addItem(QString::fromUtf8(obs_source_get_name(source)),QString::fromUtf8(obs_source_get_uuid(source)));
    return true;
   },provider);
+  auto*bus=new QComboBox(g);bus->setObjectName("hsModControlBus");
+  bus->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);bus->setMinimumContentsLength(7);
+  bus->addItem("Select Control Bus…","");
+  obs_enum_sources([](void*data,obs_source_t*source){
+   auto*list=static_cast<QComboBox*>(data);
+   if(!obs_source_removed(source)&&!strcmp(obs_source_get_id(source),HS_BUS_SOURCE_ID))
+    list->addItem(QString::fromUtf8(obs_source_get_name(source)),QString::fromUtf8(obs_source_get_uuid(source)));
+   return true;
+  },bus);
+  auto*busSlot=new QSpinBox(g);busSlot->setObjectName("hsModBusSlot");busSlot->setRange(1,HS_BUS_VALUES);
   auto*age=new QSpinBox(g);age->setObjectName("hsModDataAge");age->setRange(100,60000);
   age->setSuffix(" ms");age->setSingleStep(100);age->setValue(5000);
   auto*channel=new QSpinBox(g);channel->setObjectName("hsModChannel");channel->setRange(1,16);
@@ -526,42 +536,45 @@ private:
   auto*clear=new QPushButton("Clear route",g);clear->setObjectName("hsModClear");
   auto*row=new QWidget(g);auto*buttons=new QHBoxLayout(row);buttons->setContentsMargins(0,0,0,0);buttons->addWidget(apply);buttons->addWidget(clear);
   auto*description=new QLabel(g);description->setWordWrap(true);
-  f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Max age",age);f->addRow("MIDI channel",channel);f->addRow("CC / note / OSC slot",number);f->addRow(bridge);f->addRow(row);f->addRow(description);
+  f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Control Bus",bus);f->addRow("Bus control",busSlot);f->addRow("Max age",age);f->addRow("MIDI channel",channel);f->addRow("CC / note / OSC slot",number);f->addRow(bridge);f->addRow(row);f->addRow(description);
   auto visibility=[=](int i){
    auto show=[&](QWidget*w,bool visible){w->setVisible(visible);if(auto*label=f->labelForField(w))label->setVisible(visible);};
-   show(hz,i==1);show(depth,i>0&&i<8);show(provider,i==8);show(age,i>=8);show(channel,i==9||i==10);show(number,i>=9);show(bridge,i>=9);if(i>=9)bridgeCall(0);
-   apply->setEnabled(i>0&&(i!=8||!provider->currentData().toString().isEmpty()));
+   show(hz,i==1);show(depth,i>0&&i<8);show(provider,i==8);show(bus,i==12);show(busSlot,i==12);show(age,i>=8&&i<12);show(channel,i==9||i==10);show(number,i>=9&&i<12);show(bridge,i>=9&&i<12);if(i>=9&&i<12)bridgeCall(0);
+   apply->setEnabled(i>0&&(i!=8||!provider->currentData().toString().isEmpty())&&(i!=12||!bus->currentData().toString().isEmpty()));
    clear->setEnabled(byParam.contains(param->currentData().toString()));
    description->setText(QString("%1 active route(s). ").arg(count)+(i==8?
-    "Stale or missing data uses the saved slider.":i==11?QString("Send normalized OSC to /hypershader/%1.").arg(number->value()):i>=9?"Connect a MIDI source to HyperShader MIDI. Values map to the full parameter range.":"Choose a parameter to bind or edit its independent route."));
+    "Stale or missing data uses the saved slider.":i==12?"Add a HyperShader Control Bus source and map its native controls in obs-midi-mg or another automation plugin.":i==11?QString("Send normalized OSC to /hypershader/%1.").arg(number->value()):i>=9?"Connect a MIDI source to HyperShader MIDI. Values map to the full parameter range.":"Choose a parameter to bind or edit its independent route."));
   };
   auto selectRoute=[=]{
    const auto key=param->currentData().toString();
    modSelected=key;
    const bool bound=byParam.contains(key);
    const auto route=byParam.value(key);
-   QSignalBlocker d(driver),p(provider);
+   QSignalBlocker d(driver),p(provider),b(bus);
    driver->setCurrentIndex(bound?route.driver:0);
    depth->setValue(bound?route.depth*100.:25.);
    hz->setValue(bound?route.hz:.5);
    age->setValue(bound?route.data.age_ms:5000);channel->setValue(bound?int(route.channel)+1:1);number->setValue(bound?int(route.number):0);
    const auto uuid=QString::fromUtf8(route.data.uuid);
-   int index=provider->findData(uuid);
-   if(index<0&&!uuid.isEmpty()){provider->addItem("Saved source (unavailable)",uuid);index=provider->count()-1;}
-   provider->setCurrentIndex(std::max(0,index));
+   auto*picker=route.driver==12?bus:provider;
+   int index=picker->findData(uuid);
+   if(index<0&&!uuid.isEmpty()){picker->addItem("Saved source (unavailable)",uuid);index=picker->count()-1;}
+   picker->setCurrentIndex(std::max(0,index));
+   if(route.driver==12)busSlot->setValue(int(route.number)+1);
    visibility(driver->currentIndex());
   };
   selectRoute();
   connect(param,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){selectRoute();});
   connect(driver,qOverload<int>(&QComboBox::currentIndexChanged),g,visibility);
   connect(provider,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
+  connect(bus,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(number,qOverload<int>(&QSpinBox::valueChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(apply,&QPushButton::clicked,this,[=]{
-   if(token!=identity||param->currentIndex()<0||driver->currentIndex()==0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty()))return;
+   if(token!=identity||param->currentIndex()<0||driver->currentIndex()==0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty())||(driver->currentIndex()==12&&bus->currentData().toString().isEmpty()))return;
    bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
     const auto key=param->currentData().toString();
-    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),provider->currentData().toString(),age->value(),driver->currentIndex()==11?0:channel->value()-1,number->value())){
+    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),driver->currentIndex()==12?bus->currentData().toString():driver->currentIndex()==8?provider->currentData().toString():QString(),age->value(),driver->currentIndex()>=11?0:channel->value()-1,driver->currentIndex()==12?busSlot->value()-1:number->value())){
      description->setText("Route storage full (8 total) or incompatible. Clear an existing route first.");return;
     }
     obs_source_update(src,cfg);changed=true;

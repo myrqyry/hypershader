@@ -371,6 +371,41 @@ int main(int argc,char**argv){
   controllerUi&=std::abs(red(c)-64)<=2;
  }
  std::cout<<"PERFORMANCE_CONTROLLER_UI PASS="<<controllerUi<<std::endl;
+ // The actual Play picker must discover a real native non-video control source.
+ auto*bus=obs_source_create("hypershader_control_bus","MMG fixture",nullptr,nullptr);
+ bool busUi=bus!=nullptr;
+ if(bus){
+  panel.refresh(true);drain();
+  auto*driver=panel.findChild<QComboBox*>("hsModDriver");
+  auto*param=panel.findChild<QComboBox*>("hsModParameter");
+  auto*picker=panel.findChild<QComboBox*>("hsModControlBus");
+  auto*slot=panel.findChild<QSpinBox*>("hsModBusSlot");
+  auto*bind=panel.findChild<QPushButton*>("hsModBind");
+  auto*age=panel.findChild<QSpinBox*>("hsModDataAge");
+  auto*bridge=panel.findChild<QPushButton*>("hsMidiBridge");
+  const QString busUuid=QString::fromUtf8(obs_source_get_uuid(bus));
+  busUi&=driver&&param&&picker&&slot&&bind&&age&&bridge&&picker->findData(busUuid)>0;
+  if(busUi){
+   param->setCurrentIndex(param->findData("param_amount"));
+   driver->setCurrentIndex(12);picker->setCurrentIndex(picker->findData(busUuid));
+   slot->setValue(4);busUi&=age->isHidden()&&!picker->isHidden()&&!bridge->isVisible();
+   bind->click();pump(8);
+   auto*cfg=obs_source_get_settings(c);hs_mod_route routes[HS_MOD_MAX_ROUTES]{};
+   busUi&=hs_mod_routes_read(cfg,routes)==1&&routes[0].driver==12&&routes[0].number==3&&QString::fromUtf8(routes[0].data.uuid)==busUuid;
+   obs_data_release(cfg);
+   auto*d=obs_data_create();obs_data_set_double(d,"value_04",.6);obs_source_update(bus,d);obs_data_release(d);
+   pump(8);
+   busUi&=std::abs(red(c)-153)<=2&&liveCheck(.6)&&std::abs(get(c,"param_amount")-.25)<.001;
+   auto*restoredPicker=panel.findChild<QComboBox*>("hsModControlBus");
+   auto*restoredSlot=panel.findChild<QSpinBox*>("hsModBusSlot");
+   busUi&=restoredPicker&&restoredSlot&&restoredPicker->currentData().toString()==busUuid&&restoredSlot->value()==4;
+  }
+  obs_source_remove(bus);obs_source_release(bus);pump(5);
+  busUi&=std::abs(red(c)-64)<=2;
+  if(auto*clear=panel.findChild<QPushButton*>("hsModClear")){clear->click();pump(5);}
+  else busUi=false;
+ }
+ std::cout<<"PERFORMANCE_CONTROL_BUS_UI PASS="<<busUi<<std::endl;
  // Verify the native generation guard and immediate target isolation.
  configure(1,"shaders/tests/performance_modulation_probe.effect");panel.refresh(true);pump(8);
  auto*rowBefore=panel.findChild<QWidget*>("hsLive_param_amount");
@@ -388,7 +423,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

@@ -230,6 +230,51 @@ int main(int argc,char**argv){
  if(out)snd_seq_close(out);
  check("CONTROLLER_CLEAR",call(command("SetModulation",{{"key","param_amount"},{"driver",0}})).value("ok").toBool());
 #endif
+ // obs-midi-mg selects public input sources by UUID and maps native
+ // OBS float properties; its execute path serializes current settings
+ // to JSON and calls obs_source_update. Use that exact public boundary.
+ auto*bus=obs_source_create("hypershader_control_bus","MIDI mapping bus",nullptr,nullptr);
+ bool busOk=bus&&obs_source_get_type(bus)==OBS_SOURCE_TYPE_INPUT&&obs_source_get_output_flags(bus)!=0;
+ if(bus){
+  auto*props=obs_source_properties(bus);auto*field=obs_properties_get(props,"value_01");
+  busOk&=field&&obs_property_get_type(field)==OBS_PROPERTY_FLOAT&&obs_property_float_min(field)==0&&obs_property_float_max(field)==1;
+  obs_properties_destroy(props);
+  const auto busUuid=QString::fromUtf8(obs_source_get_uuid(bus));
+  auto route=command("SetModulation",{{"key","param_amount"},{"driver",12},{"providerUuid",busUuid},{"number",0},{"ageMs",100}});
+  busOk&=call(route).value("ok").toBool();
+  auto applyBus=[&](double v){
+   auto*old=obs_source_get_settings(bus);auto*next=obs_data_create_from_json(obs_data_get_json(old));obs_data_release(old);
+   obs_data_set_double(next,"value_01",v);obs_source_update(bus,next);obs_data_release(next);
+  };
+  std::thread sender([&]{applyBus(.4);});sender.join();busOk&=waitPixel(102);
+  for(int i=0;i<65;i++){pump();pixel(src);}
+  busOk&=waitPixel(102);
+  applyBus(0);busOk&=waitPixel(0);
+  auto*cfg=obs_source_get_settings(src);busOk&=std::abs(obs_data_get_double(cfg,"param_amount")-.75)<.001;obs_data_release(cfg);
+  obs_source_set_enabled(bus,false);busOk&=waitPixel(191);
+  obs_source_set_enabled(bus,true);busOk&=waitPixel(0);
+  applyBus(.6);busOk&=waitPixel(153);
+  // A second source with the same control key must not overwrite this UUID.
+  auto*other=obs_source_create("hypershader_control_bus","Other MIDI bus",nullptr,nullptr);
+  if(other){
+   auto*o=obs_data_create();obs_data_set_double(o,"value_01",1);obs_source_update(other,o);obs_data_release(o);
+   busOk&=waitPixel(153);
+   obs_source_remove(other);obs_source_release(other);
+  }else busOk=false;
+  auto*disabled=obs_data_create();obs_data_set_bool(disabled,"bus_active",false);obs_source_update(bus,disabled);obs_data_release(disabled);
+  busOk&=waitPixel(191);
+  auto*active=obs_data_create();obs_data_set_bool(active,"bus_active",true);obs_source_update(bus,active);obs_data_release(active);
+  busOk&=waitPixel(153);
+  auto*saved=obs_save_source(bus);
+  obs_source_remove(bus);busOk&=waitPixel(191);obs_source_release(bus);bus=nullptr;
+  pump();obs_wait_for_destroy_queue();pump();
+  auto*restored=obs_load_source(saved);obs_data_release(saved);
+  busOk&=restored&&QString::fromUtf8(obs_source_get_uuid(restored))==busUuid&&waitPixel(153);
+  if(restored){obs_source_remove(restored);obs_source_release(restored);}
+  busOk&=waitPixel(191);
+  busOk&=call(command("SetModulation",{{"key","param_amount"},{"driver",0}})).value("ok").toBool();
+ }
+ check("EXTERNAL_CONTROL_BUS",busOk);
  // Attached filters are private OBS sources; UUID addressing must not
  // fall back to display names or accidentally edit the parent.
  d=obs_data_create();obs_data_set_string(d,"shader_file",path.toUtf8().constData());

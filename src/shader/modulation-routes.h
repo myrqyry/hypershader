@@ -5,6 +5,7 @@
 #include <string.h>
 #include "interop/data_driver.h"
 #include "interop/controller_signals.h"
+#include "interop/control_bus.h"
 
 #define HS_MOD_MAX_ROUTES 8
 #define HS_MOD_EXTRA_KEY "perf_mod_extra_routes"
@@ -14,13 +15,14 @@ struct hs_mod_route {
     float depth,hz;
     hs_data_key data;
     unsigned channel,number;
+    hs_bus_key bus;
 };
 static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,long long driver,
                                        double depth,double hz,const char *uuid,long long age,long long channel,long long number)
 {
     if(!param||strncmp(param,"param_",6)||!param[6]||strlen(param)>=sizeof r->param||
-       driver<1||driver>HS_DRIVER_OSC || (driver>=HS_DRIVER_MIDI_CC &&
-       (channel<0||channel>15||number<0||number>127||(driver==HS_DRIVER_OSC&&channel!=0))))return false;
+       driver<1||driver>HS_DRIVER_OBS_BUS || (driver>=HS_DRIVER_MIDI_CC &&
+       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES))))return false;
     memset(r,0,sizeof *r);
     memcpy(r->param,param,strlen(param)+1);
     r->driver=(int)driver;
@@ -28,6 +30,7 @@ static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,
     r->hz=isfinite(hz)?(float)fmax(.01,fmin(10.,hz)):1.f;
     if(uuid&&strlen(uuid)==36)memcpy(r->data.uuid,uuid,37);
     r->data.age_ms=age>0?(int)fmax(100.,fmin(60000.,(double)age)):5000;
+    if(driver==HS_DRIVER_OBS_BUS&&!hs_bus_key_decode(uuid,&r->bus))return false;
     if(driver>=HS_DRIVER_MIDI_CC){r->channel=(unsigned)channel;r->number=(unsigned)number;}
     return true;
 }

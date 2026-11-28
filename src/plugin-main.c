@@ -54,6 +54,7 @@ extern struct obs_source_info hypershader_source_info;
 extern struct obs_source_info hypershader_transition_info;
 
 #include "hyper_ui.h"
+#include "interop/control_bus.h"
 
 /* Shader Builder Dock (Qt WebEngine) */
 #ifdef HAVE_SHADER_BUILDER_DOCK
@@ -82,6 +83,7 @@ bool obs_module_load(void)
 	obs_register_source(&hypershader_filter_info);
 	obs_register_source(&hypershader_source_info);
 	obs_register_source(&hypershader_transition_info);
+    hs_register_control_bus();
 	log_runtime_status();
 
 #ifdef HAVE_SHADER_BUILDER_DOCK

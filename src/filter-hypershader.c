@@ -5462,7 +5462,9 @@ static void graph_snapshot_controls(struct hypershader_data *s)
             hs_data_driver_read_many(s->data_driver,s->mod_data_keys,s->mod_data_count,s->mod_data_samples);
         for(size_t i=0;i<s->mod_route_count;i++){
             const struct hs_mod_route *route=&s->mod_routes[i];
-            if(route->driver>=HS_DRIVER_MIDI_CC)
+            if(route->driver==HS_DRIVER_OBS_BUS)
+                s->mod_controller_samples[i].valid=hs_bus_read(route->bus,route->number,&s->mod_controller_samples[i].value);
+            else if(route->driver>=HS_DRIVER_MIDI_CC)
                 s->mod_controller_samples[i].valid=hs_controller_read(route->driver,route->channel,route->number,
                     route->data.age_ms,now/UINT64_C(1000000),&s->mod_controller_samples[i].value);
         }

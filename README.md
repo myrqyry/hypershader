@@ -171,7 +171,7 @@ directly drives the bounded float, without changing its saved slider.
 No extra network request is made by hypershader.
 
 See [MIDI and OSC controller setup](docs/controller-bridge.md) for optional
-controller inputs and supported platforms.
+controller inputs and supported platforms.\nThe [OBS Control Bus](docs/control-bus.md) lets obs-midi-mg and other\nOBS property controllers drive shader modulation without opening a\nsecond MIDI device.
 
 Library can load a compatible installed native effect directly on the
 selected instance, retaining its original include paths and checking

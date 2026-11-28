@@ -95,7 +95,7 @@ returned by GetState):
 
 SetModulation driver IDs: 0 off, 1 oscillator, 2 audio level, 3 audio
 bass, 4 audio kick, 5 audio beat, 6 Sight motion, 7 Sight pinch,
-8 URL Source value, 9 MIDI CC, 10 MIDI note velocity, 11 OSC value. Optional depth is 0–1 (default .25), oscillator hz
+8 URL Source value, 9 MIDI CC, 10 MIDI note velocity, 11 OSC value, 12 OBS Control Bus. Optional depth is 0–1 (default .25), oscillator hz
 is .01–10 (default .5). Data driver requires an existing URL Source UUID,
 ageMs is an integer 100–60000 (default 5000). Audio and Sight capture
 remain explicitly configured by the user. Data-provider sharing must be
@@ -103,7 +103,7 @@ enabled in URL Source; missing/expired data retains the saved base.
 Controller routes require number (0–127), and MIDI also requires channel
 (1–16); optional ageMs uses the same bounds. Controller values map to
 the full parameter range. Open the transport explicitly in Play; the
-API cannot start a listener. See [controller bridge](controller-bridge.md).
+API cannot start a listener. See [controller bridge](controller-bridge.md).\nDriver 12 instead requires providerUuid of a native Control Bus source\nand number 0–15. Its normalized value is held (ageMs and channel are\nunused). See [OBS Control Bus](control-bus.md).
 
 Morphs reuse the native render-time clock, endpoint bounds, and onset
 detection. They are cancelled on target/revision/base changes, disable,

@@ -90,3 +90,4 @@ Run the standalone and native tests:
     g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -Isrc scripts/test-controller-signals.cpp src/interop/controller_signals.cpp -o /tmp/hs-controller-test
     /tmp/hs-controller-test
     HS_TEST_CONTROLLERS=1 bash scripts/verify-vendor-api.sh MODULE DATA
+\nFor controllers managed by obs-midi-mg or another OBS automation plugin,\nprefer the [OBS Control Bus](control-bus.md) when direct hardware access\nwould conflict. It is independent of the standalone transport and holds\nits last value until disabled or removed.\n

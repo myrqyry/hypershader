@@ -59,6 +59,7 @@ set(
   src/filter-hypershader.c
   src/interop/data_driver.cpp
   src/interop/controller_signals.cpp
+  src/interop/control_bus.cpp
   src/interop/readback_fence.c
   src/channel_image_compat.c
   src/shader/shader_metadata.c

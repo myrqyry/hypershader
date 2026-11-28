@@ -235,23 +235,23 @@ QJsonObject run(const Job&job,bool&deferred){
  }
  if(op=="SetModulation"){
   const auto key=r.value("key").toString();
-  if(std::none_of(fields.begin(),fields.end(),[&](const auto&f){return f.key==key;})||!exactInt(r.value("driver"),0,HS_DRIVER_OSC))
+  if(std::none_of(fields.begin(),fields.end(),[&](const auto&f){return f.key==key;})||!exactInt(r.value("driver"),0,HS_DRIVER_OBS_BUS))
    return failure("invalid_route");
   const int driver=r.value("driver").toInt();
   double depth=.25,hz=.5;int age=5000,channel=0,controlNumber=0;QString provider;
   if(driver&&r.contains("depth")){if(!number(r.value("depth"),0,1))return failure("invalid_depth");depth=r.value("depth").toDouble();}
   if(driver==1&&r.contains("hz")){if(!number(r.value("hz"),.01,10))return failure("invalid_frequency");hz=r.value("hz").toDouble();}
-  if(driver==8){
+  if(driver==8||driver==HS_DRIVER_OBS_BUS){
    if(!boundedString(r.value("providerUuid"),36)||r.value("providerUuid").toString().size()!=36)return failure("invalid_provider");
    provider=r.value("providerUuid").toString();
    Source input(obs_get_source_by_uuid(provider.toUtf8().constData()),obs_source_release);
-   if(!input||obs_source_removed(input.get())||!obs_source_get_id(input.get())||strcmp(obs_source_get_id(input.get()),"url_source"))return failure("invalid_provider");
+   if(!input||obs_source_removed(input.get())||!obs_source_get_id(input.get())||strcmp(obs_source_get_id(input.get()),driver==8?"url_source":HS_BUS_SOURCE_ID))return failure("invalid_provider");
    if(r.contains("ageMs")){if(!exactInt(r.value("ageMs"),100,60000))return failure("invalid_age");age=r.value("ageMs").toInt();}
   }
   if(driver>=HS_DRIVER_MIDI_CC){
-   if(!exactInt(r.value("number"),0,127))return failure("invalid_controller_number");
+   if(!exactInt(r.value("number"),0,driver==HS_DRIVER_OBS_BUS?HS_BUS_VALUES-1:127))return failure("invalid_controller_number");
    controlNumber=r.value("number").toInt();
-   if(driver!=HS_DRIVER_OSC){
+   if(driver<HS_DRIVER_OSC){
     if(!exactInt(r.value("channel"),1,16))return failure("invalid_midi_channel");
     channel=r.value("channel").toInt()-1;
    }
