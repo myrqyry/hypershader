@@ -232,3 +232,6 @@ The [Tempo grid](tempo-grid.md) offers automatic or locked BPM,
 tap tempo, half/double rate and phase correction. Locked/adjusted
 tempo also drives next-beat morphs without replacing real audio
 transients.
+
+[Waveform Trigger](scope-trigger.md) mirrors the native audio properties in Play,
+with a live locked / waiting / free-running fallback indicator when enabled.

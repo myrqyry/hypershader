@@ -302,6 +302,8 @@ static void reset_beat_state(struct hypershader_data *s)
 	s->beat_average = 0.0f;
 	s->beat_cooldown = 0.0f;
     atomic_store_explicit(&s->morph_beat_ns,0,memory_order_release);
+    atomic_fetch_add_explicit(&s->scope_route_epoch,1,memory_order_acq_rel);
+    s->scope_result_stamp=0;
     hs_music_reset(&s->music_timing);
     memset(s->audio_music,0,sizeof(s->audio_music));
     s->audio_music_stamp=0;s->audio_music_phase8=0;
@@ -379,7 +381,7 @@ static inline void fft_cfg_unlock(struct hypershader_data *s)
 	(void)s;
 }
 
-void compute_audio_features(struct hypershader_data *s, float *window, int n)
+void compute_audio_features(struct hypershader_data *s, float *window, int n, bool captured, uint64_t route_epoch)
 {
 	if (!s || !window || n <= 0)
 		return;
@@ -443,6 +445,19 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n)
 	 * the hundreds of near-silent FFT bins in upper frequency bands. */
 	for (int b = 0; b < 8; b++)
 		band_vals[b] = fminf(1.0f, 2.0f * sqrtf(band_energy[b]));
+
+    _Static_assert(AUDIO_TEX_WIDTH==HS_SCOPE_WIDTH,"scope row width");
+    uint8_t scope_row[HS_SCOPE_WIDTH];
+    const uint64_t scope_request=atomic_load_explicit(&s->scope_request,memory_order_acquire);
+    const struct hs_scope_config scope=hs_scope_decode((uint32_t)scope_request);
+    enum hs_scope_state scope_state=HS_SCOPE_FREE;
+    if(scope.mode){
+        const struct hs_audio_ring *r=&s->audio_lockfree_ring;
+        const struct hs_scope_view view=captured?(struct hs_scope_view){r->history,r->history_capacity,r->history_count,
+            (r->history_pos-r->history_count)&(r->history_capacity-1)}:
+            (struct hs_scope_view){window,(size_t)n,(size_t)n,0};
+        scope_state=hs_scope_render(view,scope,scope_row);
+    }else hs_scope_free(window,(size_t)n,scope_row);
 
 	/* Update State (Smoothing) */
 	pthread_mutex_lock(&s->audio_results_lock);
@@ -604,21 +619,13 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n)
 		}
 	}
 
-	/* The second row is the actual latest PCM waveform. A zero sample is
-	 * encoded as 128; each of the 512 texels covers one point in the
-	 * current audio window. It shares the worker's results lock and GPU
-	 * texture upload, without allocations or callbacks on the render thread. */
-	for (int x = 0; x < AUDIO_TEX_WIDTH; x++) {
-		int index = (int)((size_t)x * (size_t)n / AUDIO_TEX_WIDTH);
-		if (index >= n)
-			index = n - 1;
-		float pcm = window[index];
-		if (!isfinite(pcm))
-			pcm = 0.0f;
-		pcm = fmaxf(-1.0f, fminf(1.0f, pcm));
-		s->audio_texture_data[AUDIO_TEX_WIDTH + x] =
-			(uint8_t)lroundf((pcm + 1.0f) * 127.5f);
-	}
+    /* Spectrum and real PCM remain separate rows. A config/route change
+     * during analysis must not advertise an old trigger as a new one. */
+    memcpy(s->audio_texture_data+AUDIO_TEX_WIDTH,scope_row,HS_SCOPE_WIDTH);
+    s->scope_result_request=scope_request;
+    s->scope_result_epoch=route_epoch;
+    s->scope_result_state=scope_state;
+    s->scope_result_stamp=os_gettime_ns();
 
 	pthread_mutex_unlock(&s->audio_results_lock);
 }
@@ -626,6 +633,7 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n)
 /* Worker-owned reset; never join or clear the FFT buffers from video_tick. */
 static void reset_suspended_audio(struct hypershader_data *s)
 {
+    atomic_fetch_add_explicit(&s->scope_route_epoch,1,memory_order_acq_rel);
     hs_audio_ring_discard(&s->audio_lockfree_ring);
     atomic_store_explicit(&s->last_audio_capture_ns,0,memory_order_release);
     s->last_audio_ts=0;
@@ -637,6 +645,7 @@ static void reset_suspended_audio(struct hypershader_data *s)
     memset(s->audio_music,0,sizeof(s->audio_music));
     s->audio_music_stamp=0;s->audio_music_phase8=0;
     hs_music_reset(&s->music_timing);
+    s->scope_result_stamp=0;
     memset(s->audio_texture_data,0,AUDIO_TEX_WIDTH);
     memset(s->audio_texture_data+AUDIO_TEX_WIDTH,128,AUDIO_TEX_WIDTH);
     if(s->fft_texture_history)
@@ -786,6 +795,7 @@ void *audio_worker(void *p)
 		}
 
 		/* make local copy of latest window from lock-free ring (use pre-allocated buffer) */
+        const uint64_t route_epoch=atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire);
 		float *localbuf = s->audio_localbuf;
 		int n = 0;
 
@@ -797,7 +807,7 @@ void *audio_worker(void *p)
 			if (n > 0) {
 				uint64_t process_start = os_gettime_ns();
 
-				compute_audio_features(s, localbuf, n);
+				compute_audio_features(s, localbuf, n,true,route_epoch);
 
 				uint64_t process_duration = os_gettime_ns() - process_start;
 				if (s->audio_latency_monitor.avg_process_time_ns == 0) {
@@ -845,7 +855,7 @@ void *audio_worker(void *p)
 					pthread_mutex_lock(&s->audio_lock);
 					s->audio_phase = phase;
 					pthread_mutex_unlock(&s->audio_lock);
-					compute_audio_features(s, localbuf, s->audio_window_size);
+					compute_audio_features(s, localbuf, s->audio_window_size,false,route_epoch);
 				atomic_store_explicit(&s->last_audio_capture_ns, os_gettime_ns(), memory_order_release);
 				}
 			}
@@ -888,7 +898,7 @@ void *audio_worker(void *p)
 			if (localbuf && s->audio_lockfree_ring.data) {
 				n = (int)hs_audio_ring_latest(&s->audio_lockfree_ring, localbuf, s->audio_window_size);
 				if (n > 0)
-					compute_audio_features(s, localbuf, n);
+					compute_audio_features(s, localbuf, n,true,route_epoch);
 			}
 			bfree(localbuf);
 		}

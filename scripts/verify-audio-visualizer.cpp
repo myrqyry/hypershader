@@ -79,9 +79,15 @@ int main(int argc,char**argv) {
  }
  auto* input=obs_source_create("hyper_visualizer_pcm_fixture","Visualizer Test Tone",nullptr,nullptr);
  const char* typeId=nullptr;
- int hyperTypes=0;
- for(size_t i=0;obs_enum_source_types(i,&typeId);++i)
-   if(typeId&&strncmp(typeId,"hypershader_",12)==0)++hyperTypes;
+ int hyperTypes=0;unsigned registered=0;
+ for(size_t i=0;obs_enum_source_types(i,&typeId);++i){
+   if(!typeId||strncmp(typeId,"hypershader_",12)!=0)continue;
+   ++hyperTypes;
+   if(!strcmp(typeId,"hypershader_source"))registered|=1;
+   else if(!strcmp(typeId,"hypershader_filter"))registered|=2;
+   else if(!strcmp(typeId,"hypershader_transition"))registered|=4;
+   else if(!strcmp(typeId,"hypershader_control_bus"))registered|=8;
+ }
  auto* initial=obs_data_create();
  obs_data_set_string(initial,"shader_file","shaders/root/source.audio_spectrum_orbit.effect");
  auto* viz=obs_source_create("hypershader_source","Audio Preset",initial,nullptr);
@@ -94,7 +100,7 @@ int main(int argc,char**argv) {
  }
  auto* settings=obs_source_get_settings(viz);
  const char* preset=obs_data_get_string(settings,"shader_file");
- bool defaults=hyperTypes==3 && std::string(preset)=="shaders/root/source.audio_spectrum_orbit.effect" &&
+ bool defaults=hyperTypes==4 && registered==15 && std::string(preset)=="shaders/root/source.audio_spectrum_orbit.effect" &&
     obs_data_get_int(settings,"input_mode")==2 &&
     obs_data_get_int(settings,"channel0_type")==0 &&
     obs_data_get_bool(settings,"enable_sound");

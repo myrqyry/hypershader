@@ -226,6 +226,12 @@ public:
   }else{signalLabel->clear();meter->hide();}
   calldata_free(&cd);
   calldata_init(&cd);
+  if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_scope_status",&cd)&&calldata_bool(&cd,"triggered")){
+   const auto state=calldata_int(&cd,"state");
+   signalLabel->setText(signalLabel->text()+QString(" · Scope: ")+(state==3?"locked":state==2?"free-running fallback":"waiting for trigger"));
+  }
+  calldata_free(&cd);
+  calldata_init(&cd);
   if(ready&&proc_handler_call(obs_source_get_proc_handler(src.get()),"hypershader_render_telemetry",&cd)){
    const QString cpu=calldata_bool(&cd,"cpu_valid")?QString::number(calldata_float(&cd,"cpu_ms"),'f',2)+" ms":"—";
    const QString gpu=calldata_bool(&cd,"gpu_valid")?QString::number(calldata_float(&cd,"gpu_ms"),'f',2)+" ms":"—";
@@ -642,6 +648,7 @@ private:
     else if(key.startsWith("channel")&&key.endsWith("_group"))addGroup(l,v,s);
    }
    if(il->rowCount())l->insertWidget(0,inputs);else delete inputs;
+   if(auto*v=obs_properties_get(p,"scope_trigger_group");v&&obs_property_visible(v))addGroup(l,v,s);
    addModulation(l,s);
    for(const char*key:{"shader_params_group","global_overrides_group"})
     if(auto*v=obs_properties_get(p,key))addGroup(l,v,s);

@@ -366,6 +366,25 @@ int main(int argc,char**argv){
  obs_data_array_push_back(extraRoutes,route);obs_data_release(route);
  obs_data_set_array(cfg,HS_MOD_EXTRA_KEY,extraRoutes);obs_data_array_release(extraRoutes);
  apply(cfg);
+ // The waveform-trigger group is native properties mirrored in Play.
+ panel.refresh(true);drain();
+ auto chooseScope=[&](const char*key,long long value){
+  auto*cbox=panel.findChild<QComboBox*>(QString("hsLive_")+key);
+  if(!cbox)return false;
+  int index=cbox->findData(QVariant::fromValue(qlonglong(value)));
+  if(index<0)return false;
+  cbox->setCurrentIndex(index);QMetaObject::invokeMethod(cbox,"activated",Q_ARG(int,index));drain();panel.refresh(true);drain();
+  return get(c,key)==value;
+ };
+ auto scopeNumber=[&](const char*key,int value){
+  auto*row=panel.findChild<QWidget*>(QString("hsLive_")+key);
+  auto*spinbox=row?row->findChild<QDoubleSpinBox*>():nullptr;
+  if(!spinbox)return false;
+  spinbox->setValue(value);QMetaObject::invokeMethod(spinbox,"editingFinished");drain();panel.refresh(true);drain();
+  return get(c,key)==value;
+ };
+ bool scopeUi=chooseScope("scope_trigger_mode",1)&&chooseScope("scope_trigger_samples",512)&&
+  scopeNumber("scope_trigger_level",10)&&scopeNumber("scope_trigger_hysteresis",3)&&chooseScope("scope_trigger_fallback",1);
  double phase=0;int pcmPeak=0;bool simultaneous=false;
  for(int i=0;i<100;i++){
   std::array<float,1024> samples{};
@@ -378,7 +397,17 @@ int main(int argc,char**argv){
   std::this_thread::sleep_for(22ms);
  }
  calldata_t live;calldata_init(&live);bool pcmLive=proc_handler_call(obs_source_get_proc_handler(c),"hypershader_live_status",&live)&&calldata_bool(&live,"audio");calldata_free(&live);
+ panel.refresh(true);drain();
+ auto*scopeLabel=panel.findChild<QLabel*>("hsPerformanceSignals");
+ bool scopeLocked=scopeLabel&&scopeLabel->text().contains("Scope: locked");
+ scopeUi&=scopeLocked;
  for(int i=0;i<30;i++){drain();render(c);std::this_thread::sleep_for(18ms);}
+ panel.refresh(true);drain();
+ bool scopeWaiting=scopeLabel&&scopeLabel->text().contains("Scope: waiting for trigger");
+ scopeUi&=scopeWaiting;
+ scopeUi&=chooseScope("scope_trigger_mode",0)&&chooseScope("scope_trigger_samples",1024)&&
+  scopeNumber("scope_trigger_level",0)&&scopeNumber("scope_trigger_hysteresis",2)&&chooseScope("scope_trigger_fallback",0);
+ std::cout<<"PERFORMANCE_SCOPE_UI locked="<<scopeLocked<<" waiting="<<scopeWaiting<<" PASS="<<scopeUi<<std::endl;
  int staleGreen=-1;int stale=red(c,&staleGreen);
  bool mixedRoutes=simultaneous&&std::abs(stale-baseline)<3&&std::abs(staleGreen-153)<=2;
  std::cout<<"PERFORMANCE_MULTI_PCM simultaneous="<<simultaneous<<" stale_red="<<stale<<" oscillator_green="<<staleGreen<<" PASS="<<mixedRoutes<<std::endl;
@@ -537,7 +566,7 @@ int main(int argc,char**argv){
  std::cout<<"PERFORMANCE_OVERLAY_TARGET before="<<beforeSwitch<<" stale_generation="<<rejected<<" isolated="<<isolated<<" switched="<<noOldField<<" PASS="<<(beforeSwitch&&rejected&&isolated&&noOldField)<<std::endl;
  signal_handler_disconnect(sourceSignals,"update",onUpdate,&applied);
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=scopeUi&&tempoUi&&hotkeyUi&&compareUi&&renderTelemetry&&busUi&&controllerUi&&overlay&&mixedRoutes&&timed&&beatTimed&&named&&inPlace&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

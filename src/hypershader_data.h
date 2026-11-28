@@ -7,6 +7,7 @@
 #include "audio_thread.h"
 #include "audio/music_timing.h"
 #include "audio/tempo-clock.h"
+#include "audio/scope-trigger.h"
 #include "shader/morph-clock.h"
 #include "audio/metadata_signal.h"
 #include "audio/audio_ring.h"
@@ -531,6 +532,11 @@ struct hypershader_data {
 	/* Audio texture: row 0 FFT magnitudes, row 1 waveform. */
 	gs_texture_t *audio_texture;
 	uint8_t audio_texture_data[AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT];
+    atomic_uint_fast64_t scope_request; /* config + revision */
+    atomic_uint_fast64_t scope_route_epoch;
+    uint64_t scope_result_request,scope_result_epoch,scope_result_stamp; /* results lock */
+    enum hs_scope_state scope_result_state;
+    atomic_uint_fast64_t scope_live_snapshot; /* state + exact request */
 	float *fft_texture_history; /* Smoothing buffer for FFT texture (size AUDIO_TEX_WIDTH) */
 
 	/* Audio texture update throttling (reduce GPU load) */

@@ -48,8 +48,10 @@ The audio worker now writes a 512x2 `GS_R8` GPU audio texture. Row 0 contains
 FFT magnitudes; row 1 contains 512 downsampled mono PCM values mapped from
 [-1,+1] to [0,255] (silence is approximately 128). Channel 0 defaults to
 **Audio Spectrum** for Phosphor Oscilloscope and Spectral Strata presets, unless explicitly configured otherwise, and the native renderer binds the channel after texture creation.
-The waveform is a short, free-running sample window, **not a trigger-locked
-oscilloscope**. If you explicitly override Channel 0, set **Channel 0 → Audio Spectrum** to restore the waveform.
+The waveform defaults to the original free-running FFT-sized window. The optional
+[Waveform Trigger](scope-trigger.md) aligns real PCM to a rising/falling
+threshold crossing, independently of the FFT. If you explicitly override Channel 0,
+set **Channel 0 → Audio Spectrum** to restore the waveform.
 
 These presets use hypershader's existing native audio connection, FFT worker,
 standard uniforms `audio_band0..7`, shader loader, and OBS GPU renderer.

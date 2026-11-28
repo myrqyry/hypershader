@@ -79,9 +79,15 @@ int main(int argc,char**argv) {
  }
  auto* input=obs_source_create("hyper_visualizer_pcm_fixture","Visualizer Test Tone",nullptr,nullptr);
  const char* typeId=nullptr;
- int hyperTypes=0;
- for(size_t i=0;obs_enum_source_types(i,&typeId);++i)
-   if(typeId&&strncmp(typeId,"hypershader_",12)==0)++hyperTypes;
+ int hyperTypes=0;unsigned registered=0;
+ for(size_t i=0;obs_enum_source_types(i,&typeId);++i){
+   if(!typeId||strncmp(typeId,"hypershader_",12)!=0)continue;
+   ++hyperTypes;
+   if(!strcmp(typeId,"hypershader_source"))registered|=1;
+   else if(!strcmp(typeId,"hypershader_filter"))registered|=2;
+   else if(!strcmp(typeId,"hypershader_transition"))registered|=4;
+   else if(!strcmp(typeId,"hypershader_control_bus"))registered|=8;
+ }
  auto* initial=obs_data_create();
  obs_data_set_string(initial,"shader_file","shaders/root/source.phosphor_scope.effect");
  auto* viz=obs_source_create("hypershader_source","Audio Preset",initial,nullptr);
@@ -94,11 +100,11 @@ int main(int argc,char**argv) {
  }
  auto* settings=obs_source_get_settings(viz);
  const char* preset=obs_data_get_string(settings,"shader_file");
- bool defaults=hyperTypes==3 && std::string(preset)=="shaders/root/source.phosphor_scope.effect" &&
+ bool defaults=hyperTypes==4 && registered==15 && std::string(preset)=="shaders/root/source.phosphor_scope.effect" &&
     obs_data_get_int(settings,"input_mode")==2 &&
     obs_data_get_int(settings,"channel0_type")==3 &&
     obs_data_get_bool(settings,"enable_sound");
- printf("AUDIO_PRESET defaults=%d registered_types=%d\n",defaults,hyperTypes);
+ printf("AUDIO_SCOPE_DEFAULTS defaults=%d registered_types=%d shader=%s mode=%lld channel=%lld sound=%d\n",defaults,hyperTypes,preset,obs_data_get_int(settings,"input_mode"),obs_data_get_int(settings,"channel0_type"),obs_data_get_bool(settings,"enable_sound"));
  obs_data_set_int(settings,"source_width",W);
  obs_data_set_int(settings,"source_height",H);
  obs_data_set_string(settings,"audio_source","Visualizer Test Tone");
@@ -186,6 +192,70 @@ int main(int argc,char**argv) {
  auto reconnectedLow=settle(25,440);
  auto reconnectedHigh=settle(25,880);
  size_t restoredResponse=changed(reconnectedLow,reconnectedHigh);
+ // Real audio -> native trigger worker -> actual phosphor shader pixels.
+ auto scopeState=[&](){
+  calldata_t cd;calldata_init(&cd);
+  bool called=proc_handler_call(obs_source_get_proc_handler(viz),"hypershader_scope_status",&cd);
+  int state=called?int(calldata_int(&cd,"state")):-1;
+  calldata_free(&cd);return state;
+ };
+ auto configureScope=[&](int mode,int level,int window,int fallback){
+  auto*s=obs_source_get_settings(viz);
+  obs_data_set_int(s,"scope_trigger_mode",mode);obs_data_set_int(s,"scope_trigger_level",level);
+  obs_data_set_int(s,"scope_trigger_samples",window);obs_data_set_int(s,"scope_trigger_fallback",fallback);
+  obs_data_set_double(s,"param_trace_gain",1.);
+  obs_data_set_double(s,"param_grid_opacity",0.);
+  obs_source_update(viz,s);obs_data_release(s);
+ };
+ auto traceY=[](const Frame&frame,unsigned x){
+  double sum=0.,mass=0.;
+  for(unsigned y=0;y<H;y++){
+   double a=frame[(y*W+x)*4+3];
+   if(a>18){sum+=a*y;mass+=a;}
+  }
+  return mass?sum/mass:-1000.;
+ };
+ auto*scopeProps=obs_source_properties(viz);
+ auto*scopeGroup=scopeProps?obs_properties_get(scopeProps,"scope_trigger_group"):nullptr;
+ auto*scopeFields=scopeGroup?obs_property_group_content(scopeGroup):nullptr;
+ bool scopeUi=scopeGroup&&obs_property_visible(scopeGroup)&&scopeFields;
+ if(scopeUi)for(const char*key:{"scope_trigger_mode","scope_trigger_level","scope_trigger_hysteresis","scope_trigger_samples","scope_trigger_fallback"})
+  scopeUi&=obs_properties_get(scopeFields,key)!=nullptr;
+ if(scopeProps)obs_properties_destroy(scopeProps);
+ configureScope(0,0,1024,0);settle(12,440);
+ double freeMin=H,freeMax=0;
+ for(int i=0;i<18;i++){auto f=settle(1,440);double y=traceY(f,W/2);freeMin=std::min(freeMin,y);freeMax=std::max(freeMax,y);}
+ configureScope(1,0,1024,0);auto rising=settle(18,440);
+ double lockedMin=H,lockedMax=0,lockedDiff=0.;
+ int lockedCount=0;
+ for(int i=0;i<24;i++){
+  auto f=settle(1,440);double y=traceY(f,W/2);
+  if(scopeState()==3){lockedCount++;lockedMin=std::min(lockedMin,y);lockedMax=std::max(lockedMax,y);}
+  lockedDiff+=changed(rising,f);
+ }
+ const double riseSlope=traceY(rising,W/2+3)-traceY(rising,W/2-3);
+ configureScope(2,0,1024,0);auto falling=settle(18,440);
+ const double fallSlope=traceY(falling,W/2+3)-traceY(falling,W/2-3);
+ bool slope=scopeState()==3&&riseSlope*fallSlope<0&&std::abs(riseSlope)>8&&std::abs(fallSlope)>8;
+ configureScope(1,25,1024,0);auto offset=settle(18,440);
+ bool threshold=scopeState()==3&&std::abs(traceY(offset,W/2)-traceY(rising,W/2))>10;
+ configureScope(1,0,512,0);auto shortWindow=settle(18,440);
+ bool window=scopeState()==3&&changed(rising,shortWindow)>250;
+ configureScope(1,95,512,1);auto neutral=settle(18,440);
+ bool waiting=scopeState()==1&&std::abs(traceY(neutral,W/2)-H/2)<4&&std::abs(traceY(neutral,W/4)-H/2)<4;
+ configureScope(1,95,512,0);auto fallback=settle(18,440);
+ bool fallbackOk=scopeState()==2&&changed(neutral,fallback)>250;
+ configureScope(1,0,1024,1);auto resumed=settle(18,440);
+ bool relock=scopeState()==3&&changed(neutral,resumed)>250;
+ Frame stale;
+ for(int i=0;i<20;i++){stale=render(viz);std::this_thread::sleep_for(25ms);}
+ bool expired=scopeState()==1&&changed(neutral,stale)<30;
+ configureScope(0,0,1024,0);settle(18,440);
+ bool restored=scopeState()==0;
+ bool stable=lockedCount>=20&&freeMax-freeMin>30&&lockedMax-lockedMin<5&&std::abs(lockedMin-H/2)<5;
+ bool triggerOk=scopeUi&&stable&&slope&&threshold&&window&&waiting&&fallbackOk&&relock&&expired&&restored;
+ printf("AUDIO_SCOPE_TRIGGER ui=%d free_span=%.1f locked_span=%.1f locked_frames=%d avg_pixel_diff=%.1f rise=%.1f fall=%.1f threshold=%d window=%d waiting=%d fallback=%d relock=%d expired=%d restored=%d PASS=%d\n",
+  scopeUi,freeMax-freeMin,lockedMax-lockedMin,lockedCount,lockedDiff/24,riseSlope,fallSlope,threshold,window,waiting,fallbackOk,relock,expired,restored,triggerOk);
  // Graticule must be optional: its control changes output without any audio.
  auto graticuleOff=settle(15,0);
  auto* withGraticule=obs_source_get_settings(viz);
@@ -196,13 +266,16 @@ int main(int argc,char**argv) {
  size_t graticuleResponse=changed(graticuleOff,graticuleOn);
  // Validate actual offscreen RGBA from native libobs GPU rendering.
  bool transparent=sounding[3]<8 && sounding[(W-1)*4+3]<8;
- bool ok=defaults&&controls&&active>120&&active<W*H/2&&response>150
+ bool ok=triggerOk&&defaults&&controls&&active>120&&active<W*H/2&&response>150
    &&harmonicResponse>150&&transparent&&gainResponse>130
    &&disconnectedResponse<40&&restoredResponse>150&&graticuleResponse>120;
  printf("AUDIO_SCOPE source_defaults=%d controls=%d active_pixels=%zu tone_response=%zu frequency_response=%zu gain_response=%zu disconnected_response=%zu restored_response=%zu graticule_response=%zu transparent=%d PASS=%d\n",
   defaults,controls,active,response,harmonicResponse,gainResponse,
   disconnectedResponse,restoredResponse,graticuleResponse,transparent,ok);
- // Removing the selected source must release it without editing the shader.
+ // Repeat lifecycle qualification with the trigger enabled. A removed
+ // route must not preserve its last locked trace.
+ configureScope(1,0,1024,1);settle(18,440);
+ const bool beforeRemoval=scopeState()==3;
  auto* weak=obs_source_get_weak_source(input);
  obs_set_output_source(1,nullptr);
  obs_source_dec_showing(input);
@@ -216,6 +289,9 @@ int main(int argc,char**argv) {
    std::this_thread::sleep_for(25ms);
  }
  obs_weak_source_release(weak);
+ Frame removed;
+ for(int i=0;i<15;i++){removed=render(viz);std::this_thread::sleep_for(25ms);}
+ bool removedNeutral=scopeState()==1&&changed(neutral,removed)<30;
  // A new source with the same legacy name must bind on an explicit update.
  input=obs_source_create("hyper_visualizer_pcm_fixture","Visualizer Test Tone",nullptr,nullptr);
  if(!input)return 8;
@@ -224,9 +300,11 @@ int main(int argc,char**argv) {
  obs_source_update(viz,refresh);obs_data_release(refresh);
  auto replacementLow=settle(35,440);
  auto replacementHigh=settle(35,880);
- bool rebound=changed(replacementLow,replacementHigh)>150;
+ bool rebound=changed(replacementLow,replacementHigh)>150&&scopeState()==3;
+ bool routeOk=beforeRemoval&&released&&removedNeutral&&rebound;
+ printf("AUDIO_SCOPE_TRIGGER_ROUTE before=%d released=%d neutral=%d rebound=%d PASS=%d\n",beforeRemoval,released,removedNeutral,rebound,routeOk);
  printf("AUDIO_SOURCE_LIFETIME released=%d rebound=%d PASS=%d\n",released,rebound,released&&rebound);
- ok=ok&&released&&rebound;
+ ok=ok&&routeOk;
  // Disconnect the selected PCM callback while both sources are still alive.
  auto* cleanup=obs_source_get_settings(viz);
  obs_data_set_string(cleanup,"audio_source","");

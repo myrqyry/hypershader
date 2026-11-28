@@ -145,6 +145,15 @@ void hyper_audio_update_settings(struct hypershader_data *s, obs_data_t *setting
 	if (new_fft <= 0)
 		new_fft = 1024;
 
+    const uint32_t scope=hs_scope_encode(obs_data_get_int(settings,"scope_trigger_mode"),
+        obs_data_get_int(settings,"scope_trigger_fallback"),obs_data_get_int(settings,"scope_trigger_samples"),
+        obs_data_get_int(settings,"scope_trigger_level"),obs_data_get_int(settings,"scope_trigger_hysteresis"));
+    uint_fast64_t request=atomic_load_explicit(&s->scope_request,memory_order_relaxed);
+    while((uint32_t)request!=scope){
+        const uint64_t next=((request+UINT64_C(0x100000000))&UINT64_C(0xffffffff00000000))|scope;
+        if(atomic_compare_exchange_weak_explicit(&s->scope_request,&request,next,memory_order_release,memory_order_relaxed))break;
+    }
+
 	/* The settings callback can run many times before the worker wakes up.
 	 * Compare both active and pending configurations under the same lock so
 	 * a single 0->1024 request doesn't get queued/logged every frame. */
@@ -168,10 +177,13 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
 	if (!s)
 		return;
 
+    const uint64_t scope_request=atomic_load_explicit(&s->scope_request,memory_order_acquire);
+    const bool triggered=hs_scope_decode((uint32_t)scope_request).mode!=0;
     if (!atomic_load_explicit(&s->workload_active,memory_order_acquire) ||
         !atomic_load_explicit(&s->audio_capture_admitted,memory_order_acquire) ||
         atomic_load_explicit(&s->audio_capture_epoch,memory_order_acquire)!=
         atomic_load_explicit(&s->workload_epoch,memory_order_seq_cst)) {
+        atomic_store_explicit(&s->scope_live_snapshot,scope_request|((uint64_t)(triggered?HS_SCOPE_WAITING:HS_SCOPE_FREE)<<HS_SCOPE_STATE_SHIFT),memory_order_release);
         if(out_level)*out_level=0;
         if(out_peak)*out_peak=0;
         if(out_bands)memset(out_bands,0,8*sizeof(float));
@@ -213,7 +225,18 @@ void hyper_audio_snapshot(struct hypershader_data *s, float *out_level, float *o
 
 	// out_texture should be AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT bytes (512*2 typically)
 	if (out_texture) {
-		memcpy(out_texture, s->audio_texture_data, sizeof(uint8_t) * AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT);
+        memcpy(out_texture, s->audio_texture_data, sizeof(uint8_t) * AUDIO_TEX_WIDTH * AUDIO_TEX_HEIGHT);
+        enum hs_scope_state state=HS_SCOPE_FREE;
+        if(triggered){
+            const uint64_t now=os_gettime_ns(),pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+            const bool matches=s->scope_result_request==scope_request&&s->scope_result_epoch==atomic_load_explicit(&s->scope_route_epoch,memory_order_acquire);
+            const bool fresh=matches&&pcm&&now>=pcm&&now-pcm<=HS_SCOPE_FRESH_NS&&
+                s->scope_result_stamp&&now>=s->scope_result_stamp&&now-s->scope_result_stamp<=HS_SCOPE_FRESH_NS;
+            state=fresh?s->scope_result_state:HS_SCOPE_WAITING;
+            if(!fresh)memset(out_texture+AUDIO_TEX_WIDTH,128,HS_SCOPE_WIDTH);
+        }else if(hs_scope_decode((uint32_t)s->scope_result_request).mode)
+            memset(out_texture+AUDIO_TEX_WIDTH,128,HS_SCOPE_WIDTH);
+        atomic_store_explicit(&s->scope_live_snapshot,scope_request|((uint64_t)state<<HS_SCOPE_STATE_SHIFT),memory_order_release);
 	}
 
 	pthread_mutex_unlock(&s->audio_results_lock);

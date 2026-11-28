@@ -3025,6 +3025,19 @@ static bool workload_demand(struct hypershader_data *s)
     return last && now>=last && now-last<=HS_WORKLOAD_DRAW_GRACE_NS;
 }
 
+static void hs_scope_status(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    const uint64_t request=atomic_load_explicit(&s->scope_request,memory_order_acquire);
+    const uint64_t published=atomic_load_explicit(&s->scope_live_snapshot,memory_order_acquire);
+    const uint64_t now=os_gettime_ns(),render=atomic_load_explicit(&s->live_render_ns,memory_order_acquire);
+    const uint64_t pcm=atomic_load_explicit(&s->last_audio_capture_ns,memory_order_acquire);
+    const bool fresh=obs_source_enabled(s->context)&&render&&now>=render&&now-render<=HS_SCOPE_FRESH_NS&&
+        pcm&&now>=pcm&&now-pcm<=HS_SCOPE_FRESH_NS&&request==(published&~HS_SCOPE_STATE_MASK);
+    const bool triggered=hs_scope_decode((uint32_t)request).mode!=0;
+    calldata_set_bool(out,"triggered",triggered);
+    calldata_set_int(out,"state",triggered?(fresh?(published&HS_SCOPE_STATE_MASK)>>HS_SCOPE_STATE_SHIFT:HS_SCOPE_WAITING):HS_SCOPE_FREE);
+}
 static void hs_live_status(void *data, calldata_t *out)
 {
 	struct hypershader_data *s = data;
@@ -3431,6 +3444,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->morph_beat_ns,0);
     atomic_init(&s->morph_snapshot,0);
     atomic_init(&s->tempo_status,0);
+    atomic_init(&s->scope_request,hs_scope_encode(0,0,1024,0,2));
+    atomic_init(&s->scope_route_epoch,1);
+    atomic_init(&s->scope_live_snapshot,0);
     atomic_init(&s->compare_request,0);
     atomic_init(&s->telemetry_lease,0);
     atomic_init(&s->telemetry_cpu_ns,0);atomic_init(&s->telemetry_gpu_ns,0);
@@ -3625,6 +3641,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         "void hypershader_morph_start(string values, string path, int revision, float seconds, bool beat, out int token)",hs_morph_start_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_morph_status(int token, bool cancel, bool finish, out int state, out float progress)",hs_morph_status_proc,s);
+    proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_scope_status(out bool triggered,out int state)",hs_scope_status,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_tap(out bool ready,out float bpm)",hs_tempo_tap_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_tempo_status(out bool valid,out float bpm,out float phase,out float bar,out float confidence)",hs_tempo_status_proc,s);
     proc_handler_add(obs_source_get_proc_handler(context),"void hypershader_morph_current(bool cancel, out int state, out float progress, out bool stopped)",hs_morph_current_proc,s);
