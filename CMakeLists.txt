@@ -6,6 +6,7 @@ project(${_name} VERSION ${_version})
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
+option(ENABLE_WEBSOCKET_VENDOR "Enable optional OBS WebSocket vendor API in Qt builds" ON)
 
 option(USE_ONNX_RUNTIME "Enable ONNX Runtime for LLM and MediaPipe" OFF)
 option(USE_LITERT "Enable native LiteRT (TFLite) support" OFF)
@@ -177,6 +178,8 @@ if(ENABLE_QT)
   target_sources(
     ${CMAKE_PROJECT_NAME}
     PRIVATE
+      src/interop/vendor_api.cpp
+      src/ui/shader_modulation_model.hpp
       src/ui/shader_builder_dock.cpp
       src/ui/shader_builder_dock.hpp
       src/ui/shader_performance_model.hpp
@@ -192,6 +195,9 @@ if(ENABLE_QT)
 
   set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HAVE_SHADER_BUILDER_DOCK)
+  if(ENABLE_WEBSOCKET_VENDOR AND ENABLE_FRONTEND_API)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_ENABLE_WEBSOCKET_VENDOR)
+  endif()
 endif()
 
 set(ONNXRUNTIME_FOUND FALSE)

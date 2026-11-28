@@ -59,6 +59,8 @@ extern struct obs_source_info hypershader_transition_info;
 #ifdef HAVE_SHADER_BUILDER_DOCK
 extern void register_shader_builder_dock(void);
 extern void unregister_shader_builder_dock(void);
+extern void hs_vendor_post_load(void);
+extern void hs_vendor_unload(void);
 #endif
 
 bool obs_module_load(void)
@@ -88,9 +90,17 @@ bool obs_module_load(void)
 	return true;
 }
 
+void obs_module_post_load(void)
+{
+#ifdef HAVE_SHADER_BUILDER_DOCK
+    hs_vendor_post_load();
+#endif
+}
+
 void obs_module_unload(void)
 {
 #ifdef HAVE_SHADER_BUILDER_DOCK
+    hs_vendor_unload();
 	unregister_shader_builder_dock();
 #endif
 	hyper_ui_free();

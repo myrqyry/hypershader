@@ -212,3 +212,4 @@ without the annotation, and verifies expiry/recovery, stale generation
 rejection and source selection isolation. The actual URL Source test checks
 three simultaneous overlays (0.75, 0.4, 0.6), independent fallback and
 route-specific removal.
+\nExternal automation uses the optional [OBS WebSocket vendor API](websocket-vendor-api.md), sharing the same native controls and route storage.\n

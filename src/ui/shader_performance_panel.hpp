@@ -1,7 +1,7 @@
 #pragma once
 #include "shader_named_looks.hpp"
 #include "shader/morph-clock.h"
-#include "shader/modulation-routes.h"
+#include "shader_modulation_model.hpp"
 #include "shader/live-controls.h"
 #include "shader_live_slider.hpp"
 #include <QWidget>
@@ -460,34 +460,6 @@ private:
  }
  // The original scalar keys remain a first-class primary route. Extra
  // records are stored separately, without rewriting other shader paths.
- static bool editExtra(obs_data_t*cfg,const QString&path,const QString&param,
-                       int driver,double depth,double hz,const QString&uuid,int age){
-  auto*old=obs_data_get_array(cfg,HS_MOD_EXTRA_KEY);
-  const size_t count=old?obs_data_array_count(old):0;
-  if(count>=HS_MOD_MAX_ROUTES){if(old)obs_data_array_release(old);return false;}
-  auto*next=obs_data_array_create();
-  bool found=false;
-  for(size_t i=0;i<count;i++){
-   auto*item=obs_data_array_item(old,i);
-   if(item){
-    if(string(item,"shader")==path&&string(item,"param")==param)found=true;
-    else obs_data_array_push_back(next,item);
-    obs_data_release(item);
-   }
-  }
-  if(old)obs_data_array_release(old);
-  if(driver){
-   if(obs_data_array_count(next)>=HS_MOD_MAX_ROUTES-1){obs_data_array_release(next);return false;}
-   auto*item=obs_data_create();
-   obs_data_set_string(item,"shader",path.toUtf8().constData());
-   obs_data_set_string(item,"param",param.toUtf8().constData());
-   obs_data_set_int(item,"driver",driver);obs_data_set_double(item,"depth",depth);obs_data_set_double(item,"hz",hz);
-   obs_data_set_string(item,"uuid",uuid.toUtf8().constData());obs_data_set_int(item,"age_ms",age);
-   obs_data_array_push_back(next,item);obs_data_release(item);
-  }
-  if(found||driver)obs_data_set_array(cfg,HS_MOD_EXTRA_KEY,next);
-  obs_data_array_release(next);return true;
- }
  void addModulation(QVBoxLayout*l,obs_data_t*s){
   if(fields.isEmpty())return;
   auto*g=new QGroupBox("Modulation",this);auto*f=new QFormLayout(g);
@@ -559,17 +531,7 @@ private:
    bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
     const auto key=param->currentData().toString();
-    const bool primary=obs_data_get_int(cfg,"perf_mod_source")>0;
-    const bool same=string(cfg,"perf_mod_shader")==path&&string(cfg,"perf_mod_param")==key;
-    if(same||(!primary&&!byParam.contains(key))){
-     obs_data_set_string(cfg,"perf_mod_shader",path.toUtf8().constData());
-     obs_data_set_string(cfg,"perf_mod_param",key.toUtf8().constData());
-     obs_data_set_int(cfg,"perf_mod_source",driver->currentIndex());
-     obs_data_set_double(cfg,"perf_mod_depth",depth->value()/100.);
-     obs_data_set_double(cfg,"perf_mod_hz",hz->value());
-     obs_data_set_string(cfg,"perf_mod_data_uuid",provider->currentData().toString().toUtf8().constData());
-     obs_data_set_int(cfg,"perf_mod_data_age_ms",age->value());
-    }else if(!editExtra(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),provider->currentData().toString(),age->value())){
+    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),provider->currentData().toString(),age->value())){
      description->setText("Route storage full (8 total) or incompatible. Clear an existing route first.");return;
     }
     obs_source_update(src,cfg);changed=true;
@@ -580,11 +542,7 @@ private:
    bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
     const auto key=param->currentData().toString();
-    if(string(cfg,"perf_mod_shader")==path&&string(cfg,"perf_mod_param")==key){
-     obs_data_set_int(cfg,"perf_mod_source",0);
-     obs_data_set_string(cfg,"perf_mod_data_uuid","");
-     obs_data_set_string(cfg,"perf_mod_shader","");obs_data_set_string(cfg,"perf_mod_param","");
-    }else if(!editExtra(cfg,path,key,0,0,0,"",5000)){
+    if(!hsEditModRoute(cfg,path,key,0,0,.5,"",5000)){
      description->setText("Incompatible route storage; no changes made.");return;
     }
     obs_source_update(src,cfg);changed=true;

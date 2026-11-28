@@ -154,9 +154,9 @@ Use **Vary** to perturb bounded artist float controls by a percentage of
 their declared range. Individual locks protect controls from variations.
 Capture **A** and **B** to interpolate shared float controls without changing
 routing, shader identity, or discrete modes. Undo restores the preceding
-variation/morph values. These working looks and locks are session-local.
+variation/morph values. Working A/B looks and locks are session-local; named Looks\nare saved with the instance. Timed morphs can start on the next detected beat.\nLive slider markers show evaluated controls without moving the editable base.
 
-One optional live modulation per instance can drive a bounded float using
+Up to eight independent modulation routes per instance can drive bounded floats using
 an oscillator, audio level/bass/kick/beat, Sight motion, hand pinch, or an
 optional Data Source value.
 The runtime evaluates the modulation at draw time, never overwriting the
@@ -173,7 +173,7 @@ No extra network request is made by hypershader.
 Library can load a compatible installed native effect directly on the
 selected instance, retaining its original include paths and checking
 native compiler feedback. Builder remains the separate authoring workflow.
-See [Play dock verification](docs/performance-dock.md).
+See [Play dock verification](docs/performance-dock.md).\n\nThe optional [OBS WebSocket vendor API](docs/websocket-vendor-api.md) exposes\ninstance discovery, bounded control edits, named Looks, morphing, modulation,\nhistory reset and bypass through the existing OBS CallVendorRequest interface.
 
 ## Visual shader builder
 
