@@ -41,8 +41,10 @@ int main(int argc,char**argv){
  auto*tone=obs_source_create("hs_plane9_pcm","Plane9 tone",nullptr,nullptr);
  obs_source_inc_showing(base);obs_source_inc_showing(tone);obs_set_output_source(1,tone);
  Frame reference=capture(base);bool all=true;
- for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean"}){
+ for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat"}){
   bool source=file.rfind("source.",0)==0;
+  bool fluid=file=="filter.fluid_painting"||file=="filter.fluid_beat";
+  bool audio=source||file=="filter.fluid_beat";
   auto*cfg=obs_data_create();
   obs_data_set_int(cfg,"preset",-1);obs_data_set_int(cfg,"preset_schema",2);
   obs_data_set_int(cfg,"source_width",W);obs_data_set_int(cfg,"source_height",H);
@@ -61,13 +63,13 @@ int main(int argc,char**argv){
   cfg=obs_source_get_settings(fx);
   const char* key=source?"param_brightness":"param_effect_mix";
   bool defaults=obs_data_get_double(cfg,key)>0.0;
-  if(source){obs_data_set_string(cfg,"audio_source","Plane9 tone");obs_data_set_bool(cfg,"enable_sound",true);obs_data_set_int(cfg,"input_mode",0);if(file=="source.chromatic_smoke")obs_data_set_bool(cfg,"stereo_analysis",true);}
+  if(audio){obs_data_set_string(cfg,"audio_source","Plane9 tone");obs_data_set_bool(cfg,"enable_sound",true);obs_data_set_int(cfg,"input_mode",0);if(file=="source.chromatic_smoke")obs_data_set_bool(cfg,"stereo_analysis",true);}
   obs_source_update(fx,cfg);obs_data_release(cfg);
   double phase=0;
   auto settle=[&](int count,double frequency,bool right){
    Frame last;
    for(int i=0;i<count;i++){
-    if(source){std::array<float,1024> l{},r{};
+    if(audio){std::array<float,1024> l{},r{};
      for(size_t j=0;j<l.size();j++){float sample=frequency>0?float(0.65*sin(phase)):0.0f;phase+=6.283185307179586*frequency/48000.0;if(right)r[j]=sample;else l[j]=sample;}
      obs_source_audio data{};data.data[0]=(uint8_t*)l.data();data.data[1]=(uint8_t*)r.data();data.frames=l.size();data.speakers=SPEAKERS_STEREO;data.format=AUDIO_FORMAT_FLOAT_PLANAR;data.samples_per_sec=48000;data.timestamp=os_gettime_ns();obs_source_output_audio(tone,&data);
     }
@@ -80,12 +82,12 @@ int main(int argc,char**argv){
   size_t motion=pixel_delta(a,b), changed=pixel_delta(reference,b);
   size_t lit=0,opaque=0;for(size_t i=0;i+3<b.size();i+=4){lit+=b[i]>5||b[i+1]>5||b[i+2]>5;opaque+=b[i+3]==255;}
   bool audio_ok=true;
-  if(source && state=="succeeded"){
+  if(audio && state=="succeeded"){
    // Freeze procedural animation and reset history after each silence period:
    // only measured PCM should drive spectral displacement or stereo pigment.
    cfg=obs_source_get_settings(fx);
    obs_data_set_double(cfg,"speed",0.0);
-   if(file=="source.chromatic_smoke")obs_data_set_double(cfg,"param_idle_emission",0.0);
+   if(file=="source.chromatic_smoke"||file=="filter.fluid_beat")obs_data_set_double(cfg,"param_idle_emission",0.0);
    obs_source_update(fx,cfg);obs_data_release(cfg);
    auto reset=[&](){calldata_t cd;calldata_init(&cd);bool ok=proc_handler_call(obs_source_get_proc_handler(fx),"hypershader_reset_history",&cd);calldata_free(&cd);return ok;};
    settle(35,0,false);bool reset1=reset();Frame silence=settle(30,0,false);
@@ -100,18 +102,35 @@ int main(int argc,char**argv){
    auto channel=[](const Frame&f,int c){uint64_t total=0;for(size_t i=c;i<f.size();i+=4)total+=f[i];return total;};
    size_t d1=pixel_delta(silence,low),d2=pixel_delta(low,high);
    auto lr=channel(low,0),lb=channel(low,2),hr=channel(high,0),hb=channel(high,2);
-   audio_ok=reset1&&reset2&&d1>100&&d2>100;
+   audio_ok=reset1&&reset2&&d1>100&&(file=="filter.fluid_beat"||d2>100);
+   if(file=="filter.fluid_beat")audio_ok=audio_ok&&pixel_delta(reference,silence)<100;
    if(file=="source.chromatic_smoke")
     audio_ok=audio_ok&&lb>lr*2&&hr>hb&&left_status[0]&&right_status[0]&&left_status[1]>left_status[2]*2&&right_status[2]>right_status[1]*2;
    std::cout<<"PLANE9_PCM "<<file<<" silent_delta="<<d1<<" switched_delta="<<d2
             <<" left_red="<<lr<<" left_blue="<<lb<<" right_red="<<hr<<" right_blue="<<hb
             <<" stereo_left="<<left_status[0]<<":"<<left_status[1]<<":"<<left_status[2]<<" stereo_right="<<right_status[0]<<":"<<right_status[1]<<":"<<right_status[2]<<" resets="<<(reset1&&reset2)<<" PASS="<<audio_ok<<std::endl;
   }
+  bool projection_ok=true;
+  if(fluid && state=="succeeded"){
+   cfg=obs_source_get_settings(fx);
+   obs_data_set_double(cfg,"param_debug_divergence",1.0);
+   obs_data_set_double(cfg,"param_idle_emission",1.0);
+   obs_source_update(fx,cfg);obs_data_release(cfg);
+   uint64_t pre=0,post=0;
+   for(int j=0;j<6;j++){
+    Frame diagnostic=settle(4,220,false);
+    for(size_t i=0;i+3<diagnostic.size();i+=4){pre+=diagnostic[i];post+=diagnostic[i+1];}
+   }
+   projection_ok=pre>500&&post*100<pre*90;
+   save_preview(file+".divergence",settle(1,220,false));
+   std::cout<<"PLANE9_PROJECTION "<<file<<" before="<<pre<<" after="<<post<<" PASS="<<projection_ok<<std::endl;
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_debug_divergence",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+  }
   auto*props=obs_source_properties(fx);auto*p=obs_properties_get(props,key);bool controls=p!=nullptr;obs_properties_destroy(props);
   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
   Frame muted=settle(14,220,true);size_t bypass=pixel_delta(reference,muted),dark=0;
   for(size_t i=0;i+3<muted.size();i+=4)dark+=muted[i]>2||muted[i+1]>2||muted[i+2]>2;
-  bool ok=state=="succeeded"&&defaults&&controls&&audio_ok&&motion>60&&lit>100&&opaque==W*H&&(source?dark==0:(changed>100&&bypass<30));
+  bool ok=state=="succeeded"&&defaults&&controls&&audio_ok&&projection_ok&&motion>60&&lit>100&&opaque==W*H&&(source?dark==0:(changed>100&&bypass<30));
   std::replace(detail.begin(),detail.end(),'\n',' ');
   std::cout<<"PLANE9 "<<file<<" compile="<<state<<" motion="<<motion<<" changed="<<changed<<" lit="<<lit<<" opaque="<<opaque<<" bypass="<<bypass<<" dark="<<dark<<" control="<<controls<<" defaults="<<defaults<<" PASS="<<ok<<" "<<detail<<std::endl;
   all&=ok;obs_set_output_source(0,nullptr);if(source)obs_source_dec_showing(fx);else obs_source_filter_remove(base,fx);

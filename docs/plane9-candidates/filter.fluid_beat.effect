@@ -1,0 +1,17 @@
+// @label "Fluid Beat"
+// @description "Pressure-projected fluid, music-driven dye and video refraction."
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 0.9 @label "Effect Mix" @group "Output"
+uniform float force_strength; // @min 0 @max 2 @step 0.05 @default 1.2 @label "Force" @group "Fluid"
+uniform float velocity_decay; // @min 0.8 @max 0.995 @step 0.005 @default 0.96 @label "Velocity Persistence" @group "Fluid"
+uniform float dye_decay; // @min 0.85 @max 0.999 @step 0.001 @default 0.985 @label "Pigment Persistence" @group "Fluid"
+uniform float pigment; // @min 0 @max 3 @step 0.05 @default 1.4 @label "Pigment" @group "Appearance"
+uniform float refraction; // @min 0 @max 3 @step 0.05 @default 1.2 @label "Refraction" @group "Appearance"
+uniform float idle_emission; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Idle Emission" @group "Fluid"
+uniform float debug_divergence; // @min 0 @max 1 @step 1 @default 0 @label "Compare Divergence (Red Before / Green After)" @group "Diagnostics"
+uniform float audio_gain; // @min 0 @max 8 @step 0.1 @default 4 @label "Audio Response" @group "Audio"
+uniform float audio_level;
+uniform float audio_beat;
+uniform float audio_band0;
+float fluidDrive(){return idle_emission*0.25+saturate(audio_level*audio_gain+audio_beat*0.6+audio_band0*audio_gain*0.4);}
+#include "../../stdlib/plane9_fluid.glsl"
+// @audio

@@ -82,3 +82,45 @@ color dominance and 8,813 changed pixels. Ocean 220 Hz versus 6 kHz:
 requested history resets. The first stereo qualification failed with
 Stereo Analysis disabled; enabling the existing option corrected it.
 Final log: /tmp/hs-plane9-final.log (machine-local, may be ephemeral).
+
+## Shared pressure-projection fluid effects (second batch)
+
+| File | Scene reference | Native graph |
+| --- | --- | --- |
+| filter.fluid_painting.effect | [Fluid Painting](https://www.plane9.com/scenes/ifdzf1ap), CC BY-NC-SA 4.0 | Drifting gravity-like forces, projected velocity, advected pigment and refractive video composite |
+| filter.fluid_beat.effect | [Fluid Beat](https://www.plane9.com/scenes/syewcdj0), CC BY-NC-SA 4.0 | Same solver, driven by native audio RMS, beat onset and low FFT band; no fabricated audio |
+
+Both use the shared original `plane9_fluid.glsl` include. Copy it to
+the existing plugin `data/stdlib/` directory alongside the other native
+stdlib files, and copy the two .effect files to `data/shaders/root/`.
+Fluid Beat needs Sound enabled and an audio source selected. Idle Emission
+zero disables ambient injection; Effect Mix zero preserves original video.
+Reset History clears the dye and velocity state. The diagnostic slider
+Compare Divergence shows absolute velocity divergence before projection
+(red) and after projection (green), using the same stencil and cell centers.
+
+The graph uses all eight ordered stages: predict/advect velocity, five
+Jacobi pressure iterations, project, advect dye; Draw refracts and composites.
+Quarter linear resolution, signed FP16 storage, closed normal boundaries,
+transient pressure targets with declared lifetimes and persistent velocity/dye.
+Five cold-start iterations reduce divergence but do not converge to an
+exactly incompressible field. A warm-start trial increased measured divergence
+and was rejected; no unverified optimization retained. The method uses
+per-frame steps and is not a physical-accuracy fluid simulator; grid-size
+and frame-rate invariance, long-running stability and GPU frame cost are open.
+No Plane9 solver code or assets included.
+
+The native test exercises both filters, measures aggregate red/green
+diagnostic output over six sampled frames, requires at least 10% reduction,
+checks opaque output and bypass, and sends actual PCM to Fluid Beat with
+animation frozen and history reset. The diagnostic is a quantized visual
+readback, not a full floating-point divergence norm. No claims of exact
+scene parity or full hardware qualification.
+
+Final seven-effect native regression: all pass. Fluid Painting diagnostic
+2,074,192 before / 1,754,112 after (15.4% decrease); Fluid Beat 999,216 /
+856,784 (14.3%). Beat tone versus silence changes 13,911 of 15,360 pixels
+with time frozen; silence after reset matches the upstream fixture within
+the test threshold. Both zero-mix bypasses are pixel-identical.
+[Fluid preview and diagnostic readbacks](fluid-preview.png).
+Final machine-local log: /tmp/hs-plane9-fluid-final.log.
