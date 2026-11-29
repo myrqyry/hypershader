@@ -231,3 +231,14 @@ tests: 40 -> 21 technique executions over 20 frames with byte-identical
 animated output; time and alias cases rejected. No additional texture
 allocation or Renderloom runtime dependency. See
 docs/pass-dependency-reflection.md for boundaries and reproducible tests.
+
+### Transitive exact graph reuse (2026-11-29)
+
+Compiled stage reflection now follows eligible current-frame transient
+dependencies across the graph; actual cache-hit masks protect dependent
+reuse. Five-pass mixed graph: 100 -> 43 executions over 20 identical
+animated frames, no additional textures. Dynamic-transient descendant
+negative case: only the independent pass reuses (100 -> 81). Both
+NVIDIA and Mesa pass all six fixtures. Global exact scalar snapshot
+still conservatively invalidates independent branches. See
+docs/pass-dependency-reflection.md.

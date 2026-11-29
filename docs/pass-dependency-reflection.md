@@ -157,3 +157,48 @@ fixture by disabling Mesa disk shader cache and reran successfully.
 Logs /tmp/hs-graph-scalar-{red,mesa-final,nvidia,compositor,settings}.log.
 No full regression rerun on this scalar-specific delta, installation,
 push, GPU-time measurement, or downstream dependency propagation.
+
+## Transitive reuse of certified graph branches
+
+Compile-time reflection walks the named graph in execution order.
+Each candidate must be an exclusive transient allocation, with no
+later alias, a single compiled technique pass, and ViewProj plus the
+certified image or a previously qualified current-frame transient.
+An earlier transient dependency must still be live at the consumer's
+pass index. A persistent, animated, unknown, expired or aliased
+dependency cannot confer eligibility. Reflection accumulates the
+union of exact scalar control indices for qualified passes only;
+a rejected candidate rolls back newly collected indices.
+
+The render loop retains a bitmask of actual cache hits for this
+frame. A dependent pass can reuse its existing texture only when
+all its reflected transient dependencies were themselves reused.
+A missing or mismatched texture forces that pass and its dependents
+to render. The existing source revision, dimensions, graphics state,
+workload epoch and exact scalar snapshot protect the whole qualified
+set. For this conservative implementation a change to any admitted
+scalar or the source invalidates the whole set, including independent
+branches. Per-pass scalar invalidation is a possible refinement.
+No extra textures, hash approximations, GPU readbacks or new
+steady-state OBS settings calls are introduced. Normal upstream
+capture, dynamic passes, final Draw and history advancement remain.
+
+Negative control on ca88a99: five-pass graph, 100 -> 81 executions
+(19 hits); new acceptance requires 100 -> 43 (57 hits). Both NVIDIA
+RTX 2070 SUPER and Mesa llvmpipe passed the new five-pass fixture:
+two dependent static passes, one independent static pass after a
+persistent simulation, and a dynamic consumer of that simulation.
+All twenty output frames matched byte-for-byte, with nineteen
+changing frames. Float/int/bool changes force refresh and the next
+frame reuses all three qualified passes. A second fixture animates
+the first transient; its dependent pass remains dynamic, while the
+unrelated static pass still reuses (100 -> 81, 19 hits, exact output).
+Source change and missing/restored producer token tests also pass.
+All six exact graph cases passed on each GPU backend. No claim of
+equivalent GPU-time reduction, full-suite/Qt qualification or
+additional platform support. Linux OpenGL, opt-in, as before.
+Logs: /tmp/hs-graph-dag-{red,mesa-final,nvidia-final,compositor,settings}.log.
+Existing exact compositor fixtures (4/4) and 60-draw settings-call
+probe passed; the latter retains its preexisting headless UI-task
+warning. Full graph regression scripts were last run on eb6fb0c,
+not this delta. No installation or push.

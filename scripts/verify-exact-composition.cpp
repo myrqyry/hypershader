@@ -172,7 +172,9 @@ int main(int argc,char** argv) {
  };
  if(std::getenv("HYPER_EXACT_GRAPH")){
   const bool reject=std::getenv("HYPER_EXACT_GRAPH_REJECT")!=nullptr;
-  const int passes=std::getenv("HYPER_EXACT_GRAPH_ALIAS")?3:2;
+  const bool dag=std::getenv("HYPER_EXACT_GRAPH_DAG")!=nullptr;
+  const int passes=dag?5:std::getenv("HYPER_EXACT_GRAPH_ALIAS")?3:2;
+  const int reusable=reject?0:dag&&!std::getenv("HYPER_EXACT_GRAPH_DAG_DYNAMIC")?3:1;
   auto graphstat=[&](const char*key){
    calldata_t a{};bool ok=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_exact_graph_stats_v1",&a);
    auto n=ok?calldata_int(&a,key):-1;calldata_free(&a);return n;
@@ -186,7 +188,7 @@ int main(int argc,char** argv) {
   bool equal=true;unsigned changing=0;
   for(int i=0;i<20;++i){auto f=render(source);equal &= !f.empty()&&f==ordinary[i];changing+=i>0&&f!=ordinary[0];}
   auto optimized=graphstat("pass_draws")-before;auto hits=graphstat("cache_hits")-hs;
-  bool good=equal&&changing>=15&&baseline==20*passes&&optimized==(reject?20*passes:21)&&hits==(reject?0:19);
+  bool good=equal&&changing>=15&&baseline==20*passes&&optimized==20*passes-19*reusable&&hits==19*reusable;
   requested=90;std::this_thread::sleep_for(150ms);
   before=graphstat("pass_draws");render(source);good &= graphstat("pass_draws")-before==passes;
   available=false;before=graphstat("pass_draws");hs=graphstat("cache_hits");
@@ -212,7 +214,7 @@ int main(int argc,char** argv) {
    bool controls=true;
    for(int i=0;i<4;++i){
     change(i);before=graphstat("pass_draws");auto a=render(source);auto b=render(source);
-    controls &= a==reference[i*2]&&b==reference[i*2+1]&&graphstat("pass_draws")-before==3;
+    controls &= a==reference[i*2]&&b==reference[i*2+1]&&graphstat("pass_draws")-before==2*passes-reusable;
    }
    good &= controls;
    std::cout<<"EXACT_GRAPH_SCALAR controls="<<controls<<std::endl;

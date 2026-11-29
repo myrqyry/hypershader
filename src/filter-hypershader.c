@@ -374,10 +374,10 @@ static bool graph_valid_id(const char *id, size_t len)
 
 /* Build and validate the immutable plan from compiled uniforms, not the
  * text parser or mutable OBS settings. Named plans reject before swap. */
-/* First conservative graph candidate: a single, exclusively-owned
- * transient pass that reads only the captured input and our projection.
- * Reflect fresh compiled stage uniforms before applying metadata defaults. */
-static bool graph_reflect_pure_stage(gs_shader_t *shader,gs_effect_t *effect,struct hs_graph_plan *plan,const shader_meta_t *meta,bool *image,bool *projection)
+/* Reflect fresh compiled stages. Admit exclusively owned transient
+ * passes reading the certified image, exact scalar controls, and
+ * previously qualified live transient dependencies. */
+static bool graph_reflect_pure_stage(gs_shader_t *shader,gs_effect_t *effect,struct hs_graph_plan *plan,const shader_meta_t *meta,unsigned pass,bool *image,bool *projection,unsigned *deps)
 {
     if(!shader)return false;
     const int count=gs_shader_get_num_params(shader);
@@ -391,6 +391,15 @@ static bool graph_reflect_pure_stage(gs_shader_t *shader,gs_effect_t *effect,str
         if(!strcmp(info.name,"image")&&info.type==GS_SHADER_PARAM_TEXTURE)*image=true;
         else if(!strcmp(info.name,"ViewProj")&&info.type==GS_SHADER_PARAM_MATRIX4X4)*projection=true;
         else {
+            bool dependency=false;
+            if(info.type==GS_SHADER_PARAM_TEXTURE){
+                for(unsigned i=0;i<pass;++i){
+                    if(strcmp(info.name,plan->resource[i]))continue;
+                    if(!(plan->exact_mask&(1U<<i))||pass>plan->last_use[i])return false;
+                    *deps|=1U<<i;dependency=true;break;
+                }
+            }
+            if(dependency)continue;
             if(is_builtin_uniform(info.name)||hs_named_input_owns(meta,info.name)||
                !strncmp(info.name,"hs_",3)||!strncmp(info.name,"audio_",6)||
                !strcmp(info.name,"animation_playback")||
@@ -420,22 +429,35 @@ static bool graph_reflect_pure_stage(gs_shader_t *shader,gs_effect_t *effect,str
     }
     return true;
 }
-static bool graph_reflect_first(gs_effect_t *effect,struct hs_graph_plan *plan,const shader_meta_t *meta)
+static void graph_reflect_exact(gs_effect_t *effect,struct hs_graph_plan *plan,const shader_meta_t *meta)
 {
-    if(!plan->named||!plan->count||!plan->transient[0]||plan->owner[0]!=0||
-       gs_get_effect()||gs_get_vertex_shader()||gs_get_pixel_shader())return false;
-    for(unsigned i=1;i<plan->count;++i)if(plan->owner[i]==0)return false;
-    gs_technique_t *tech=gs_effect_get_technique(effect,plan->technique[0]);
-    if(!tech)return false;
-    size_t count=gs_technique_begin(tech);
-    bool image=false,projection=false,ok=false;
-    if(count==1&&gs_technique_begin_pass(tech,0)){
-        ok=graph_reflect_pure_stage(gs_get_vertex_shader(),effect,plan,meta,&image,&projection)&&
-           graph_reflect_pure_stage(gs_get_pixel_shader(),effect,plan,meta,&image,&projection);
-        gs_technique_end_pass(tech);
+    if(!plan->named||!plan->count)return;
+    for(unsigned pass=0;pass<plan->count;++pass){
+        if(gs_get_effect()||gs_get_vertex_shader()||gs_get_pixel_shader()){
+            plan->exact_mask=0;return;
+        }
+        if(!plan->transient[pass]||plan->owner[pass]!=pass)continue;
+        bool exclusive=true;
+        for(unsigned i=pass+1;i<plan->count;++i)
+            if(plan->owner[i]==pass)exclusive=false;
+        if(!exclusive)continue;
+        gs_technique_t *tech=gs_effect_get_technique(effect,plan->technique[pass]);
+        if(!tech)continue;
+        const unsigned saved=plan->exact_control_count;
+        size_t count=gs_technique_begin(tech);
+        bool image=false,projection=false,ok=false;
+        unsigned deps=0;
+        if(count==1&&gs_technique_begin_pass(tech,0)){
+            ok=graph_reflect_pure_stage(gs_get_vertex_shader(),effect,plan,meta,pass,&image,&projection,&deps)&&
+               graph_reflect_pure_stage(gs_get_pixel_shader(),effect,plan,meta,pass,&image,&projection,&deps);
+            gs_technique_end_pass(tech);
+        }
+        gs_technique_end(tech);
+        if(ok&&(image||deps)&&projection&&!gs_get_effect()&&!gs_get_vertex_shader()&&!gs_get_pixel_shader()){
+            plan->exact_mask|=1U<<pass;
+            plan->exact_dependencies[pass]=deps;
+        }else plan->exact_control_count=saved;
     }
-    gs_technique_end(tech);
-    return ok&&image&&projection&&!gs_get_effect()&&!gs_get_vertex_shader()&&!gs_get_pixel_shader();
 }
 
 static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
@@ -2531,7 +2553,7 @@ static shader_resource_t *load_shader_resource(struct hypershader_data *s, const
     res->graph.valid=graph_configure(res->effect,&res->graph,s->kind);
 #ifdef __linux__
     if(res->graph.valid&&s->kind==HYPER_KIND_FILTER&&gs_get_device_type()==GS_DEVICE_OPENGL)
-        res->graph.exact_first_pass=graph_reflect_first(res->effect,&res->graph,&new_meta);
+        graph_reflect_exact(res->effect,&res->graph,&new_meta);
 #endif
 	/* Resolve parameters on the NEW effect (safe: we're on graphics thread) */
 	for (size_t i = 0; i < new_meta.num; i++) {
@@ -7000,7 +7022,7 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
     struct hs_exact_composition *cert=&s->exact_graph;
     uint64_t generation=0,revision=0;
     const unsigned epoch=atomic_load_explicit(&s->workload_epoch,memory_order_acquire);
-    bool eligible=target&&s->exact_static_composition&&s->graph.exact_first_pass&&
+    bool eligible=target&&s->exact_static_composition&&s->graph.exact_mask&&
         s->render_scale_percent==100&&format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&
         !gs_get_effect()&&target==obs_filter_get_parent(s->context)&&width<=4096&&height<=2160&&
         !s->compare_mode&&s->compose_change_limit<=0.f;
@@ -7102,15 +7124,17 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
 			return false;
 	}
 	gs_eparam_t *image = s->ep_image;
+    unsigned reused_mask=0;
 	for (unsigned pass = 0; pass < s->graph.count; pass++) {
 		gs_texrender_t *destination = s->graph_history[s->graph.owner[pass]][s->graph.transient[pass]?0:write];
 		const uint32_t pass_width = hs_graph_extent(rw, s->graph.divisor[pass]);
 		const uint32_t pass_height = hs_graph_extent(rh, s->graph.divisor[pass]);
-        if(pass==0&&reuse){
+        if(reuse&&(s->graph.exact_mask&(1U<<pass))&&
+           (s->graph.exact_dependencies[pass]&reused_mask)==s->graph.exact_dependencies[pass]){
             gs_texture_t *cached=gs_texrender_get_texture(destination);
             if(cached&&gs_texture_get_width(cached)==pass_width&&gs_texture_get_height(cached)==pass_height&&
                gs_texture_get_color_format(cached)==(s->graph.float16[pass]?GS_RGBA16F:format)){
-                current[pass]=cached;++s->exact_graph_hits;continue;
+                current[pass]=cached;reused_mask|=1U<<pass;++s->exact_graph_hits;continue;
             }
         }
 		gs_texrender_reset(destination);
@@ -7624,7 +7648,7 @@ static obs_properties_t *hs_filter_properties(void *data)
         obs_property_t *group=obs_properties_get(p,"global_overrides_group");
         obs_properties_t *section=group?obs_property_group_content(group):NULL;
         obs_property_t *opt=obs_properties_add_bool(section?section:p,"exact_static_composition","Reuse certified static composition");
-        obs_property_set_long_description(opt,"Opt-in for composited filters or a proven pure first graph pass with a cooperating opaque SDR input. Dynamic or unknown pass dependencies are never reused.");
+        obs_property_set_long_description(opt,"Opt-in for composited filters or a proven pure graph passes with a cooperating opaque SDR input. Dynamic or unknown pass dependencies are never reused.");
     }
     return p;
 }

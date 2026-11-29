@@ -59,7 +59,8 @@
 #define HS_EXACT_MAX_CONTROLS 32
 struct hs_graph_plan {
     unsigned count;
-    bool enabled, named, valid, exact_first_pass;
+    bool enabled, named, valid;
+    unsigned exact_mask, exact_dependencies[HS_GRAPH_MAX_PASSES];
     uint32_t budget_mib;
     uint32_t exact_control_count;
     size_t exact_controls[HS_EXACT_MAX_CONTROLS];
