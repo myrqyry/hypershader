@@ -1,0 +1,18 @@
+// @label "Particle Traveler"
+// @description "Eight rotating radial emitters with outward travel and long colored streaks."
+// Original source-graph-informed recreation.
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float idle_emission; // @min 0 @max 1 @step 0.01 @default 1 @label "Idle Emission" @group "Particles"
+uniform float motion_speed; // @min 0 @max 2 @step 0.05 @default 1 @label "Particle Motion" @group "Particles"
+uniform float particle_radius; // @min 0.006 @max 0.045 @step 0.001 @default 0.011 @label "Particle Radius" @group "Particles"
+uniform float particle_light; // @min 0 @max 2 @step 0.05 @default 1.25 @label "Particle Light" @group "Appearance"
+uniform float trail_decay; // @min 0.7 @max 0.995 @step 0.005 @default 0.96 @label "Trail Persistence" @group "Appearance"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.85 @label "Glow" @group "Appearance"
+
+uniform float hs_time;
+float particleDrive(){return idle_emission;}
+float2 particleEmitter(float id,float t){float spoke=id-8.0*floor(id/8.0);float a=spoke*0.785398+t*0.85;return float2(0.5+0.035*cos(a),0.5+0.035*sin(a));}
+float2 particleBirthVelocity(float id,float2 p,float t,float a){float spoke=id-8.0*floor(id/8.0);float heading=spoke*0.785398+t*0.85;return float2(cos(heading)*0.75,sin(heading))*0.012;}
+float2 particleForce(float2 p,float id,float t){float2 q=p-0.5;return normalize(q+float2(0.00001,0))*0.95;}
+float3 particleColor(float id){float spoke=id-8.0*floor(id/8.0);return 0.55+0.45*cos(spoke*0.785398+hs_time*0.28+float3(0,2.094,4.189));}
+#include "../../stdlib/plane9_particles.glsl"

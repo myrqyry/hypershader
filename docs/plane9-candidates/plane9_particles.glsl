@@ -45,7 +45,7 @@ float4 UpdateParticles(VertData v):TARGET{
   if(drive<=0.001||rnd(id*43.0+epoch*23.0)>saturate(drive))return float4(-2,-2,0,0);
   float2 p=particleEmitter(id,hs_time);
   float a=rnd(id*2.0+epoch*5.0)*6.2831853;
-  float2 vel=float2(cos(a),sin(a))*0.0025*motion_speed;
+  float2 vel=particleBirthVelocity(id,p,hs_time,a)*motion_speed;
   return float4(p,vel);
  }
  float2 q=old.xy;

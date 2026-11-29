@@ -1,0 +1,18 @@
+// @label "Blue Particles"
+// @description "Two drifting fountains of cool blue and pale cyan particles."
+// Original source-graph-informed recreation.
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float idle_emission; // @min 0 @max 1 @step 0.01 @default 1 @label "Idle Emission" @group "Particles"
+uniform float motion_speed; // @min 0 @max 2 @step 0.05 @default 1 @label "Particle Motion" @group "Particles"
+uniform float particle_radius; // @min 0.006 @max 0.045 @step 0.001 @default 0.013 @label "Particle Radius" @group "Particles"
+uniform float particle_light; // @min 0 @max 2 @step 0.05 @default 1.6 @label "Particle Light" @group "Appearance"
+uniform float trail_decay; // @min 0.7 @max 0.995 @step 0.005 @default 0.83 @label "Trail Persistence" @group "Appearance"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.7 @label "Glow" @group "Appearance"
+
+uniform float hs_time;
+float particleDrive(){return idle_emission;}
+float2 particleEmitter(float id,float t){float side=step(31.5,id);float a=t*0.6+side*3.14159;return float2(0.5+0.24*cos(a),0.66+0.12*sin(a));}
+float2 particleBirthVelocity(float id,float2 p,float t,float a){float side=step(31.5,id);float heading=-1.57+(a/6.2831853-0.5)*0.9+(side-0.5)*0.45;return float2(cos(heading)*0.8,sin(heading))*0.0055;}
+float2 particleForce(float2 p,float id,float t){return float2(0.45*sin(p.y*7.0+t*0.5),0.25);}
+float3 particleColor(float id){return lerp(float3(0.025,0.25,0.75),float3(0.52,0.89,1),0.5+0.5*sin(id*2.39996));}
+#include "../../stdlib/plane9_particles.glsl"

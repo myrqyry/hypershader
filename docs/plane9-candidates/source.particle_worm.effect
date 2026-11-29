@@ -30,5 +30,6 @@ float3 particleColor(float id){
  float bass=saturate((audio_band0+audio_band1)*audio_gain),high=saturate((audio_band6+audio_band7)*audio_gain);
  return lerp(float3(0.2+0.8*bass,0.55,1.0),float3(1.0,0.24+0.7*high,0.2),k);
 }
+float2 particleBirthVelocity(float id,float2 p,float t,float a){return float2(cos(a),sin(a))*0.0025;}
 #include "../../stdlib/plane9_particles.glsl"
 // @audio

@@ -1,0 +1,54 @@
+// @label "Firewalker"
+// @description "A perspective-like 40 by 25 glowing dot lattice with traveling fire waves."
+// Original implementation based on scene structure and preview.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float flame_height; // @min 0.2 @max 2 @step 0.05 @default 1 @label "Flame Height" @group "Flame"
+uniform float wave_speed; // @min 0 @max 3 @step 0.05 @default 1 @label "Wave Speed" @group "Flame"
+uniform float dot_size; // @min 0.1 @max 0.49 @step 0.01 @default 0.32 @label "Dot Size" @group "Geometry"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.7 @label "Glow" @group "Appearance"
+
+uniform int hs_pass_field_order=0;
+uniform int hs_pass_field_divisor=1;
+uniform int hs_pass_field_format=1;
+uniform int hs_pass_field_transient=1;
+uniform texture2d hs_pass_field;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float4 Field(VertData v):TARGET{
+ float2 uv=v.uv;float t=hs_time*wave_speed;
+ float row=(1.0-uv.y)*25.0;
+ float col=uv.x*40.0;
+ float ix=floor(col),iy=floor(row);
+ float phase=ix*0.36-t*1.7;
+ float wave=0.5+0.32*sin(phase)+0.18*sin(phase*1.63+t*0.8);
+ float height=2.0+wave*8.0*flame_height;
+ float energy=saturate((height-iy)/max(height,0.1));
+ float2 p=frac(float2(col,row))-0.5;
+ float width=lerp(dot_size,dot_size*1.5,saturate(1.0-iy/10.0));
+ float vertical=dot_size*0.55;
+ float d=length(p/float2(width,vertical));
+ float core=1.0-smoothstep(0.72,1.05,d);
+ float fade=smoothstep(0.0,0.14,energy);
+ float3 color=lerp(float3(0.94,0.045,0.015),float3(1.0,0.94,0.55),pow(energy,0.72));
+ return float4(color*core*fade*(0.5+0.5*energy),1);
+}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.0/max(hs_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_field.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{
+ return float4(saturate((hs_pass_field.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);
+}
+technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=Field(v);}}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

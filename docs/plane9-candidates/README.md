@@ -227,3 +227,40 @@ The first Night Spirits frequency check failed when using only the
 extreme FFT bands; pairing adjacent bands corrected it.
 [Native lighting and particle readbacks](lighting-preview.png).
 Final machine-local log: /tmp/hs-plane9-14-final.log.
+
+## Emitter variants and Firewalker (fifth batch)
+
+| File | Scene reference | Implementation |
+| --- | --- | --- |
+| source.particle_star.effect | [Particle Star](https://www.plane9.com/scenes/fbbw4bhu), CC BY-NC-SA 3.0 | 26 radial emitter phases, outward launch and swirl, low/high band and beat response |
+| source.particle_spray.effect | [ParticleSpray](https://www.plane9.com/scenes/felitxdl), CC BY-NC-SA 4.0 | Five time-offset rotating fan emitters, directional launch, gravity-like drift |
+| source.blue_particles.effect | [Blue Particles](https://www.plane9.com/scenes/dprcoj2n), CC BY-NC-SA 3.0 | Two drifting fountains, upward launch and blue/cyan particle gradients |
+| source.particle_traveler.effect | [Particle Traveler](https://www.plane9.com/scenes/es47gbvm), CC BY-NC-SA 4.0 | Eight radial emitters, outward velocity and persistent luminous streaks |
+| source.firewalker.effect | [Firewalker](https://www.plane9.com/scenes/an5apbzj), CC BY-NC-SA 3.0 | Animated 40x25 fire-colored dot lattice with separate bloom |
+
+Scene graphs and private installer previews informed the design. Firewalker
+is a cloned dot lattice, not a volumetric fluid flame. The particle effects
+share the existing 64-slot simulation, with a new per-effect birth velocity
+hook; Night Spirits and Particle Worm retain their old launch formula.
+All are source effects; only Particle Star uses audio in this batch.
+Copy the updated shared include with the particle effects (the two earlier
+particle effects must also be updated together with it).
+Particle Traveler is a standalone source adaptation rather than the original
+previous-layer composite. These variants are deliberately lower-density
+screen-space approximations, not a replacement for the original 3D
+instanced particle engine. Blue Particles uses a dark background rather
+than the original blue gradient; the preview and scene graphs informed
+the palette and emitters, not pixel-identical rendering.
+The original materials are not included. All work remains on the local
+candidate branch pending distribution and hardware review.
+
+Tests exercise the same native history reset and trail retention contract
+for all six particle sources, actual frequency response for Particle Star,
+and Firewalker's flame-height control with procedural time frozen.
+
+Native nineteen-effect regression: all pass. Particle Star's 220 Hz
+versus 6 kHz change affects 13,949 of 15,360 pixels with time frozen.
+All six particle sources retain trail energy after new splats stop,
+then reset to black. Firewalker's height control changes 5,602 pixels
+at frozen time. [Native emitter and lattice readbacks](emitter-preview.png).
+Final machine-local log: /tmp/hs-plane9-19-first.log.

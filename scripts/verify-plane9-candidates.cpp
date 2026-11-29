@@ -41,11 +41,11 @@ int main(int argc,char**argv){
  auto*tone=obs_source_create("hs_plane9_pcm","Plane9 tone",nullptr,nullptr);
  obs_source_inc_showing(base);obs_source_inc_showing(tone);obs_set_output_source(1,tone);
  Frame reference=capture(base);bool all=true;
- for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights"}){
+ for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights","source.particle_star","source.particle_spray","source.blue_particles","source.particle_traveler","source.firewalker"}){
   bool source=file.rfind("source.",0)==0;
   bool fluid=file=="filter.fluid_painting"||file=="filter.fluid_beat";
-  bool particles=file=="source.night_spirits"||file=="source.particle_worm";
-  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||particles||file=="source.fog_lights";
+  bool particles=file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.particle_spray"||file=="source.blue_particles"||file=="source.particle_traveler";
+  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.fog_lights";
   auto*cfg=obs_data_create();
   obs_data_set_int(cfg,"preset",-1);obs_data_set_int(cfg,"preset_schema",2);
   obs_data_set_int(cfg,"source_width",W);obs_data_set_int(cfg,"source_height",H);
@@ -181,6 +181,15 @@ int main(int argc,char**argv){
    Frame litWall=settle(8,0,false);save_preview(file+".rays",litWall);
    size_t change=pixel_delta(flat,litWall);specific_ok=change>500;
    std::cout<<"PLANE9_WALL rays_delta="<<change<<" PASS="<<specific_ok<<std::endl;
+  }
+  if(file=="source.firewalker"&&state=="succeeded"){
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"speed",0.0);obs_data_set_double(cfg,"param_flame_height",0.2);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame small=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_flame_height",1.8);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame tall=settle(8,0,false);save_preview(file+".tall",tall);
+   size_t delta=pixel_delta(small,tall);
+   specific_ok=delta>500;
+   std::cout<<"PLANE9_FIRE height_delta="<<delta<<" PASS="<<specific_ok<<std::endl;
   }
   auto*props=obs_source_properties(fx);auto*p=obs_properties_get(props,key);bool controls=p!=nullptr;obs_properties_destroy(props);
   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
