@@ -1,0 +1,68 @@
+// @label "Gear Wall"
+// @description "Procedural rotating gear lattice with occlusion mask and light shafts."
+// Independent original implementation of scene behavior.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_occlusion_order=0;
+uniform int hs_pass_occlusion_divisor=2;
+uniform int hs_pass_occlusion_format=1;
+uniform int hs_pass_occlusion_transient=1;
+uniform texture2d hs_pass_occlusion;
+uniform float3 hs_pass_occlusion_resolution;
+uniform int hs_pass_rays_order=1;
+uniform int hs_pass_rays_divisor=4;
+uniform int hs_pass_rays_format=1;
+uniform int hs_pass_rays_transient=1;
+uniform texture2d hs_pass_rays;
+uniform float3 hs_pass_rays_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float gear_scale; // @min 3 @max 12 @step 1 @default 6 @label "Gear Grid Scale" @group "Gears"
+uniform float rotation; // @min 0 @max 3 @step 0.05 @default 1 @label "Gear Rotation" @group "Gears"
+uniform float ray_strength; // @min 0 @max 2 @step 0.05 @default 1.1 @label "Light Shafts" @group "Light"
+uniform float light_speed; // @min 0 @max 3 @step 0.05 @default 1 @label "Light Travel" @group "Light"
+
+float gear(float2 p,float angle){
+ float r=length(p);
+ float a=atan2(p.y,p.x+0.00001)+angle;
+ float teeth=smoothstep(-0.25,0.25,cos(a*14.0));
+ float ring=(1.0-smoothstep(0.34+0.07*teeth,0.36+0.07*teeth,r))*smoothstep(0.20,0.23,r);
+ float spokes=(1.0-smoothstep(0.12,0.24,abs(sin(a*3.0))))*(1.0-smoothstep(0.23,0.25,r));
+ float hub=1.0-smoothstep(0.08,0.10,r);
+ return saturate(ring+spokes+hub);
+}
+float2 lightPos(){return float2(0.5+0.36*sin(hs_time*0.5*light_speed),0.5+0.30*cos(hs_time*0.71*light_speed));}
+float4 Occlusion(VertData v):TARGET{
+ float2 grid=v.uv*float2(gear_scale*hs_resolution.x/max(hs_resolution.y,1.0),gear_scale);
+ float2 id=floor(grid);
+ float parity=frac((id.x+id.y)*0.5)*2.0;
+ float g=gear(frac(grid)-0.5,(1.0-2.0*parity)*hs_time*rotation*0.65+parity*0.17);
+ return float4(g,g,g,1);
+}
+float4 Rays(VertData v):TARGET{
+ float2 uv=v.uv,center=lightPos();
+ float2 q=(uv-center)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float falloff=exp(-dot(q,q)*5.0);
+ float sum=0.0;
+ for(int i=0;i<24;i++){
+  float k=(float(i)+0.5)/24.0;
+  float occ=hs_pass_occlusion.Sample(simSampler,lerp(uv,center,k*0.9)).r;
+  sum+=(1.0-occ)*(1.0-k*0.6)/24.0;
+ }
+ return float4(float3(1.0,0.52,0.18)*sum*falloff,1);
+}
+float4 Final(VertData v):TARGET{
+ float m=hs_pass_occlusion.Sample(simSampler,v.uv).r;
+ float2 q=v.uv-lightPos();
+ float halo=exp(-dot(q,q)*9.0);
+ float3 color=float3(0.035,0.018,0.05)+float3(0.4,0.14,0.035)*halo*(1.0-m);
+ color+=hs_pass_rays.Sample(simSampler,v.uv).rgb*ray_strength*(1.0-0.8*m);
+ return float4(saturate(color*brightness),1);
+}
+technique Pass_occlusion {pass {vertex_shader=VSDefault(v);pixel_shader=Occlusion(v);}}
+technique Pass_rays {pass {vertex_shader=VSDefault(v);pixel_shader=Rays(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

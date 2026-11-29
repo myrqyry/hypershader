@@ -170,3 +170,60 @@ both assembled endpoints and zero-mix mid-fracture are byte-identical
 to the input. Gear thickness changes 3,688 pixels with animation frozen.
 [Native volume and geometry readbacks](geometry-preview.png).
 Final machine-local log: /tmp/hs-plane9-ten-final.log.
+
+## Particle and lighting effects (fourth batch)
+
+| File | Scene reference | Native graph |
+| --- | --- | --- |
+| source.gear_wall.effect | [Gear Wall](https://www.plane9.com/scenes/h1wjqcmw), CC BY-NC-SA 3.0 | Half-resolution rotating gear mask; quarter-resolution 24-tap radial light scatter |
+| source.night_spirits.effect | [NightSpirits](https://www.plane9.com/scenes/8nvhwvj6), CC BY-NC-SA 3.0 | Two populations sharing persistent particle state, trail accumulation and glow |
+| source.particle_worm.effect | [Particle Worm](https://www.plane9.com/scenes/dgjswljl), CC BY-NC-SA 4.0 | Moving emitter, per-particle velocity, curved trails, native beat and frequency modulation |
+| source.fog_lights.effect | [Fog lights](https://www.plane9.com/scenes/3ct0preigb), CC BY-NC-SA 3.0 | Three drifting color fields independently fed by low/mid/high FFT groups, separate bloom |
+
+Copy the two particle effects and shared `plane9_particles.glsl` into
+the local plugin shader root and stdlib respectively, as for the fluid
+include. All four are HyperShader sources. Enable Sound and choose an
+audio source for Night Spirits, Particle Worm and Fog Lights. No original
+Plane9 shaders, meshes or textures included.
+
+The reusable particle graph stores 64 independent position/velocity
+pairs in an 8x8 logical atlas on a persistent eighth-resolution RGBA16F
+target. Each logical cell is repeated over the target texels, sampled at
+its center with point sampling. Output dimensions must be at least 64x64;
+smaller targets intentionally skip particle rendering. Each graph frame
+integrates velocity, respawns expired particles deterministically, and
+adds a bounded splat to a separate persistent quarter-resolution trail
+target. An eighth-resolution transient blur adds glow. No CPU simulation
+or additional host-side engine. Reset History clears both state and trails.
+Idle Emission and Audio Gain at zero prevent new births; Particle Light at
+zero stops new trail splats. Existing trails decay rather than disappearing
+immediately. Integration and lifetime are frame-based, not FPS invariant.
+
+Night Spirits uses two counter-rotating populations; Particle Worm uses
+a moving emitter, per-particle steering and beat response. Bass/treble
+combine native bands 0/1 and 6/7 (the host boundaries include 125, 250,
+4000 and 8000 Hz). Fog Lights uses paired bands 0/1, 3/4 and 6/7;
+Gear Wall is procedural geometry rather than mesh rendering, and its
+radial scatter is a screen-space approximation, not physical volumetrics.
+
+Performance limitation: the trail pass gathers all 64 particles per
+quarter-resolution pixel. At large resolutions this is a significant
+texture-read workload; actual GPU timing, longer lifetime stability and
+other graphics backends remain unqualified. This is a fixed-capacity
+particle prototype using existing buffers, not a general scalable
+instanced/compute particle engine.
+
+The native test checks actual PCM response with the procedural clock
+frozen, persistent particle trails after injection is disabled and
+clearing after Reset History, plus Gear Wall's light-shaft control.
+Original scene parity is unverified and source-informed work remains local.
+
+Final native fourteen-effect regression: all pass. Gear Wall ray-strength
+control changes 9,770 pixels. With animation frozen, 220 Hz versus 6 kHz
+changes 11,353 pixels for Night Spirits, 11,164 for Particle Worm and
+14,666 for Fog Lights. Both particle effects retain visible trails
+after splats are disabled, then clear to black after Reset History.
+The first Night Spirits frequency check failed when using only the
+extreme FFT bands; pairing adjacent bands corrected it.
+[Native lighting and particle readbacks](lighting-preview.png).
+Final machine-local log: /tmp/hs-plane9-14-final.log.

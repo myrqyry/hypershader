@@ -41,10 +41,11 @@ int main(int argc,char**argv){
  auto*tone=obs_source_create("hs_plane9_pcm","Plane9 tone",nullptr,nullptr);
  obs_source_inc_showing(base);obs_source_inc_showing(tone);obs_set_output_source(1,tone);
  Frame reference=capture(base);bool all=true;
- for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d"}){
+ for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights"}){
   bool source=file.rfind("source.",0)==0;
   bool fluid=file=="filter.fluid_painting"||file=="filter.fluid_beat";
-  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat";
+  bool particles=file=="source.night_spirits"||file=="source.particle_worm";
+  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||particles||file=="source.fog_lights";
   auto*cfg=obs_data_create();
   obs_data_set_int(cfg,"preset",-1);obs_data_set_int(cfg,"preset_schema",2);
   obs_data_set_int(cfg,"source_width",W);obs_data_set_int(cfg,"source_height",H);
@@ -87,7 +88,7 @@ int main(int argc,char**argv){
    // only measured PCM should drive spectral displacement or stereo pigment.
    cfg=obs_source_get_settings(fx);
    obs_data_set_double(cfg,"speed",0.0);
-   if(file=="source.chromatic_smoke"||file=="filter.fluid_beat")obs_data_set_double(cfg,"param_idle_emission",0.0);
+   if(file=="source.chromatic_smoke"||file=="filter.fluid_beat"||particles)obs_data_set_double(cfg,"param_idle_emission",0.0);
    obs_source_update(fx,cfg);obs_data_release(cfg);
    auto reset=[&](){calldata_t cd;calldata_init(&cd);bool ok=proc_handler_call(obs_source_get_proc_handler(fx),"hypershader_reset_history",&cd);calldata_free(&cd);return ok;};
    settle(35,0,false);bool reset1=reset();Frame silence=settle(30,0,false);
@@ -158,6 +159,28 @@ int main(int argc,char**argv){
    Frame thick=settle(8,0,false);save_preview(file+".thick",thick);
    size_t change=pixel_delta(thin,thick);specific_ok=change>300;
    std::cout<<"PLANE9_GEARS thickness_delta="<<change<<" PASS="<<specific_ok<<std::endl;
+  }
+  if(particles&&state=="succeeded"){
+   // Disable births and motion; trail history must remain visible until explicit reset.
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_idle_emission",1.0);obs_data_set_double(cfg,"param_audio_gain",0.0);obs_data_set_double(cfg,"param_trail_decay",0.98);obs_source_update(fx,cfg);obs_data_release(cfg);
+   settle(32,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_idle_emission",0.0);obs_data_set_double(cfg,"param_particle_light",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame retained=settle(5,0,false);
+   calldata_t cd;calldata_init(&cd);bool reset=proc_handler_call(obs_source_get_proc_handler(fx),"hypershader_reset_history",&cd);calldata_free(&cd);
+   Frame cleared=settle(10,0,false);
+   auto energy=[](const Frame&f){uint64_t sum=0;for(size_t i=0;i+3<f.size();i+=4)sum+=f[i]+f[i+1]+f[i+2];return sum;};
+   auto old=energy(retained),fresh=energy(cleared);
+   specific_ok=reset&&old>fresh+3000&&fresh<old/5;
+   save_preview(file+".trail",retained);
+   std::cout<<"PLANE9_PARTICLES "<<file<<" retained="<<old<<" reset="<<fresh<<" PASS="<<specific_ok<<std::endl;
+  }
+  if(file=="source.gear_wall"&&state=="succeeded"){
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"speed",0.0);obs_data_set_double(cfg,"param_ray_strength",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame flat=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_ray_strength",1.5);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame litWall=settle(8,0,false);save_preview(file+".rays",litWall);
+   size_t change=pixel_delta(flat,litWall);specific_ok=change>500;
+   std::cout<<"PLANE9_WALL rays_delta="<<change<<" PASS="<<specific_ok<<std::endl;
   }
   auto*props=obs_source_properties(fx);auto*p=obs_properties_get(props,key);bool controls=p!=nullptr;obs_properties_destroy(props);
   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);

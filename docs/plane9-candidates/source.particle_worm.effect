@@ -1,0 +1,34 @@
+// @label "Particle Worm"
+// @description "A moving particle emitter with curved streaks, beat accents and persistent luminous trails."
+// Independent original implementation; scene reference, not copied code.
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float idle_emission; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Idle Emission" @group "Particles"
+uniform float motion_speed; // @min 0 @max 2 @step 0.05 @default 1 @label "Particle Motion" @group "Particles"
+uniform float particle_radius; // @min 0.006 @max 0.045 @step 0.001 @default 0.022 @label "Particle Radius" @group "Particles"
+uniform float particle_light; // @min 0 @max 2 @step 0.05 @default 1.1 @label "Particle Light" @group "Appearance"
+uniform float trail_decay; // @min 0.7 @max 0.995 @step 0.005 @default 0.94 @label "Trail Persistence" @group "Appearance"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.9 @label "Glow" @group "Appearance"
+uniform float audio_gain; // @min 0 @max 8 @step 0.1 @default 4 @label "Audio Gain" @group "Audio"
+uniform float audio_level;
+uniform float audio_beat;
+uniform float audio_band0;
+uniform float audio_band1;
+uniform float audio_band6;
+uniform float audio_band7;
+uniform float hs_time;
+
+float particleDrive(){return saturate(idle_emission+audio_gain*(audio_level+0.5*(audio_band0+audio_band1))+audio_beat*0.6);}
+float2 particleEmitter(float id,float t){
+ float s=t*0.8-id*0.026;
+ return float2(0.5+0.29*sin(s*1.1),0.5+0.26*cos(s*1.7));
+}
+float2 particleForce(float2 p,float id,float t){
+ return float2(sin(p.y*9.0+t+id*0.04),cos(p.x*11.0-t))*1.8;
+}
+float3 particleColor(float id){
+ float k=0.5+0.5*sin(id*0.17+hs_time*0.6);
+ float bass=saturate((audio_band0+audio_band1)*audio_gain),high=saturate((audio_band6+audio_band7)*audio_gain);
+ return lerp(float3(0.2+0.8*bass,0.55,1.0),float3(1.0,0.24+0.7*high,0.2),k);
+}
+#include "../../stdlib/plane9_particles.glsl"
+// @audio

@@ -1,0 +1,63 @@
+// @label "Fog Lights"
+// @description "Three independently modulated low/mid/high light fields with scattered bloom."
+// Independent scene-graph-informed recreation; no original code/assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform float audio_band0;
+uniform float audio_band1;
+uniform float audio_band3;
+uniform float audio_band4;
+uniform float audio_band6;
+uniform float audio_band7;
+uniform int hs_pass_light_order=0;
+uniform int hs_pass_light_divisor=2;
+uniform int hs_pass_light_format=1;
+uniform int hs_pass_light_transient=1;
+uniform texture2d hs_pass_light;
+uniform float3 hs_pass_light_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float gain; // @min 0 @max 12 @step 0.1 @default 5 @label "Band Sensitivity" @group "Audio"
+uniform float ambient; // @min 0 @max 1 @step 0.01 @default 0.22 @label "Idle Light" @group "Light"
+uniform float drift; // @min 0 @max 3 @step 0.05 @default 1 @label "Motion Speed" @group "Light"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.8 @label "Bloom" @group "Light"
+
+float fog(float2 p,float2 center,float rad,float t){
+ float2 q=p-center;float d=dot(q,q)/(rad*rad);
+ float grain=0.78+0.22*sin(p.x*18.0+cos(p.y*13.0+t)*1.6)*cos(p.y*17.0-t*0.6);
+ return exp(-d)*grain;
+}
+float4 Light(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float t=hs_time*drift;
+ float low=ambient+saturate((audio_band0+audio_band1)*gain);
+ float mid=ambient+saturate((audio_band3+audio_band4)*gain);
+ float high=ambient+saturate((audio_band6+audio_band7)*gain);
+ float3 col=float3(1.0,0.13,0.28)*low*fog(p,float2(-0.33+0.09*sin(t),0.04*cos(t)),0.31,t);
+ col+=float3(0.12,0.85,0.38)*mid*fog(p,float2(0.0,0.17*cos(t*0.7)),0.32,t+2.0);
+ col+=float3(0.12,0.3,1.0)*high*fog(p,float2(0.33+0.08*cos(t),0.10*sin(t*0.8)),0.30,t+4.0);
+ return float4(col,1);
+}
+float4 Bloom(VertData v):TARGET{
+ float3 col=float3(0,0,0);float2 px=3.0/max(hs_pass_light_resolution.xy,float2(1,1));
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_light.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{
+ float3 c=hs_pass_light.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow;
+ return float4(saturate((1.0-exp(-c))*brightness),1);
+}
+technique Pass_light {pass {vertex_shader=VSDefault(v);pixel_shader=Light(v);}}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
+// @audio
