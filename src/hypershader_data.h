@@ -58,7 +58,7 @@
  * Effect pointers belong to the compiled candidate and swap with it. */
 struct hs_graph_plan {
     unsigned count;
-    bool enabled, named, valid;
+    bool enabled, named, valid, exact_first_pass;
     uint32_t budget_mib;
     char technique[HS_GRAPH_MAX_PASSES][48];
     char resource[HS_GRAPH_MAX_PASSES][48];
@@ -281,7 +281,8 @@ struct hypershader_data {
     enum gs_color_format output_composite_format;
     bool exact_static_composition; /* graphics-owned settings snapshot */
     atomic_uint_fast64_t exact_composition_draws,exact_composition_hits;
-    struct hs_exact_composition exact_composition;
+    struct hs_exact_composition exact_composition, exact_graph;
+    atomic_uint_fast64_t exact_graph_draws,exact_graph_hits;
 	float last_tick_delta;
 	int frame_count;
 	/* Sound shader support */

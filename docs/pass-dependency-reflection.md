@@ -72,3 +72,60 @@ preview and scalar update fallback/recovery. Two NVIDIA tests gave median
 0.190128–0.190400 to 0.028688–0.028928ms at resized 1024. These are isolated
 GPU source/filter render times, not full OBS frame or inference gains.
 See Sight docs/native-sd-generator.md for reproducible commands.
+
+## First graph reuse implementation (2026-11-29)
+
+The existing opt-in "Reuse certified static composition" setting now
+also admits the first named transient graph pass on Linux OpenGL if its
+physical allocation has no later alias. Only a single-technique-pass
+shader reflecting exactly image (texture) and ViewProj (matrix) across
+the vertex and pixel stages qualifies in this checkpoint. Reflection
+runs against the freshly compiled effect before metadata defaults are
+applied, never in the steady render loop. An active effect or shader,
+unknown uniform, persistent/aliased target, missing image or projection,
+or multipass technique rejects qualification. No private graphics ABI.
+
+The graph captures upstream every render as before; the opt-in certified
+capture normalizes blend state using push/reset/pop. The producer must
+be the direct filter parent and certify opaque SDR output. A separate
+weak-source/provider binding and cache key cover generation/revision,
+dimensions, graphics context, workload epoch, linear/framebuffer sRGB,
+and cull mode. The certificate is checked before capture, after capture,
+and before publication at full graph success. Only the existing
+exclusive transient texrender is retained: no extra surface allocation
+or change to the graph budget. Later graph passes and final Draw still
+execute, and persistent ping-pong/history/frame indices advance exactly
+as before. History reset, resource release, shader replacement, invalid
+producer token or failed graph invalidate the certificate. No cache
+reuse for scaled, HDR, caller-owned effect, comparison, or temporal
+change-limiter paths. This is opt-in, not an arbitrary third-party
+renderer or graphics-state equivalence guarantee.
+
+The fixture starts two equivalent graph histories from reset and
+compares all bytes in 20 complete RGBA frames. Both Mesa llvmpipe and
+RTX 2070 SUPER pass:
+- Pure first pass + persistent simulation: 40 -> 21 pass executions,
+  19 hits, 19 changing frames, identical sequence.
+- First pass reading hs_graph_frame: 40 -> 40, zero hits, identical.
+- First pass with physical allocation reused by a later transient:
+  60 -> 60, zero hits, identical.
+- Source revision change forces both passes to execute; five frames
+  without a certificate execute all passes; restoration starts fresh.
+The previous module fails the new acceptance (missing stats/reuse).
+Logs: /tmp/hs-exact-graph-{red,green,mesa,nvidia}.log.
+
+Reproduce:
+    scripts/verify-exact-graph.sh /tmp/hs-scope-headless-build/hypershader.so "$PWD/data"
+    HYPER_EXACT_DIRECT=1 scripts/verify-exact-graph.sh /tmp/hs-scope-headless-build/hypershader.so "$PWD/data"
+
+Counters count completed graph technique invocations, not draw calls
+inside multi-pass techniques or total OBS frame time. No GPU duration
+claim, no upstream capture savings, no additional VRAM claim beyond
+retaining existing reservations. Scalar controls, geometry uniforms,
+downstream dependency propagation, aliased storage persistence,
+cross-platform qualification and full Qt build remain future work.
+
+Existing real-libobs regression scripts completed successfully:
+two-buffer graph, transient graph, aggregate graph budget, global
+compositor, render scale, exact composition, and native boundary.
+No install or push. Full Qt/platform suites remain outstanding.

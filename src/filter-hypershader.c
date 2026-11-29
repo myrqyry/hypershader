@@ -151,6 +151,7 @@ static void graph_invalidate_history(struct hypershader_data *s)
     s->graph_flow_sequence = 0;
     s->graph_flow_announced = false;
     s->graph_valid = false;
+    s->exact_graph.valid=false;
 }
 
 /* Called only by the graphics owner, before a real draw. Requests coalesce
@@ -374,6 +375,44 @@ static bool graph_valid_id(const char *id, size_t len)
 
 /* Build and validate the immutable plan from compiled uniforms, not the
  * text parser or mutable OBS settings. Named plans reject before swap. */
+/* First conservative graph candidate: a single, exclusively-owned
+ * transient pass that reads only the captured input and our projection.
+ * Reflect fresh compiled stage uniforms before applying metadata defaults. */
+static bool graph_reflect_pure_stage(gs_shader_t *shader,bool *image,bool *projection)
+{
+    if(!shader)return false;
+    const int count=gs_shader_get_num_params(shader);
+    if(count<0||count>256)return false;
+    for(int i=0;i<count;++i){
+        gs_sparam_t *p=gs_shader_get_param_by_idx(shader,(unsigned)i);
+        struct gs_shader_param_info info={0};
+        if(!p)return false;
+        gs_shader_get_param_info(p,&info);
+        if(!info.name)return false;
+        if(!strcmp(info.name,"image")&&info.type==GS_SHADER_PARAM_TEXTURE)*image=true;
+        else if(!strcmp(info.name,"ViewProj")&&info.type==GS_SHADER_PARAM_MATRIX4X4)*projection=true;
+        else return false;
+    }
+    return true;
+}
+static bool graph_reflect_first(gs_effect_t *effect,const struct hs_graph_plan *plan)
+{
+    if(!plan->named||!plan->count||!plan->transient[0]||plan->owner[0]!=0||
+       gs_get_effect()||gs_get_vertex_shader()||gs_get_pixel_shader())return false;
+    for(unsigned i=1;i<plan->count;++i)if(plan->owner[i]==0)return false;
+    gs_technique_t *tech=gs_effect_get_technique(effect,plan->technique[0]);
+    if(!tech)return false;
+    size_t count=gs_technique_begin(tech);
+    bool image=false,projection=false,ok=false;
+    if(count==1&&gs_technique_begin_pass(tech,0)){
+        ok=graph_reflect_pure_stage(gs_get_vertex_shader(),&image,&projection)&&
+           graph_reflect_pure_stage(gs_get_pixel_shader(),&image,&projection);
+        gs_technique_end_pass(tech);
+    }
+    gs_technique_end(tech);
+    return ok&&image&&projection&&!gs_get_effect()&&!gs_get_vertex_shader()&&!gs_get_pixel_shader();
+}
+
 static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 			    enum hypershader_instance_kind kind)
 {
@@ -1927,6 +1966,7 @@ static void filter_destroy(void *data)
 	/* 4. Graphics resources (enter/leave graphics context) */
 	obs_enter_graphics();
     hs_exact_unbind(&s->exact_composition);
+    hs_exact_unbind(&s->exact_graph);
 
 	if (s->mp_runner) {
 		blog(LOG_DEBUG, "[hypershader] filter_destroy: mp_destroy start");
@@ -2463,6 +2503,11 @@ static shader_resource_t *load_shader_resource(struct hypershader_data *s, const
 		goto cleanup_error;
 	}
 
+    res->graph.valid=graph_configure(res->effect,&res->graph,s->kind);
+#ifdef __linux__
+    if(res->graph.valid&&s->kind==HYPER_KIND_FILTER)
+        res->graph.exact_first_pass=graph_reflect_first(res->effect,&res->graph);
+#endif
 	/* Resolve parameters on the NEW effect (safe: we're on graphics thread) */
 	for (size_t i = 0; i < new_meta.num; i++) {
 		if (new_meta.array[i].name) {
@@ -2521,7 +2566,6 @@ static shader_resource_t *load_shader_resource(struct hypershader_data *s, const
 		res->channel_required[slot] = true;
 	}
 
-	res->graph.valid = graph_configure(res->effect, &res->graph, s->kind);
 	if (!res->graph.valid && res->graph.named) {
 		res->error = bstrdup("Invalid named pass graph: require contiguous unique orders 0..7, matching Pass_name techniques, typed resources and valid lifetime descriptors; filter or source lane only");
 		goto cleanup_error;
@@ -3902,11 +3946,20 @@ static void hs_exact_stats(void *data, calldata_t *args)
     calldata_set_int(args,"cache_hits",atomic_load(&s->exact_composition_hits));
 }
 
+static void hs_exact_graph_stats(void *data,calldata_t *args)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(args,"pass_draws",atomic_load(&s->exact_graph_draws));
+    calldata_set_int(args,"cache_hits",atomic_load(&s->exact_graph_hits));
+}
+
 static void *filter_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
 	struct hypershader_data *s = hypershader_create(settings, context, HYPER_KIND_FILTER);
     if(s)proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_exact_stats_v1(out int shader_draws, out int cache_hits)",hs_exact_stats,s);
+    if(s)proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_exact_graph_stats_v1(out int pass_draws, out int cache_hits)",hs_exact_graph_stats,s);
 	return s;
 }
 
@@ -6919,6 +6972,16 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
         }
     }
 
+    struct hs_exact_composition *cert=&s->exact_graph;
+    uint64_t generation=0,revision=0;
+    const unsigned epoch=atomic_load_explicit(&s->workload_epoch,memory_order_acquire);
+    bool eligible=target&&s->exact_static_composition&&s->graph.exact_first_pass&&
+        s->render_scale_percent==100&&format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&
+        !gs_get_effect()&&target==obs_filter_get_parent(s->context)&&width<=4096&&height<=2160&&
+        !s->compare_mode&&s->compose_change_limit<=0.f;
+    if(eligible)eligible=hs_exact_read(cert,target,&generation,&revision);
+    else hs_exact_unbind(cert);
+    if(!eligible)cert->valid=false;
 	/* A standalone generator has no upstream image. Match the existing
 	 * source lane's opaque-black placeholder; external channels still work. */
 	gs_texture_t *input = s->dummy_texture;
@@ -6938,6 +7001,7 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
 		struct vec4 clear;
 		vec4_zero(&clear);
 		gs_clear(GS_CLEAR_COLOR, &clear, 0, 0);
+        if(eligible){gs_blend_state_push();gs_reset_blend_state();}
 		if (obs_source_get_type(target) == OBS_SOURCE_TYPE_FILTER ||
 		    (obs_source_get_output_flags(target) & OBS_SOURCE_CUSTOM_DRAW)) {
 			obs_source_video_render(target);
@@ -6946,13 +7010,26 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
 			while (gs_effect_loop(base, "Draw"))
 				obs_source_video_render(target);
 		}
+        if(eligible)gs_blend_state_pop();
 		gs_matrix_pop();
 		gs_projection_pop();
 		gs_texrender_end(s->feedback_input);
 		input = gs_texrender_get_texture(s->feedback_input);
 	}
 	if (!input)
-		return false;
+        return false;
+    uint64_t g2=0,r2=0;
+    eligible=eligible&&cert->provider.read(cert->provider.context,&g2,&r2)==1&&
+        g2==generation&&r2==revision;
+    if(!eligible)cert->valid=false;
+    const bool linear=gs_get_linear_srgb(),srgb=gs_framebuffer_srgb_enabled();
+    const enum gs_cull_mode cull=gs_get_cull_mode();
+    graphics_t *graphics=gs_get_context();
+    const bool reuse=eligible&&cert->valid&&cert->generation==generation&&cert->revision==revision&&
+        cert->width==width&&cert->height==height&&cert->graphics==graphics&&
+        cert->workload_epoch==epoch&&cert->linear_srgb==linear&&cert->framebuffer_srgb==srgb&&cert->cull==cull;
+    cert->valid=false; // publish only after complete graph success
+
 
     pthread_mutex_lock(&s->mutex);
     const bool flow_selected=s->sight_use_tracking;
@@ -6994,6 +7071,13 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
 		gs_texrender_t *destination = s->graph_history[s->graph.owner[pass]][s->graph.transient[pass]?0:write];
 		const uint32_t pass_width = hs_graph_extent(rw, s->graph.divisor[pass]);
 		const uint32_t pass_height = hs_graph_extent(rh, s->graph.divisor[pass]);
+        if(pass==0&&reuse){
+            gs_texture_t *cached=gs_texrender_get_texture(destination);
+            if(cached&&gs_texture_get_width(cached)==pass_width&&gs_texture_get_height(cached)==pass_height&&
+               gs_texture_get_color_format(cached)==(s->graph.float16[pass]?GS_RGBA16F:format)){
+                current[pass]=cached;++s->exact_graph_hits;continue;
+            }
+        }
 		gs_texrender_reset(destination);
 		if (!gs_texrender_begin(destination, pass_width, pass_height))
 			return false;
@@ -7029,14 +7113,17 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
          * Overwrite the offscreen surface exactly; restore caller state. */
         gs_blend_state_push();
         gs_enable_blending(false);
-        while (gs_effect_loop(s->effect, s->graph.technique[pass]))
-            gs_draw_sprite(input, 0, pass_width, pass_height);
+        bool drawn=false;
+        while (gs_effect_loop(s->effect, s->graph.technique[pass])){
+            gs_draw_sprite(input, 0, pass_width, pass_height);drawn=true;
+        }
+        if(drawn)++s->exact_graph_draws;
         gs_blend_state_pop();
 		gs_matrix_pop();
 		gs_projection_pop();
 		gs_texrender_end(destination);
 		gs_texture_t *output = gs_texrender_get_texture(destination);
-		if (!output || gs_texture_get_width(output) != pass_width ||
+		if (!drawn || !output || gs_texture_get_width(output) != pass_width ||
 		    gs_texture_get_height(output) != pass_height ||
 		    gs_texture_get_color_format(output) != (s->graph.float16[pass] ? GS_RGBA16F : format))
 			return false;
@@ -7071,6 +7158,11 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
     }
 	s->graph_frame++;
 	s->graph_valid = true;
+    if(eligible&&cert->provider.read(cert->provider.context,&g2,&r2)==1&&g2==generation&&r2==revision){
+        cert->generation=generation;cert->revision=revision;cert->width=width;cert->height=height;
+        cert->graphics=graphics;cert->workload_epoch=epoch;cert->linear_srgb=linear;
+        cert->framebuffer_srgb=srgb;cert->cull=cull;cert->valid=true;
+    }
 	return true;
 }
 
@@ -7145,6 +7237,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 	obs_source_t *target = obs_filter_get_target(s->context);
 	if (!target) {
         hs_exact_unbind(&s->exact_composition);
+        hs_exact_unbind(&s->exact_graph);
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
@@ -7152,6 +7245,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 	/* pthread_mutex_lock(&s->mutex); - REMOVED (High Contention) */
 	if (!s->effect) {
         s->exact_composition.valid=false;
+        s->exact_graph.valid=false;
 		/* pthread_mutex_unlock(&s->mutex); - REMOVED */
 		obs_source_skip_video_filter(s->context);
 		return;
@@ -7162,6 +7256,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 
 	if (width == 0 || height == 0) {
         s->exact_composition.valid=false;
+        s->exact_graph.valid=false;
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
@@ -7184,6 +7279,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 	if (s->graph.enabled) {
         s->exact_composition.valid=false;
 		if (!s->graph.valid || !graph_budget_allows(s, width, height, format)) {
+            s->exact_graph.valid=false;
 			obs_source_skip_video_filter(s->context);
 			return;
 		}
@@ -7492,7 +7588,7 @@ static obs_properties_t *hs_filter_properties(void *data)
         obs_property_t *group=obs_properties_get(p,"global_overrides_group");
         obs_properties_t *section=group?obs_property_group_content(group):NULL;
         obs_property_t *opt=obs_properties_add_bool(section?section:p,"exact_static_composition","Reuse certified static composition");
-        obs_property_set_long_description(opt,"Opt-in for existing composited filters with static scalar controls and a cooperating opaque SDR input. Bypasses on time, feedback, external signals, MediaPipe, or unknown dependencies.");
+        obs_property_set_long_description(opt,"Opt-in for composited filters or a proven pure first graph pass with a cooperating opaque SDR input. Dynamic or unknown pass dependencies are never reused.");
     }
     return p;
 }

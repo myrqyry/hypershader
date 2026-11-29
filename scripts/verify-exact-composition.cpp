@@ -167,6 +167,33 @@ int main(int argc,char** argv) {
   calldata_t a{};bool ok=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_exact_stats_v1",&a);
   auto n=ok?calldata_int(&a,key):-1;calldata_free(&a);return n;
  };
+ if(std::getenv("HYPER_EXACT_GRAPH")){
+  const bool reject=std::getenv("HYPER_EXACT_GRAPH_REJECT")!=nullptr;
+  const int passes=std::getenv("HYPER_EXACT_GRAPH_ALIAS")?3:2;
+  auto graphstat=[&](const char*key){
+   calldata_t a{};bool ok=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_exact_graph_stats_v1",&a);
+   auto n=ok?calldata_int(&a,key):-1;calldata_free(&a);return n;
+  };
+  auto reset=[&](){calldata_t a{};proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_reset_history",&a);calldata_free(&a);};
+  settle();enable(false);reset();
+  auto before=graphstat("pass_draws");
+  std::vector<Frame> ordinary;for(int i=0;i<20;++i)ordinary.push_back(render(source));
+  auto baseline=graphstat("pass_draws")-before;
+  enable(true);reset();before=graphstat("pass_draws");auto hs=graphstat("cache_hits");
+  bool equal=true;unsigned changing=0;
+  for(int i=0;i<20;++i){auto f=render(source);equal &= !f.empty()&&f==ordinary[i];changing+=i>0&&f!=ordinary[0];}
+  auto optimized=graphstat("pass_draws")-before;auto hits=graphstat("cache_hits")-hs;
+  bool good=equal&&changing>=15&&baseline==20*passes&&optimized==(reject?20*passes:21)&&hits==(reject?0:19);
+  requested=90;std::this_thread::sleep_for(150ms);
+  before=graphstat("pass_draws");render(source);good &= graphstat("pass_draws")-before==passes;
+  available=false;before=graphstat("pass_draws");hs=graphstat("cache_hits");
+  for(int i=0;i<5;++i)render(source);
+  good &= graphstat("pass_draws")-before==5*passes&&graphstat("cache_hits")==hs;
+  available=true;before=graphstat("pass_draws");render(source);
+  good &= graphstat("pass_draws")-before==passes;
+  std::cout<<"EXACT_GRAPH baseline="<<baseline<<" optimized="<<optimized<<" hits="<<hits<<" equal="<<equal<<" changing="<<changing<<" reject="<<reject<<" PASS="<<good<<std::endl;
+  obs_source_dec_showing(source);obs_source_filter_remove(source,effect);obs_source_release(effect);obs_source_release(source);obs_shutdown();return good?0:1;
+ }
  if(std::getenv("HYPER_EXACT_DYNAMIC")){
   enable(true);Frame first=settle();auto start=draws.load();auto hits=stat("cache_hits");unsigned changes=0;
   for(int i=0;i<20;++i){auto next=render(source);changes+=!next.empty()&&next!=first;std::this_thread::sleep_for(40ms);}

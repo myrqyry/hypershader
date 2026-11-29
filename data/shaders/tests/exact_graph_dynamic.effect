@@ -1,0 +1,22 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform int hs_graph_frame;
+uniform int hs_pass_static_order=0;
+uniform int hs_pass_static_transient=1;
+uniform texture2d hs_pass_static;
+uniform int hs_pass_state_order=1;
+uniform texture2d hs_pass_state;
+uniform texture2d hs_pass_state_previous;
+sampler_state pointSampler { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VS(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 Pure(VertData v):TARGET {return float4(image.Sample(pointSampler,v.uv).r*.5+frac(float(hs_graph_frame)*.013)*.1,0,0,1);}
+float4 State(VertData v):TARGET {
+ float r=hs_pass_static.Sample(pointSampler,v.uv).r;
+ float g=hs_pass_state_previous.Sample(pointSampler,v.uv).g;
+ return float4(r,frac(g+.023+r*.01),0,1);
+}
+float4 Final(VertData v):TARGET {return hs_pass_state.Sample(pointSampler,v.uv);}
+technique Pass_static {pass {vertex_shader=VS(v);pixel_shader=Pure(v);}}
+technique Pass_state {pass {vertex_shader=VS(v);pixel_shader=State(v);}}
+technique Draw {pass {vertex_shader=VS(v);pixel_shader=Final(v);}}

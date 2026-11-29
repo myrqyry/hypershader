@@ -221,3 +221,13 @@ inference, Windows/macOS validation, merge or push in this pass.
 2026-11-29 Renderloom interoperability: opt-in exact reuse for existing artist compositor on source-graphs, compiled uniform whitelist plus existing per-render scalar snapshot, direct opaque SDR revision ABI, no extra texture or render settings lookup. Actual native RTX2070 SUPER and llvmpipe ordinary/custom 20 to 0 source/shader draws, byte-identical output, input/control/unknown recovery; animation and feedback 20 changing draws/zero hits. 60-draw render settings test 0 settings/value calls PASS. See docs/exact-composition-reuse.md. Production generator chain, Qt/cross-platform and whole-scene timing not qualified; no install/push. Legacy prototype checkpointed separately, no history merged. Existing #48 depth-PNG plan remains independent.
 
 2026-11-29 exact graph dependency investigation: public libobs technique/stage reflection probe obtains distinct compiled uniforms for static, temporal/history/vertex-dependent and final techniques, 3/3 exact on RTX2070 SUPER and llvmpipe. Existing transient alias ownership forbids blindly retaining all transient buffers. See docs/pass-dependency-reflection.md for conservative first production cache plan and real Sight interop benchmark (20/0 source/shader draws, identical output; native128 ~0.024 to 0.009ms, resized1024 ~0.190 to 0.029ms). No production pass cache yet, no Qt/non-Linux qualification or install/push.
+
+### Exact first graph pass reuse (2026-11-29)
+
+Opt-in native graph path now retains an exclusive first transient pass
+only when compiled dependencies are image/ViewProj and the direct SDR
+producer certifies identical output. Actual NVIDIA and Mesa mixed-graph
+tests: 40 -> 21 technique executions over 20 frames with byte-identical
+animated output; time and alias cases rejected. No additional texture
+allocation or Renderloom runtime dependency. See
+docs/pass-dependency-reflection.md for boundaries and reproducible tests.
