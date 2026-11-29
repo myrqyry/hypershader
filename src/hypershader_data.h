@@ -41,6 +41,7 @@
 #include "interop/sight_expression_v1.h"
 #include "interop/sight_subject_motion.h"
 #include "interop/sight_touch.h"
+#include "interop/renderloom_revision_v1.h"
 #include "interop/sight_surface_gpu.h"
 #include "interop/data_driver.h"
 #include "shader/modulation-routes.h"
@@ -223,6 +224,22 @@ struct include_guard {
 	size_t capacity; /* Allocated capacity */
 };
 
+#define HS_EXACT_MAX_CONTROLS 32
+struct hs_exact_composition {
+    obs_weak_source_t *owner;
+    renderloom_revision_provider_v1 provider;
+    gs_effect_t *classified_effect;
+    size_t controls[HS_EXACT_MAX_CONTROLS];
+    uint32_t words[HS_EXACT_MAX_CONTROLS], cached_words[HS_EXACT_MAX_CONTROLS];
+    uint32_t control_count;
+    unsigned workload_epoch;
+    bool eligible, valid;
+    uint64_t generation, revision;
+    uint32_t width, height;
+    graphics_t *graphics;
+    bool linear_srgb, framebuffer_srgb;
+    enum gs_cull_mode cull;
+};
 struct hypershader_data {
 	/* Instance kind: filter, source, or transition */
 	enum hypershader_instance_kind kind;
@@ -262,6 +279,9 @@ struct hypershader_data {
     gs_texrender_t *output_composite_base;
     gs_texture_t *output_transparent;
     enum gs_color_format output_composite_format;
+    bool exact_static_composition; /* graphics-owned settings snapshot */
+    atomic_uint_fast64_t exact_composition_draws,exact_composition_hits;
+    struct hs_exact_composition exact_composition;
 	float last_tick_delta;
 	int frame_count;
 	/* Sound shader support */

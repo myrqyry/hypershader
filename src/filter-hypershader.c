@@ -63,6 +63,86 @@ static inline int hs_access_exists(const char *path)
 #include "shader/glsl-translate.h"
 #include <inttypes.h>
 
+/* Conservative exact-reuse gate: reflection after successful compile, then
+ * reuse the existing per-render scalar binding snapshot. Unknown
+ * uniforms are never treated as static just because their name sounds harmless. */
+static void hs_exact_unbind(struct hs_exact_composition *c)
+{
+    if (c->owner) obs_weak_source_release(c->owner);
+    c->owner=NULL; memset(&c->provider,0,sizeof(c->provider)); c->valid=false;
+}
+
+static void hs_exact_classify(struct hypershader_data *s)
+{
+    struct hs_exact_composition *c=&s->exact_composition;
+    c->valid=false; c->eligible=false; c->control_count=0;
+    c->classified_effect=s->effect;
+    if(!s->effect||!s->metadata_rc||s->graph.enabled||s->ep_history||
+       s->metadata_rc->capabilities.audio_required||s->metadata_rc->capabilities.mediapipe_enabled)
+        return;
+    bool image=false;
+    for(size_t i=0;i<gs_effect_get_num_params(s->effect);++i){
+        gs_eparam_t *param=gs_effect_get_param_by_idx(s->effect,i);
+        if(!param)return;
+        struct gs_effect_param_info info;
+        gs_effect_get_param_info(param,&info);
+        if(!info.name)return;
+        if(!strcmp(info.name,"image")&&info.type==GS_SHADER_PARAM_TEXTURE){image=true;continue;}
+        if(!strcmp(info.name,"ViewProj")&&info.type==GS_SHADER_PARAM_MATRIX4X4)continue;
+        if(!strcmp(info.name,"hs_resolution")&&info.type==GS_SHADER_PARAM_VEC3)continue;
+        if(hs_runtime_uniform(s,info.name)||c->control_count>=HS_EXACT_MAX_CONTROLS||
+           (info.type!=GS_SHADER_PARAM_FLOAT&&info.type!=GS_SHADER_PARAM_INT&&info.type!=GS_SHADER_PARAM_BOOL))
+            return;
+        bool found=false;
+        for(size_t j=0;j<s->metadata_rc->meta.num;++j){
+            struct shader_param_meta *m=&s->metadata_rc->meta.array[j];
+            if(m->cached_param==param&&m->name&&!strcmp(m->name,info.name)&&
+               !m->audio_tag&&!m->is_text&&!m->dynamics_type&&m->render_type==info.type){
+                c->controls[c->control_count++]=j;found=true;break;
+            }
+        }
+        if(!found)return;
+
+    }
+    c->eligible=image&&gs_effect_get_technique(s->effect,"Draw")!=NULL;
+}
+
+static bool hs_exact_snapshot(struct hypershader_data *s)
+{
+    struct hs_exact_composition *c=&s->exact_composition;
+    if(!c->eligible||c->classified_effect!=s->effect||!s->metadata_rc)return false;
+    for(uint32_t i=0;i<c->control_count;++i){
+        const struct shader_param_meta *m=&s->metadata_rc->meta.array[c->controls[i]];
+        if(!m->render_valid||m->render_mod_route||m->audio_tag)return false;
+        switch(m->render_type){
+        case GS_SHADER_PARAM_FLOAT:
+            if(!isfinite(m->render_value.scalar))return false;
+            memcpy(&c->words[i],&m->render_value.scalar,sizeof(uint32_t));break;
+        case GS_SHADER_PARAM_INT:c->words[i]=(uint32_t)m->render_value.integer;break;
+        case GS_SHADER_PARAM_BOOL:c->words[i]=m->render_value.boolean?1u:0u;break;
+        default:return false;
+        }
+    }
+    return true;
+}
+
+static bool hs_exact_read(struct hs_exact_composition *c,obs_source_t *target,uint64_t *g,uint64_t *r)
+{
+    obs_weak_source_t *weak=obs_source_get_weak_source(target);
+    if(weak!=c->owner){
+        hs_exact_unbind(c);c->owner=weak;
+        if(!weak)return false;
+        c->provider.size=sizeof(c->provider);c->provider.abi=RENDERLOOM_REVISION_ABI_V1;
+        uint8_t storage[128];calldata_t args;
+        calldata_init_fixed(&args,storage,sizeof(storage));
+        calldata_set_ptr(&args,"provider",&c->provider);
+        if(!proc_handler_call(obs_source_get_proc_handler(target),RENDERLOOM_REVISION_PROC_V1,&args)||
+           c->provider.size!=sizeof(c->provider)||c->provider.abi!=RENDERLOOM_REVISION_ABI_V1)
+            memset(&c->provider,0,sizeof(c->provider));
+    }else if(weak)obs_weak_source_release(weak);
+    return c->provider.read&&c->provider.read(c->provider.context,g,r)==1&&*g&&*r;
+}
+
 /* Reset logical state without reallocating compatible GPU surfaces. */
 static void graph_invalidate_history(struct hypershader_data *s)
 {
@@ -212,6 +292,7 @@ static void soften_release(struct hypershader_data *s)
  * non-graph assets have independent lifetimes. */
 static void graph_release_targets(struct hypershader_data *s)
 {
+    s->exact_composition.valid=false;
 	graph_reset(s);
     soften_release(s);
 	gs_texrender_t **targets[] = {&s->feedback_input, &s->output_composite_fx,
@@ -1845,6 +1926,7 @@ static void filter_destroy(void *data)
 	blog(LOG_DEBUG, "[hypershader] filter_destroy: Cleanup Graphics");
 	/* 4. Graphics resources (enter/leave graphics context) */
 	obs_enter_graphics();
+    hs_exact_unbind(&s->exact_composition);
 
 	if (s->mp_runner) {
 		blog(LOG_DEBUG, "[hypershader] filter_destroy: mp_destroy start");
@@ -3813,9 +3895,18 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	return s;
 }
 
+static void hs_exact_stats(void *data, calldata_t *args)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(args,"shader_draws",atomic_load(&s->exact_composition_draws));
+    calldata_set_int(args,"cache_hits",atomic_load(&s->exact_composition_hits));
+}
+
 static void *filter_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
 	struct hypershader_data *s = hypershader_create(settings, context, HYPER_KIND_FILTER);
+    if(s)proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_exact_stats_v1(out int shader_draws, out int cache_hits)",hs_exact_stats,s);
 	return s;
 }
 
@@ -4824,6 +4915,7 @@ static void shader_load_complete_task(void *param)
 
 		/* Cache param views for UI (avoids gs_effect inspection in properties callback) */
 		cache_effect_params(s);
+        hs_exact_classify(s);
 
 		/* A newly compiled effect must not inherit an unrelated shader's
 		 * damaged reference frames, even if both use hs_history. */
@@ -5889,6 +5981,7 @@ static float performance_modulated_value(struct hypershader_data *s,
 static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *settings)
 {
     if (!settings) return;
+    s->exact_static_composition=obs_data_get_bool(settings,"exact_static_composition");
     hs_live_control_invalidate(s);
     reaction_preview_invalidate(s);
     hs_tempo_configure_settings(s,settings,os_gettime_ns(),true);
@@ -6685,15 +6778,54 @@ static bool output_render_composited_filter(struct hypershader_data *s,
                                              uint32_t width, uint32_t height,
                                              enum gs_color_format format)
 {
-    gs_texture_t *base = output_capture_filter_base(s, target, width, height, format);
-    if (!base)
-        return false;
-    /* Preserve the real MediaPipe capture path in composited filters. */
-    process_mediapipe_frame(s, base);
-    gs_texture_t *fx = output_render_effect(s, base,
+    struct hs_exact_composition *c=&s->exact_composition;
+    uint64_t generation=0,revision=0;
+    // Comparison, temporal limiter and resolution scaling keep their existing
+    // routes. Only the already-allocated artist compositor is eligible here.
+    const unsigned epoch=atomic_load_explicit(&s->workload_epoch,memory_order_acquire);
+    bool eligible=s->exact_static_composition&&output_artist_composition_enabled(s)&&
+        !s->compare_mode&&s->compose_change_limit<=0.f&&s->render_scale_percent==100&&
+        format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&!gs_get_effect()&&
+        target==obs_filter_get_parent(s->context)&&!(s->mp_runner&&s->mp_enabled)&&
+        !s->mod_route_count&&width<=4096&&height<=2160&&hs_exact_snapshot(s);
+    // Audio mappings can also drive metadata controls; no such mapping is
+    // certified yet. Feedback and graph routes never reach this function.
+    for(int i=0;eligible&&i<AUDIO_MAP_SLOTS;++i)if(s->audio_map_enabled[i])eligible=false;
+    if(eligible)eligible=hs_exact_read(c,target,&generation,&revision);
+    else hs_exact_unbind(c);
+    bool linear=gs_get_linear_srgb(),srgb=gs_framebuffer_srgb_enabled();
+    enum gs_cull_mode cull=gs_get_cull_mode();
+    graphics_t *graphics=gs_get_context();
+    if(eligible&&c->valid&&c->generation==generation&&c->revision==revision&&
+       c->width==width&&c->height==height&&c->graphics==graphics&&c->workload_epoch==epoch&&
+       s->output_composite_base&&s->output_composite_fx&&
+       c->linear_srgb==linear&&c->framebuffer_srgb==srgb&&c->cull==cull&&
+       !memcmp(c->words,c->cached_words,c->control_count*sizeof(uint32_t))){
+        gs_texture_t *base=gs_texrender_get_texture(s->output_composite_base);
+        gs_texture_t *fx=gs_texrender_get_texture(s->output_composite_fx);
+        if(base&&fx&&output_present_scaled(s,base,fx,width,height,format)){
+            ++s->exact_composition_hits;return true;
+        }
+    }
+    c->valid=false;
+    // Opt-in path normalizes the offscreen blend state to avoid depending on
+    // caller blend state. Final compositor still uses the caller's state.
+    if(eligible){gs_blend_state_push();gs_reset_blend_state();}
+    gs_texture_t *base=output_capture_filter_base(s,target,width,height,format);
+    if(base)process_mediapipe_frame(s,base);
+    gs_texture_t *fx=base?output_render_effect(s,base,
         hs_render_scale_extent(width,s->render_scale_percent),
-        hs_render_scale_extent(height,s->render_scale_percent), format);
-    return fx && output_present_scaled(s, base, fx, width, height, format);
+        hs_render_scale_extent(height,s->render_scale_percent),format):NULL;
+    if(fx)++s->exact_composition_draws;
+    if(eligible)gs_blend_state_pop();
+    uint64_t g2=0,r2=0;
+    if(eligible&&base&&fx&&c->provider.read(c->provider.context,&g2,&r2)==1&&
+       g2==generation&&r2==revision){
+        c->generation=generation;c->revision=revision;c->width=width;c->height=height;
+        c->workload_epoch=epoch;c->graphics=graphics;c->linear_srgb=linear;c->framebuffer_srgb=srgb;c->cull=cull;
+        memcpy(c->cached_words,c->words,c->control_count*sizeof(uint32_t));c->valid=true;
+    }
+    return fx&&output_present_scaled(s,base,fx,width,height,format);
 }
 
 /* Preflight the complete logical allocation before touching the GPU graph.
@@ -7012,12 +7144,14 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 
 	obs_source_t *target = obs_filter_get_target(s->context);
 	if (!target) {
+        hs_exact_unbind(&s->exact_composition);
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
 
 	/* pthread_mutex_lock(&s->mutex); - REMOVED (High Contention) */
 	if (!s->effect) {
+        s->exact_composition.valid=false;
 		/* pthread_mutex_unlock(&s->mutex); - REMOVED */
 		obs_source_skip_video_filter(s->context);
 		return;
@@ -7027,6 +7161,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 	uint32_t height = obs_source_get_base_height(target);
 
 	if (width == 0 || height == 0) {
+        s->exact_composition.valid=false;
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
@@ -7047,6 +7182,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 	}
 
 	if (s->graph.enabled) {
+        s->exact_composition.valid=false;
 		if (!s->graph.valid || !graph_budget_allows(s, width, height, format)) {
 			obs_source_skip_video_filter(s->context);
 			return;
@@ -7067,6 +7203,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
 	 * MediaPipe-aware shaders remain on the existing non-feedback route. */
 	if (s->ep_history && s->effect && s->metadata_rc &&
 	    !s->metadata_rc->capabilities.mediapipe_enabled) {
+        s->exact_composition.valid=false;
 		if (s->feedback_width != width || s->feedback_height != height ||
             s->feedback_scale_percent != s->render_scale_percent) {
 			for (int i=0;i<2;i++) {
@@ -7183,6 +7320,7 @@ static void filter_video_render_impl(void *data, gs_effect_t *effect)
         return;
     }
 
+	s->exact_composition.valid=false;
 	if (!obs_source_process_filter_begin_with_color_space(s->context, format, space, OBS_NO_DIRECT_RENDERING)) {
 		obs_source_skip_video_filter(s->context);
 		return;
@@ -7347,6 +7485,23 @@ static void filter_video_render(void *data,gs_effect_t *effect)
     hs_telemetry_render(data,effect,filter_video_render_impl);
 }
 
+static obs_properties_t *hs_filter_properties(void *data)
+{
+    obs_properties_t *p=hyper_ui_get_properties(data);
+    if(p){
+        obs_property_t *group=obs_properties_get(p,"global_overrides_group");
+        obs_properties_t *section=group?obs_property_group_content(group):NULL;
+        obs_property_t *opt=obs_properties_add_bool(section?section:p,"exact_static_composition","Reuse certified static composition");
+        obs_property_set_long_description(opt,"Opt-in for existing composited filters with static scalar controls and a cooperating opaque SDR input. Bypasses on time, feedback, external signals, MediaPipe, or unknown dependencies.");
+    }
+    return p;
+}
+static void hs_filter_defaults(obs_data_t *settings)
+{
+    hyper_ui_get_defaults(settings);
+    obs_data_set_default_bool(settings,"exact_static_composition",false);
+}
+
 struct obs_source_info hypershader_filter_info = {
 	.id = "hypershader_filter",
 	.type = OBS_SOURCE_TYPE_FILTER,
@@ -7361,8 +7516,8 @@ struct obs_source_info hypershader_filter_info = {
     .filter_add = workload_filter_added,
     .filter_remove = workload_filter_removed,
 	.video_render = filter_video_render,
-	.get_properties = hyper_ui_get_properties,
-	.get_defaults = hyper_ui_get_defaults,
+	.get_properties = hs_filter_properties,
+	.get_defaults = hs_filter_defaults,
 	.mouse_move = filter_mouse_move,
 	.mouse_click = filter_mouse_click,
 	.video_get_color_space = filter_get_color_space,

@@ -1,0 +1,11 @@
+# Certified static artist-compositor reuse
+
+Opt-in filter property: **Global Overrides > Reuse certified static composition**. Only existing artist-composited filters with a direct, cooperating opaque SDR input are eligible. Uses the optional Renderloom revision v1 procedure; no module dependency. Existing base and shader-output render targets are retained. The final compositor still executes on each draw. This does not enable composition automatically or add a GPU cache surface.
+
+Reflection accepts image, ViewProj, hs_resolution and up to 32 recognized scalar float/int/bool controls. Actual bound scalar words come from the existing render snapshot (no new settings reads or hash collision risk). Source weak identity, producer generation/revision, geometry, context, workload epoch and observed graphics state must agree. Read revision before and after rendering. Unsupported uniforms, graph/history, audio, dynamic mappings, MediaPipe, HDR, comparison, change limiting, scaled rendering, missing/indirect producer and unknown revisions bypass. Shader reload and target release invalidate. The opt-in offscreen path normalizes blending; arbitrary external graphics state and context loss are not qualified.
+
+## Verification
+
+Actual compiled headless module on RTX 2070 SUPER and Mesa llvmpipe: four focused cases on each adapter. Ordinary and custom-draw fixtures each 20 to 0 upstream draws and shader executions, 20 hits, identical complete RGBA, input/control changes and unknown-provider recovery. Animated and two-buffer graph fixtures each 20 changing draws and zero hits. Existing 60-draw settings/value interception test reports zero reads and PASS. Test command: scripts/verify-exact-composition.sh <module> <data>; HYPER_EXACT_DIRECT=1 selects the active GPU. Logs /tmp/hs-exact-modern-hardware.log, /tmp/hs-exact-verify-exact-composition.log, /tmp/hs-exact-settings-final.log.
+
+This is an isolated runtime proof using a cooperating test source. Actual Sight generator-to-HyperShader integration, whole-scene GPU timing, Qt build, cross-platform/device-loss qualification and full suite remain outside this checkpoint. No install or push. Next: actual generated-source integration and GPU cost measurement, then consider certifying pure transient graph passes separately from feedback.
