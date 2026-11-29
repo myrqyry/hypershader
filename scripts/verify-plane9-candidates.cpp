@@ -41,10 +41,10 @@ int main(int argc,char**argv){
  auto*tone=obs_source_create("hs_plane9_pcm","Plane9 tone",nullptr,nullptr);
  obs_source_inc_showing(base);obs_source_inc_showing(tone);obs_set_output_source(1,tone);
  Frame reference=capture(base);bool all=true;
- for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat"}){
+ for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d"}){
   bool source=file.rfind("source.",0)==0;
   bool fluid=file=="filter.fluid_painting"||file=="filter.fluid_beat";
-  bool audio=source||file=="filter.fluid_beat";
+  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat";
   auto*cfg=obs_data_create();
   obs_data_set_int(cfg,"preset",-1);obs_data_set_int(cfg,"preset_schema",2);
   obs_data_set_int(cfg,"source_width",W);obs_data_set_int(cfg,"source_height",H);
@@ -126,11 +126,44 @@ int main(int argc,char**argv){
    std::cout<<"PLANE9_PROJECTION "<<file<<" before="<<pre<<" after="<<post<<" PASS="<<projection_ok<<std::endl;
    cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_debug_divergence",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
   }
+  bool specific_ok=true;
+  if(file=="filter.shatter_scene"&&state=="succeeded"){
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_manual_phase",0.0);obs_data_set_double(cfg,"param_cycle_speed",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame whole=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_manual_phase",0.5);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame broken=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_manual_phase",1.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame restored=settle(8,0,false);
+   save_preview(file+".broken",broken);
+   size_t before=pixel_delta(reference,whole),fracture=pixel_delta(reference,broken),after=pixel_delta(reference,restored);
+   specific_ok=whole==reference&&fracture>2000&&restored==reference;
+   // Leave it fractured so the later bypass test is meaningful.
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_manual_phase",0.5);obs_source_update(fx,cfg);obs_data_release(cfg);
+   std::cout<<"PLANE9_SHATTER assembled="<<before<<" fractured="<<fracture<<" restored="<<after<<" PASS="<<specific_ok<<std::endl;
+  }
+  if(file=="source.magic_smoke_box"&&state=="succeeded"){
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_emission",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame retained=settle(4,0,false);
+   calldata_t cd;calldata_init(&cd);bool reset=proc_handler_call(obs_source_get_proc_handler(fx),"hypershader_reset_history",&cd);calldata_free(&cd);
+   Frame cleared=settle(12,0,false);
+   auto energy=[](const Frame&f){uint64_t sum=0;for(size_t i=0;i+3<f.size();i+=4)sum+=f[i]+f[i+1]+f[i+2];return sum;};
+   auto old=energy(retained),fresh=energy(cleared);
+   specific_ok=reset&&old>fresh+10000;
+   std::cout<<"PLANE9_SMOKE retained="<<old<<" cleared="<<fresh<<" PASS="<<specific_ok<<std::endl;
+  }
+  if(file=="source.gears_3d"&&state=="succeeded"){
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"speed",0.0);obs_data_set_double(cfg,"param_extrusion",0.04);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame thin=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_extrusion",0.25);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame thick=settle(8,0,false);save_preview(file+".thick",thick);
+   size_t change=pixel_delta(thin,thick);specific_ok=change>300;
+   std::cout<<"PLANE9_GEARS thickness_delta="<<change<<" PASS="<<specific_ok<<std::endl;
+  }
   auto*props=obs_source_properties(fx);auto*p=obs_properties_get(props,key);bool controls=p!=nullptr;obs_properties_destroy(props);
   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
   Frame muted=settle(14,220,true);size_t bypass=pixel_delta(reference,muted),dark=0;
   for(size_t i=0;i+3<muted.size();i+=4)dark+=muted[i]>2||muted[i+1]>2||muted[i+2]>2;
-  bool ok=state=="succeeded"&&defaults&&controls&&audio_ok&&projection_ok&&motion>60&&lit>100&&opaque==W*H&&(source?dark==0:(changed>100&&bypass<30));
+  bool ok=state=="succeeded"&&defaults&&controls&&audio_ok&&projection_ok&&specific_ok&&motion>60&&lit>100&&opaque==W*H&&(source?dark==0:(changed>100&&bypass<30&&(file!="filter.shatter_scene"||muted==reference)));
   std::replace(detail.begin(),detail.end(),'\n',' ');
   std::cout<<"PLANE9 "<<file<<" compile="<<state<<" motion="<<motion<<" changed="<<changed<<" lit="<<lit<<" opaque="<<opaque<<" bypass="<<bypass<<" dark="<<dark<<" control="<<controls<<" defaults="<<defaults<<" PASS="<<ok<<" "<<detail<<std::endl;
   all&=ok;obs_set_output_source(0,nullptr);if(source)obs_source_dec_showing(fx);else obs_source_filter_remove(base,fx);

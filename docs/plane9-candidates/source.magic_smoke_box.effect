@@ -1,0 +1,82 @@
+// @label "Magic Smoke Box"
+// @description "Persistent transported density, bounded faux-volume integration, and luminous box edges."
+// Independent scene-graph-informed implementation, no original code or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_density_order=0;
+uniform int hs_pass_density_divisor=2;
+uniform int hs_pass_density_format=1;
+uniform texture2d hs_pass_density;
+uniform texture2d hs_pass_density_previous;
+uniform float3 hs_pass_density_resolution;
+uniform int hs_pass_volume_order=1;
+uniform int hs_pass_volume_divisor=2;
+uniform int hs_pass_volume_format=1;
+uniform int hs_pass_volume_transient=1;
+uniform texture2d hs_pass_volume;
+uniform float3 hs_pass_volume_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float emission; // @min 0 @max 2 @step 0.05 @default 1 @label "Smoke Emission" @group "Smoke"
+uniform float decay; // @min 0.85 @max 0.999 @step 0.001 @default 0.98 @label "Density Persistence" @group "Smoke"
+uniform float turbulence; // @min 0 @max 2 @step 0.05 @default 1 @label "Turbulence" @group "Smoke"
+uniform float rise; // @min 0 @max 2 @step 0.05 @default 0.8 @label "Rise" @group "Smoke"
+uniform float glow; // @min 0 @max 1 @step 0.01 @default 0.45 @label "Box Edge Light" @group "Appearance"
+uniform float density_gain; // @min 0.2 @max 4 @step 0.05 @default 2 @label "Density" @group "Appearance"
+
+float4 Density(VertData v):TARGET{
+ float2 uv=v.uv;
+ float2 q=uv-0.5;
+ float t=hs_time;
+ float2 drift=float2(sin(q.y*21.0+t*0.7)+0.55*cos(q.x*25.0-t*0.6),-0.6+0.3*sin(q.x*18.0+t))*0.009;
+ drift.x*=turbulence;drift.y*=rise;
+ float2 back=uv-drift;
+ float3 old=hs_graph_frame==0?float3(0,0,0):hs_pass_density_previous.Sample(simSampler,saturate(back)).rgb;
+ float2 center=float2(0.5+0.18*sin(t*0.71),0.78+0.07*cos(t*0.9));
+ float2 delta=(uv-center)*float2(1.5,1);
+ float inject=exp(-dot(delta,delta)*135.0)*emission*0.10;
+ float3 tint=lerp(float3(0.15,0.55,1.0),float3(1.0,0.24,0.65),0.5+0.5*sin(t*0.37));
+ float wall=smoothstep(0.025,0.11,min(min(uv.x,1.0-uv.x),min(uv.y,1.0-uv.y)));
+ return float4(min(old*decay+inject*tint,float3(3,3,3))*wall,1);
+}
+// Density is a simulated 2D field, extruded into a bounded synthetic volume.
+float4 Volume(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float3 accum=float3(0,0,0);float trans=1.0;
+ for(int i=0;i<16;i++){
+  float z=(float(i)+0.5)/16.0;
+  float2 q=p+float2((z-0.5)*0.35,-(z-0.5)*0.19);
+  float2 uv=q/0.72+0.5;
+  float inside=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0);
+  float3 pigment=hs_pass_density.Sample(simSampler,saturate(uv)).rgb;
+  float mass=dot(pigment,float3(0.3,0.5,0.2))*density_gain*inside*sin(z*3.14159265);
+  float alpha=1.0-exp(-mass*0.40);
+  float3 tint=pigment/max(max(pigment.r,max(pigment.g,pigment.b)),0.001);
+  accum+=trans*alpha*tint*(1.15-0.4*z);
+  trans*=1.0-alpha;
+ }
+ return float4(accum,1);
+}
+float lineBox(float2 q,float2 ext){
+ float2 d=abs(abs(q)-ext);
+ return (1.0-smoothstep(0.002,0.008,min(d.x,d.y)))*step(abs(q.x),ext.x+0.005)*step(abs(q.y),ext.y+0.005);
+}
+float segment(float2 p,float2 a,float2 b){
+ float2 d=b-a;float k=saturate(dot(p-a,d)/max(dot(d,d),0.00001));
+ return 1.0-smoothstep(0.002,0.008,length(p-a-d*k));
+}
+float4 Final(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float2 ext=float2(0.36,0.36),off=float2(0.175,-0.095);
+ float edges=lineBox(p-off,ext)*0.42+lineBox(p+off,ext);
+ edges+=segment(p,-ext-off,-ext+off)+segment(p,ext-off,ext+off)+segment(p,float2(-ext.x,ext.y)-off,float2(-ext.x,ext.y)+off)+segment(p,float2(ext.x,-ext.y)-off,float2(ext.x,-ext.y)+off);
+ float3 color=hs_pass_volume.Sample(simSampler,v.uv).rgb+float3(0.12,0.32,0.48)*edges*glow;
+ return float4(saturate(color*brightness),1);
+}
+technique Pass_density {pass {vertex_shader=VSDefault(v);pixel_shader=Density(v);}}
+technique Pass_volume {pass {vertex_shader=VSDefault(v);pixel_shader=Volume(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

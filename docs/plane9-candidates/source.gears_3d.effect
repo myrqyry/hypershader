@@ -1,0 +1,93 @@
+// @label "Gears 3D"
+// @description "Ray-marched extruded toothed gears with metal lighting and separate glow pass."
+// Original analytic geometry; no Plane9 meshes, textures or shader code.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_geometry_order=0;
+uniform int hs_pass_geometry_divisor=2;
+uniform int hs_pass_geometry_format=1;
+uniform int hs_pass_geometry_transient=1;
+uniform texture2d hs_pass_geometry;
+uniform float3 hs_pass_geometry_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float rotation; // @min 0 @max 3 @step 0.05 @default 1 @label "Rotation Speed" @group "Gears"
+uniform float extrusion; // @min 0.04 @max 0.25 @step 0.01 @default 0.14 @label "Gear Thickness" @group "Gears"
+uniform float metal; // @min 0 @max 2 @step 0.05 @default 1 @label "Metal Highlight" @group "Lighting"
+uniform float bloom_amount; // @min 0 @max 2 @step 0.05 @default 0.65 @label "Glow" @group "Lighting"
+
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float gearDistance(float3 p,float radius,float teeth,float angle){
+ float r=length(p.xy);
+ float a=atan2(p.y,p.x+0.000001)+angle;
+ float profile=smoothstep(-0.30,0.30,cos(a*teeth));
+ float outer=radius*(0.86+0.14*profile);
+ float ring=max(r-outer,radius*0.48-r);
+ float hub=max(r-radius*0.19,radius*0.07-r);
+ float2 q=rot(p.xy,angle);
+ float spoke=abs(sin(atan2(q.y,q.x+0.000001)*3.0))*r-radius*0.065;
+ spoke=max(spoke,max(r-radius*0.58,radius*0.12-r));
+ float shape=min(ring,min(hub,spoke));
+ return max(shape,abs(p.z)-extrusion*0.5);
+}
+float scene(float3 p){
+ float t=hs_time*rotation;
+ float a=gearDistance(p-float3(-0.40,-0.06,0),0.49,18.0,t*0.7);
+ float b=gearDistance(p-float3(0.40,0.12,0.025),0.38,14.0,-t*0.9+0.11);
+ float c=gearDistance(p-float3(0.10,0.73,-0.015),0.29,10.0,t*1.26);
+ return min(a,min(b,c));
+}
+float3 normalAt(float3 p){
+ float h=0.002;
+ return normalize(float3(scene(p+float3(h,0,0))-scene(p-float3(h,0,0)),scene(p+float3(0,h,0))-scene(p-float3(0,h,0)),scene(p+float3(0,0,h))-scene(p-float3(0,0,h)))+float3(0.00001,0,0));
+}
+float4 Geometry(VertData v):TARGET{
+ float2 uv=(v.uv-0.5)*2.0*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float3 ro=float3(0,0,3.0);
+ float3 rd=normalize(float3(uv*0.55,-1.8));
+ ro.yz=rot(ro.yz,0.48);rd.yz=rot(rd.yz,0.48);
+ ro.xz=rot(ro.xz,-0.23);rd.xz=rot(rd.xz,-0.23);
+ float travel=0.0;float3 p=ro;float hit=0;
+ for(int i=0;i<80;i++){
+  p=ro+rd*travel;float distance=scene(p);
+  if(distance<0.0025){hit=1;break;}
+  travel+=max(distance*0.30,0.002);
+  if(travel>5.0)break;
+ }
+ float3 col=float3(0.018,0.024,0.045)+float3(0.03,0.025,0.06)*exp(-dot(uv,uv));
+ if(hit>0.5){
+  float3 n=normalAt(p);float3 light=normalize(float3(-0.5,-0.7,1));
+  float diffuse=saturate(dot(n,light));
+  float spec=pow(saturate(dot(n,normalize(light-rd))),24.0)*metal;
+  float rim=pow(1.0-saturate(dot(n,-rd)),3.0);
+  float3 pigment=lerp(float3(0.22,0.36,0.53),float3(0.78,0.45,0.13),step(p.x,0.0));
+  float brush=0.85+0.15*sin(length(p.xy)*320.0);
+  col=pigment*(0.22+diffuse*0.88)*brush+float3(1.0,0.8,0.46)*spec+float3(0.18,0.3,0.7)*rim*0.5;
+ }
+ return float4(col,1);
+}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.0/max(hs_pass_geometry_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){
+  float3 sampleColor=hs_pass_geometry.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb;
+  col+=max(sampleColor-0.42,float3(0,0,0))/9.0;
+ }}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{
+ float3 col=hs_pass_geometry.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*bloom_amount;
+ return float4(saturate(col*brightness),1);
+}
+technique Pass_geometry {pass {vertex_shader=VSDefault(v);pixel_shader=Geometry(v);}}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

@@ -124,3 +124,49 @@ with time frozen; silence after reset matches the upstream fixture within
 the test threshold. Both zero-mix bypasses are pixel-identical.
 [Fluid preview and diagnostic readbacks](fluid-preview.png).
 Final machine-local log: /tmp/hs-plane9-fluid-final.log.
+
+## Volume, fracture and extruded geometry (third batch)
+
+| File | Scene reference | Implementation |
+| --- | --- | --- |
+| source.magic_smoke_box.effect | [Magic Smoke Box](https://www.plane9.com/scenes/9fviujmk), CC BY-NC-SA 3.0 | Persistent half-resolution RGB density transport, half-resolution 16-sample emission/absorption integral, full-resolution wire enclosure |
+| filter.shatter_scene.effect | [Shatter Scene](https://www.plane9.com/scenes/vckzspxqge), CC BY-NC-SA 4.0 | Full-resolution transient inverse raster of independently rotated/translated/projected triangular pieces, explicit overlap depth ordering, original video reassembly |
+| source.gears_3d.effect | [Gears 3d](https://www.plane9.com/scenes/xchbw4pe), CC BY-NC-SA 4.0 | Half-resolution signed-distance-style extruded gear geometry, bounded ray march, finite difference normals, quarter-resolution transient bloom |
+
+All use the existing native graph scheduler, without host changes. Copy
+only the desired candidate effects to the local plugin shader root as above.
+Smoke Box is an autonomous generator; its volume is a bounded extrusion
+of a real persistent 2D density field, not a 3D Navier-Stokes simulation.
+It deliberately uses a cheaper independent flow instead of the eight-pass
+fluid solver. Setting Smoke Emission to zero lets existing smoke dissipate;
+Reset History removes it immediately. The box edges are retained.
+
+Shatter Scene is a filter, not an OBS scene transition. It operates on a
+live video sample, not a snapshot frozen at the start of the cycle. Set
+Cycles Per Second to zero to scrub Manual Cycle Phase; both endpoints
+restore the input. The inverse rasterizer evaluates a bounded 5x5 cell
+neighborhood; translations are capped in cell units to avoid missed
+fragments. This is projected rigid triangle motion, not a general 3D
+fracture physics system. Effect Mix zero bypasses even mid-fracture.
+
+Gears 3D is a generator with analytic extrusions, not imported meshes.
+Marching is bounded to 80 steps; the approximate distance field uses a
+conservative step factor. Gear thickness changes geometry; rotation,
+metal highlights, glow and brightness are adjustable. No claim of exact
+mechanical tooth contact or physically based material fidelity.
+
+The expanded native regression checks actual smoke retention/reset with
+emission off, exact image reassembly and bypass during fragmentation,
+and a thickness change with animation frozen. The original seven
+effects remain included. The test uses a 160x96 software OpenGL fixture;
+full-resolution physical GPU costs and long-duration stability have
+not been qualified. The fixed-size shatter search and ray marcher are
+particularly important to profile before shipping.
+
+Final native ten-effect regression: all pass. Smoke retained signal sum
+491,574 with emission disabled; history reset reduced it to 57,065
+(the box outline remains). Fracture changed 15,358 of 15,360 pixels;
+both assembled endpoints and zero-mix mid-fracture are byte-identical
+to the input. Gear thickness changes 3,688 pixels with animation frozen.
+[Native volume and geometry readbacks](geometry-preview.png).
+Final machine-local log: /tmp/hs-plane9-ten-final.log.

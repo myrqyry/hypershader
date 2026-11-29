@@ -1,0 +1,72 @@
+// @label "Shatter Scene"
+// @description "Independently transformed triangular video shards with depth ordering, fracture and exact reassembly."
+// Independent reconstruction of scene behavior; no original geometry or code.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform texture2d image;
+uniform int hs_pass_shards_order=0;
+uniform int hs_pass_shards_divisor=1;
+uniform int hs_pass_shards_format=1;
+uniform int hs_pass_shards_transient=1;
+uniform texture2d hs_pass_shards;
+uniform float3 hs_pass_shards_resolution;
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect Mix" @group "Output"
+uniform float cycle_speed; // @min 0 @max 1 @step 0.01 @default 0.22 @label "Cycles Per Second" @group "Motion"
+uniform float manual_phase; // @min 0 @max 1 @step 0.01 @default 0 @label "Manual Cycle Phase" @group "Motion"
+uniform float spread; // @min 0 @max 2 @step 0.05 @default 1 @label "Fragment Spread" @group "Motion"
+uniform float tiles; // @min 4 @max 16 @step 1 @default 8 @label "Grid Density" @group "Geometry"
+uniform float spin; // @min 0 @max 2 @step 0.05 @default 1 @label "Fragment Rotation" @group "Motion"
+uniform float edge_glow; // @min 0 @max 1 @step 0.01 @default 0.45 @label "Edge Light" @group "Appearance"
+
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 turn(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float fracture(){float phase=cycle_speed>0.001?frac(hs_time*cycle_speed):manual_phase;return pow(saturate(sin(phase*3.14159265)),2.0);}
+float4 Shards(VertData v):TARGET{
+ float f=fracture();
+ if(f<0.00001)return image.Sample(simSampler,v.uv);
+ float2 grid=float2(floor(tiles+0.5),max(3.0,floor(tiles*0.75+0.5)));
+ float2 pos=v.uv*grid;
+ float2 cell=floor(pos);
+ float depth=-10.0;float3 color=image.Sample(simSampler,v.uv).rgb*0.12;
+ for(int y=-2;y<=2;y++){for(int x=-2;x<=2;x++){
+  float2 id=cell+float2(float(x),float(y));
+  if(id.x>=0&&id.y>=0&&id.x<grid.x&&id.y<grid.y){
+   for(int side=0;side<2;side++){
+    float k=float(side);
+    float2 center=id+lerp(float2(0.333333,0.333333),float2(0.666667,0.666667),k);
+    float r=hash(id+float2(k*19.3,k*7.7));
+    float r2=hash(id+float2(31.7+k,53.1+k));
+    float2 direction=normalize(center-grid*0.5+float2(0.001,0.002));
+    // Bound translation to the neighborhood searched by the inverse rasterizer.
+    float2 movement=clamp((direction*(0.5+r)+float2(r2-0.5,r-0.5)*0.7)*f*spread,float2(-1.15,-1.15),float2(1.15,1.15));
+    float angle=(r-0.5)*f*spin*2.8;
+    float tilt=max(0.32,1.0-f*abs(sin(r2*6.2831853))*0.65);
+    float2 local=turn(pos-center-movement,-angle);
+    local.y/=tilt;
+    float2 q=local+center-id;
+    float edge=side==0?min(min(q.x,q.y),1.0-q.x-q.y):min(min(1.0-q.x,1.0-q.y),q.x+q.y-1.0);
+    float z=r+f*r2;
+    if(edge>=0.0&&z>depth){
+     float2 tex=(q+id)/grid;
+     float3 pigment=image.Sample(simSampler,saturate(tex)).rgb;
+     float border=exp(-edge*32.0)*edge_glow*f;
+     color=saturate(pigment*(0.78+0.22*tilt)+float3(0.42,0.66,0.9)*border);
+     depth=z;
+    }
+   }
+  }
+ }}
+ return float4(color,image.Sample(simSampler,v.uv).a);
+}
+float4 Final(VertData v):TARGET{
+ float4 src=image.Sample(simSampler,v.uv);
+ if(effect_mix<=0.0||fracture()<0.00001)return src;
+ return float4(lerp(src.rgb,hs_pass_shards.Sample(simSampler,v.uv).rgb,effect_mix),src.a);
+}
+technique Pass_shards {pass {vertex_shader=VSDefault(v);pixel_shader=Shards(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

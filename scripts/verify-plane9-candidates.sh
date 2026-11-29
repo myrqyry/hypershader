@@ -7,7 +7,7 @@ work="$(mktemp -d /tmp/hs-plane9.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/home"
 cp -a "$data" "$work/data"
-for f in filter.rain_drops filter.fluid_warper filter.gear_silhouette source.chromatic_smoke source.spectrum_ocean filter.fluid_painting filter.fluid_beat; do
+for f in filter.rain_drops filter.fluid_warper filter.gear_silhouette source.chromatic_smoke source.spectrum_ocean filter.fluid_painting filter.fluid_beat source.magic_smoke_box filter.shatter_scene source.gears_3d; do
   test -f "$repo/docs/plane9-candidates/$f.effect" || { echo "MISSING $f"; exit 1; }
   cp "$repo/docs/plane9-candidates/$f.effect" "$work/data/shaders/root/"
 done
