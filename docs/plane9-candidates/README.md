@@ -387,3 +387,60 @@ graph scheduler. Reuse that single-pass route first and the existing
 verify-global-transition-compositor.cpp / verify-warp-dither-transition.cpp
 test infrastructure. Check exact A/B endpoints and intermediate pixels.
 Do not treat an animated source or a filter as a native transition.
+
+## Native A/B transitions (first batch)
+
+| File stem (transition.plane9_*) | Original scene reference | Independent implementation |
+| --- | --- | --- |
+| burn | [Burn](https://www.plane9.com/scenes/bidxtzix) | Multiscale noise front and hot edge |
+| shatter | [Shatter](https://www.plane9.com/scenes/zzhjb4ol) | Inverse-raster triangular fragments with depth ordering |
+| cube_switch | [Cube Switch](https://www.plane9.com/scenes/yt9qyng2) | Projected adjoining cube faces |
+| swirl_grid | [Swirl Grid](https://www.plane9.com/scenes/5mna9drx) | Staggered rotating grid cells |
+| water | [Water](https://www.plane9.com/scenes/3jmknq82) | Distorted moving water boundary |
+| shockwave | [Shockwave](https://www.plane9.com/scenes/mwwkkl55) | Radial refraction and reveal |
+| crumble | [Crumble](https://www.plane9.com/scenes/854ulquz) | Staggered collapsing tile raster |
+| cylinder | [Cylinder](https://www.plane9.com/scenes/g6lty82e) | Analytic cylindrical rolling edge |
+| banded_swirl | [Banded Swirl](https://www.plane9.com/scenes/di9raybi) | Alternating concentric twist bands |
+| pixelate | [Pixelate](https://www.plane9.com/scenes/tw1jkkow) | Variable-resolution mosaic exchange |
+
+All ten originals carry CC BY-NC-SA 3.0 in the extracted scene packages.
+The recreations are independently authored, not translations of the
+original code. Source graph structure informed the visual approach;
+these are approximations, not license-cleared distribution assets.
+They remain local pending individual rights review.
+
+These are native OBS transition resources, using hs_input0, hs_input1,
+hs_transition_progress and a single Draw technique. No feedback graph
+or host renderer modification is required. Copy selected .effect files
+to the local plugin data/shaders/root directory, then add a HyperShader
+transition in OBS and select the desired shader. Duration is controlled
+by OBS. No effect-specific adjustable controls yet; geometry constants
+are intentionally fixed for this first batch. Cube Switch and Cylinder
+are projected approximations, not actual scene-textured 3D meshes.
+Shatter and Crumble are bounded inverse-raster gathers, not rigid-body
+physics. Burn uses an analytic hot edge rather than a separate bloom
+pass. Water is procedural refraction, not a simulated fluid.
+
+Native test:
+```sh
+scripts/verify-plane9-transitions.sh /path/to/staged/hypershader.so /path/to/staged/data
+```
+Set HS_PLANE9_ONLY to one transition stem (e.g. burn) for focused testing,
+HS_PLANE9_LOG to retain the log, HS_PLANE9_PREVIEW_DIR to an existing
+directory to retain PPM images. The actual libobs transition receives two
+different opaque 160x96 test sources. The probe waits for shader loading
+before starting manual transition, checks the actual progress clock and
+compile receipt, then samples progress .000001, .25, .50, .75, .999999.
+The near-endpoint values keep the transition path active and invoke the
+shader's explicit endpoint guards. Both endpoints must match the fixture
+RGBA bytes exactly; intermediate frames must differ from A, B, ordinary
+crossfade and every other midpoint. Motion and opaque coverage must pass.
+All ten passed on the staged native module using Mesa software OpenGL.
+The first test run compiled all shaders but did not advance the manual
+clock; correcting the harness and setting zero manual torque resolved
+that issue. No host code changed. The previous 35 source/filter effects
+were not rerun. Automatic timing, live OBS UI, audio mixing, transparent
+inputs, HDR, hardware performance and original visual parity remain open.
+
+[Actual rendered transition frames at 25%, 50%, 75%](transition-preview.png).
+Machine-local receipt: /tmp/hs-plane9-transition-final.log.

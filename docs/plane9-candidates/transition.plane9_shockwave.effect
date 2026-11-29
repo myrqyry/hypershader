@@ -1,0 +1,32 @@
+// @label "Shockwave"
+// @description "Expanding circular pressure ring refracts both scenes and reveals the incoming one."
+// Independent scene-behavior recreation; no original Plane9 code or assets.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float inside(float2 uv){return step(0,uv.x)*step(uv.x,1)*step(0,uv.y)*step(uv.y,1);}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float2 turn(float2 p,float angle){float s=sin(angle),c=cos(angle);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ float2 p=(uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float r=length(p),radius=t*1.35;float d=r-radius;
+ float env=sin(t*3.14159);
+ float ring=exp(-d*d*260);float2 n=p/max(r,.0001);
+ float2 q=uv+n*sin(d*65)*ring*.055*env/float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float m=1-smoothstep(-.045,.045,d);
+ float4 col=lerp(A(q),B(q),m);
+ col.rgb=saturate(col.rgb+float3(.30,.45,.65)*ring*env*.35);
+ return col;
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}
