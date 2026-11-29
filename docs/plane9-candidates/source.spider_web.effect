@@ -1,0 +1,54 @@
+// @label "In a Spider's Web"
+// @description "Intersecting luminous strands with moving packets and glow."
+// Independent scene-graph-informed implementation; no Plane9 code or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform int hs_pass_field_order=0;
+uniform int hs_pass_field_divisor=1;
+uniform int hs_pass_field_format=1;
+uniform int hs_pass_field_transient=1;
+uniform texture2d hs_pass_field;
+uniform float3 hs_pass_field_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.85 @label "Bloom" @group "Appearance"
+uniform float strands; // @min 3 @max 12 @step 1 @default 9 @label "Strands" @group "Geometry"
+uniform float travel; // @min 0 @max 3 @step 0.05 @default 1 @label "Packet Speed" @group "Motion"
+float4 Field(VertData v):TARGET{
+ float2 p=(v.uv-.5)*2*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float3 col=float3(0,0,0);
+ for(int i=0;i<12;i++){
+  float k=float(i);
+  if(k<strands){
+   float a=k*2.399963+hs_time*.13;
+   float2 q=rot(p,a);
+   float off=(hash(float2(k,2))-.5)*1.4+.1*sin(hs_time*.5+k);
+   float d=abs(q.y-off-.04*sin(q.x*3+k));
+   float packet=pow(.5+.5*cos(q.x*44-hs_time*travel*8+k),4);
+   float3 tint=lerp(float3(.04,.7,1),float3(.85,1,.06),step(.5,hash(float2(k,1))));
+   col+=tint*(exp(-d*d*24000)*(.15+.85*packet)+exp(-d*d*1600)*.12);
+  }
+ }
+ return float4(col,1);
+}
+technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=Field(v);}}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.5/max(hs_pass_field_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_field.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_field.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

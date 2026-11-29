@@ -1,0 +1,67 @@
+// @label "Defense Grid"
+// @description "Spectrum-driven vertical light pillars with moving energy tips."
+// Independent scene-graph-informed implementation; no Plane9 code or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform float audio_band0;
+uniform float audio_band1;
+uniform float audio_band2;
+uniform float audio_band3;
+uniform float audio_band4;
+uniform float audio_band5;
+uniform float audio_band6;
+uniform float audio_band7;
+float band(float x){
+ float q=saturate(x)*7.0;
+ if(q<1)return lerp(audio_band0,audio_band1,q);
+ if(q<2)return lerp(audio_band1,audio_band2,q-1);
+ if(q<3)return lerp(audio_band2,audio_band3,q-2);
+ if(q<4)return lerp(audio_band3,audio_band4,q-3);
+ if(q<5)return lerp(audio_band4,audio_band5,q-4);
+ if(q<6)return lerp(audio_band5,audio_band6,q-5);
+ return lerp(audio_band6,audio_band7,q-6);
+}
+uniform int hs_pass_field_order=0;
+uniform int hs_pass_field_divisor=2;
+uniform int hs_pass_field_format=1;
+uniform int hs_pass_field_transient=1;
+uniform texture2d hs_pass_field;
+uniform float3 hs_pass_field_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.85 @label "Bloom" @group "Appearance"
+uniform float gain; // @min 0 @max 12 @step 0.1 @default 6 @label "Audio Gain" @group "Audio"
+uniform float idle; // @min 0 @max 1 @step 0.01 @default 0.24 @label "Idle Energy" @group "Audio"
+float4 Field(VertData v):TARGET{
+ float x=v.uv.x*36;float id=floor(x);float f=frac(x)-.5;
+ float seed=hash(float2(id,5));
+ float e=saturate(band(id/35)*gain);
+ float end=.15+seed*.55+.08*sin(hs_time*1.6+id)+e*.23;
+ float beam=exp(-f*f*160)*step(v.uv.y,end);
+ float tip=exp(-f*f*28-pow((v.uv.y-end)*50,2));
+ float flicker=.65+.35*sin(hs_time*4+id*1.9);
+ float3 tint=lerp(float3(.015,.30,.04),float3(.08,1,.22),e+idle);
+ return float4(tint*(beam*(idle+e)*flicker+tip*(.2+e*1.4)),1);
+}
+technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=Field(v);}}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.5/max(hs_pass_field_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_field.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_field.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
+// @audio

@@ -350,3 +350,40 @@ and the revised graphs compiled. The previous 24 effects were verified
 at commit 8cdd288; the entire 29-effect regression was not rerun in this
 batch. [Native surface and fractal readbacks](surface-preview.png).
 Machine-local test log: /tmp/hs-plane9-29-final.log.
+
+## Information, wire geometry and spectrum scanning (eighth batch)
+
+| File | Scene reference | Native graph |
+| --- | --- | --- |
+| source.information_flow.effect | [Information Flow](https://www.plane9.com/scenes/qffym8fl), CC BY-NC-SA 3.0 | Full-resolution packet lattice with persistent max-decay afterglow and bloom |
+| source.spider_web.effect | [In a spiders web](https://www.plane9.com/scenes/j4eibwncdg), CC BY-NC-SA 4.0 | Intersecting analytic strands with traveling pulses and bloom |
+| source.defense_grid.effect | [Defense grid](https://www.plane9.com/scenes/02uoxmif6s), CC BY-NC-SA 4.0 | Native eight-band energy modulates projected vertical beams |
+| source.wormhole.effect | [Wormhole](https://www.plane9.com/scenes/ay9ydeaoxf), CC BY-NC-SA 4.0 | 28 rotating wire squares with depth-like scale and additive glow |
+| source.sound_wire.effect | [Sound Along A Wire](https://www.plane9.com/scenes/lz9ms9jm), CC BY-NC-SA 3.0 | Persistent measured band history, eight modulated analytic wave paths and glow |
+| source.spectrum_radar.effect | [Spectrum Radar](https://www.plane9.com/scenes/hgga08ma), CC BY-NC-SA 3.0 | Persistent polar band-energy storage, rotating sweep, projected disc and bloom |
+
+All are standalone sources, independently implemented from scene graph and
+preview references. No original shader text or art assets included.
+Defense Grid, Sound Along a Wire and Spectrum Radar require Sound enabled
+and an OBS audio source selected for measured modulation. Wire paths are
+modulated by band energies, not literal PCM waveform traces. Wormhole
+and Spider Web are projected analytic lines rather than mesh instancing.
+Radar history decays per graph frame; the sweep follows animation time.
+The initial radar implementation used a frame counter for sweep position,
+which confounded the frozen-time audio test; changing to animation time
+allowed a controlled comparison. Native focused regression: six of six
+passed, plus the revised radar passed separately. Frozen-time frequency
+switch pixel deltas: Defense Grid 4,523; Sound Along a Wire 3,217;
+revised Spectrum Radar 828. Density/strand/twist controls changed
+5,649 / 7,033 / 11,503 pixels. Earlier 29 effects were not rerun this round.
+Actual physical GPU performance, long-session stability and exact visual
+parity remain unqualified. [Native wire readbacks](wires-preview.png).
+Machine-local logs: /tmp/hs-plane9-35.log, /tmp/hs-plane9-radar-final.log.
+
+Transition continuation: the existing native hypershader_transition
+callback binds A/B to hs_input0/hs_input1 and OBS progress to
+hs_transition_progress. It runs Draw, not the ordered source/filter
+graph scheduler. Reuse that single-pass route first and the existing
+verify-global-transition-compositor.cpp / verify-warp-dither-transition.cpp
+test infrastructure. Check exact A/B endpoints and intermediate pixels.
+Do not treat an animated source or a filter as a native transition.

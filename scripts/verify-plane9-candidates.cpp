@@ -42,13 +42,13 @@ int main(int argc,char**argv){
  obs_source_inc_showing(base);obs_source_inc_showing(tone);obs_set_output_source(1,tone);
  Frame reference=capture(base);bool all=true;size_t tested=0;
  const char* selection=std::getenv("HS_PLANE9_ONLY");
- for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights","source.particle_star","source.particle_spray","source.blue_particles","source.particle_traveler","source.firewalker","source.mirror_tunnel","source.music_tunnel","source.toon_knot","source.cube_waves","source.electrosphere","source.fractal_sponge","source.relief_tunnel","source.music_waves","source.sphere_beat","source.wave_machine"}){
+ for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights","source.particle_star","source.particle_spray","source.blue_particles","source.particle_traveler","source.firewalker","source.mirror_tunnel","source.music_tunnel","source.toon_knot","source.cube_waves","source.electrosphere","source.fractal_sponge","source.relief_tunnel","source.music_waves","source.sphere_beat","source.wave_machine","source.information_flow","source.spider_web","source.defense_grid","source.wormhole","source.sound_wire","source.spectrum_radar"}){
   if(selection && *selection && (std::string(",")+selection+",").find(","+file+",")==std::string::npos)continue;
   tested++;
   bool source=file.rfind("source.",0)==0;
   bool fluid=file=="filter.fluid_painting"||file=="filter.fluid_beat";
   bool particles=file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.particle_spray"||file=="source.blue_particles"||file=="source.particle_traveler";
-  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.fog_lights"||file=="source.music_tunnel"||file=="source.music_waves"||file=="source.sphere_beat";
+  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.fog_lights"||file=="source.music_tunnel"||file=="source.music_waves"||file=="source.sphere_beat"||file=="source.defense_grid"||file=="source.sound_wire"||file=="source.spectrum_radar";
   auto*cfg=obs_data_create();
   obs_data_set_int(cfg,"preset",-1);obs_data_set_int(cfg,"preset_schema",2);
   obs_data_set_int(cfg,"source_width",W);obs_data_set_int(cfg,"source_height",H);
@@ -235,6 +235,17 @@ int main(int argc,char**argv){
    save_preview(file+".state",retained);
    std::cout<<"PLANE9_WAVE retained="<<old<<" reset="<<fresh<<" PASS="<<specific_ok<<std::endl;
    cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_diagnostic",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+  }
+  if((file=="source.information_flow"||file=="source.spider_web"||file=="source.wormhole")&&state=="succeeded"){
+   const char* param=file=="source.information_flow"?"param_density":file=="source.spider_web"?"param_strands":"param_twist";
+   double low=file=="source.information_flow"?0.15:file=="source.spider_web"?3.0:0.1;
+   double high=file=="source.information_flow"?0.85:file=="source.spider_web"?12.0:1.3;
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"speed",0.0);obs_data_set_double(cfg,param,low);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame small=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,param,high);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame large=settle(8,0,false);save_preview(file+".control",large);
+   size_t delta=pixel_delta(small,large);specific_ok=delta>300;
+   std::cout<<"PLANE9_GEOMETRY "<<file<<" control_delta="<<delta<<" PASS="<<specific_ok<<std::endl;
   }
   auto*props=obs_source_properties(fx);auto*p=obs_properties_get(props,key);bool controls=p!=nullptr;obs_properties_destroy(props);
   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);

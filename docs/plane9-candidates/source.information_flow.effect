@@ -1,0 +1,50 @@
+// @label "Information Flow"
+// @description "Pulsing packets in a dense circuit-like grid, with persistent afterglow."
+// Independent scene-graph-informed implementation; no Plane9 code or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform int hs_pass_field_order=0;
+uniform int hs_pass_field_divisor=1;
+uniform int hs_pass_field_format=1;
+uniform texture2d hs_pass_field;
+uniform texture2d hs_pass_field_previous;
+uniform float3 hs_pass_field_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.85 @label "Bloom" @group "Appearance"
+uniform float density; // @min 0.1 @max 1 @step 0.01 @default 0.55 @label "Packet Density" @group "Grid"
+uniform float speed_flow; // @min 0 @max 3 @step 0.05 @default 1 @label "Flow Speed" @group "Motion"
+uniform float decay; // @min 0 @max 0.98 @step 0.01 @default 0.78 @label "Afterglow" @group "Appearance"
+float4 Field(VertData v):TARGET{
+ float2 q=v.uv*float2(48,30);
+ float2 id=floor(q),f=frac(q)-.5;
+ float seed=hash(id);float row=hash(float2(id.y,7));
+ float travel=frac(id.x*.17+row-hs_time*speed_flow*(.3+row*.5));
+ float on=step(1-density,seed)*pow(.5+.5*cos(travel*6.2831853),5);
+ float core=exp(-dot(f,f)*32);
+ float line=exp(-f.y*f.y*120)*step(.86,seed)*.1;
+ float3 tint=lerp(float3(.76,.88,1),float3(1,.08,.045),step(.96,seed));
+ float3 old=hs_graph_frame==0?float3(0,0,0):hs_pass_field_previous.Sample(simSampler,v.uv).rgb*decay;
+ return float4(max(old,tint*(core*on+line)),1);
+}
+technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=Field(v);}}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.5/max(hs_pass_field_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_field.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_field.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
