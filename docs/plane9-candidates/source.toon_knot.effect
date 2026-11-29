@@ -1,0 +1,57 @@
+// @label "Toon Knot"
+// @description "Projected (2,5) torus-knot tube, front-depth selection and quantized cel shading."
+// Original analytic geometry, no original mesh or code.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_geometry_order=0;
+uniform int hs_pass_geometry_divisor=2;
+uniform int hs_pass_geometry_format=1;
+uniform int hs_pass_geometry_transient=1;
+uniform texture2d hs_pass_geometry;
+uniform float3 hs_pass_geometry_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float tube_radius; // @min 0.045 @max 0.2 @step 0.005 @default 0.11 @label "Tube Radius" @group "Geometry"
+uniform float rotation; // @min 0 @max 3 @step 0.05 @default 1 @label "Rotation" @group "Motion"
+uniform float outline; // @min 0 @max 1 @step 0.01 @default 0.8 @label "Ink Outline" @group "Appearance"
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+
+float3 knot(float t){
+ float r=0.53+0.23*cos(t*5.0);
+ float3 p=float3(r*cos(t*2.0),r*sin(t*2.0),0.23*sin(t*5.0));
+ p.yz=rot(p.yz,0.55+0.4*sin(hs_time*rotation*0.43));
+ p.xz=rot(p.xz,hs_time*rotation*0.48);
+ return p;
+}
+float4 Geometry(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*2.0*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float depth=-10.0;float3 color=float3(0,0,0);
+ float3 a=knot(0.0);
+ for(int i=1;i<=96;i++){
+  float3 b=knot(float(i)*6.2831853/96.0);
+  float2 ab=b.xy-a.xy;
+  float k=saturate(dot(p-a.xy,ab)/max(dot(ab,ab),0.000001));
+  float3 center=lerp(a,b,k);
+  float2 q=p-center.xy;float r2=dot(q,q);
+  if(r2<tube_radius*tube_radius){
+   float z=sqrt(max(0.0,tube_radius*tube_radius-r2));
+   float front=center.z+z;
+   if(front>depth){
+    depth=front;float3 n=normalize(float3(q,z));
+    float shade=saturate(dot(n,normalize(float3(-0.6,0.55,1.0))));
+    float level=0.2+0.8*floor(shade*3.99)/3.0;
+    float edge=smoothstep(0.82,0.99,sqrt(r2)/tube_radius)*outline;
+    color=float3(0.03,0.85,0.88)*level*(1.0-edge);
+   }
+  }
+  a=b;
+ }
+ return float4(color,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate(hs_pass_geometry.Sample(simSampler,v.uv).rgb*brightness),1);}
+technique Pass_geometry {pass {vertex_shader=VSDefault(v);pixel_shader=Geometry(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

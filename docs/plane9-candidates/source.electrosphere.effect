@@ -1,0 +1,61 @@
+// @label "ElectroSphere"
+// @description "Animated central electric arc network, procedural branching and soft bloom."
+// Original scene-graph-informed rendering, no imported geometry.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_arcs_order=0;
+uniform int hs_pass_arcs_divisor=1;
+uniform int hs_pass_arcs_format=1;
+uniform int hs_pass_arcs_transient=1;
+uniform texture2d hs_pass_arcs;
+uniform float3 hs_pass_arcs_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float branch_strength; // @min 0 @max 2 @step 0.05 @default 1 @label "Branch Strength" @group "Lightning"
+uniform float arc_speed; // @min 0 @max 3 @step 0.05 @default 1 @label "Arc Speed" @group "Lightning"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 1 @label "Bloom" @group "Appearance"
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+
+float hash(float n){return frac(sin(n*123.71+0.41)*43758.5453);}
+float noise1(float x,float id){
+ float k=floor(x),f=frac(x);return lerp(hash(k+id*17.0),hash(k+1.0+id*17.0),f*f*(3.0-2.0*f));
+}
+float arc(float2 p,float angle,float id,float t,float lengthLimit){
+ float2 q=rot(p,-angle);float x=q.x;
+ float bend=(noise1(x*19.0+t*2.0,id)-0.5)*0.15+(noise1(x*57.0-t*4.0,id+13.0)-0.5)*0.045;
+ float d=abs(q.y-bend*smoothstep(0.0,0.12,x));
+ float gate=smoothstep(-0.015,0.03,x)*(1.0-smoothstep(lengthLimit-0.03,lengthLimit,x));
+ return gate*(exp(-d*d*12000.0)+0.20*exp(-d*d*450.0));
+}
+float4 Arcs(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*2.0*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float t=hs_time*arc_speed;float col=0;
+ for(int i=0;i<7;i++){
+  float k=float(i);float angle=k*0.8976+0.25*sin(t*0.7+k);
+  float limit=0.62+0.35*hash(k+floor(t*1.2));
+  col+=arc(p,angle,k,t,limit);
+  float2 origin=rot(float2(0.24+0.07*hash(k),0),angle);
+  col+=arc(p-origin,angle+(hash(k+91)-0.5)*1.5,k+9,t,limit*0.65)*branch_strength*0.65;
+ }
+ col+=exp(-dot(p,p)*180.0)*0.5;
+ return float4(float3(0.37,0.67,1.0)*col,1);
+}
+float4 Bloom(VertData v):TARGET{
+ float2 px=4.0/max(hs_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_arcs.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_arcs.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_arcs {pass {vertex_shader=VSDefault(v);pixel_shader=Arcs(v);}}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

@@ -264,3 +264,42 @@ All six particle sources retain trail energy after new splats stop,
 then reset to black. Firewalker's height control changes 5,602 pixels
 at frozen time. [Native emitter and lattice readbacks](emitter-preview.png).
 Final machine-local log: /tmp/hs-plane9-19-first.log.
+
+## Recursive tunnels and projected geometry (sixth batch)
+
+| File | Scene reference | Native graph |
+| --- | --- | --- |
+| source.mirror_tunnel.effect | [Mirror Tunnel](https://www.plane9.com/scenes/ogwnpmoc), CC BY-NC-SA 4.0 | Persistent full-resolution recursive transformed frame; explicit injection, decay, zoom and twist |
+| source.music_tunnel.effect | [Music Tunnel](https://www.plane9.com/scenes/yzopz1ba), CC BY-NC-SA 4.0 | Half-resolution spectrum history, half-resolution square perspective tunnel and quarter-resolution bloom |
+| source.toon_knot.effect | [ToonKnot](https://www.plane9.com/scenes/fzgsj5oz), CC BY-NC-SA 4.0 | Half-resolution projection of an independently parameterized (2,5) torus knot; 96 segments with front-depth selection, cel shading and outlines |
+| source.cube_waves.effect | [Cube waves](https://www.plane9.com/scenes/d1kfabfb), CC BY-NC-SA 3.0 | Full-resolution shaded cube-like glyph lattice, radial wave displacement and quarter-resolution bloom |
+| source.electrosphere.effect | [ElectroSphere](https://www.plane9.com/scenes/wdqeafux), CC BY-NC-SA 4.0 | Full-resolution animated procedural lightning arcs and secondary branches with quarter-resolution bloom |
+
+All five are native source effects with no additional assets. Source
+previews and original node types informed these independent implementations.
+Mirror Tunnel is recursive image feedback rather than a scene of actual
+reflective 3D objects. Frame Injection zero prevents new frames from entering
+the recursive field; Reset History clears it. Music Tunnel uses the eight
+measured native audio bands and frame-based history rather than a full
+spectrum mesh. Enable Sound and select an OBS audio source.
+Toon Knot is a projected analytic tube, not a true mesh with a perspective
+camera or exact surface normals; it uses segment depth at crossings.
+Cube Waves uses projected-style glyphs instead of cloned 3D cube meshes.
+ElectroSphere is a 2D procedural arc network rather than 3D lightning;
+branch origins are approximate and arcs are not a physical discharge simulation.
+
+The new tests check actual mirror-history retention and clearing with
+injection disabled, native PCM frequency response for Music Tunnel,
+and frozen-time controls for knot radius, cube displacement, and
+secondary lightning branch intensity. Performance, transparent output
+(where applicable), other graphics backends, long-duration history and
+exact visual parity remain unqualified. Source-informed effects remain
+local pending individual licensing review.
+
+Native 24-effect regression: all pass. Mirror Tunnel retained 574,177
+summed RGB signal units with injection off and reset to black. Music
+Tunnel changed 8,463 of 15,360 pixels between 220 Hz and 6 kHz with the
+animation clock frozen. Frozen-time controls changed 3,833 pixels
+(Toon Knot radius), 10,920 (Cube Waves amplitude), and 4,926
+(ElectroSphere branching). [Native tunnel and geometry readbacks](tunnel-geometry-preview.png).
+Final machine-local log: /tmp/hs-plane9-24.log.

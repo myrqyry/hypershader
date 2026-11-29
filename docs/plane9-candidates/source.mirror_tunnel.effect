@@ -1,0 +1,39 @@
+// @label "Mirror Tunnel"
+// @description "Recursive rotating rectangular frames in a persistent feedback texture."
+// Original graph-informed reconstruction, no original code or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_mirror_order=0;
+uniform int hs_pass_mirror_divisor=1;
+uniform int hs_pass_mirror_format=1;
+uniform texture2d hs_pass_mirror;
+uniform texture2d hs_pass_mirror_previous;
+uniform float3 hs_pass_mirror_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float injection; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Frame Injection" @group "Feedback"
+uniform float decay; // @min 0.5 @max 0.995 @step 0.005 @default 0.91 @label "Feedback Persistence" @group "Feedback"
+uniform float zoom; // @min 0.7 @max 0.96 @step 0.01 @default 0.83 @label "Mirror Scale" @group "Geometry"
+uniform float twist; // @min -0.5 @max 0.5 @step 0.01 @default 0.14 @label "Twist" @group "Geometry"
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+
+float4 Mirror(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*2.0;
+ float aspect=hs_resolution.x/max(hs_resolution.y,1);
+ float2 q=rot(p*float2(aspect,1),twist+0.08*sin(hs_time*0.7))/zoom;
+ q.x/=aspect;
+ float inside=step(abs(q.x),1.0)*step(abs(q.y),1.0);
+ float3 prev=hs_graph_frame==0?float3(0,0,0):hs_pass_mirror_previous.Sample(simSampler,saturate(q*0.5+0.5)).rgb;
+ float edge=max(abs(q.x),abs(q.y));
+ float border=smoothstep(0.96,0.995,edge);
+ float3 frame=lerp(float3(0.10,0.29,0.20),float3(0.38,0.83,0.61),0.5+0.5*sin(hs_time*0.43));
+ float3 outer=frame*(0.65+0.35*saturate(p.y+0.5))*(1.0-0.75*border*inside);
+ return float4(prev*inside*decay+outer*(1.0-inside)*injection,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate(hs_pass_mirror.Sample(simSampler,v.uv).rgb*brightness),1);}
+technique Pass_mirror {pass {vertex_shader=VSDefault(v);pixel_shader=Mirror(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

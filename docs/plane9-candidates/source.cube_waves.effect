@@ -1,0 +1,56 @@
+// @label "Cube Waves"
+// @description "Perspective-like concentric radial waves on a projected lattice of shaded cube glyphs."
+// Independent approximation of instanced geometry.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_field_order=0;
+uniform int hs_pass_field_divisor=1;
+uniform int hs_pass_field_format=1;
+uniform int hs_pass_field_transient=1;
+uniform texture2d hs_pass_field;
+uniform float3 hs_pass_field_resolution;
+uniform int hs_pass_bloom_order=1;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float amplitude; // @min 0 @max 2 @step 0.05 @default 1 @label "Wave Amplitude" @group "Motion"
+uniform float speed_wave; // @min 0 @max 3 @step 0.05 @default 1 @label "Wave Speed" @group "Motion"
+uniform float grid_scale; // @min 20 @max 60 @step 1 @default 40 @label "Grid Density" @group "Geometry"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.6 @label "Bloom" @group "Appearance"
+
+float4 Field(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*2.0;
+ float2 q=p*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float2 g=q*grid_scale*0.5;
+ float2 id=floor(g);float3 col=float3(0,0,0);
+ for(int y=-2;y<=2;y++){
+  float2 cell=id+float2(0,float(y));
+  float2 center=(cell+0.5)/(grid_scale*0.5);
+  float r=length(center*float2(1,1.55));
+  float w=0.5+0.5*cos(r*15.0-hs_time*speed_wave*3.0);
+  float2 d=g-cell-0.5-float2(0,amplitude*(w-0.5)*0.85);
+  float rad=0.20+0.16*w;
+  float top=1.0-smoothstep(rad,rad+0.08,max(abs(d.x),abs(d.y+0.08)));
+  float side=step(abs(d.x),rad)*step(0.04,d.y)*step(d.y,rad+0.13);
+  float3 tint=lerp(float3(0.19,0.15,0.08),float3(1,0.91,0.68),pow(w,3.0));
+  col=max(col,tint*(top*0.85+side*0.25));
+ }
+ return float4(col,1);
+}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.0/max(hs_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_field.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_field.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=Field(v);}}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

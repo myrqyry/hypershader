@@ -1,0 +1,85 @@
+// @label "Music Tunnel"
+// @description "Square perspective tunnel with scrolling measured spectrum history and separate bloom."
+// Original scene-graph-informed reconstruction.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform float audio_band0;
+uniform float audio_band1;
+uniform float audio_band2;
+uniform float audio_band3;
+uniform float audio_band4;
+uniform float audio_band5;
+uniform float audio_band6;
+uniform float audio_band7;
+float band(float x){
+ float q=saturate(x)*7.0;
+ if(q<1)return lerp(audio_band0,audio_band1,q);
+ if(q<2)return lerp(audio_band1,audio_band2,q-1);
+ if(q<3)return lerp(audio_band2,audio_band3,q-2);
+ if(q<4)return lerp(audio_band3,audio_band4,q-3);
+ if(q<5)return lerp(audio_band4,audio_band5,q-4);
+ if(q<6)return lerp(audio_band5,audio_band6,q-5);
+ return lerp(audio_band6,audio_band7,q-6);
+}
+uniform int hs_pass_history_order=0;
+uniform int hs_pass_history_divisor=2;
+uniform int hs_pass_history_format=1;
+uniform texture2d hs_pass_history;
+uniform texture2d hs_pass_history_previous;
+uniform float3 hs_pass_history_resolution;
+uniform int hs_pass_tunnel_order=1;
+uniform int hs_pass_tunnel_divisor=2;
+uniform int hs_pass_tunnel_format=1;
+uniform int hs_pass_tunnel_transient=1;
+uniform texture2d hs_pass_tunnel;
+uniform float3 hs_pass_tunnel_resolution;
+uniform int hs_pass_bloom_order=2;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float gain; // @min 0 @max 12 @step 0.1 @default 6 @label "Spectrum Gain" @group "Audio"
+uniform float travel; // @min 0 @max 3 @step 0.05 @default 1 @label "Travel Speed" @group "Motion"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.9 @label "Bloom" @group "Appearance"
+
+float4 History(VertData v):TARGET{
+ float dy=1.0/max(hs_pass_history_resolution.y,1);
+ if(v.uv.y<dy)return float4(saturate(band(v.uv.x)*gain),0,0,1);
+ if(hs_graph_frame==0)return float4(0,0,0,1);
+ return hs_pass_history_previous.Sample(simSampler,float2(v.uv.x,v.uv.y-dy));
+}
+float4 Tunnel(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*2.0;
+ p.x*=hs_resolution.x/max(hs_resolution.y,1);
+ p+=float2(0.06*sin(hs_time*0.5),0.05*cos(hs_time*0.6));
+ float r=max(max(abs(p.x),abs(p.y)),0.035);
+ float z=1.0/r;
+ float2 wall=p/r;
+ float f=abs(wall.x)>abs(wall.y)?(wall.y+1.0)*0.5:(wall.x+1.0)*0.5;
+ float energy=hs_pass_history.Sample(simSampler,float2(f,saturate(z*0.12))).r;
+ float stripes=exp(-pow((frac(z*1.15+hs_time*travel)-0.5)*7.5,2.0));
+ float lines=exp(-pow((frac(f*12.0)-0.5)*9.0,2.0));
+ float glowCore=exp(-r*13.0);
+ float3 tint=lerp(float3(0.16,0.27,0.30),float3(0.65,0.90,1.0),energy);
+ float3 col=tint*(0.07+stripes*(0.2+energy*1.5)+lines*0.1)*exp(-z*0.035);
+ col+=float3(1.0,0.95,0.85)*glowCore*3.0;
+ return float4(col,1);
+}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.0/max(hs_pass_tunnel_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=max(hs_pass_tunnel.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb-0.25,float3(0,0,0))/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_tunnel.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_history {pass {vertex_shader=VSDefault(v);pixel_shader=History(v);}}
+technique Pass_tunnel {pass {vertex_shader=VSDefault(v);pixel_shader=Tunnel(v);}}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
+// @audio
