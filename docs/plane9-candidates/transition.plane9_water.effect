@@ -1,5 +1,5 @@
 // @label "Water"
-// @description "An advancing refractive water boundary washes the outgoing scene away."
+// @description "Turbulent refraction distorts the outgoing scene as it fades."
 // Independent scene-behavior recreation; no original Plane9 code or assets.
 uniform float4x4 ViewProj;
 uniform texture2d hs_input0;
@@ -15,17 +15,17 @@ float inside(float2 uv){return step(0,uv.x)*step(uv.x,1)*step(0,uv.y)*step(uv.y,
 float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
 float2 turn(float2 p,float angle){float s=sin(angle),c=cos(angle);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Refraction Amount" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
 float4 DrawScene(VertData v):TARGET{
  float2 uv=v.uv;float t=saturate(hs_transition_progress);
  if(t<=0.00001)return A(uv);
  if(t>=0.99999)return B(uv);
- float env=sin(t*3.14159);
- float edge=uv.y-t+sin(uv.x*19+t*13)*.055*env+sin(uv.x*43-t*9)*.018*env;
- float wave=exp(-abs(edge)*9)*env;
- float2 offset=float2(sin(uv.y*51+uv.x*10-t*25),cos(uv.x*35+uv.y*17-t*21))*.035*wave;
- float m=1-smoothstep(-.055,.055,edge);
- float4 col=lerp(A(uv+offset),B(uv-offset*.6),m);
- col.rgb=saturate(col.rgb+float3(.08,.18,.25)*exp(-abs(edge)*55)*env);
- return col;
+ t=saturate(t+curve*t*(1-t));
+ float2 q=uv*4;
+ float2 flow=float2(noise2(q+float2(t*3,11)),noise2(q+float2(21,-t*2)))-.5;
+ flow+=.35*(float2(noise2(q*3+float2(t,4)),noise2(q*3+float2(7,-t)))-.5);
+ float2 warped=frac(uv+flow*strength*.35*sin(t*3.14159));
+ return lerp(A(warped),B(uv),t);
 }
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

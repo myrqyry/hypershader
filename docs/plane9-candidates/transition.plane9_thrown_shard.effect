@@ -1,0 +1,27 @@
+// @label "Thrown Shard"
+// @description "Large staggered strips shear and fly away"
+// Independently authored scene-behavior recreation; no Plane9 code or assets.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float inside(float2 uv){return step(0,uv.x)*step(uv.x,1)*step(0,uv.y)*step(uv.y,1);}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float2 turn(float2 p,float angle){float s=sin(angle),c=cos(angle);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Throw Distance" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ t=saturate(t+curve*t*(1-t));
+ float n=9;float row=floor(uv.y*n);float4 col=B(uv);float best=-1;for(int i=-2;i<=2;i++){float id=row+float(i);if(id>=0&&id<n){float seed=hash(float2(id,11));float local=saturate(t*1.5-seed*.5);float shift=(seed>.5?1:-1)*local*local*strength;float2 q=float2(uv.x-shift+(uv.y-(id+.5)/n)*local*3,(uv.y-(id+.5)/n)*n/max(.04,1-local*.8)+.5);if(inside(q)>.5&&seed>best){col=lerp(B(uv),A(float2(q.x,(id+q.y)/n)),1-smoothstep(.75,1,local));best=seed;}}}return col;
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

@@ -1,0 +1,1019 @@
+{
+  "reference": "Plane9 2.5.1.3 named transition scene packages; excludes editor templates and examples",
+  "scenes": [
+    {
+      "original": "Banded Swirl Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/di9raybi",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_banded_swirl.effect",
+      "label": "Banded Swirl",
+      "description": "Concentric angular bands unwind from one scene into the other.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Twist Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Bars Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/7fuqpuiz",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_bars.effect",
+      "label": "Bars",
+      "description": "Slatted horizontal 3D-style rotation with staggered timings",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Slat Depth",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Blinds Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/nercczfi",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_blinds.effect",
+      "label": "Blinds",
+      "description": "Horizontal shutters revealing the incoming scene",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Slat Count Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Block Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/5bt3lbnx",
+      "original_license": "CC BY-NC-SA 4.0",
+      "shader": "transition.plane9_block.effect",
+      "label": "Block",
+      "description": "Randomly staggered rectangular block replacement",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Block Density",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Burn Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/bidxtzix",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_burn.effect",
+      "label": "Burn",
+      "description": "Irregular advancing burn front with a heated edge.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Burn Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Circle Reveal Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/pzaeeigx",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_circle_reveal.effect",
+      "label": "Circle Reveal",
+      "description": "Expanding circular reveal",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Feather Width",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Circle Stretch Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/xmtx1arg",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_circle_stretch.effect",
+      "label": "Circle Stretch",
+      "description": "Radial stretching along a traveling ring",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Stretch Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Clock Swipe Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/r2i3ube592",
+      "original_license": "CC BY-NC-SA 4.0",
+      "shader": "transition.plane9_clock_swipe.effect",
+      "label": "Clock Swipe",
+      "description": "Rotating angular sweep",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Sweep Feather",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Close Horizontal Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/l9r07onsnj",
+      "original_license": "CC BY-NC-SA 4.0",
+      "shader": "transition.plane9_close_horizontal.effect",
+      "label": "Close Horizontal",
+      "description": "Outgoing image closes horizontally toward the center",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Edge Squeeze",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Column Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/mqk2yk23",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_column.effect",
+      "label": "Column",
+      "description": "Staggered flipping vertical scene columns",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Column Count Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Crossfade Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/uwqlewv0",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_crossfade.effect",
+      "label": "Crossfade",
+      "description": "Clean scene crossfade with adjustable blend timing",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Blend Bias",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Crumble Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/854ulquz",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_crumble.effect",
+      "label": "Crumble",
+      "description": "Turbulent folds warp both scenes during their exchange.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Distortion Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Cube Switch Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/yt9qyng2",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_cube_switch.effect",
+      "label": "Cube Switch",
+      "description": "Two adjoining projected cube faces rotate between scenes.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Perspective Depth",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Cube Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/kllohj1z",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_cube.effect",
+      "label": "Cube",
+      "description": "Perspective-like horizontal rotating cube with surrounding dark space",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Perspective Depth",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Cylinder Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/g6lty82e",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_cylinder.effect",
+      "label": "Cylinder",
+      "description": "Rolling cylindrical scene surface with curved shading and incoming reveal.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Cylinder Radius",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Disolve Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/j0f9kzcp",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_dissolve.effect",
+      "label": "Dissolve",
+      "description": "Fine randomized scene replacement",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Grain Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Dropfade Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/jgw2yfqh",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_dropfade.effect",
+      "label": "Dropfade",
+      "description": "Outgoing image sinks in uneven columns while the next scene fades in.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Drop Distance",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Erode Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/utcdapnj",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_erode.effect",
+      "label": "Erode",
+      "description": "Jagged multiscale erosion reveals the next image",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Erosion Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Explode Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/6zfie3d1",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_explode.effect",
+      "label": "Explode",
+      "description": "Block fragments fly outward revealing incoming image",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Explosion Spread",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Line Reveal Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/suf4oymw",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_line_reveal.effect",
+      "label": "Line Reveal",
+      "description": "Horizontal rows progressively reveal from alternating sides",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Row Count Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Lines Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/aidhodpy",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_lines.effect",
+      "label": "Lines",
+      "description": "Rows of fine randomly staggered horizontal lines replace the outgoing scene.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Line Density",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Pixelate Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/tw1jkkow",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_pixelate.effect",
+      "label": "Pixelate",
+      "description": "Scene exchange through coarse mosaic sampling that resolves to full detail.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Pixel Size",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Pour Transition",
+      "original_author": "",
+      "reference": "https://www.plane9.com/scenes/9zmk6alt",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_pour.effect",
+      "label": "Pour",
+      "description": "Incoming scene pours downward with wavy flowing boundary",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Flow Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Radial Blur Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/i82xzvk4",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_radial_blur.effect",
+      "label": "Radial Blur",
+      "description": "Zoom blur through the scene exchange",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Blur Distance",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Random Circle Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/bj4jr7mb",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_random_circle.effect",
+      "label": "Random Circle",
+      "description": "Staggered circles expand from randomized cell centers",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Circle Density",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Ripple Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/efpe1wbw",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_ripple.effect",
+      "label": "Ripple",
+      "description": "Radial concentric ripples distort the scenes during a fade",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Ripple Amplitude",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Rotate Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/e8klft1f",
+      "original_license": "CC BY-NC-SA 4.0",
+      "shader": "transition.plane9_rotate.effect",
+      "label": "Rotate",
+      "description": "Outgoing and incoming images rotate and shrink through dark space",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Rotation Angle",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Shatter Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/zzhjb4ol",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_shatter.effect",
+      "label": "Shatter",
+      "description": "Outgoing scene breaks into moving triangular fragments revealing the incoming scene.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Fragment Spread",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Shockwave Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/mwwkkl55",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_shockwave.effect",
+      "label": "Shockwave",
+      "description": "Horizontal luminous shock front expands outward from the center.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Front Roughness",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Shrink Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/hgqlc68l",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_shrink.effect",
+      "label": "Shrink",
+      "description": "Outgoing scene shrinks toward center above incoming scene",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Shrink Curve",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "SlideIn Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/q7dpukvs",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_slide_in.effect",
+      "label": "Slide In",
+      "description": "Incoming scene slides in with a slightly softened moving edge",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Edge Softness",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Smooth Swirl Grid Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/6egf08ew",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_smooth_swirl_grid.effect",
+      "label": "Smooth Swirl Grid",
+      "description": "Smoothly blended local vortex grid",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Vortex Strength",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Swirl Grid Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/5mna9drx",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_swirl_grid.effect",
+      "label": "Swirl Grid",
+      "description": "Individual grid cells rotate and exchange the two scenes.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Twist Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Swirl Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/hycjsqym",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_swirl.effect",
+      "label": "Swirl",
+      "description": "Whole-frame radial twist through scene exchange",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Twist Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Thrown Shard Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/aqerl1n3",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_thrown_shard.effect",
+      "label": "Thrown Shard",
+      "description": "Large staggered strips shear and fly away",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Throw Distance",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Turn Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/0dvlfzls",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_turn.effect",
+      "label": "Turn",
+      "description": "Grid of independently hinged cards flips from A to B",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Card Count Scale",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Tv Off Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/omuwzc1l",
+      "original_license": "CC BY-NC-SA 4.0",
+      "shader": "transition.plane9_tv_off.effect",
+      "label": "TV Off",
+      "description": "CRT image collapses into a bright scanline then opens to the new scene",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Scanline Width",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Water Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/3jmknq82",
+      "original_license": "CC BY-NC-SA 3.0",
+      "shader": "transition.plane9_water.effect",
+      "label": "Water",
+      "description": "Turbulent refraction distorts the outgoing scene as it fades.",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Refraction Amount",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    },
+    {
+      "original": "Wave Transition",
+      "original_author": "Joakim Dahl",
+      "reference": "https://www.plane9.com/scenes/gjjttaes",
+      "original_license": "CC BY-NC-SA 4.0",
+      "shader": "transition.plane9_wave.effect",
+      "label": "Wave",
+      "description": "Traveling horizontal wave distortion and scene exchange",
+      "controls": [
+        {
+          "key": "strength",
+          "label": "Wave Strength",
+          "default": 1,
+          "min": 0.25,
+          "max": 1.75
+        },
+        {
+          "key": "curve",
+          "label": "Timing Bias",
+          "default": 0,
+          "min": -1,
+          "max": 1
+        }
+      ],
+      "status": "independent-approximation"
+    }
+  ]
+}

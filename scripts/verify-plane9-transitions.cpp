@@ -34,7 +34,7 @@ int main(int argc,char**argv){
  obs_source_inc_showing(a);obs_source_inc_showing(b);
  Frame A=capture(a),B=capture(b),blend=A;for(size_t i=0;i<blend.size();i++)blend[i]=(int(A[i])+int(B[i]))/2;
  bool all=A.size()==W*H*4&&B.size()==A.size()&&delta(A,B)>W*H/2;std::vector<Frame> mids;
- for(const std::string name:{"burn","shatter","cube_switch","swirl_grid","water","shockwave","crumble","cylinder","banded_swirl","pixelate"}){
+ for(const std::string name:{"burn","shatter","cube_switch","swirl_grid","water","shockwave","crumble","cylinder","banded_swirl","pixelate","bars","blinds","block","circle_reveal","circle_stretch","clock_swipe","close_horizontal","column","crossfade","cube","dissolve","dropfade","erode","explode","line_reveal","lines","pour","radial_blur","random_circle","ripple","rotate","shrink","slide_in","smooth_swirl_grid","swirl","thrown_shard","turn","tv_off","wave"}){
   if(const char* only=std::getenv("HS_PLANE9_ONLY");only&&name!=only)continue;
   std::string path="shaders/root/transition.plane9_"+name+".effect";
   opts=obs_data_create();obs_data_set_int(opts,"preset",-1);obs_data_set_int(opts,"preset_schema",2);obs_data_set_double(opts,"speed",0);obs_data_set_string(opts,"shader_file",path.c_str());
@@ -49,13 +49,26 @@ int main(int argc,char**argv){
   auto settle=[&](float t,int count){obs_transition_set_manual_time(fx,t);Frame f;for(int i=0;i<count;i++){drainUI();f=capture(fx);std::this_thread::sleep_for(25ms);}clock&=std::abs(obs_transition_get_time(fx)-t)<0.001;std::cout<<"PLANE9_TRANSITION_CLOCK "<<name<<" requested="<<t<<" actual="<<obs_transition_get_time(fx)<<" started="<<started<<std::endl;return f;};
   Frame first=settle(0.000001f,8);
   std::string state;priv=obs_source_get_private_settings(fx);state=obs_data_get_string(priv,"hypershader_builder_compile_state");obs_data_release(priv);
-  Frame early=settle(.25,12),mid=settle(.5,12),late=settle(.75,12),last=settle(.999999f,18);
+  Frame early=settle(.25,8),mid=settle(.5,8),late=settle(.75,8);
+  auto* props=obs_source_properties(fx);bool control=props&&obs_properties_get(props,"param_strength")&&obs_properties_get(props,"param_curve");
+  if(props)obs_properties_destroy(props);
+  opts=obs_source_get_settings(fx);double original=obs_data_get_double(opts,"param_strength");double curve=obs_data_get_double(opts,"param_curve");
+  obs_data_set_double(opts,"param_strength",0.25);obs_source_update(fx,opts);obs_data_release(opts);
+  Frame low=settle(.5,8);
+  opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_strength",1.75);obs_source_update(fx,opts);obs_data_release(opts);
+  Frame high=settle(.5,8);
+  opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_strength",original);obs_data_set_double(opts,"param_curve",0.8);obs_source_update(fx,opts);obs_data_release(opts);
+  Frame curved=settle(.5,8);
+  opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_curve",curve);obs_source_update(fx,opts);obs_data_release(opts);
+  Frame last=settle(.999999f,8);
+  size_t controlDelta=delta(low,high),curveDelta=delta(mid,curved);
+  control=control&&original>0.9&&original<1.1&&std::abs(curve)<.001&&controlDelta>100&&curveDelta>100;
   preview(name+".25",early);preview(name+".50",mid);preview(name+".75",late);
   size_t da=delta(first,A,1),db=delta(last,B,1),ma=delta(mid,A),mb=delta(mid,B),dm=delta(mid,blend),movement=delta(early,late);
   size_t opaque=0;for(size_t i=3;i<mid.size();i+=4)opaque+=mid[i]==255;
   bool distinct=true;for(auto&prior:mids)distinct&=delta(prior,mid)>200;mids.push_back(mid);
-  bool ok=started&&clock&&state=="succeeded"&&first==A&&last==B&&ma>300&&mb>300&&dm>300&&movement>500&&opaque==W*H&&distinct;
-  std::cout<<"PLANE9_TRANSITION "<<name<<" state="<<state<<" start_delta="<<da<<" end_delta="<<db<<" mid_A="<<ma<<" mid_B="<<mb<<" mid_crossfade="<<dm<<" motion="<<movement<<" opaque="<<opaque<<" distinct="<<distinct<<" PASS="<<ok<<std::endl;
+  bool ok=started&&clock&&state=="succeeded"&&first==A&&last==B&&ma>300&&mb>300&&(name=="crossfade"?dm==0:dm>300)&&control&&movement>500&&opaque==W*H&&distinct;
+  std::cout<<"PLANE9_TRANSITION "<<name<<" state="<<state<<" start_delta="<<da<<" end_delta="<<db<<" mid_A="<<ma<<" mid_B="<<mb<<" mid_crossfade="<<dm<<" motion="<<movement<<" opaque="<<opaque<<" strength_delta="<<controlDelta<<" curve_delta="<<curveDelta<<" control="<<control<<" distinct="<<distinct<<" PASS="<<ok<<std::endl;
   all&=ok;obs_set_output_source(0,nullptr);obs_source_dec_showing(fx);obs_transition_clear(fx);obs_source_remove(fx);obs_source_release(fx);drainUI();obs_wait_for_destroy_queue();
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drainUI();obs_wait_for_destroy_queue();obs_shutdown();

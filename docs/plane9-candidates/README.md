@@ -414,8 +414,8 @@ hs_transition_progress and a single Draw technique. No feedback graph
 or host renderer modification is required. Copy selected .effect files
 to the local plugin data/shaders/root directory, then add a HyperShader
 transition in OBS and select the desired shader. Duration is controlled
-by OBS. No effect-specific adjustable controls yet; geometry constants
-are intentionally fixed for this first batch. Cube Switch and Cylinder
+by OBS. All 39 now expose effect-specific Strength and Timing Bias controls; see
+the full catalog below. Cube Switch and Cylinder
 are projected approximations, not actual scene-textured 3D meshes.
 Shatter and Crumble are bounded inverse-raster gathers, not rigid-body
 physics. Burn uses an analytic hot edge rather than a separate bloom
@@ -444,3 +444,79 @@ inputs, HDR, hardware performance and original visual parity remain open.
 
 [Actual rendered transition frames at 25%, 50%, 75%](transition-preview.png).
 Machine-local receipt: /tmp/hs-plane9-transition-final.log.
+
+## Complete named transition collection
+
+The installer contains 39 named transition scene packages, excluding the
+generic editor template and two transition demonstration scenes. The local
+collection includes one independent implementation for each named package.
+[Catalog and original scene provenance](transition-catalog.json).
+
+Every effect has a primary effect-specific slider (internal key strength,
+range 0.25–1.75, default 1.0) and Timing Bias (curve, -1 to +1, default 0).
+Timing Bias advances or delays the effect at the same OBS-controlled duration;
+it does not alter the endpoints. Crossfade also exposes Blend Bias.
+The manual native test holds progress fixed while changing each control
+and checks both property presence/defaults and actual rendered pixels.
+
+| Transition | Primary control | Design |
+| --- | --- | --- |
+| [Banded Swirl](https://www.plane9.com/scenes/di9raybi) | Twist Amount | Concentric angular bands unwind from one scene into the other. |
+| [Bars](https://www.plane9.com/scenes/7fuqpuiz) | Slat Depth | Slatted horizontal 3D-style rotation with staggered timings |
+| [Blinds](https://www.plane9.com/scenes/nercczfi) | Slat Count Scale | Horizontal shutters revealing the incoming scene |
+| [Block](https://www.plane9.com/scenes/5bt3lbnx) | Block Density | Randomly staggered rectangular block replacement |
+| [Burn](https://www.plane9.com/scenes/bidxtzix) | Burn Scale | Irregular advancing burn front with a heated edge. |
+| [Circle Reveal](https://www.plane9.com/scenes/pzaeeigx) | Feather Width | Expanding circular reveal |
+| [Circle Stretch](https://www.plane9.com/scenes/xmtx1arg) | Stretch Amount | Radial stretching along a traveling ring |
+| [Clock Swipe](https://www.plane9.com/scenes/r2i3ube592) | Sweep Feather | Rotating angular sweep |
+| [Close Horizontal](https://www.plane9.com/scenes/l9r07onsnj) | Edge Squeeze | Outgoing image closes horizontally toward the center |
+| [Column](https://www.plane9.com/scenes/mqk2yk23) | Column Count Scale | Staggered flipping vertical scene columns |
+| [Crossfade](https://www.plane9.com/scenes/uwqlewv0) | Blend Bias | Clean scene crossfade with adjustable blend timing |
+| [Crumble](https://www.plane9.com/scenes/854ulquz) | Distortion Amount | Turbulent folds warp both scenes during their exchange. |
+| [Cube Switch](https://www.plane9.com/scenes/yt9qyng2) | Perspective Depth | Two adjoining projected cube faces rotate between scenes. |
+| [Cube](https://www.plane9.com/scenes/kllohj1z) | Perspective Depth | Perspective-like horizontal rotating cube with surrounding dark space |
+| [Cylinder](https://www.plane9.com/scenes/g6lty82e) | Cylinder Radius | Rolling cylindrical scene surface with curved shading and incoming reveal. |
+| [Dissolve](https://www.plane9.com/scenes/j0f9kzcp) | Grain Scale | Fine randomized scene replacement |
+| [Dropfade](https://www.plane9.com/scenes/jgw2yfqh) | Drop Distance | Outgoing image sinks in uneven columns while the next scene fades in. |
+| [Erode](https://www.plane9.com/scenes/utcdapnj) | Erosion Scale | Jagged multiscale erosion reveals the next image |
+| [Explode](https://www.plane9.com/scenes/6zfie3d1) | Explosion Spread | Block fragments fly outward revealing incoming image |
+| [Line Reveal](https://www.plane9.com/scenes/suf4oymw) | Row Count Scale | Horizontal rows progressively reveal from alternating sides |
+| [Lines](https://www.plane9.com/scenes/aidhodpy) | Line Density | Rows of fine randomly staggered horizontal lines replace the outgoing scene. |
+| [Pixelate](https://www.plane9.com/scenes/tw1jkkow) | Pixel Size | Scene exchange through coarse mosaic sampling that resolves to full detail. |
+| [Pour](https://www.plane9.com/scenes/9zmk6alt) | Flow Amount | Incoming scene pours downward with wavy flowing boundary |
+| [Radial Blur](https://www.plane9.com/scenes/i82xzvk4) | Blur Distance | Zoom blur through the scene exchange |
+| [Random Circle](https://www.plane9.com/scenes/bj4jr7mb) | Circle Density | Staggered circles expand from randomized cell centers |
+| [Ripple](https://www.plane9.com/scenes/efpe1wbw) | Ripple Amplitude | Radial concentric ripples distort the scenes during a fade |
+| [Rotate](https://www.plane9.com/scenes/e8klft1f) | Rotation Angle | Outgoing and incoming images rotate and shrink through dark space |
+| [Shatter](https://www.plane9.com/scenes/zzhjb4ol) | Fragment Spread | Outgoing scene breaks into moving triangular fragments revealing the incoming scene. |
+| [Shockwave](https://www.plane9.com/scenes/mwwkkl55) | Front Roughness | Horizontal luminous shock front expands outward from the center. |
+| [Shrink](https://www.plane9.com/scenes/hgqlc68l) | Shrink Curve | Outgoing scene shrinks toward center above incoming scene |
+| [Slide In](https://www.plane9.com/scenes/q7dpukvs) | Edge Softness | Incoming scene slides in with a slightly softened moving edge |
+| [Smooth Swirl Grid](https://www.plane9.com/scenes/6egf08ew) | Vortex Strength | Smoothly blended local vortex grid |
+| [Swirl Grid](https://www.plane9.com/scenes/5mna9drx) | Twist Amount | Individual grid cells rotate and exchange the two scenes. |
+| [Swirl](https://www.plane9.com/scenes/hycjsqym) | Twist Amount | Whole-frame radial twist through scene exchange |
+| [Thrown Shard](https://www.plane9.com/scenes/aqerl1n3) | Throw Distance | Large staggered strips shear and fly away |
+| [Turn](https://www.plane9.com/scenes/0dvlfzls) | Card Count Scale | Grid of independently hinged cards flips from A to B |
+| [TV Off](https://www.plane9.com/scenes/omuwzc1l) | Scanline Width | CRT image collapses into a bright scanline then opens to the new scene |
+| [Water](https://www.plane9.com/scenes/3jmknq82) | Refraction Amount | Turbulent refraction distorts the outgoing scene as it fades. |
+| [Wave](https://www.plane9.com/scenes/gjjttaes) | Wave Strength | Traveling horizontal wave distortion and scene exchange |
+
+Source review prompted revisions to Crumble (turbulent folded distortion,
+not falling tiles), Shockwave (horizontal luminous front instead of radial
+ring), Water (outgoing scene refraction and fade), Dropfade (uneven vertical
+drop) and Lines (random horizontal line replacement). The first complete
+test caught Turn's underlay alpha bug; darkening now affects RGB only.
+These remain original approximations, including screen-space interpretations
+of mesh-based scenes. All 39 are single-pass Draw resources, not ordered
+multipass transition graphs. No original shader code or assets are included.
+
+Final full native transition regression: **39/39 passed**, including
+byte-identical opaque endpoints, distinct intermediate images (Crossfade
+deliberately equals the ordinary blend), and all 78 slider effects at
+fixed transition time. All midpoints retain opaque alpha for opaque
+inputs. See [actual 117 rendered frames](transition-catalog-preview.png)
+and [per-effect native test receipt](transition-test-receipt.json).
+Test log: /tmp/hs-plane9-39-final.log. No changes to the 35 advanced
+source/filter effects; those were not rerun. Automatic/live UI timing,
+transparent inputs, audio mixing, HDR and physical GPU timing remain
+unqualified. No install or push; local candidate branch only.

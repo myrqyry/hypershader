@@ -1,5 +1,5 @@
 // @label "Shockwave"
-// @description "Expanding circular pressure ring refracts both scenes and reveals the incoming one."
+// @description "Horizontal luminous shock front expands outward from the center."
 // Independent scene-behavior recreation; no original Plane9 code or assets.
 uniform float4x4 ViewProj;
 uniform texture2d hs_input0;
@@ -15,18 +15,23 @@ float inside(float2 uv){return step(0,uv.x)*step(uv.x,1)*step(0,uv.y)*step(uv.y,
 float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
 float2 turn(float2 p,float angle){float s=sin(angle),c=cos(angle);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Front Roughness" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
 float4 DrawScene(VertData v):TARGET{
  float2 uv=v.uv;float t=saturate(hs_transition_progress);
  if(t<=0.00001)return A(uv);
  if(t>=0.99999)return B(uv);
- float2 p=(uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
- float r=length(p),radius=t*1.35;float d=r-radius;
- float env=sin(t*3.14159);
- float ring=exp(-d*d*260);float2 n=p/max(r,.0001);
- float2 q=uv+n*sin(d*65)*ring*.055*env/float2(hs_resolution.x/max(hs_resolution.y,1),1);
- float m=1-smoothstep(-.045,.045,d);
- float4 col=lerp(A(q),B(q),m);
- col.rgb=saturate(col.rgb+float3(.30,.45,.65)*ring*env*.35);
+ t=saturate(t+curve*t*(1-t));
+ float2 p=uv-.5;
+ float rough=(noise2(float2(uv.x*65,t*11))-.5)*.04*strength;
+ float width=.012* sin(t*3.14159)+.53*pow(t,3.6);
+ float d=abs(p.y+rough*sin(t*3.14159))-width;
+ float m=1-smoothstep(-.012,.012,d);
+ float glow=exp(-abs(d)*150)*sin(t*3.14159)*strength;
+ float4 incoming=B(uv);
+ incoming.rgb=lerp(incoming.rgb,float3(1,1,1),.8*pow(1-t,2));
+ float4 col=lerp(A(uv),incoming,m);
+ col.rgb=saturate(col.rgb+glow*.75);
  return col;
 }
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

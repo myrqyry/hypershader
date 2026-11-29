@@ -1,5 +1,5 @@
 // @label "Crumble"
-// @description "Staggered rectangular tiles collapse and fall away."
+// @description "Turbulent folds warp both scenes during their exchange."
 // Independent scene-behavior recreation; no original Plane9 code or assets.
 uniform float4x4 ViewProj;
 uniform texture2d hs_input0;
@@ -15,23 +15,18 @@ float inside(float2 uv){return step(0,uv.x)*step(uv.x,1)*step(0,uv.y)*step(uv.y,
 float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
 float2 turn(float2 p,float angle){float s=sin(angle),c=cos(angle);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Distortion Amount" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
 float4 DrawScene(VertData v):TARGET{
  float2 uv=v.uv;float t=saturate(hs_transition_progress);
  if(t<=0.00001)return A(uv);
  if(t>=0.99999)return B(uv);
- float2 grid=float2(12,8);float2 pos=uv*grid;float2 cell=floor(pos);float4 col=B(uv);
- float best=-1;
- for(int j=-2;j<=1;j++){for(int i=-1;i<=1;i++){
-  float2 id=cell+float2(float(i),float(j));
-  if(id.x>=0&&id.y>=0&&id.x<grid.x&&id.y<grid.y){
-   float seed=hash(id);float local=saturate(t*1.8-seed*.8);
-   float2 center=id+.5;float2 shift=float2((seed-.5)*local,local*local*2.0);
-   float2 q=turn(pos-center-shift,(seed-.5)*local*1.9)/max(.05,1-local*.9)+.5;
-   if(inside(q)>.5&&seed>best){
-    float4 a=A((id+q)/grid);a.rgb*=1-.45*local;col=lerp(B(uv),a,1-smoothstep(.65,1,local));best=seed;
-   }
-  }
- }}
- return col;
+ t=saturate(t+curve*t*(1-t));
+ float env=sin(t*3.14159265);
+ float2 q=uv*float2(4,3);
+ float2 flow=float2(noise2(q+float2(3,9)),noise2(q+float2(17,2)))-.5;
+ flow+=.32*(float2(noise2(q*2.7+11),noise2(q*2.7+25))-.5);
+ float2 warped=frac(uv+flow*env*strength*.65);
+ return lerp(A(warped),B(warped),t);
 }
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}
