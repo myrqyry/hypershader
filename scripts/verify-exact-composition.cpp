@@ -143,6 +143,9 @@ int main(int argc,char** argv) {
  obs_data_set_double(data,"compose_effect_opacity",.65);
  obs_data_set_bool(data,"sight_use_tracking",true);
  obs_data_set_double(data,"param_bloom_intensity",disabled?0.0:1.5);
+ obs_data_set_double(data,"param_gain",.5);
+ obs_data_set_int(data,"param_levels",2);
+ obs_data_set_bool(data,"param_invert",false);
  obs_data_set_double(data,"param_bloom_threshold",.72);
  obs_data_set_double(data,"param_bloom_knee",.18);
  obs_data_set_double(data,"param_bloom_radius",5.);
@@ -191,6 +194,29 @@ int main(int argc,char** argv) {
   good &= graphstat("pass_draws")-before==5*passes&&graphstat("cache_hits")==hs;
   available=true;before=graphstat("pass_draws");render(source);
   good &= graphstat("pass_draws")-before==passes;
+  if(std::getenv("HYPER_EXACT_GRAPH_SCALAR")){
+   // Replay identical parameter changes from equal history. Each change
+   // must invalidate exactly once, then admit the following frame.
+   auto change=[&](int i){
+    auto*d=obs_source_get_settings(effect);
+    obs_data_set_double(d,"param_gain",i>=1?.8:.5);
+    obs_data_set_int(d,"param_levels",i>=2?1:2);
+    obs_data_set_bool(d,"param_invert",i>=3);
+    obs_source_update(effect,d);obs_data_release(d);
+    std::this_thread::sleep_for(120ms);
+   };
+   std::vector<Frame> reference;
+   enable(false);change(0);reset();
+   for(int i=0;i<4;++i){change(i);reference.push_back(render(source));reference.push_back(render(source));}
+   enable(true);change(0);reset();
+   bool controls=true;
+   for(int i=0;i<4;++i){
+    change(i);before=graphstat("pass_draws");auto a=render(source);auto b=render(source);
+    controls &= a==reference[i*2]&&b==reference[i*2+1]&&graphstat("pass_draws")-before==3;
+   }
+   good &= controls;
+   std::cout<<"EXACT_GRAPH_SCALAR controls="<<controls<<std::endl;
+  }
   std::cout<<"EXACT_GRAPH baseline="<<baseline<<" optimized="<<optimized<<" hits="<<hits<<" equal="<<equal<<" changing="<<changing<<" reject="<<reject<<" PASS="<<good<<std::endl;
   obs_source_dec_showing(source);obs_source_filter_remove(source,effect);obs_source_release(effect);obs_source_release(source);obs_shutdown();return good?0:1;
  }

@@ -5,12 +5,14 @@ module="$(realpath "$1")"
 data="$(realpath "${2:-$repo/data}")"
 work="$(mktemp -d /tmp/hs-exact-graph.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
+export MESA_SHADER_CACHE_DISABLE=true
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-exact-composition.cpp" -o "$work/probe" $(pkg-config --libs libobs)
-for kind in static dynamic alias; do
+for kind in static scalar dynamic alias; do
  mkdir -p "$work/$kind"
- unset HYPER_EXACT_GRAPH_REJECT HYPER_EXACT_GRAPH_ALIAS
+ unset HYPER_EXACT_GRAPH_REJECT HYPER_EXACT_GRAPH_ALIAS HYPER_EXACT_GRAPH_SCALAR
  export HYPER_EXACT_GRAPH=1
- if [[ "$kind" != static ]];then export HYPER_EXACT_GRAPH_REJECT=1;fi
+ if [[ "$kind" == scalar ]];then export HYPER_EXACT_GRAPH_SCALAR=1;fi
+ if [[ "$kind" != static && "$kind" != scalar ]];then export HYPER_EXACT_GRAPH_REJECT=1;fi
  if [[ "$kind" == alias ]];then export HYPER_EXACT_GRAPH_ALIAS=1;fi
  runner=(xvfb-run -a)
  if [[ "${HYPER_EXACT_DIRECT:-0}" == 1 ]];then runner=();fi

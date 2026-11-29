@@ -107,9 +107,8 @@ static void hs_exact_classify(struct hypershader_data *s)
     c->eligible=image&&gs_effect_get_technique(s->effect,"Draw")!=NULL;
 }
 
-static bool hs_exact_snapshot(struct hypershader_data *s)
+static bool hs_exact_snapshot(struct hypershader_data *s,struct hs_exact_composition *c)
 {
-    struct hs_exact_composition *c=&s->exact_composition;
     if(!c->eligible||c->classified_effect!=s->effect||!s->metadata_rc)return false;
     for(uint32_t i=0;i<c->control_count;++i){
         const struct shader_param_meta *m=&s->metadata_rc->meta.array[c->controls[i]];
@@ -378,7 +377,7 @@ static bool graph_valid_id(const char *id, size_t len)
 /* First conservative graph candidate: a single, exclusively-owned
  * transient pass that reads only the captured input and our projection.
  * Reflect fresh compiled stage uniforms before applying metadata defaults. */
-static bool graph_reflect_pure_stage(gs_shader_t *shader,bool *image,bool *projection)
+static bool graph_reflect_pure_stage(gs_shader_t *shader,gs_effect_t *effect,struct hs_graph_plan *plan,const shader_meta_t *meta,bool *image,bool *projection)
 {
     if(!shader)return false;
     const int count=gs_shader_get_num_params(shader);
@@ -391,11 +390,37 @@ static bool graph_reflect_pure_stage(gs_shader_t *shader,bool *image,bool *proje
         if(!info.name)return false;
         if(!strcmp(info.name,"image")&&info.type==GS_SHADER_PARAM_TEXTURE)*image=true;
         else if(!strcmp(info.name,"ViewProj")&&info.type==GS_SHADER_PARAM_MATRIX4X4)*projection=true;
-        else return false;
+        else {
+            if(is_builtin_uniform(info.name)||hs_named_input_owns(meta,info.name)||
+               !strncmp(info.name,"hs_",3)||!strncmp(info.name,"audio_",6)||
+               !strcmp(info.name,"animation_playback")||
+               (info.type!=GS_SHADER_PARAM_FLOAT&&info.type!=GS_SHADER_PARAM_INT&&info.type!=GS_SHADER_PARAM_BOOL))
+                return false;
+            gs_eparam_t *param=gs_effect_get_param_by_name(effect,info.name);
+            if(!param)return false;
+            struct gs_effect_param_info ep={0};gs_effect_get_param_info(param,&ep);
+            if(ep.type!=info.type)return false;
+            bool found=false;
+            for(size_t j=0;j<meta->num;++j){
+                const struct shader_param_meta *m=&meta->array[j];
+                if(!m->name||strcmp(m->name,info.name)||!m->has_default||
+                   m->input_slot||m->audio_tag||m->is_text||m->dynamics_type)continue;
+                found=true;
+                bool duplicate=false;
+                for(unsigned k=0;k<plan->exact_control_count;++k)
+                    duplicate |= plan->exact_controls[k]==j;
+                if(!duplicate){
+                    if(plan->exact_control_count>=HS_EXACT_MAX_CONTROLS)return false;
+                    plan->exact_controls[plan->exact_control_count++]=j;
+                }
+                break;
+            }
+            if(!found)return false;
+        }
     }
     return true;
 }
-static bool graph_reflect_first(gs_effect_t *effect,const struct hs_graph_plan *plan)
+static bool graph_reflect_first(gs_effect_t *effect,struct hs_graph_plan *plan,const shader_meta_t *meta)
 {
     if(!plan->named||!plan->count||!plan->transient[0]||plan->owner[0]!=0||
        gs_get_effect()||gs_get_vertex_shader()||gs_get_pixel_shader())return false;
@@ -405,8 +430,8 @@ static bool graph_reflect_first(gs_effect_t *effect,const struct hs_graph_plan *
     size_t count=gs_technique_begin(tech);
     bool image=false,projection=false,ok=false;
     if(count==1&&gs_technique_begin_pass(tech,0)){
-        ok=graph_reflect_pure_stage(gs_get_vertex_shader(),&image,&projection)&&
-           graph_reflect_pure_stage(gs_get_pixel_shader(),&image,&projection);
+        ok=graph_reflect_pure_stage(gs_get_vertex_shader(),effect,plan,meta,&image,&projection)&&
+           graph_reflect_pure_stage(gs_get_pixel_shader(),effect,plan,meta,&image,&projection);
         gs_technique_end_pass(tech);
     }
     gs_technique_end(tech);
@@ -2505,8 +2530,8 @@ static shader_resource_t *load_shader_resource(struct hypershader_data *s, const
 
     res->graph.valid=graph_configure(res->effect,&res->graph,s->kind);
 #ifdef __linux__
-    if(res->graph.valid&&s->kind==HYPER_KIND_FILTER)
-        res->graph.exact_first_pass=graph_reflect_first(res->effect,&res->graph);
+    if(res->graph.valid&&s->kind==HYPER_KIND_FILTER&&gs_get_device_type()==GS_DEVICE_OPENGL)
+        res->graph.exact_first_pass=graph_reflect_first(res->effect,&res->graph,&new_meta);
 #endif
 	/* Resolve parameters on the NEW effect (safe: we're on graphics thread) */
 	for (size_t i = 0; i < new_meta.num; i++) {
@@ -6840,7 +6865,7 @@ static bool output_render_composited_filter(struct hypershader_data *s,
         !s->compare_mode&&s->compose_change_limit<=0.f&&s->render_scale_percent==100&&
         format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&!gs_get_effect()&&
         target==obs_filter_get_parent(s->context)&&!(s->mp_runner&&s->mp_enabled)&&
-        !s->mod_route_count&&width<=4096&&height<=2160&&hs_exact_snapshot(s);
+        !s->mod_route_count&&width<=4096&&height<=2160&&hs_exact_snapshot(s,c);
     // Audio mappings can also drive metadata controls; no such mapping is
     // certified yet. Feedback and graph routes never reach this function.
     for(int i=0;eligible&&i<AUDIO_MAP_SLOTS;++i)if(s->audio_map_enabled[i])eligible=false;
@@ -6979,6 +7004,15 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
         s->render_scale_percent==100&&format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&
         !gs_get_effect()&&target==obs_filter_get_parent(s->context)&&width<=4096&&height<=2160&&
         !s->compare_mode&&s->compose_change_limit<=0.f;
+    if(eligible){
+        cert->eligible=true;cert->classified_effect=s->effect;
+        cert->control_count=s->graph.exact_control_count;
+        memcpy(cert->controls,s->graph.exact_controls,cert->control_count*sizeof(size_t));
+        if(cert->control_count){
+            eligible=!s->mod_route_count&&hs_exact_snapshot(s,cert);
+            for(int i=0;eligible&&i<AUDIO_MAP_SLOTS;++i)if(s->audio_map_enabled[i])eligible=false;
+        }
+    }
     if(eligible)eligible=hs_exact_read(cert,target,&generation,&revision);
     else hs_exact_unbind(cert);
     if(!eligible)cert->valid=false;
@@ -7027,7 +7061,8 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
     graphics_t *graphics=gs_get_context();
     const bool reuse=eligible&&cert->valid&&cert->generation==generation&&cert->revision==revision&&
         cert->width==width&&cert->height==height&&cert->graphics==graphics&&
-        cert->workload_epoch==epoch&&cert->linear_srgb==linear&&cert->framebuffer_srgb==srgb&&cert->cull==cull;
+        cert->workload_epoch==epoch&&cert->linear_srgb==linear&&cert->framebuffer_srgb==srgb&&cert->cull==cull&&
+        !memcmp(cert->words,cert->cached_words,cert->control_count*sizeof(uint32_t));
     cert->valid=false; // publish only after complete graph success
 
 
@@ -7161,7 +7196,8 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
     if(eligible&&cert->provider.read(cert->provider.context,&g2,&r2)==1&&g2==generation&&r2==revision){
         cert->generation=generation;cert->revision=revision;cert->width=width;cert->height=height;
         cert->graphics=graphics;cert->workload_epoch=epoch;cert->linear_srgb=linear;
-        cert->framebuffer_srgb=srgb;cert->cull=cull;cert->valid=true;
+        cert->framebuffer_srgb=srgb;cert->cull=cull;
+        memcpy(cert->cached_words,cert->words,cert->control_count*sizeof(uint32_t));cert->valid=true;
     }
 	return true;
 }

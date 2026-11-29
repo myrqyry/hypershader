@@ -129,3 +129,31 @@ Existing real-libobs regression scripts completed successfully:
 two-buffer graph, transient graph, aggregate graph budget, global
 compositor, render scale, exact composition, and native boundary.
 No install or push. Full Qt/platform suites remain outstanding.
+
+## Scalar-dependent first-pass reuse
+
+Fresh compiled stage reflection now also admits up to 32 distinct
+float/int/bool metadata controls with explicit defaults, matching
+compiled effect types and no text, input-slot, audio tag or dynamics
+metadata. Built-in, hs_*, audio_*, named-input companions and
+animation_playback remain excluded. A graph with scalar dependencies
+bypasses reuse when modulation routes or audio mappings are active.
+The key stores exact words from the existing render control snapshot;
+no additional OBS settings reads or GPU allocations. Reflection is
+explicitly restricted to the Linux OpenGL device.
+
+Real libobs negative control on eb6fb0c: scalar fixture 40 -> 40,
+zero hits and failed refresh/reuse acceptance. Candidate: 40 -> 21,
+19 hits, 20 identical RGBA frames, 19 changing animated frames.
+An additional eight-frame sequence replays float, integer and
+boolean changes against uncached reference; each pair has three
+pass executions (refresh once, reuse once), exact output. Both
+NVIDIA and Mesa pass all four static/scalar/dynamic/alias fixtures.
+The existing four exact compositor fixtures pass and settings-call
+probe reports 60 draws, zero settings/value reads. Headless probe
+reports its existing missing UI task handler warning; no Qt UI
+qualification. Initial Mesa cleanup hit a shader-cache race; fixed
+fixture by disabling Mesa disk shader cache and reran successfully.
+Logs /tmp/hs-graph-scalar-{red,mesa-final,nvidia,compositor,settings}.log.
+No full regression rerun on this scalar-specific delta, installation,
+push, GPU-time measurement, or downstream dependency propagation.

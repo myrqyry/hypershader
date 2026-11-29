@@ -56,10 +56,13 @@
 
 /* One schedule for both fixed A/B and author-named persistent passes.
  * Effect pointers belong to the compiled candidate and swap with it. */
+#define HS_EXACT_MAX_CONTROLS 32
 struct hs_graph_plan {
     unsigned count;
     bool enabled, named, valid, exact_first_pass;
     uint32_t budget_mib;
+    uint32_t exact_control_count;
+    size_t exact_controls[HS_EXACT_MAX_CONTROLS];
     char technique[HS_GRAPH_MAX_PASSES][48];
     char resource[HS_GRAPH_MAX_PASSES][48];
     uint32_t divisor[HS_GRAPH_MAX_PASSES];
@@ -224,7 +227,6 @@ struct include_guard {
 	size_t capacity; /* Allocated capacity */
 };
 
-#define HS_EXACT_MAX_CONTROLS 32
 struct hs_exact_composition {
     obs_weak_source_t *owner;
     renderloom_revision_provider_v1 provider;
