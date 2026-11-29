@@ -1,0 +1,69 @@
+// @label "Spectrum Ocean"
+// @description "Perspective wave grid with persistent eight-band measured spectrum history."
+// Independent scene-graph-informed design; interpolated measured bands, not invented FFT bins.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform float audio_band0;
+uniform float audio_band1;
+uniform float audio_band2;
+uniform float audio_band3;
+uniform float audio_band4;
+uniform float audio_band5;
+uniform float audio_band6;
+uniform float audio_band7;
+uniform int hs_pass_spectrum_order=0;
+uniform int hs_pass_spectrum_divisor=2;
+uniform int hs_pass_spectrum_format=1;
+uniform texture2d hs_pass_spectrum;
+uniform texture2d hs_pass_spectrum_previous;
+uniform float3 hs_pass_spectrum_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float gain; // @min 0 @max 12 @step 0.1 @default 5 @label "Spectrum Gain" @group "Audio"
+uniform float wave_height; // @min 0 @max 2 @step 0.05 @default 1 @label "Wave Height" @group "Shape"
+uniform float grid_glow; // @min 0 @max 2 @step 0.05 @default 1 @label "Grid Glow" @group "Appearance"
+
+float band(float x){
+ float q=saturate(x)*7.0;
+ if(q<1.0)return lerp(audio_band0,audio_band1,q);
+ if(q<2.0)return lerp(audio_band1,audio_band2,q-1.0);
+ if(q<3.0)return lerp(audio_band2,audio_band3,q-2.0);
+ if(q<4.0)return lerp(audio_band3,audio_band4,q-3.0);
+ if(q<5.0)return lerp(audio_band4,audio_band5,q-4.0);
+ if(q<6.0)return lerp(audio_band5,audio_band6,q-5.0);
+ return lerp(audio_band6,audio_band7,q-6.0);
+}
+float4 Spectrum(VertData v):TARGET{
+ float stepY=1.0/max(hs_pass_spectrum_resolution.y,1.0);
+ if(v.uv.y<stepY)return float4(saturate(band(v.uv.x)*gain),0,0,1);
+ if(hs_graph_frame==0)return float4(0,0,0,1);
+ return hs_pass_spectrum_previous.Sample(simSampler,float2(v.uv.x,v.uv.y-stepY));
+}
+float4 Final(VertData v):TARGET{
+ float2 p=v.uv-0.5;
+ float3 color=float3(0.015,0.026,0.065);
+ // Project depth rows explicitly; sample a history column at the projected frequency.
+ for(int i=0;i<28;i++){
+ float z=float(i)/27.0;
+ float perspective=0.36+0.64*z;
+ float x=p.x/perspective+0.5;
+ float inside=step(0.0,x)*step(x,1.0);
+ float f=saturate(x);
+ float energy=hs_pass_spectrum.Sample(simSampler,float2(f,1.0-z)).r;
+ float h=0.5*(sin(f*16.0+z*11.0-hs_time*1.7)+1.0)*0.012+energy*0.23*wave_height;
+ float y=0.35+0.58*z-h*perspective;
+ float line=1.0-smoothstep(0.002,0.013,abs(v.uv.y-y));
+ float columns=1.0-smoothstep(0.03,0.12,abs(frac(f*16.0)-0.5));
+ float3 palette=lerp(float3(0.08,0.35,0.9),float3(0.2,1.0,0.76),energy);
+ color+=palette*line*inside*(0.35+0.65*columns)*perspective*(0.32+energy)*grid_glow;
+ }
+ return float4(saturate(color*brightness),1);
+}
+technique Pass_spectrum {pass {vertex_shader=VSDefault(v);pixel_shader=Spectrum(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
+
+// @audio

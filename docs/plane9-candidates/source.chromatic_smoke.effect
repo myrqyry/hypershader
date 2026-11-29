@@ -1,0 +1,63 @@
+// @label "Chromatic Smoke"
+// @description "Stereo-driven pigment plumes with persistent semi-Lagrangian advection and a soft glow pass."
+// Independent scene-graph-informed design; no Plane9 source or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform float audio_stereo_left;
+uniform float audio_stereo_right;
+uniform float audio_stereo_valid;
+uniform float audio_level;
+uniform int hs_pass_smoke_order=0;
+uniform int hs_pass_smoke_divisor=2;
+uniform int hs_pass_smoke_format=1;
+uniform texture2d hs_pass_smoke;
+uniform texture2d hs_pass_smoke_previous;
+uniform float3 hs_pass_smoke_resolution;
+uniform int hs_pass_glow_order=1;
+uniform int hs_pass_glow_divisor=4;
+uniform int hs_pass_glow_format=1;
+uniform int hs_pass_glow_transient=1;
+uniform texture2d hs_pass_glow;
+uniform float3 hs_pass_glow_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float rise; // @min 0.1 @max 2 @step 0.05 @default 0.9 @label "Rise Speed" @group "Smoke"
+uniform float swirl; // @min 0 @max 2 @step 0.05 @default 1 @label "Turbulence" @group "Smoke"
+uniform float decay; // @min 0.8 @max 0.995 @step 0.005 @default 0.975 @label "Persistence" @group "Smoke"
+uniform float audio_gain; // @min 0 @max 8 @step 0.1 @default 4 @label "Stereo Sensitivity" @group "Audio"
+uniform float idle_emission; // @min 0 @max 1 @step 0.01 @default 0.16 @label "Idle Emission" @group "Audio"
+
+float4 Smoke(VertData v):TARGET{
+ float2 uv=v.uv;float t=hs_time;
+ float2 flow=float2(sin(uv.y*17.0+t*0.7)+0.5*cos(uv.x*23.0-t*0.4),-1.0+0.26*sin(uv.x*18.0+t))*0.008;
+ flow.x*=swirl;flow.y*=rise;
+ float3 old=hs_graph_frame==0?float3(0,0,0):hs_pass_smoke_previous.Sample(simSampler,saturate(uv-flow)).rgb;
+ float l=audio_stereo_valid>0.5?audio_stereo_left:audio_level;
+ float r=audio_stereo_valid>0.5?audio_stereo_right:audio_level;
+ float2 p=uv-float2(0.32+0.045*sin(t),0.89);
+ float2 q=uv-float2(0.68+0.045*cos(t*0.8),0.89);
+ p.x*=1.5;q.x*=1.5;
+ float left=exp(-dot(p,p)*185.0)*(idle_emission+saturate(l*audio_gain));
+ float right=exp(-dot(q,q)*185.0)*(idle_emission+saturate(r*audio_gain));
+ float3 emission=float3(0.12,0.58,1.0)*left+float3(1.0,0.18,0.48)*right;
+ return float4(min(old*decay+emission*0.12,float3(4,4,4)),1);
+}
+float4 Glow(VertData v):TARGET{
+ float2 px=3.0/max(hs_pass_smoke_resolution.xy,float2(1,1));
+ float3 c=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){c+=hs_pass_smoke.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}}
+ return float4(c,1);
+}
+float4 Final(VertData v):TARGET{
+ float3 c=hs_pass_smoke.Sample(simSampler,v.uv).rgb+hs_pass_glow.Sample(simSampler,v.uv).rgb*0.65;
+ return float4(saturate((1.0-exp(-c))*brightness),1);
+}
+technique Pass_smoke {pass {vertex_shader=VSDefault(v);pixel_shader=Smoke(v);}}
+technique Pass_glow {pass {vertex_shader=VSDefault(v);pixel_shader=Glow(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
+
+// @audio

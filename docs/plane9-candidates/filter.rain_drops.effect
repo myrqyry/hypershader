@@ -1,0 +1,63 @@
+// @label "Rain Drops"
+// @description "Persistent wave height and velocity, fresh droplets, normal-field refraction."
+// Independent scene-graph-informed design; no Plane9 source or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform texture2d image;
+uniform int hs_pass_water_order=0;
+uniform int hs_pass_water_divisor=2;
+uniform int hs_pass_water_format=1;
+uniform texture2d hs_pass_water;
+uniform texture2d hs_pass_water_previous;
+uniform float3 hs_pass_water_resolution;
+uniform int hs_pass_normal_order=1;
+uniform int hs_pass_normal_divisor=2;
+uniform int hs_pass_normal_format=1;
+uniform int hs_pass_normal_transient=1;
+uniform texture2d hs_pass_normal;
+uniform float3 hs_pass_normal_resolution;
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 0.9 @label "Effect Mix" @group "Output"
+uniform float rain_rate; // @min 0 @max 2 @step 0.05 @default 1 @label "Rain Intensity" @group "Water"
+uniform float wave_damping; // @min 0.85 @max 0.995 @step 0.005 @default 0.985 @label "Persistence" @group "Water"
+uniform float refraction; // @min 0 @max 3 @step 0.05 @default 1.4 @label "Refraction" @group "Glass"
+uniform float highlight; // @min 0 @max 2 @step 0.05 @default 0.7 @label "Specular" @group "Glass"
+
+float randCell(float id){return frac(sin(id*73.37+12.8)*43758.5453);}
+float4 Water(VertData v):TARGET{
+ float2 uv=v.uv;float2 px=1.0/max(hs_pass_water_resolution.xy,float2(1,1));
+ float2 state=hs_graph_frame==0?float2(0,0):hs_pass_water_previous.Sample(simSampler,uv).rg;
+ float sum=0.0;
+ if(hs_graph_frame>0){
+ sum=hs_pass_water_previous.Sample(simSampler,uv+float2(px.x,0)).r+hs_pass_water_previous.Sample(simSampler,uv-float2(px.x,0)).r+
+ hs_pass_water_previous.Sample(simSampler,uv+float2(0,px.y)).r+hs_pass_water_previous.Sample(simSampler,uv-float2(0,px.y)).r-4.0*state.r;}
+ float frame=float(hs_graph_frame);
+ float eventId=floor(frame/9.0);
+ float hit=1.0-step(0.1,frame-eventId*9.0);
+ float2 center=0.1+0.8*float2(randCell(eventId*2.0),randCell(eventId*2.0+1.0));
+ float2 d=(uv-center)*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float impulse=hit*0.12*rain_rate*exp(-dot(d,d)*580.0);
+ float velocity=clamp((state.g+sum*0.20+impulse)*wave_damping,-0.35,0.35);
+ float height=clamp((state.r+velocity)*0.998,-0.65,0.65);
+ return float4(height,velocity,0,1);
+}
+float4 Normal(VertData v):TARGET{
+ float2 uv=v.uv;float2 px=1.0/max(hs_pass_water_resolution.xy,float2(1,1));
+ float2 g=float2(hs_pass_water.Sample(simSampler,uv+float2(px.x,0)).r-hs_pass_water.Sample(simSampler,uv-float2(px.x,0)).r,
+ hs_pass_water.Sample(simSampler,uv+float2(0,px.y)).r-hs_pass_water.Sample(simSampler,uv-float2(0,px.y)).r);
+ return float4(g,hs_pass_water.Sample(simSampler,uv).r,1);
+}
+float4 Final(VertData v):TARGET{
+ float4 src=image.Sample(simSampler,v.uv);float3 n=hs_pass_normal.Sample(simSampler,v.uv).rgb;
+ float2 bend=n.xy*refraction*0.23;
+ float3 c=image.Sample(simSampler,v.uv+bend).rgb;
+ float light=clamp((n.x-n.y)*highlight*1.7,-0.25,0.35);
+ return float4(lerp(src.rgb,saturate(c+light),effect_mix),src.a);
+}
+technique Pass_water {pass {vertex_shader=VSDefault(v);pixel_shader=Water(v);}}
+technique Pass_normal {pass {vertex_shader=VSDefault(v);pixel_shader=Normal(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

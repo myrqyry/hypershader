@@ -1,0 +1,84 @@
+# Advanced scene-graph-informed local shader candidates
+
+Five independent shader implementations, based on the behavior and topology of
+Plane9's locally inspected 2.5.1.3 scene packages. No original shader source,
+scene files, textures, or preview images are included. Original scene-specific
+licenses below are provenance, not a declaration that these recreations can
+be redistributed; keep this collection local pending individual license review.
+
+| File | Scene reference | Native graph | Deliberate differences |
+| --- | --- | --- | --- |
+| filter.rain_drops.effect | [Rain Drops](https://www.plane9.com/scenes/oueqiwcl), CC BY-NC-SA 4.0 | Half-resolution persistent signed FP16 height/velocity, transient gradient/normal, full-size refraction | Deterministic drop events, damped discrete wave integration, simple directional highlight; no original solver code |
+| filter.fluid_warper.effect | [Fluid Warper](https://www.plane9.com/scenes/zpyhylso), CC BY-NC-SA 4.0 | Two half-resolution persistent FP16 fields: advected velocity plus previous luminance, then transported displacement | Source-edge and temporal luminance forcing, not a pressure-projected incompressible fluid solver or the original recurrence |
+| filter.gear_silhouette.effect | [Gears In Silhouette](https://www.plane9.com/scenes/4zcjqb06), CC BY-NC-SA 3.0 | Two half-resolution transient FP16 masks/shadow, full-size composite | Analytic 2D gears rather than cloned 3D meshes; soft shadow and elliptical window, not original geometry |
+| source.chromatic_smoke.effect | [Colored smoke](https://www.plane9.com/scenes/klomuceka9), CC BY-NC-SA 4.0 | Half-resolution persistent advected RGB pigment; quarter-resolution transient glow | Analytic flow and stereo RMS emitters, not the original linear solver or full audio texture injection |
+| source.spectrum_ocean.effect | [Spectrum Ocean](https://www.plane9.com/scenes/mejnv9gp), CC BY-NC-SA 4.0 | Half-resolution persistent spectrum history, full-size perspective line raster | Eight measured native FFT bands with interpolation and history, not true displaced mesh geometry or the original bloom |
+
+The current worktree is based on feature/source-render-graphs 5cfa74c. The
+native engine already supports ordered persistent/transient stages, FP16
+targets, per-pass resolution, live audio input and Reset History. No host
+renderer changes, new dependencies, or cross-plugin interfaces are required.
+Simulation and scroll rates are per graph frame, not invariant across FPS.
+
+## Local usage (not installed by this work)
+
+Use a HyperShader build that supports named ordered passes and stereo analysis.
+With OBS closed, copy the desired .effect files to the existing user plugin
+data/shaders/root directory. Keep them separate from distributable packages;
+do not copy the Plane9 reference archives. On Linux native installations,
+the usual root is
+`~/.config/obs-studio/plugins/hypershader/data/shaders/root/`.
+Choose a HyperShader Filter for filter.* files and HyperShader Source for
+source.* files. Select the named shader in the picker. For the two audio
+sources enable Sound and select an OBS audio source; for Chromatic Smoke also
+enable Stereo Analysis (the host only defaults it on for Stereo Vectorscope).
+Without stereo data Smoke deliberately falls back to mono RMS. Idle Emission
+can be zero for audio-only pigment. Spectrum Ocean has a faint non-audio base
+grid; its geometry responds to actual band energy. Reset History restarts the
+simulation; the filter Effect Mix slider at zero passes video through, and
+source Brightness at zero outputs opaque black.
+
+## Test
+
+```sh
+scripts/verify-plane9-candidates.sh /path/to/staged/hypershader.so /path/to/staged/data
+```
+
+The runner creates an isolated copy of the supplied plugin data, stages only
+these five candidate effects, and loads the actual native module. It checks
+compile receipt, nonempty pixels, temporal variation, opaque output, default
+controls, filter bypass/source darkness, and actual stereo/frequency response.
+Audio test freezes animation time and resets history between silence and
+220 Hz left / 220 Hz right (Smoke) or 220 Hz / 6 kHz (Ocean). It checks the
+native stereo status and color dominance for Smoke. This tests actual OBS PCM
+routing, not merely assigned uniform values. Set HS_PLANE9_LOG to retain the
+log; set HS_PLANE9_PREVIEW_DIR to an existing directory for PPM readbacks.
+
+Qualification: libobs 32.0.1 Linux OpenGL / Mesa llvmpipe, 160x96; headless
+module from the 5cfa74c qualification. Normal installed OBS UI, non-Linux,
+physical GPU/1080p60 performance, transparent filter inputs, visual parity
+against actual Plane9 output, and production-length simulations remain open.
+The isolated harness may log initial empty shader path and unavailable
+MediaPipe backend messages; these effects do not use MediaPipe.
+
+Remaining candidates: Fluid Painting / Fluid Beat (pressure projection and
+dye injection), richer smoke/volumetrics, full 3D gear and shatter scenes,
+true mesh Spectrum Ocean, particle systems and transitions. Reuse actual
+native graph and audio capabilities; do not introduce duplicate engines.
+
+## Actual render receipt
+
+[Preview contact sheet](preview.png): test-fixture readbacks, not Plane9
+screenshots. Rain and warp visibly distort the colored checkerboard, the
+gear mask darkens it, Smoke shifts from blue left-only pigment to red
+right-only pigment, and Spectrum Ocean's peak moves across the projected
+grid with the test frequency. The preview is deliberately low resolution.
+
+Final native test on the isolated headless module: five of five pass.
+Rain/warp/gear zero-mix bypass: zero changed pixels. Smoke native stereo
+status: left 0.453799 / right 0, then left 0 / right 0.45577; opposite
+color dominance and 8,813 changed pixels. Ocean 220 Hz versus 6 kHz:
+4,022 changed pixels with time frozen. Both audio effects successfully
+requested history resets. The first stereo qualification failed with
+Stereo Analysis disabled; enabling the existing option corrected it.
+Final log: /tmp/hs-plane9-final.log (machine-local, may be ephemeral).

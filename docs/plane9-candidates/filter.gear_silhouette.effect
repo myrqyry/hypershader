@@ -1,0 +1,63 @@
+// @label "Gear Silhouette"
+// @description "Moving procedural gear masks, soft shadows, and an elliptical compositing window."
+// Independent scene-graph-informed design; no Plane9 source or assets.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;}
+uniform texture2d image;
+uniform int hs_pass_mask_order=0;
+uniform int hs_pass_mask_divisor=2;
+uniform int hs_pass_mask_format=1;
+uniform int hs_pass_mask_transient=1;
+uniform texture2d hs_pass_mask;
+uniform float3 hs_pass_mask_resolution;
+uniform int hs_pass_shadow_order=1;
+uniform int hs_pass_shadow_divisor=2;
+uniform int hs_pass_shadow_format=1;
+uniform int hs_pass_shadow_transient=1;
+uniform texture2d hs_pass_shadow;
+uniform float3 hs_pass_shadow_resolution;
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 0.9 @label "Effect Mix" @group "Output"
+uniform float rotation; // @min 0 @max 3 @step 0.05 @default 1 @label "Rotation Speed" @group "Gears"
+uniform float scale; // @min 0.5 @max 2 @step 0.05 @default 1 @label "Gear Size" @group "Gears"
+uniform float shadow_strength; // @min 0 @max 1 @step 0.01 @default 0.8 @label "Shadow Strength" @group "Lighting"
+
+float gear(float2 p,float a,float rad,float teeth){
+ float r=length(p)/max(rad,0.01);
+ float angle=atan2(p.y,p.x+0.00001)+a;
+ float profile=smoothstep(-0.35,0.35,cos(angle*teeth));
+ float ring=(1.0-smoothstep(0.83+0.16*profile,0.87+0.16*profile,r))*smoothstep(0.46,0.50,r);
+ float hub=1.0-smoothstep(0.13,0.17,r);
+ float spokes=(1.0-smoothstep(0.12,0.23,abs(sin(angle*3.0))))*(1.0-smoothstep(0.5,0.54,r));
+ return saturate(ring+hub+spokes);
+}
+float4 Mask(VertData v):TARGET{
+ float2 p=(v.uv-0.5)*2.0*float2(hs_resolution.x/max(hs_resolution.y,1),1)/scale;
+ float t=hs_time*rotation;
+ float a=gear(p-float2(-0.44,-0.17),t*0.5,0.53,18.0);
+ float b=gear(p-float2(0.38,0.12),-t*0.73+0.12,0.39,13.0);
+ float c=gear(p-float2(0.07,0.72),t*0.84,0.29,10.0);
+ float g=max(a,max(b,c));
+ return float4(g,g,g,1);
+}
+float4 Shadow(VertData v):TARGET{
+ float2 dx=2.0/max(hs_pass_mask_resolution.xy,float2(1,1));
+ float2 q=v.uv-float2(0.015,0.022);float s=0.0;
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){s+=hs_pass_mask.Sample(simSampler,q+float2(float(x),float(y))*dx).r/9.0;}}
+ return float4(s,s,s,1);
+}
+float4 Final(VertData v):TARGET{
+ float4 src=image.Sample(simSampler,v.uv);
+ float m=hs_pass_mask.Sample(simSampler,v.uv).r;
+ float s=hs_pass_shadow.Sample(simSampler,v.uv).r;
+ float window=1.0-smoothstep(0.84,0.99,length((v.uv-0.5)*2.0));
+ float3 col=src.rgb*(1.0-s*shadow_strength*0.65)*(1.0-m*0.95)*window;
+ return float4(lerp(src.rgb,col,effect_mix),src.a);
+}
+technique Pass_mask {pass {vertex_shader=VSDefault(v);pixel_shader=Mask(v);}}
+technique Pass_shadow {pass {vertex_shader=VSDefault(v);pixel_shader=Shadow(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
