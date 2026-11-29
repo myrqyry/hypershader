@@ -303,3 +303,50 @@ animation clock frozen. Frozen-time controls changed 3,833 pixels
 (Toon Knot radius), 10,920 (Cube Waves amplitude), and 4,926
 (ElectroSphere branching). [Native tunnel and geometry readbacks](tunnel-geometry-preview.png).
 Final machine-local log: /tmp/hs-plane9-24.log.
+
+## Fractal, embossed tunnel and reactive surfaces (seventh batch)
+
+| File | Scene reference | Native graph |
+| --- | --- | --- |
+| source.fractal_sponge.effect | [FractalSponge](https://www.plane9.com/scenes/ubu2keqm), CC BY-NC-SA 3.0 | Half-resolution ray-marched recursive cross-carved box and perforated sphere shell, finite-difference normals |
+| source.relief_tunnel.effect | [ReliefTunnel](https://www.plane9.com/scenes/wadrdvvy), CC BY-NC-SA 4.0 | Procedural cylindrical relief and six angular ribs; finite-difference lighting and bloom |
+| source.music_waves.effect | [Music Waves](https://www.plane9.com/scenes/egtabdsr), CC BY-NC-SA 4.0 | Eight-band native spectrum history, 36 projected concentric rings and bloom |
+| source.sphere_beat.effect | [Sphere Beat](https://www.plane9.com/scenes/zngd4rwfdr), CC BY-NC-SA 4.0 | Persistent angular spectrum energy, spherical projection with surface sparks and bloom |
+| source.wave_machine.effect | [Wave Machine](https://www.plane9.com/scenes/pazdyeaa), CC BY-NC-SA 4.0 | Quarter-resolution damped wave height/velocity state, rocking framed surface, lit water and procedural foam |
+
+These are original analytic approximations informed by the private source
+graphs and previews. Fractal Sponge uses three recursive cross-carving
+levels and a bounded 90-step ray march, not Plane9's original fractal
+formula. Relief Tunnel uses procedural relief instead of original textures
+or an actual cylinder mesh. Music Waves and Sphere Beat use measured
+native bands rather than the original full sound textures; both are
+standalone source effects rather than PreviousLayer composites. Enable
+Sound and select an OBS audio source. Sphere Beat is a surface-lighting
+simulation, not a true instanced particle physics system. Wave Machine
+solves a damped height field rather than a free-surface fluid with
+individual droplets; foam is procedural. Its rocking forces act on the
+state and its projection; setting Rocking Force to zero stops new
+forcing. State Diagnostic shows absolute height (red) and velocity (green).
+Reset History clears that state.
+
+The new effects reuse the host's ordered render graph; no changes to
+the plugin binary, no original assets or code included. All remain local.
+Full hardware timing, long-duration stability and visual parity are
+unqualified. The bounded ray marcher and 36-ring gather deserve physical
+GPU timing at target resolutions.
+
+For a faster focused regression, set HS_PLANE9_ONLY to a comma-separated
+list of exact effect stems. Unset it for the full catalog; the receipt
+reports the number of tested effects and rejects an empty result.
+
+Final focused native five-effect regression: all pass. Fractal carving
+changes 3,916 pixels and relief depth changes 5,468 pixels with time
+frozen. Music Waves changes 2,205 pixels between 220 Hz and 6 kHz;
+Sphere Beat changes 994 (up from an initial marginal 102-pixel result
+after mapping the full spectrum onto its visible hemisphere). Wave
+Machine retains 2,056,849 summed RGB diagnostic units with forcing off,
+then resets to zero. The earlier missing pass declarations were fixed
+and the revised graphs compiled. The previous 24 effects were verified
+at commit 8cdd288; the entire 29-effect regression was not rerun in this
+batch. [Native surface and fractal readbacks](surface-preview.png).
+Machine-local test log: /tmp/hs-plane9-29-final.log.

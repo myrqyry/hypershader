@@ -1,0 +1,84 @@
+// @label "Music Waves"
+// @description "Concentric projected spectral rings with temporal radial history."
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform float audio_band0;
+uniform float audio_band1;
+uniform float audio_band2;
+uniform float audio_band3;
+uniform float audio_band4;
+uniform float audio_band5;
+uniform float audio_band6;
+uniform float audio_band7;
+float band(float x){
+ float q=saturate(x)*7.0;
+ if(q<1)return lerp(audio_band0,audio_band1,q);
+ if(q<2)return lerp(audio_band1,audio_band2,q-1);
+ if(q<3)return lerp(audio_band2,audio_band3,q-2);
+ if(q<4)return lerp(audio_band3,audio_band4,q-3);
+ if(q<5)return lerp(audio_band4,audio_band5,q-4);
+ if(q<6)return lerp(audio_band5,audio_band6,q-5);
+ return lerp(audio_band6,audio_band7,q-6);
+}
+uniform int hs_pass_history_order=0;
+uniform int hs_pass_history_divisor=2;
+uniform int hs_pass_history_format=1;
+uniform texture2d hs_pass_history;
+uniform texture2d hs_pass_history_previous;
+uniform float3 hs_pass_history_resolution;
+uniform int hs_pass_rings_order=1;
+uniform int hs_pass_rings_divisor=2;
+uniform int hs_pass_rings_format=1;
+uniform int hs_pass_rings_transient=1;
+uniform texture2d hs_pass_rings;
+uniform float3 hs_pass_rings_resolution;
+uniform int hs_pass_bloom_order=2;
+uniform int hs_pass_bloom_divisor=4;
+uniform int hs_pass_bloom_format=1;
+uniform int hs_pass_bloom_transient=1;
+uniform texture2d hs_pass_bloom;
+uniform float3 hs_pass_bloom_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float gain; // @min 0 @max 12 @step 0.1 @default 5 @label "Spectrum Gain" @group "Audio"
+uniform float wave_height; // @min 0 @max 2 @step 0.05 @default 1 @label "Wave Height" @group "Geometry"
+uniform float glow; // @min 0 @max 2 @step 0.05 @default 0.7 @label "Bloom" @group "Appearance"
+
+float4 History(VertData v):TARGET{
+ float dy=1/max(hs_pass_history_resolution.y,1);
+ if(v.uv.y<dy)return float4(saturate(band(v.uv.x)*gain),0,0,1);
+ if(hs_graph_frame==0)return float4(0,0,0,1);
+ return hs_pass_history_previous.Sample(simSampler,float2(v.uv.x,v.uv.y-dy));
+}
+float4 Rings(VertData v):TARGET{
+ float2 p=(v.uv-float2(.5,.53))*2;
+ p.x*=hs_resolution.x/max(hs_resolution.y,1);p.y*=1.8;
+ float angle=atan2(p.y,p.x+.00001);
+ float3 col=float3(0,0,0);
+ for(int i=0;i<36;i++){
+  float k=float(i)/35;
+  float energy=hs_pass_history.Sample(simSampler,float2(frac(angle/6.2831853+.5),k)).r;
+  float r=.07+k*.85;
+  float w=sin(angle*5+hs_time*2.1-k*18)*(.014+energy*.065*wave_height);
+  float d=abs(length(p-float2(0,-energy*.13*wave_height))-r-w);
+  float line=exp(-d*d*26000);
+  float3 color=lerp(float3(1,.18,.025),float3(.015,.75,.08),saturate(k*1.6));
+  col+=color*line*(.13+energy*.9+.2*sin(k*18-hs_time*2))*(1-k*.65);
+ }
+ return float4(max(col,float3(0,0,0)),1);
+}
+technique Pass_history {pass {vertex_shader=VSDefault(v);pixel_shader=History(v);}}
+technique Pass_rings {pass {vertex_shader=VSDefault(v);pixel_shader=Rings(v);}}
+float4 Bloom(VertData v):TARGET{
+ float2 px=2.0/max(hs_pass_rings_resolution.xy,float2(1,1));float3 col=float3(0,0,0);
+ for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++)col+=hs_pass_rings.Sample(simSampler,v.uv+float2(float(x),float(y))*px).rgb/9.0;}
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate((hs_pass_rings.Sample(simSampler,v.uv).rgb+hs_pass_bloom.Sample(simSampler,v.uv).rgb*glow)*brightness),1);}
+technique Pass_bloom {pass {vertex_shader=VSDefault(v);pixel_shader=Bloom(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
+// @audio

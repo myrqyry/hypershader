@@ -1,0 +1,56 @@
+// @label "Wave Machine"
+// @description "Rocking framed water surface with persistent damped height and velocity."
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_water_order=0;
+uniform int hs_pass_water_divisor=4;
+uniform int hs_pass_water_format=1;
+uniform texture2d hs_pass_water;
+uniform texture2d hs_pass_water_previous;
+uniform float3 hs_pass_water_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float rock_force; // @min 0 @max 2 @step 0.05 @default 1 @label "Rocking Force" @group "Water"
+uniform float damping; // @min 0.8 @max 0.995 @step 0.005 @default 0.98 @label "Wave Persistence" @group "Water"
+uniform float rock_speed; // @min 0 @max 3 @step 0.05 @default 1 @label "Rock Speed" @group "Motion"
+uniform float diagnostic; // @min 0 @max 1 @step 1 @default 0 @label "State Diagnostic" @group "Diagnostics"
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+
+float4 Water(VertData v):TARGET{
+ float2 uv=v.uv,dx=1/max(hs_pass_water_resolution.xy,float2(1,1));
+ float2 old=hs_graph_frame==0?float2(0,0):hs_pass_water_previous.Sample(simSampler,uv).rg;
+ float lap=0;
+ if(hs_graph_frame>0)lap=hs_pass_water_previous.Sample(simSampler,uv+float2(dx.x,0)).r+hs_pass_water_previous.Sample(simSampler,uv-float2(dx.x,0)).r+hs_pass_water_previous.Sample(simSampler,uv+float2(0,dx.y)).r+hs_pass_water_previous.Sample(simSampler,uv-float2(0,dx.y)).r-4*old.r;
+ float t=hs_time*rock_speed;
+ float force=rock_force*(sin(t*2.1)*(uv.x-.5)+cos(t*1.2)*(uv.y-.5))*.016;
+ float vel=clamp((old.g+lap*.19+force)*damping,-.16,.16);
+ float height=clamp((old.r+vel)*.995,-.7,.7);
+ return float4(height,vel,0,1);
+}
+float4 Final(VertData v):TARGET{
+ if(diagnostic>.5){float2 state=hs_pass_water.Sample(simSampler,v.uv).rg;return float4(saturate(float3(abs(state.x),abs(state.y)*3,0)*brightness),1);}
+ float2 p=(v.uv-.5)*2*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float t=hs_time*rock_speed; p=rot(p,-.14*sin(t*1.3));
+ float2 uv=float2(p.x*.62-p.y*.35,p.y*1.12)+.5;
+ float2 px=1/max(hs_pass_water_resolution.xy,float2(1,1));
+ float h=hs_pass_water.Sample(simSampler,saturate(uv)).r;
+ float2 displaced=uv-float2(0,h*.16);
+ float mask=step(0,displaced.x)*step(displaced.x,1)*step(0,displaced.y)*step(displaced.y,1);
+ float2 g=float2(hs_pass_water.Sample(simSampler,saturate(displaced+float2(px.x,0))).r-hs_pass_water.Sample(simSampler,saturate(displaced-float2(px.x,0))).r,hs_pass_water.Sample(simSampler,saturate(displaced+float2(0,px.y))).r-hs_pass_water.Sample(simSampler,saturate(displaced-float2(0,px.y))).r);
+ float3 n=normalize(float3(-g*9,1));
+ float lit=saturate(dot(n,normalize(float3(-.6,.4,1))));
+ float fill=smoothstep(.18,.52,displaced.y+h*.45);
+ float3 col=float3(.025,.13,.23)*fill+float3(.12,.52,.78)*lit*fill*.65;
+ float2 tile=frac(displaced*float2(36,22))-.5;
+ float foam=exp(-dot(tile,tile)*42)*saturate(length(g)*8+abs(h)*.6);
+ col+=float3(.22,.65,.9)*foam*fill;
+ float2 frame=abs(uv-.5);
+ float border=(1-smoothstep(.006,.014,abs(max(frame.x,frame.y)-.5)))*step(max(frame.x,frame.y),.515);
+ return float4(saturate((col*mask+float3(.55,.62,.68)*border)*brightness),1);
+}
+technique Pass_water {pass {vertex_shader=VSDefault(v);pixel_shader=Water(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}

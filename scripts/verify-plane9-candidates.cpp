@@ -40,12 +40,15 @@ int main(int argc,char**argv){
  auto*base=obs_source_create("hs_plane9_video","Video fixture",nullptr,nullptr);
  auto*tone=obs_source_create("hs_plane9_pcm","Plane9 tone",nullptr,nullptr);
  obs_source_inc_showing(base);obs_source_inc_showing(tone);obs_set_output_source(1,tone);
- Frame reference=capture(base);bool all=true;
- for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights","source.particle_star","source.particle_spray","source.blue_particles","source.particle_traveler","source.firewalker","source.mirror_tunnel","source.music_tunnel","source.toon_knot","source.cube_waves","source.electrosphere"}){
+ Frame reference=capture(base);bool all=true;size_t tested=0;
+ const char* selection=std::getenv("HS_PLANE9_ONLY");
+ for(const std::string file:{"filter.rain_drops","filter.fluid_warper","filter.gear_silhouette","source.chromatic_smoke","source.spectrum_ocean","filter.fluid_painting","filter.fluid_beat","source.magic_smoke_box","filter.shatter_scene","source.gears_3d","source.gear_wall","source.night_spirits","source.particle_worm","source.fog_lights","source.particle_star","source.particle_spray","source.blue_particles","source.particle_traveler","source.firewalker","source.mirror_tunnel","source.music_tunnel","source.toon_knot","source.cube_waves","source.electrosphere","source.fractal_sponge","source.relief_tunnel","source.music_waves","source.sphere_beat","source.wave_machine"}){
+  if(selection && *selection && (std::string(",")+selection+",").find(","+file+",")==std::string::npos)continue;
+  tested++;
   bool source=file.rfind("source.",0)==0;
   bool fluid=file=="filter.fluid_painting"||file=="filter.fluid_beat";
   bool particles=file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.particle_spray"||file=="source.blue_particles"||file=="source.particle_traveler";
-  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.fog_lights"||file=="source.music_tunnel";
+  bool audio=file=="source.chromatic_smoke"||file=="source.spectrum_ocean"||file=="filter.fluid_beat"||file=="source.night_spirits"||file=="source.particle_worm"||file=="source.particle_star"||file=="source.fog_lights"||file=="source.music_tunnel"||file=="source.music_waves"||file=="source.sphere_beat";
   auto*cfg=obs_data_create();
   obs_data_set_int(cfg,"preset",-1);obs_data_set_int(cfg,"preset_schema",2);
   obs_data_set_int(cfg,"source_width",W);obs_data_set_int(cfg,"source_height",H);
@@ -105,6 +108,7 @@ int main(int argc,char**argv){
    auto lr=channel(low,0),lb=channel(low,2),hr=channel(high,0),hb=channel(high,2);
    audio_ok=reset1&&reset2&&d1>100&&(file=="filter.fluid_beat"||d2>100);
    if(file=="filter.fluid_beat")audio_ok=audio_ok&&pixel_delta(reference,silence)<100;
+   if(file=="source.sphere_beat")audio_ok=audio_ok&&d1>300&&d2>300;
    if(file=="source.chromatic_smoke")
     audio_ok=audio_ok&&lb>lr*2&&hr>hb&&left_status[0]&&right_status[0]&&left_status[1]>left_status[2]*2&&right_status[2]>right_status[1]*2;
    std::cout<<"PLANE9_PCM "<<file<<" silent_delta="<<d1<<" switched_delta="<<d2
@@ -211,6 +215,27 @@ int main(int argc,char**argv){
    size_t delta=pixel_delta(small,large);specific_ok=delta>300;
    std::cout<<"PLANE9_GEOMETRY "<<file<<" control_delta="<<delta<<" PASS="<<specific_ok<<std::endl;
   }
+  if((file=="source.fractal_sponge"||file=="source.relief_tunnel")&&state=="succeeded"){
+   const char* param=file=="source.fractal_sponge"?"param_carve":"param_relief";
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"speed",0.0);obs_data_set_double(cfg,param,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame flat=settle(8,0,false);
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,param,1.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame shaped=settle(8,0,false);save_preview(file+".detail",shaped);
+   size_t delta=pixel_delta(flat,shaped);specific_ok=delta>300;
+   std::cout<<"PLANE9_DETAIL "<<file<<" delta="<<delta<<" PASS="<<specific_ok<<std::endl;
+  }
+  if(file=="source.wave_machine"&&state=="succeeded"){
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"speed",0.0);obs_data_set_double(cfg,"param_rock_force",0.0);obs_data_set_double(cfg,"param_diagnostic",1.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+   Frame retained=settle(3,0,false);
+   calldata_t cd;calldata_init(&cd);bool reset=proc_handler_call(obs_source_get_proc_handler(fx),"hypershader_reset_history",&cd);calldata_free(&cd);
+   Frame cleared=settle(10,0,false);
+   auto energy=[](const Frame&f){uint64_t sum=0;for(size_t i=0;i+3<f.size();i+=4)sum+=f[i]+f[i+1]+f[i+2];return sum;};
+   auto old=energy(retained),fresh=energy(cleared);
+   specific_ok=reset&&old>10000&&fresh==0;
+   save_preview(file+".state",retained);
+   std::cout<<"PLANE9_WAVE retained="<<old<<" reset="<<fresh<<" PASS="<<specific_ok<<std::endl;
+   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,"param_diagnostic",0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
+  }
   auto*props=obs_source_properties(fx);auto*p=obs_properties_get(props,key);bool controls=p!=nullptr;obs_properties_destroy(props);
   cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,0.0);obs_source_update(fx,cfg);obs_data_release(cfg);
   Frame muted=settle(14,220,true);size_t bypass=pixel_delta(reference,muted),dark=0;
@@ -223,5 +248,5 @@ int main(int argc,char**argv){
  }
  obs_set_output_source(1,nullptr);obs_source_dec_showing(tone);obs_source_remove(tone);obs_source_release(tone);
  obs_source_dec_showing(base);obs_source_remove(base);obs_source_release(base);drainUI();obs_wait_for_destroy_queue();obs_shutdown();
- std::cout<<"PLANE9_TOTAL PASS="<<all<<std::endl;return all?0:1;
+ all=all&&tested>0;std::cout<<"PLANE9_TOTAL tested="<<tested<<" PASS="<<all<<std::endl;return all?0:1;
 }

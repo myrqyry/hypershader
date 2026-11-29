@@ -1,0 +1,65 @@
+// @label "Fractal Sponge"
+// @description "Ray-marched recursively perforated cube inside a perforated spherical shell."
+// Independently derived Menger-style constructive geometry.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform int hs_graph_frame;
+sampler_state simSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+uniform int hs_pass_geometry_order=0;
+uniform int hs_pass_geometry_divisor=2;
+uniform int hs_pass_geometry_format=1;
+uniform int hs_pass_geometry_transient=1;
+uniform texture2d hs_pass_geometry;
+uniform float3 hs_pass_geometry_resolution;
+uniform float brightness; // @min 0 @max 2 @step 0.01 @default 1 @label "Brightness" @group "Output"
+uniform float carve; // @min 0 @max 1 @step 0.01 @default 1 @label "Fractal Carving" @group "Geometry"
+uniform float rotation; // @min 0 @max 2 @step 0.05 @default 1 @label "Rotation" @group "Motion"
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+
+float box(float3 p,float3 b){float3 q=abs(p)-b;return length(max(q,float3(0,0,0)))+min(max(q.x,max(q.y,q.z)),0.0);}
+float sponge(float3 p){
+ float d=box(p,float3(.65,.65,.65));
+ float scale=1.0;
+ for(int i=0;i<3;i++){
+  float3 q=abs(frac(p*scale/1.3+0.5)*2.0-1.0);
+  float hole= min(max(q.x,q.y),min(max(q.y,q.z),max(q.z,q.x)));
+  d=max(d,(carve*0.34-hole)*1.3/scale);
+  scale*=3.0;
+ }
+ return d;
+}
+float scene(float3 p){
+ float3 q=p;q.xz=rot(q.xz,hs_time*rotation*.43);q.yz=rot(q.yz,.45+hs_time*rotation*.19);
+ float shell=abs(length(p)-1.5)-.055;
+ float3 g=abs(frac(p*3.8+0.5)*2-1);
+ float hole=min(max(g.x,g.y),min(max(g.y,g.z),max(g.z,g.x)));
+ shell=max(shell,(carve*.52-hole)/3.8);
+ return min(sponge(q),shell);
+}
+float4 Geometry(VertData v):TARGET{
+ float2 uv=(v.uv-.5)*2*float2(hs_resolution.x/max(hs_resolution.y,1),1);
+ float3 ro=float3(0,0,2.75),rd=normalize(float3(uv*.62,-1.5));
+ float travel=0;float3 p=ro;float hit=0;
+ for(int i=0;i<90;i++){
+  p=ro+rd*travel;float dist=scene(p);
+  if(dist<.003){hit=1;break;}
+  travel+=max(.0015,dist*.65);
+  if(travel>4.7)break;
+ }
+ float3 col=float3(.009,.012,.022);
+ if(hit>.5){
+  float e=.003;
+  float3 n=normalize(float3(scene(p+float3(e,0,0))-scene(p-float3(e,0,0)),scene(p+float3(0,e,0))-scene(p-float3(0,e,0)),scene(p+float3(0,0,e))-scene(p-float3(0,0,e)))+float3(.00001,0,0));
+  float lit=saturate(dot(n,normalize(float3(.3,-.5,1))));
+  float inner=1-step(1.2,length(p));
+  float3 tint=lerp(float3(.07,.08,.11),float3(.06,.44,.92),inner);
+  col=tint*(.18+.82*lit)*(1-.10*travel)+float3(.15,.35,.7)*pow(saturate(dot(n,-rd)),12)*inner*.45;
+ }
+ return float4(col,1);
+}
+float4 Final(VertData v):TARGET{return float4(saturate(hs_pass_geometry.Sample(simSampler,v.uv).rgb*brightness),1);}
+technique Pass_geometry {pass {vertex_shader=VSDefault(v);pixel_shader=Geometry(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=Final(v);}}
