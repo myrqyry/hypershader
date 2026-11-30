@@ -91,8 +91,6 @@ bool obs_module_load(void)
 #ifdef HAVE_SHADER_BUILDER_DOCK
     hs_look_hotkeys_init();
     hs_controller_bridge_init();
-	register_shader_builder_dock();
-	blog(LOG_INFO, "[hypershader] └─ Dock bridge    : online");
 #endif
 
 	return true;
@@ -102,6 +100,8 @@ void obs_module_post_load(void)
 {
 #ifdef HAVE_SHADER_BUILDER_DOCK
     hs_vendor_post_load();
+    register_shader_builder_dock();
+    blog(LOG_INFO, "[hypershader] └─ Dock bridge    : online");
 #endif
 }
 

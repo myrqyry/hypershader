@@ -29,8 +29,8 @@ const checks = [
     {
         name: 'restores View > Docks toggle for the custom QDockWidget with unload cleanup',
         ok: source.includes('findChild<QMenu *>("menuDocks")') &&
-            source.includes('menu->addAction(shaderBuilderDock->toggleViewAction())') &&
-            source.includes('shaderDockMenu->removeAction(shaderBuilderDock->toggleViewAction())'),
+            source.includes('menu->addAction(toggle)') && source.includes('hypershader-dock-toggle') && source.includes('dock->setVisible(visible)') &&
+            source.includes('shaderDockMenu->removeAction(shaderDockToggle)'),
     },
     {
         name: 'registers a QDockWidget through OBS custom-dock API, not as nested dock content',

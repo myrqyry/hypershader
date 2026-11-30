@@ -18,6 +18,7 @@ extern "C" bool scan_shaders_dir(void);
 #include "../llm/llm_context.h"
 
 #include <QMainWindow>
+#include <QAction>
 #include <QMenu>
 #include <QByteArray>
 #include <QComboBox>
@@ -1797,6 +1798,7 @@ void ShaderBuilderDock::onHotkeyTriggered(bool pressed)
 
 static QPointer<ShaderBuilderDock> shaderBuilderDock;
 static QPointer<QMenu> shaderDockMenu;
+static QPointer<QAction> shaderDockToggle;
 static bool deferredDockCallbackRegistered = false;
 
 static void deferred_dock_callback(obs_frontend_event event, void *data);
@@ -1811,71 +1813,87 @@ static void remove_deferred_dock_callback(void)
 
 static void remove_shader_dock_toggle(void)
 {
-	if (shaderDockMenu && shaderBuilderDock)
-		shaderDockMenu->removeAction(shaderBuilderDock->toggleViewAction());
+	if (shaderDockMenu && shaderDockToggle)
+		shaderDockMenu->removeAction(shaderDockToggle);
+	shaderDockToggle.clear();
 	shaderDockMenu.clear();
+}
+
+// Register before OBS restores QMainWindow state, so the native saved
+// layout owns visibility, placement, and tabification. The editor is
+// optional: a new installation starts hidden, not forced open.
+static bool create_shader_builder_dock()
+{
+    if (shaderBuilderDock)
+        return true;
+	QMainWindow *mainWindow = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	if (!mainWindow) {
+		blog(LOG_WARNING, "[hypershader] Could not get main window for dock");
+		return false;
+	}
+
+	shaderBuilderDock = new ShaderBuilderDock(mainWindow);
+
+#if LIBOBS_API_VER >= MAKE_SEMANTIC_VERSION(30, 0, 0)
+	// OBS add_dock_by_id expects QWidget content and creates a QDockWidget.
+	// Passing our QDockWidget there produced two stacked title bars.
+	// Register this existing dock through the dedicated custom-dock API.
+	if (!obs_frontend_add_custom_qdock("ShaderBuilderDock", shaderBuilderDock)) {
+		blog(LOG_ERROR, "[hypershader] OBS rejected the Shader Builder custom dock");
+		shaderBuilderDock->deleteLater();
+		shaderBuilderDock = nullptr;
+		return false;
+	}
+	// Unlike add_dock_by_id, AddCustomDockWidget does not install a
+	// View > Docks action. Without one, closing the dock can strand it.
+	QMenu *menu = mainWindow->findChild<QMenu *>("menuDocks");
+	if (menu) {
+		// Qt disables its native toggle when the close feature is removed.
+		// Aftermarket intentionally removes that chrome while retaining
+		// DockWidgetMovable. Use an explicit visibility action; preserve
+		// OBS's actual Lock Docks state (NoDockWidgetFeatures).
+		auto *dock = shaderBuilderDock.data();
+		auto *toggle = new QAction(dock->windowTitle(), dock);
+		toggle->setObjectName("hypershader-dock-toggle");
+		toggle->setCheckable(true);
+		auto sync = [dock, toggle] {
+			toggle->setChecked(!dock->isHidden());
+			toggle->setEnabled(bool(dock->features() &
+				(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable |
+				 QDockWidget::DockWidgetFloatable)));
+		};
+		QObject::connect(dock, &QDockWidget::visibilityChanged, toggle, sync);
+		QObject::connect(dock, &QDockWidget::featuresChanged, toggle, sync);
+		QObject::connect(toggle, &QAction::triggered, dock, [dock, sync](bool visible) {
+			dock->setVisible(visible);
+			if (visible)
+				dock->raise();
+			sync();
+		});
+		sync();
+		menu->addAction(toggle);
+		shaderDockToggle = toggle;
+		shaderDockMenu = menu;
+		blog(LOG_INFO, "[hypershader] Shader Builder View > Docks toggle registered");
+	} else {
+		blog(LOG_WARNING, "[hypershader] View > Docks menu not available for toggle registration");
+	}
+#else
+	obs_frontend_add_dock(shaderBuilderDock);
+#endif
+
+    shaderBuilderDock->hide();
+    blog(LOG_INFO, "[hypershader] Shader Builder dock registered (optional layout)");
+    return true;
 }
 
 static void deferred_dock_callback(obs_frontend_event event, void *data)
 {
-	UNUSED_PARAMETER(data);
-
-	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
-		if (shaderBuilderDock) {
-			remove_deferred_dock_callback();
-			return;
-		}
-
-		QMainWindow *mainWindow = static_cast<QMainWindow *>(obs_frontend_get_main_window());
-		if (!mainWindow) {
-			blog(LOG_WARNING, "[hypershader] Could not get main window for dock");
-			return;
-		}
-
-		shaderBuilderDock = new ShaderBuilderDock(mainWindow);
-
-#if LIBOBS_API_VER >= MAKE_SEMANTIC_VERSION(30, 0, 0)
-		// OBS add_dock_by_id expects QWidget content and creates a QDockWidget.
-		// Passing our QDockWidget there produced two stacked title bars.
-		// Register this existing dock through the dedicated custom-dock API.
-		if (!obs_frontend_add_custom_qdock("ShaderBuilderDock", shaderBuilderDock)) {
-			blog(LOG_ERROR, "[hypershader] OBS rejected the Shader Builder custom dock");
-			shaderBuilderDock->deleteLater();
-			shaderBuilderDock = nullptr;
-			return;
-		}
-		// Unlike add_dock_by_id, AddCustomDockWidget does not install a
-		// View > Docks action. Without one, closing the dock can strand it.
-		QMenu *menu = mainWindow->findChild<QMenu *>("menuDocks");
-		if (menu) {
-			if (!menu->actions().contains(shaderBuilderDock->toggleViewAction()))
-				menu->addAction(shaderBuilderDock->toggleViewAction());
-			shaderDockMenu = menu;
-			blog(LOG_INFO, "[hypershader] Shader Builder View > Docks toggle registered");
-		} else {
-			blog(LOG_WARNING, "[hypershader] View > Docks menu not available for toggle registration");
-		}
-#else
-		obs_frontend_add_dock(shaderBuilderDock);
-#endif
-
-		blog(LOG_INFO, "[hypershader] Shader Builder dock registered");
-		remove_deferred_dock_callback();
-	} else if (event == OBS_FRONTEND_EVENT_THEME_CHANGED) {
-		if (shaderBuilderDock)
-			shaderBuilderDock->update();
-	} else if (event == OBS_FRONTEND_EVENT_EXIT) {
-		if (shaderBuilderDock) {
-			shaderBuilderDock->stopCatalogWatch();
-#if LIBOBS_API_VER >= MAKE_SEMANTIC_VERSION(30, 0, 0)
-			remove_shader_dock_toggle();
-			obs_frontend_remove_dock("ShaderBuilderDock");
-#endif
-			shaderBuilderDock->hide();
-			shaderBuilderDock->deleteLater();
-			shaderBuilderDock = nullptr;
-		}
-	}
+    UNUSED_PARAMETER(data);
+    if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
+        if (create_shader_builder_dock())
+            remove_deferred_dock_callback();
+    }
 }
 
 extern "C" void register_shader_builder_dock(void)
@@ -1883,7 +1901,9 @@ extern "C" void register_shader_builder_dock(void)
 	const auto theme_event_handled_by_deferred_callback = OBS_FRONTEND_EVENT_THEME_CHANGED;
 	UNUSED_PARAMETER(theme_event_handled_by_deferred_callback);
 
-	if (deferredDockCallbackRegistered)
+	if (shaderBuilderDock || deferredDockCallbackRegistered)
+		return;
+	if (create_shader_builder_dock())
 		return;
 	obs_frontend_add_event_callback(deferred_dock_callback, nullptr);
 	deferredDockCallbackRegistered = true;
