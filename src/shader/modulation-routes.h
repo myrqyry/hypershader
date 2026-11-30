@@ -22,8 +22,8 @@ static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,
                                        double depth,double hz,const char *uuid,long long age,long long channel,long long number)
 {
     if(!param||strncmp(param,"param_",6)||!param[6]||strlen(param)>=sizeof r->param||
-       driver<1||driver>HS_DRIVER_EXPRESSION || (driver>=HS_DRIVER_MIDI_CC &&
-       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES)||(driver==HS_DRIVER_EXPRESSION&&number>=HS_EXPR_COUNT))))return false;
+       driver<1||driver>HS_DRIVER_NEURAL_TENSOR || (driver>=HS_DRIVER_MIDI_CC &&
+       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&driver!=HS_DRIVER_NEURAL_TENSOR&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES)||(driver==HS_DRIVER_EXPRESSION&&number>=HS_EXPR_COUNT)||(driver==HS_DRIVER_NEURAL_TENSOR&&(channel>5||number>99)))))return false;
     memset(r,0,sizeof *r);
     memcpy(r->param,param,strlen(param)+1);
     r->driver=(int)driver;
@@ -32,6 +32,11 @@ static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,
     if(uuid&&strlen(uuid)==36)memcpy(r->data.uuid,uuid,37);
     r->data.age_ms=age>0?(int)fmax(100.,fmin(60000.,(double)age)):5000;
     if(driver==HS_DRIVER_OBS_BUS&&!hs_bus_key_decode(uuid,&r->bus))return false;
+    if(driver==HS_DRIVER_NEURAL_TENSOR){
+        if(!hs_bus_key_decode(uuid,&r->bus))return false;
+        r->data.tensor_kind=(unsigned)channel+1;r->data.tensor_metric=(unsigned)number;
+        if(r->data.age_ms>1000)r->data.age_ms=1000;
+    }
     if(driver>=HS_DRIVER_MIDI_CC){r->channel=(unsigned)channel;r->number=(unsigned)number;}
     return true;
 }
@@ -67,7 +72,7 @@ static inline size_t hs_mod_routes_read(obs_data_t *settings,struct hs_mod_route
 static inline size_t hs_mod_data_keys(const struct hs_mod_route *routes,size_t n,hs_data_key *keys)
 {
     size_t count=0;
-    for(size_t i=0;i<n;i++)if(routes[i].driver==8&&routes[i].data.uuid[0])keys[count++]=routes[i].data;
+    for(size_t i=0;i<n;i++)if((routes[i].driver==8||routes[i].driver==HS_DRIVER_NEURAL_TENSOR)&&routes[i].data.uuid[0])keys[count++]=routes[i].data;
     return count;
 }
 #endif

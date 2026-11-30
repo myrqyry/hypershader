@@ -252,3 +252,5 @@ thresholds and live gate weights for native reactive shaders. It is
 a read-only, theme-aware meter, not an output overlay.
 
 [Named Sight expression drivers](sight-expression-drivers.md) let any eligible float parameter respond to a named face coefficient through the existing modulation controls.
+
+[Sight neural tensor modulation](neural-tensor-drivers.md) binds real decoder tensor activity to existing float parameter routes without extra model inference on the shader side.

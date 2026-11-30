@@ -6029,6 +6029,11 @@ static float performance_modulated_value(struct hypershader_data *s,
     const size_t index=(size_t)(m->render_mod_route-1);
     const struct hs_mod_route *route=&s->mod_routes[index];
     const int driver=route->driver;
+    if(driver==HS_DRIVER_NEURAL_TENSOR){
+        const int i=s->mod_data_index[index];
+        if(i<0||!s->mod_data_samples[i].valid)return base;
+        return fmaxf(m->min,fminf(m->max,base+s->mod_data_samples[i].value*route->depth*(m->max-m->min)));
+    }
     if(driver==HS_DRIVER_EXPRESSION){
         const hs_data_sample *sample=&s->mod_controller_samples[index];
         return sample->valid?fmaxf(m->min,fminf(m->max,base+sample->value*route->depth*(m->max-m->min))):base;
@@ -6097,7 +6102,7 @@ static void cache_runtime_settings(struct hypershader_data *s, obs_data_t *setti
         motion|=route->driver==6;
         expression|=route->driver==HS_DRIVER_EXPRESSION;
         s->mod_data_index[i]=-1;
-        if(route->driver==8 && route->data.uuid[0]){
+        if((route->driver==8||route->driver==HS_DRIVER_NEURAL_TENSOR) && route->data.uuid[0]){
             s->mod_data_index[i]=(int)s->mod_data_count;
             s->mod_data_keys[s->mod_data_count++]=route->data;
         }
@@ -6287,7 +6292,7 @@ static void graph_snapshot_controls(struct hypershader_data *s)
                 s->mod_controller_samples[i].value=(float)atomic_load_explicit(&s->expression_values[route->number],memory_order_seq_cst)/65535.f;
             }else if(route->driver==HS_DRIVER_OBS_BUS)
                 s->mod_controller_samples[i].valid=hs_bus_read(route->bus,route->number,&s->mod_controller_samples[i].value);
-            else if(route->driver>=HS_DRIVER_MIDI_CC)
+            else if(route->driver>=HS_DRIVER_MIDI_CC&&route->driver!=HS_DRIVER_NEURAL_TENSOR)
                 s->mod_controller_samples[i].valid=hs_controller_read(route->driver,route->channel,route->number,
                     route->data.age_ms,now/UINT64_C(1000000),&s->mod_controller_samples[i].value);
         }

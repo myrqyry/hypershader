@@ -6,7 +6,9 @@ extern "C" {
 #endif
 typedef struct hs_data_driver hs_data_driver;
 #define HS_DATA_MAX_KEYS 8
-typedef struct hs_data_key { char uuid[37]; int age_ms; } hs_data_key;
+#define HS_DRIVER_NEURAL_TENSOR 14
+#define HS_TENSOR_SOURCE_ID "sight_mlvc_decoder_source"
+typedef struct hs_data_key { char uuid[37]; int age_ms; unsigned tensor_kind,tensor_metric; } hs_data_key;
 typedef struct hs_data_sample { bool valid; float value; } hs_data_sample;
 void hs_data_driver_configure_many(hs_data_driver *driver,const hs_data_key *keys,size_t count);
 void hs_data_driver_read_many(hs_data_driver *driver,const hs_data_key *keys,size_t count,hs_data_sample *samples);

@@ -1,4 +1,8 @@
 #include "data_driver.h"
+#include "sight_tensor_signal.h"
+#include <vector>
+#include <atomic>
+#include <memory>
 #include <obs.h>
 #include <util/platform.h>
 #include <algorithm>
@@ -40,7 +44,28 @@ static bool parseScalar(const char *data,size_t n,float &value){
     return !stream.fail()&&stream.eof()&&std::isfinite(value);
 }
 static bool sameKey(const hs_data_key &a,const hs_data_key &b){
-    return a.age_ms==b.age_ms&&!std::strcmp(a.uuid,b.uuid);
+    return a.age_ms==b.age_ms&&a.tensor_kind==b.tensor_kind&&a.tensor_metric==b.tensor_metric&&!std::strcmp(a.uuid,b.uuid);
+}
+static bool sameProvider(const hs_data_key&a,const hs_data_key&b){
+    return a.tensor_kind==b.tensor_kind&&!std::strcmp(a.uuid,b.uuid);
+}
+static bool readTensor(const hs_data_key& key,sight_tensor_v1& snap,std::vector<uint8_t>& data){
+    std::unique_ptr<obs_source_t,decltype(&obs_source_release)> source(obs_get_source_by_uuid(key.uuid),obs_source_release);
+    if(!source)return false;
+    bool ok=false;
+    const char* id=obs_source_get_id(source.get());
+    if(id&&!obs_source_removed(source.get())&&obs_source_enabled(source.get())&&!strcmp(id,HS_TENSOR_SOURCE_ID)){
+        if(data.size()!=SIGHT_TENSOR_MAX_BYTES)data.resize(SIGHT_TENSOR_MAX_BYTES);
+        snap={};snap.abi_version=1;snap.struct_size=sizeof(snap);
+        calldata_t args;calldata_init(&args);
+        calldata_set_ptr(&args,"snapshot",&snap);calldata_set_ptr(&args,"data",data.data());
+        calldata_set_int(&args,"capacity",data.size());calldata_set_int(&args,"kind",key.tensor_kind);
+        calldata_set_int(&args,"max_age_ms",1000);
+        auto*proc=obs_source_get_proc_handler(source.get());
+        if(proc&&proc_handler_call(proc,"sight_tensor_read_v1",&args))calldata_get_bool(&args,"available",&ok);
+        calldata_free(&args);
+    }
+    return ok;
 }
 struct Entry {
     hs_data_key key{};
@@ -55,8 +80,10 @@ struct hs_data_driver {
     std::array<Entry,HS_DATA_MAX_KEYS> entries{};
     size_t count=0;
     uint64_t generation=0;
+    std::atomic<uint64_t> tensor_demand_ns{0};
     urlsource_snapshot_v1_fn fixture=nullptr;
     void run(){
+        std::vector<uint8_t> tensorBytes;
         std::unique_lock<std::mutex> lock(mutex);
         while(!stop){
             cv.wait(lock,[&]{return stop||count;});
@@ -68,16 +95,35 @@ struct hs_data_driver {
             for(size_t i=0;i<size;++i){
                 auto &e=next[i];
                 bool reused=false;
-                for(size_t j=0;j<i;++j)if(!std::strcmp(e.key.uuid,next[j].key.uuid)){reused=true;break;}
+                for(size_t j=0;j<i;++j)if(sameProvider(e.key,next[j].key)){reused=true;break;}
                 if(reused)continue;
                 const auto start=Clock::now();
+                if(e.key.tensor_kind){
+                    sight_tensor_v1 snapshot{};bool valid=false;
+                    const auto start_ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
+                    const auto demand=tensor_demand_ns.load(std::memory_order_relaxed);
+                    // A configured but unrendered shader must not keep a
+                    // hidden neural decoder resident indefinitely.
+                    if(demand&&start_ns>=demand&&start_ns-demand<=400000000){
+                        try{valid=readTensor(e.key,snapshot,tensorBytes);}catch(...){valid=false;}
+                    }
+                    const auto now=Clock::now();
+                    const auto ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
+                    const auto elapsed=valid&&snapshot.published_ns&&ns>=snapshot.published_ns?(ns-snapshot.published_ns)/1000000:UINT64_MAX;
+                    for(size_t j=i;j<size;++j)if(sameProvider(e.key,next[j].key)){
+                        auto& item=next[j];float value=0;const auto limit=uint64_t(item.key.age_ms);
+                        item.sample={valid&&elapsed<limit&&hs_tensor_signal(snapshot,tensorBytes.data(),tensorBytes.size(),item.key.tensor_kind,item.key.tensor_metric,value),value};
+                        item.deadline=item.sample.valid?now+std::chrono::milliseconds(limit-elapsed):now;
+                    }
+                    continue;
+                }
                 char buffer[128]={};uint64_t seq=0,elapsed=0;float value=0;bool ok=false;
                 try{
                     auto reader=fixture?fixture:resolveReader();
                     const auto n=reader?reader(e.key.uuid,buffer,sizeof buffer,&seq,&elapsed):0;
                     ok=n&&n<=sizeof buffer&&seq&&parseScalar(buffer,n,value);
                 }catch(...){ok=false;}
-                for(size_t j=i;j<size;++j)if(!std::strcmp(e.key.uuid,next[j].key.uuid)){
+                for(size_t j=i;j<size;++j)if(sameProvider(e.key,next[j].key)){
                     auto &item=next[j];const auto limit=static_cast<uint64_t>(item.key.age_ms);
                     item.sample={ok&&elapsed<limit,value};
                     item.deadline=item.sample.valid?start+std::chrono::milliseconds(limit-elapsed):start;
@@ -108,7 +154,7 @@ extern "C" void hs_data_driver_configure_many(hs_data_driver *d,const hs_data_ke
     std::array<Entry,HS_DATA_MAX_KEYS> next{};size_t size=0;
     for(size_t i=0;keys&&i<std::min(count,size_t(HS_DATA_MAX_KEYS));++i){
         if(!std::memchr(keys[i].uuid,0,sizeof keys[i].uuid)||!validUuid(keys[i].uuid))continue;
-        hs_data_key key=keys[i];key.age_ms=std::clamp(key.age_ms,100,60000);
+        hs_data_key key=keys[i];key.age_ms=std::clamp(key.age_ms,100,key.tensor_kind?1000:60000);
         bool duplicate=false;
         for(size_t j=0;j<size;++j)duplicate|=sameKey(key,next[j].key);
         if(!duplicate)next[size++].key=key;
@@ -132,12 +178,16 @@ extern "C" void hs_data_driver_read_many(hs_data_driver *d,const hs_data_key *ke
     count=std::min(count,size_t(HS_DATA_MAX_KEYS));
     for(size_t i=0;i<count;++i)samples[i]={};
     if(!d||!keys||!count)return;
+    for(size_t i=0;i<count;++i)if(keys[i].tensor_kind){
+        d->tensor_demand_ns.store(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            Clock::now().time_since_epoch()).count()),std::memory_order_relaxed);break;
+    }
     std::unique_lock<std::mutex> lock(d->mutex,std::try_to_lock);
     if(!lock)return;
     const auto now=Clock::now();
     for(size_t i=0;i<count;++i){
         if(!std::memchr(keys[i].uuid,0,sizeof keys[i].uuid))continue;
-        auto key=keys[i];key.age_ms=std::clamp(key.age_ms,100,60000);
+        auto key=keys[i];key.age_ms=std::clamp(key.age_ms,100,key.tensor_kind?1000:60000);
         for(size_t j=0;j<d->count;++j){
             const auto &e=d->entries[j];
             if(sameKey(key,e.key)&&e.sample.valid&&now<e.deadline){samples[i]=e.sample;break;}

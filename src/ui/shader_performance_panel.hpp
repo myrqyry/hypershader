@@ -812,7 +812,7 @@ private:
   if(selected<0&&count)selected=param->findData(QString::fromUtf8(routes[0].param));
   param->setCurrentIndex(std::max(0,selected));
   auto*driver=new QComboBox(g);driver->setObjectName("hsModDriver");
-  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","MIDI · CC","MIDI · note velocity","OSC · value","OBS · Control Bus","Sight · expression"});
+  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","MIDI · CC","MIDI · note velocity","OSC · value","OBS · Control Bus","Sight · expression","Sight · neural tensor"});
   auto*depth=new QDoubleSpinBox(g);depth->setObjectName("hsModDepth");depth->setRange(0,100);depth->setSuffix("%");depth->setValue(25);
   auto*hz=new QDoubleSpinBox(g);hz->setObjectName("hsModFrequency");hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
   auto*provider=new QComboBox(g);provider->setObjectName("hsModDataSource");
@@ -833,6 +833,18 @@ private:
     list->addItem(QString::fromUtf8(obs_source_get_name(source)),QString::fromUtf8(obs_source_get_uuid(source)));
    return true;
   },bus);
+  auto*tensorSource=new QComboBox(g);tensorSource->setObjectName("hsModTensorSource");
+  tensorSource->addItem("Select neural decoder…","");
+  obs_enum_sources([](void*data,obs_source_t*source){
+   if(!obs_source_removed(source)&&!strcmp(obs_source_get_id(source),HS_TENSOR_SOURCE_ID))
+    static_cast<QComboBox*>(data)->addItem(QString::fromUtf8(obs_source_get_name(source)),QString::fromUtf8(obs_source_get_uuid(source)));
+   return true;
+  },tensorSource);
+  auto*tensorKind=new QComboBox(g);tensorKind->setObjectName("hsModTensorKind");
+  tensorKind->addItems({"Hyperlatent z","Residual y0","Residual y1","Input reference","Output reference","Shifted Q"});
+  auto*tensorMetric=new QComboBox(g);tensorMetric->setObjectName("hsModTensorMetric");
+  tensorMetric->addItems({"Mean absolute","RMS","Nonzero fraction","Signed mean"});
+  for(int i=0;i<96;++i)tensorMetric->addItem(QString("Channel %1 RMS").arg(i));
   auto*expression=new QComboBox(g);expression->setObjectName("hsModExpression");
   for(unsigned i=0;i<HS_EXPR_COUNT;i++)expression->addItem(QString::fromUtf8(hs_expression_name(i)),i);
   auto*busSlot=new QSpinBox(g);busSlot->setObjectName("hsModBusSlot");busSlot->setRange(1,HS_BUS_VALUES);
@@ -871,30 +883,32 @@ private:
   auto*clear=new QPushButton("Clear route",g);clear->setObjectName("hsModClear");
   auto*row=new QWidget(g);auto*buttons=new QHBoxLayout(row);buttons->setContentsMargins(0,0,0,0);buttons->addWidget(apply);buttons->addWidget(clear);
   auto*description=new QLabel(g);description->setWordWrap(true);
-  f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Control Bus",bus);f->addRow("Bus control",busSlot);f->addRow("Expression",expression);f->addRow("Max age",age);f->addRow("MIDI channel",channel);f->addRow("CC / note / OSC slot",number);f->addRow(bridge);f->addRow(row);f->addRow(description);
+  f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Control Bus",bus);f->addRow("Bus control",busSlot);f->addRow("Expression",expression);f->addRow("Neural decoder",tensorSource);f->addRow("Tensor",tensorKind);f->addRow("Descriptor",tensorMetric);f->addRow("Max age",age);f->addRow("MIDI channel",channel);f->addRow("CC / note / OSC slot",number);f->addRow(bridge);f->addRow(row);f->addRow(description);
   auto visibility=[=](int i){
    auto show=[&](QWidget*w,bool visible){w->setVisible(visible);if(auto*label=f->labelForField(w))label->setVisible(visible);};
-   show(hz,i==1);show(depth,(i>0&&i<8)||i==HS_DRIVER_EXPRESSION);show(expression,i==HS_DRIVER_EXPRESSION);show(provider,i==8);show(bus,i==12);show(busSlot,i==12);show(age,i>=8&&i<12);show(channel,i==9||i==10);show(number,i>=9&&i<12);show(bridge,i>=9&&i<12);if(i>=9&&i<12)bridgeCall(0);
-   apply->setEnabled(i>0&&(i!=8||!provider->currentData().toString().isEmpty())&&(i!=12||!bus->currentData().toString().isEmpty()));
+   show(hz,i==1);show(depth,(i>0&&i<8)||i==HS_DRIVER_EXPRESSION||i==HS_DRIVER_NEURAL_TENSOR);show(tensorSource,i==HS_DRIVER_NEURAL_TENSOR);show(tensorKind,i==HS_DRIVER_NEURAL_TENSOR);show(tensorMetric,i==HS_DRIVER_NEURAL_TENSOR);show(expression,i==HS_DRIVER_EXPRESSION);show(provider,i==8);show(bus,i==12);show(busSlot,i==12);show(age,(i>=8&&i<12)||i==HS_DRIVER_NEURAL_TENSOR);age->setMaximum(i==HS_DRIVER_NEURAL_TENSOR?1000:60000);show(channel,i==9||i==10);show(number,i>=9&&i<12);show(bridge,i>=9&&i<12);if(i>=9&&i<12)bridgeCall(0);
+   apply->setEnabled(i>0&&(i!=8||!provider->currentData().toString().isEmpty())&&(i!=12||!bus->currentData().toString().isEmpty())&&(i!=HS_DRIVER_NEURAL_TENSOR||!tensorSource->currentData().toString().isEmpty()));
    clear->setEnabled(byParam.contains(param->currentData().toString()));
    description->setText(QString("%1 active route(s). ").arg(count)+(i==8?
-    "Stale or missing data uses the saved slider.":i==12?"Add a HyperShader Control Bus source and map its native controls in obs-midi-mg or another automation plugin.":i==HS_DRIVER_EXPRESSION?"Select a named expression from the configured Sight face channel. Missing scores use the saved slider.":i==11?QString("Send normalized OSC to /hypershader/%1.").arg(number->value()):i>=9?"Connect a MIDI source to HyperShader MIDI. Values map to the full parameter range.":"Choose a parameter to bind or edit its independent route."));
+    "Stale or missing data uses the saved slider.":i==12?"Add a HyperShader Control Bus source and map its native controls in obs-midi-mg or another automation plugin.":i==HS_DRIVER_NEURAL_TENSOR?"Enable matching tensor publication on the decoder. Numerical descriptors modulate the saved slider; missing/stale data falls back.":i==HS_DRIVER_EXPRESSION?"Select a named expression from the configured Sight face channel. Missing scores use the saved slider.":i==11?QString("Send normalized OSC to /hypershader/%1.").arg(number->value()):i>=9?"Connect a MIDI source to HyperShader MIDI. Values map to the full parameter range.":"Choose a parameter to bind or edit its independent route."));
   };
   auto selectRoute=[=]{
    const auto key=param->currentData().toString();
    modSelected=key;
    const bool bound=byParam.contains(key);
    const auto route=byParam.value(key);
-   QSignalBlocker d(driver),p(provider),b(bus);
+   QSignalBlocker d(driver),p(provider),b(bus),t(tensorSource);
    driver->setCurrentIndex(bound?route.driver:0);
    depth->setValue(bound?route.depth*100.:25.);
    hz->setValue(bound?route.hz:.5);
+   age->setMaximum(route.driver==HS_DRIVER_NEURAL_TENSOR?1000:60000);
    age->setValue(bound?route.data.age_ms:5000);channel->setValue(bound?int(route.channel)+1:1);number->setValue(bound?int(route.number):0);
    const auto uuid=QString::fromUtf8(route.data.uuid);
-   auto*picker=route.driver==12?bus:provider;
+   auto*picker=route.driver==HS_DRIVER_NEURAL_TENSOR?tensorSource:route.driver==12?bus:provider;
    int index=picker->findData(uuid);
    if(index<0&&!uuid.isEmpty()){picker->addItem("Saved source (unavailable)",uuid);index=picker->count()-1;}
    picker->setCurrentIndex(std::max(0,index));
+   if(route.driver==HS_DRIVER_NEURAL_TENSOR){tensorKind->setCurrentIndex(int(route.channel));tensorMetric->setCurrentIndex(int(route.number));}
    if(route.driver==12)busSlot->setValue(int(route.number)+1);
    if(route.driver==HS_DRIVER_EXPRESSION)expression->setCurrentIndex(int(route.number));
    visibility(driver->currentIndex());
@@ -903,14 +917,15 @@ private:
   connect(param,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){selectRoute();});
   connect(driver,qOverload<int>(&QComboBox::currentIndexChanged),g,visibility);
   connect(provider,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
+  connect(tensorSource,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(bus,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(number,qOverload<int>(&QSpinBox::valueChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(apply,&QPushButton::clicked,this,[=]{
-   if(token!=identity||param->currentIndex()<0||driver->currentIndex()==0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty())||(driver->currentIndex()==12&&bus->currentData().toString().isEmpty()))return;
+   if(token!=identity||param->currentIndex()<0||driver->currentIndex()==0||(driver->currentIndex()==8&&provider->currentData().toString().isEmpty())||(driver->currentIndex()==12&&bus->currentData().toString().isEmpty())||(driver->currentIndex()==HS_DRIVER_NEURAL_TENSOR&&tensorSource->currentData().toString().isEmpty()))return;
    bool changed=false;
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
     const auto key=param->currentData().toString();
-    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),driver->currentIndex()==12?bus->currentData().toString():driver->currentIndex()==8?provider->currentData().toString():QString(),age->value(),driver->currentIndex()>=11?0:channel->value()-1,driver->currentIndex()==HS_DRIVER_EXPRESSION?expression->currentIndex():driver->currentIndex()==12?busSlot->value()-1:number->value())){
+    if(!hsEditModRoute(cfg,path,key,driver->currentIndex(),depth->value()/100.,hz->value(),driver->currentIndex()==HS_DRIVER_NEURAL_TENSOR?tensorSource->currentData().toString():driver->currentIndex()==12?bus->currentData().toString():driver->currentIndex()==8?provider->currentData().toString():QString(),age->value(),driver->currentIndex()==HS_DRIVER_NEURAL_TENSOR?tensorKind->currentIndex():driver->currentIndex()>=11?0:channel->value()-1,driver->currentIndex()==HS_DRIVER_NEURAL_TENSOR?tensorMetric->currentIndex():driver->currentIndex()==HS_DRIVER_EXPRESSION?expression->currentIndex():driver->currentIndex()==12?busSlot->value()-1:number->value())){
      description->setText("Route storage full (8 total) or incompatible. Clear an existing route first.");return;
     }
     obs_source_update(src,cfg);changed=true;
