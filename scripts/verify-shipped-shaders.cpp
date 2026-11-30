@@ -59,6 +59,7 @@ static const Contract contracts[] = {
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
+ {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
@@ -190,6 +191,22 @@ int main(int argc,char**argv){
    auto neutral=apply(0,1),density=apply(1,0),spatial=apply(1,1);
    behavior=!neutral.empty()&&neutral==reference&&density!=spatial&&spatial!=reference&&opaque==W*H;
    std::cout<<"GLYPHS zero_bypass="<<(neutral==reference)<<" spatial_changes="<<(density!=spatial)<<" active="<<(spatial!=reference)<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.boiling_ink.effect"&&state=="succeeded"){
+   auto apply=[&](double amount,double paper){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",amount);
+     obs_data_set_double(cfg,"param_wobble",0);
+     obs_data_set_double(cfg,"param_grain",0);
+     obs_data_set_double(cfg,"param_paper",paper);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;
+     for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto neutral=apply(0,1),plain=apply(1,0),warm=apply(1,1);
+   behavior=!neutral.empty()&&neutral==reference&&plain==reference&&warm!=plain&&opaque==W*H;
+   std::cout<<"BOILING_INK bypass="<<(neutral==reference)<<" neutral="<<(plain==reference)<<" paper="<<(warm!=plain)<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

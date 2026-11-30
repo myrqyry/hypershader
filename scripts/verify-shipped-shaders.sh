@@ -10,6 +10,6 @@ mkdir "$work/home"
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-shipped-shaders.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 status=0
 (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 120 "$work/probe" "$module" "$data" "${@:3}") >"$work/log" 2>&1 || status=$?
-grep -E '^(SHIPPED|PLAYGROUND|GLYPHS)' "$work/log" || tail -60 "$work/log"
+grep -E '^(SHIPPED|PLAYGROUND|GLYPHS|BOILING_INK)' "$work/log" || tail -60 "$work/log"
 if [[ -n "${HS_AUDIT_LOG:-}" ]]; then cp "$work/log" "$HS_AUDIT_LOG"; fi
 exit "$status"

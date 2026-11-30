@@ -1,0 +1,44 @@
+// @label "Boiling Ink"
+// @description "Four-pose hand-drawn line boil with edge isolation, warm paper and static grain."
+// Original first-party procedural displacement, no external assets or feedback.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform float wobble; // @min 0 @max 12 @step 0.1 @default 3 @label "Wobble (px)" @group "Motion"
+uniform float frequency; // @min 1 @max 24 @step 0.5 @default 7 @label "Detail" @group "Motion"
+uniform float boil_fps; // @min 1 @max 12 @step 1 @default 8 @label "Boil FPS" @group "Motion"
+uniform float seed; // @min 0 @max 255 @step 1 @default 17 @label "Seed" @group "Motion"
+uniform float edge_only; // @min 0 @max 1 @step 0.05 @default 0.65 @label "Edge Isolation" @group "Ink"
+uniform float paper; // @min 0 @max 1 @step 0.05 @default 0.25 @label "Paper Warmth" @group "Ink"
+uniform float grain; // @min 0 @max 0.5 @step 0.01 @default 0.12 @label "Paper Grain" @group "Ink"
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Amount" @group "Ink"
+sampler_state inkSampler{Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData{float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float4 at(float2 uv){return image.Sample(inkSampler,saturate(uv));}
+float luma(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float4 PSMain(VertData v):TARGET{
+ float2 uv=v.uv;
+ float4 original=at(uv);
+ if(effect_mix<=0.0||original.a<=0.0)return original;
+ float2 resolution=max(hs_resolution.xy,float2(1,1));
+ float2 px=1.0/resolution;
+ float2 p=uv*resolution*clamp(frequency,1.0,24.0)/360.0;
+ float phase=floor(frac(max(0.0,hs_time)*clamp(boil_fps,1.0,12.0)/4.0)*4.0);
+ float t=phase*1.5707963+seed*.127;
+ float2 field=float2(sin(p.y*6.2+t)+.45*sin(p.x*9.7+p.y*4.4-t*2.0),
+                     cos(p.x*5.9-t)+.45*cos(p.x*3.8-p.y*8.1+t*3.0))/1.45;
+ float4 l=at(uv-float2(px.x,0));
+ float4 r=at(uv+float2(px.x,0));
+ float4 u=at(uv-float2(0,px.y));
+ float4 b=at(uv+float2(0,px.y));
+ float edge=smoothstep(.015,.18,length(float2(luma(r.rgb)-luma(l.rgb),luma(b.rgb)-luma(u.rgb)))+abs(r.a-l.a)+abs(b.a-u.a));
+ float4 shifted=at(uv+field*px*clamp(wobble,0.0,12.0)*lerp(1.0,edge,saturate(edge_only)));
+ float3 displaced=lerp(original.rgb,shifted.rgb,shifted.a);
+ float fiber=frac(sin(dot(floor(uv/px),float2(12.9898,78.233)))*43758.5453)-.5;
+ float3 paperColor=lerp(float3(1,1,1),float3(.94,.87,.76),saturate(paper));
+ float3 ink=saturate(displaced*paperColor*(1.0+fiber*clamp(grain,0.0,.5)));
+ return float4(lerp(original.rgb,ink,saturate(effect_mix)),original.a);
+}
+technique Draw{pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

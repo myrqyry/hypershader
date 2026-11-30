@@ -14,6 +14,7 @@ include 5a08a8f0f60f0cc50624393e1a160b78f12f3b66 data/shaders/README.md
 include 978d7480665a0f5994e67ad3fa7b2d950d0d32e7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
+include 7dd2b71a71cd5fb81012adaeae0978b52fa58896 data/shaders/root/filter.boiling_ink.effect
 include 4bdb7aab073e9cc8badecb237dc1d2b770a84ac8 data/shaders/root/filter.contact_filaments.effect
 include 6d586123b441b59191d694c91eee4436280a98d7 data/shaders/root/filter.contour_glyphs.effect
 include 49b30323a9c035e8532ee6341b0c41b85a60c3a8 data/shaders/root/filter.face_mesh_wireframe.effect
