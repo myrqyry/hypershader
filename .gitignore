@@ -21,6 +21,7 @@ __pycache__/
 !/data/shaders/root/audio_demo.effect
 !/data/shaders/root/filter.afterimage_press.effect
 !/data/shaders/root/filter.contact_filaments.effect
+!/data/shaders/root/filter.contour_glyphs.effect
 !/data/shaders/root/filter.face_mesh_wireframe.effect
 !/data/shaders/root/filter.ink_currents.effect
 !/data/shaders/root/filter.liquid_light.effect

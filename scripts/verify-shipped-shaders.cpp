@@ -59,6 +59,7 @@ static const Contract contracts[] = {
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
+ {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},
@@ -95,7 +96,7 @@ static const Contract contracts[] = {
  {"warp_tape.effect",0,0,0,"0000",0,0},
 };
 int main(int argc,char**argv){
- if(argc!=3||!obs_startup("en-US",nullptr,nullptr))return 2;
+ if((argc!=3&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queueUI);
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
  v.base_width=v.output_width=W;v.base_height=v.output_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
@@ -108,7 +109,9 @@ int main(int argc,char**argv){
  auto reference=capture(base);std::vector<fs::path> files;
  auto root=fs::path(argv[2])/"shaders/root";
  for(auto&e:fs::directory_iterator(root))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
- std::sort(files.begin(),files.end());bool all=files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ std::sort(files.begin(),files.end());
+ if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){return p.filename()!=argv[3];}),files.end());
+ bool all=argc==4?files.size()==1:files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+file.filename().string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -173,6 +176,20 @@ int main(int argc,char**argv){
    bool active=!clean.empty()&&clean!=pixelated;
    behavior=solidPreserved&&zeroBypass&&active;
    std::cout<<"PLAYGROUND solid_chromatic="<<solidPreserved<<" zero_pixelate="<<zeroBypass<<" active_pixelate="<<active<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.contour_glyphs.effect"&&state=="succeeded"){
+   auto apply=[&](double amount,double structure){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",amount);
+     obs_data_set_double(cfg,"param_structure",structure);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;
+     for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto neutral=apply(0,1),density=apply(1,0),spatial=apply(1,1);
+   behavior=!neutral.empty()&&neutral==reference&&density!=spatial&&spatial!=reference&&opaque==W*H;
+   std::cout<<"GLYPHS zero_bypass="<<(neutral==reference)<<" spatial_changes="<<(density!=spatial)<<" active="<<(spatial!=reference)<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');
