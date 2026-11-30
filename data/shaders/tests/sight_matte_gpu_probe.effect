@@ -1,0 +1,13 @@
+// @label "Sight GPU Matte Probe"
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_segmentation;
+uniform float hs_sight_matte_present;
+sampler_state sourceSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET {
+ if(hs_sight_matte_present<0.5)return image.Sample(sourceSampler,v.uv);
+ return float4(hs_segmentation.Sample(sourceSampler,v.uv).r,0,1,1);
+}
+technique Draw { pass { vertex_shader=VSDefault(v); pixel_shader=PSMain(v); } }

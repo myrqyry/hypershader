@@ -34,6 +34,7 @@
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
 #include "interop/sight_depth_gpu_v1.h"
+#include "interop/sight_matte_gpu_v1.h"
 #include "interop/data_driver.h"
 
 /* Input mode choices */
@@ -540,6 +541,10 @@ struct hypershader_data {
 	float sight_subject_bounds[4], sight_subject_center[2], sight_subject_coverage;
 	bool sight_subject_present;
 	gs_texture_t *sight_matte_tex;
+    obs_weak_source_t *sight_matte_gpu_owner;
+    sight_matte_gpu_provider_v1 sight_matte_gpu;
+    gs_texture_t *sight_matte_borrowed;
+    atomic_llong sight_matte_private_uploads,sight_matte_borrowed_draws;
 	uint64_t sight_matte_sequence;
 	bool sight_matte_present;
 	bool sight_matte_announced;

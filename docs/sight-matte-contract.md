@@ -23,3 +23,32 @@ See [shader authoring](../data/shaders/SHADERS.md),
 The renderer and model-backed checks need compatible built modules and
 local model fixtures; those assets are not bundled in the curated
 distribution. See the README verification section for scope and caveats.
+
+## Optional shared GPU matte v1
+
+For a direct stateless U2Net analysis producer and a shader that consumes
+only the matte texture/presence, the new optional sight_matte_gpu_provider_v1
+prepares R8 maps on the producer tick, driven by render requests.
+HyperShader holds a producer reference and borrows the prepared texture
+only within the render; release and shader unbinding happen on every
+return. No acquisition-time copy/upload. Cold or stale data is absent.
+CPU geometry uniforms (bounds, center, coverage, presence), unsupported
+model families, older modules and supported non-adjacent analysis chains
+retain the existing CPU snapshot path. Unknown transforms are barriers.
+
+Reproduce the real CUDA U2Net acceptance:
+scripts/verify-sight-matte-gpu.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA U2NET_MODEL
+Use SIGHT_TEST_MATTE_NATIVE=1 for existing native NVIDIA GL context,
+SIGHT_TEST_MATTE_LEGACY=1 with pre-lease Sight, or
+SIGHT_TEST_MATTE_GEOMETRY=1 to require CPU subject geometry fallback.
+
+Final native tests: byte-identical R8 vs CPU, zero private uploads,
+same-sequence lease reuse, cold no-upload, idle reclaim/recovery, nested
+refusal, unknown intermediate barrier and same-size producer reparent,
+disable/restore. Old producer and geometry fallbacks pass. Actual depth
+Relight pairing remains green. 39/39 shipped shaders pass. Evidence
+/tmp/hs-matte-gpu-final.log, /tmp/hs-depth-after-matte.log,
+/tmp/hs-matte-gpu-legacy.log, /tmp/hs-matte-gpu-cpu-geometry.log,
+/tmp/hs-matte-gpu-shipped.log. No measured scene speedup or claim of
+general chain/multiple-consumer sharing. Sight companion documentation
+docs/shared-matte-gpu.md includes NVIDIA profiling evidence.
