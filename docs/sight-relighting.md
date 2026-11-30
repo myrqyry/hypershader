@@ -102,3 +102,28 @@ Zero effect mix also bypasses exactly. Source alpha is preserved.
 
 The native GPU tests and model-backed filter-chain test ran on OBS 32.
 No separate OBS 33 or interactive live-camera verification is claimed.
+
+## Optional shared GPU depth
+
+When the Depth Camera analysis filter is immediately upstream, itself
+directly targeting the parent, and the selected shader needs depth but
+not CPU surface coordinates, HyperShader discovers the optional
+sight_depth_gpu_provider_v1 interface on tick. The producer owns the
+R8 map and prepares a requested completed sequence on its video tick.
+Each HyperShader render holds the producer reference and a scoped lease;
+it clears the shader binding and releases the lease on return, including
+early exits. No persistent borrowed handle, no consumer-side texture
+upload, no worker lock or upload at acquisition. Unavailable maps are
+treated as absent, including cold demand before producer preparation.
+Existing CPU snapshots remain the fallback for older producers, CPU
+surface coordinate effects and supported non-adjacent analysis chains.
+Unknown intermediate image treatments remain barriers.
+
+Run the existing model acceptance script with SIGHT_TEST_DEPTH_LEASE=1
+to require the new GPU path and verify raw GPU/CPU parity, sequence reuse,
+invalid ABI/age/nested leases, cold acquire, idle reclaim, topology and
+reparent recovery. Use SIGHT_TEST_DEPTH_LEGACY=1 with an older Sight
+module to require the CPU fallback. Real NVIDIA GL and CUDA inference
+passed, as did Mesa GL with CUDA. This moves the single required depth
+upload to the producer; no net performance improvement is claimed
+without matched timing or multiple compatible consumers.

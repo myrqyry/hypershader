@@ -33,6 +33,7 @@
 #include "mediapipe/face_surface.h"
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
+#include "interop/sight_depth_gpu_v1.h"
 #include "interop/data_driver.h"
 
 /* Input mode choices */
@@ -525,6 +526,11 @@ struct hypershader_data {
 	gs_eparam_t *ep_sight_matte_present;
 	gs_eparam_t *ep_sight_depth, *ep_sight_depth_present;
 	gs_texture_t *sight_depth_tex;
+    // Owned CPU fallback and render-scoped borrowed GPU texture are separate.
+    obs_weak_source_t *sight_depth_gpu_owner;
+    sight_depth_gpu_provider_v1 sight_depth_gpu;
+    gs_texture_t *sight_depth_borrowed;
+    atomic_llong sight_depth_private_uploads,sight_depth_borrowed_draws;
 	uint64_t sight_depth_sequence;
 	bool sight_depth_present, sight_depth_announced;
 	gs_eparam_t *ep_sight_subject_present;

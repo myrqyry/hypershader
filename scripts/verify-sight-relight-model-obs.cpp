@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <mutex>
 #include "interop/sight_depth_v1.h"
+#include "interop/sight_depth_gpu_v1.h"
 using namespace std::chrono_literals;
 // Mirror the real main-thread dispatch used by Sight's isolated smoke.
 std::mutex ui_mutex;
@@ -142,6 +143,148 @@ int main(int argc,char**argv){
     return available&&snap.sequence&&snap.width&&snap.height;
  };
  bool lit=wait([&](){return fresh()&&delta(current,baseline)>1000;},250);
+ const bool expect_lease=std::getenv("SIGHT_TEST_DEPTH_LEASE")!=nullptr;
+ auto stat=[](obs_source_t* source,const char* proc,const char* key){
+    calldata_t args{};bool ok=proc_handler_call(obs_source_get_proc_handler(source),proc,&args);
+    int64_t n=ok?calldata_int(&args,key):-1;calldata_free(&args);return n;
+ };
+ auto consumer_stat=[&](const char* key){return stat(relight,"hypershader_depth_gpu_stats_v1",key);};
+ auto producer_stat=[&](const char* key){return stat(depth,"sight_depth_gpu_stats_v1",key);};
+ bool lease_ok=true;
+ if(expect_lease){
+    bool acquired=wait([&](){return consumer_stat("borrowed_draws")>0&&producer_stat("uploads")>0;},50);
+    auto draws=consumer_stat("borrowed_draws");
+    auto uploaded=producer_stat("uploads");
+    auto private_uploads=consumer_stat("private_uploads");
+    bool continued=wait([&](){return consumer_stat("borrowed_draws")>draws+5;},80);
+    obs_enter_graphics();
+    const auto active=producer_stat("active");
+    lease_ok=acquired&&continued&&private_uploads==0&&consumer_stat("private_uploads")==0&&producer_stat("leases")>=consumer_stat("borrowed_draws")&&active==0;
+    obs_leave_graphics();
+    printf("SIGHT_DEPTH_LEASE acquired=%d continued=%d private_uploads=%lld producer_uploads=%lld leases=%lld active=%lld pass=%d\n",
+        acquired,continued,(long long)private_uploads,(long long)uploaded,(long long)producer_stat("leases"),(long long)active,lease_ok);
+ }
+
+ if(std::getenv("SIGHT_TEST_DEPTH_LEGACY")){
+    bool legacy=wait([&](){return consumer_stat("private_uploads")>0;},100)&&consumer_stat("borrowed_draws")==0;
+    printf("SIGHT_DEPTH_LEGACY private_uploads=%lld borrowed=%lld pass=%d\n",
+        (long long)consumer_stat("private_uploads"),(long long)consumer_stat("borrowed_draws"),legacy);
+    lease_ok &= legacy;
+ }
+ if(expect_lease){
+    // Inspect the actual R8 texture against the caller-owned CPU snapshot
+    // of the same inference sequence. Sampling and release stay in graphics.
+    sight_depth_gpu_provider_v1 p{};
+    p.abi_version=SIGHT_DEPTH_GPU_ABI_V1;p.struct_size=sizeof(p);
+    calldata_t discover{};calldata_set_ptr(&discover,"provider",&p);
+    bool discovered=proc_handler_call(obs_source_get_proc_handler(depth),SIGHT_DEPTH_GPU_PROC_V1,&discover)&&p.acquire&&p.release;
+    calldata_free(&discover);
+    bool parity=false,reused=false,nested=false,invalid_age=false,bad_abi=false;
+    for(int j=0;discovered&&j<100&&!(parity&&reused&&nested&&invalid_age&&bad_abi);++j){
+        obs_enter_graphics();
+        sight_depth_gpu_view_v1 view{};view.abi_version=SIGHT_DEPTH_GPU_ABI_V1;view.struct_size=sizeof(view);
+        auto invalid=view;invalid.abi_version=0;
+        bad_abi |= !p.acquire(p.context,1500,&invalid);
+        invalid_age |= !p.acquire(p.context,0,&view);
+        if(p.acquire(p.context,1500,&view)){
+            auto other=view;
+            nested |= !p.acquire(p.context,1500,&other);
+            sight_depth_v1 cpu{};cpu.abi_version=SIGHT_DEPTH_ABI_V1;cpu.struct_size=sizeof(cpu);
+            calldata_t args{};calldata_set_ptr(&args,"snapshot",&cpu);
+            calldata_set_int(&args,"max_age_ms",1500);calldata_set_int(&args,"known_sequence",0);
+            bool ok=proc_handler_call(obs_source_get_proc_handler(depth),"sight_depth_read_v1",&args)&&calldata_bool(&args,"available");
+            calldata_free(&args);
+            if(ok&&cpu.sequence==view.sequence&&cpu.width==view.width&&cpu.height==view.height){
+                auto *stage=gs_stagesurface_create(view.width,view.height,GS_R8);
+                if(stage){
+                    gs_stage_texture(stage,static_cast<gs_texture_t*>(view.texture));
+                    uint8_t *data=nullptr;uint32_t pitch=0;
+                    if(gs_stagesurface_map(stage,&data,&pitch)){
+                        bool equal=data&&pitch>=view.width;
+                        for(unsigned y=0;equal&&y<view.height;++y)
+                            equal &= !memcmp(data+y*pitch,cpu.pixels+y*view.width,view.width);
+                        parity |= equal;gs_stagesurface_unmap(stage);
+                    }
+                    gs_stagesurface_destroy(stage);
+                }
+            }
+            auto seq=view.sequence;auto tex=view.texture;auto uploads=producer_stat("uploads");
+            p.release(p.context);
+            if(p.acquire(p.context,1500,&view)){
+                if(view.sequence==seq)reused |= view.texture==tex&&producer_stat("uploads")==uploads;
+                p.release(p.context);
+            }
+        }
+        obs_leave_graphics();
+        if(!(parity&&reused&&nested&&invalid_age&&bad_abi)){std::this_thread::sleep_for(20ms);current=capture(src);}
+    }
+    printf("SIGHT_DEPTH_TEXTURE_PARITY discovered=%d pixels=%d same_sequence=%d nested_refused=%d invalid_age=%d abi=%d\n",
+        discovered,parity,reused,nested,invalid_age,bad_abi);
+    lease_ok &= discovered&&parity&&reused&&nested&&invalid_age&&bad_abi;
+    // Demand disappears while producer keeps running. Its shared resource
+    // must be reclaimed, not repeatedly uploaded without a consumer.
+    obs_source_set_enabled(relight,false);
+    obs_enter_graphics();const auto before_idle=producer_stat("uploads");obs_leave_graphics();
+    bool reclaimed=wait([&](){return producer_stat("bytes")==0&&fresh();},100);
+    // A draw-time request for an unprepared resource must not allocate or
+    // upload. The producer's next tick may service this one demand.
+    const auto idle_uploads=producer_stat("uploads")-before_idle;
+    bool no_upload=idle_uploads<=1;
+    const auto before_request=producer_stat("uploads");
+    obs_enter_graphics();
+    sight_depth_gpu_view_v1 cold{};cold.abi_version=SIGHT_DEPTH_GPU_ABI_V1;cold.struct_size=sizeof(cold);
+    bool cold_result=discovered&&p.acquire(p.context,1500,&cold)==1;
+    if(cold_result)p.release(p.context);
+    bool render_no_upload=discovered&&!cold_result&&producer_stat("uploads")==before_request;
+    obs_leave_graphics();
+    printf("SIGHT_DEPTH_RENDER_COLD no_upload=%d result=%d pending_idle_uploads=%lld\n",
+        render_no_upload,cold_result,(long long)idle_uploads);
+    lease_ok &= render_no_upload;
+    obs_source_set_enabled(relight,true);
+    auto prior_draws=consumer_stat("borrowed_draws");
+    bool resumed=wait([&](){return consumer_stat("borrowed_draws")>prior_draws&&producer_stat("bytes")>0&&delta(current,baseline)>1000;},100);
+    printf("SIGHT_DEPTH_DEMAND reclaimed=%d idle_uploads_zero=%d resumed=%d\n",reclaimed,no_upload,resumed);
+    lease_ok &= reclaimed&&no_upload&&resumed;
+    // Unknown intermediate filter cannot inherit coordinate certification.
+    auto* off=obs_data_create();obs_data_set_string(off,"mode_id","off");
+    auto* barrier=obs_source_create_private("sight_preprocessors_filter","Unknown transform",off);
+    obs_data_release(off);
+    bool barrier_lost=false,barrier_restored=false;
+    if(barrier){
+        obs_source_filter_add(src,barrier);
+        obs_source_filter_set_order(src,barrier,OBS_ORDER_MOVE_UP);
+        const bool placed=obs_filter_get_target(relight)==barrier;
+        std::this_thread::sleep_for(100ms);
+        const auto before=consumer_stat("borrowed_draws");
+        barrier_lost=placed&&wait([&](){return current.size()==baseline.size()&&delta(current,baseline)<2;},100)
+            &&consumer_stat("borrowed_draws")==before;
+        obs_source_filter_remove(src,barrier);obs_source_release(barrier);
+        barrier_restored=wait([&](){return consumer_stat("borrowed_draws")>before&&delta(current,baseline)>1000;},100);
+    }
+    printf("SIGHT_DEPTH_TOPOLOGY lost=%d restored=%d\n",barrier_lost,barrier_restored);
+    lease_ok &= barrier_lost&&barrier_restored;
+    // Move the same producer to a same-size source. Before any new capture,
+    // it must refuse a lease belonging to the previous source.
+    auto* other_source=obs_source_create("original_instrument_input","Second camera",nullptr,nullptr);
+    bool reparent_invalid=false,reparent_restored=false;
+    if(other_source){
+        obs_source_filter_remove(src,depth);obs_source_filter_add(other_source,depth);
+        obs_enter_graphics();
+        sight_depth_gpu_view_v1 check{};check.abi_version=SIGHT_DEPTH_GPU_ABI_V1;check.struct_size=sizeof(check);
+        bool accepted=discovered&&p.acquire(p.context,1500,&check)==1;
+        if(accepted)p.release(p.context);
+        reparent_invalid=discovered&&!accepted;
+        obs_leave_graphics();
+        capture(other_source);
+        obs_source_filter_remove(other_source,depth);obs_source_filter_add(src,depth);
+        obs_source_filter_set_order(src,depth,OBS_ORDER_MOVE_UP);
+        const auto before=consumer_stat("borrowed_draws");
+        reparent_restored=wait([&](){return consumer_stat("borrowed_draws")>before&&delta(current,baseline)>1000;},150);
+        obs_source_release(other_source);
+    }
+    printf("SIGHT_DEPTH_REPARENT invalid=%d restored=%d\n",reparent_invalid,reparent_restored);
+    lease_ok &= reparent_invalid&&reparent_restored;
+ }
  auto right=current;
  auto update=[&](const char* key,double value){
     auto* cfg=obs_data_create();obs_data_set_double(cfg,key,value);obs_source_update(relight,cfg);obs_data_release(cfg);
@@ -176,7 +319,7 @@ int main(int argc,char**argv){
  bool restored=wait([&](){return fresh()&&delta(current,baseline)>1000;});
  update("param_effect_mix",0);
  bool dry=wait([&](){return current.size()==baseline.size()&&delta(current,baseline)<2;});
- bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao;
+ bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao&&lease_ok;
  printf("SIGHT_RELIGHT_REAL_MODEL lit=%d moved=%d ui=%d lost=%d restored=%d dry=%d PASS=%d\n",lit,moved,ui,lost,restored,dry,pass);
  fflush(stdout);
  obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();

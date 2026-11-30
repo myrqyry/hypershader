@@ -1610,6 +1610,7 @@ static void filter_destroy(void *data)
 	}
 	if (s->sight_matte_tex) gs_texture_destroy(s->sight_matte_tex);
 	if (s->sight_depth_tex) gs_texture_destroy(s->sight_depth_tex);
+    if(s->sight_depth_gpu_owner)obs_weak_source_release(s->sight_depth_gpu_owner);
     if (s->sight_text_mask) gs_texture_destroy(s->sight_text_mask);
     if (s->sight_flow_texture) gs_texture_destroy(s->sight_flow_texture);
     if (s->sight_surface_texture) gs_texture_destroy(s->sight_surface_texture);
@@ -2750,6 +2751,13 @@ extern void *mp_worker_thread(void *data);
 /* Replaces filter_create to fix initialization bug */
 /* Read-only live status. No source settings writes, GPU calls or inference
  * on the dock thread; render publishes a compact atomic snapshot. */
+static void hs_depth_gpu_stats(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(out,"private_uploads",atomic_load(&s->sight_depth_private_uploads));
+    calldata_set_int(out,"borrowed_draws",atomic_load(&s->sight_depth_borrowed_draws));
+}
+
 static void hs_live_status(void *data, calldata_t *out)
 {
 	struct hypershader_data *s = data;
@@ -2939,6 +2947,10 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		s->ep_audio_band[i] = NULL;
 	}
 
+    atomic_init(&s->sight_depth_private_uploads,0);
+    atomic_init(&s->sight_depth_borrowed_draws,0);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_depth_gpu_stats_v1(out int private_uploads, out int borrowed_draws)",hs_depth_gpu_stats,s);
 	proc_handler_add(obs_source_get_proc_handler(context),
 		"void hypershader_live_status(out bool rendering, out bool audio, out int level, out int signals)",
 		hs_live_status, s);
@@ -3071,13 +3083,60 @@ static void sight_update_tracking(struct hypershader_data *s,
 	}
 }
 
+// Discovery is done on the tick, never in shader draw. A weak reference
+// identifies the exact producer without a parent/filter ownership cycle.
+static bool sight_depth_gpu_bind(struct hypershader_data *s, bool demand)
+{
+    obs_source_t *producer=demand?hs_sight_local_producer(s->context,"sight_depth_filter"):NULL;
+    if(producer&&(producer!=obs_filter_get_target(s->context)||
+                  obs_filter_get_target(producer)!=obs_filter_get_parent(s->context))){
+        obs_source_release(producer);producer=NULL;
+    }
+    obs_weak_source_t *weak=producer?obs_source_get_weak_source(producer):NULL;
+    // Tick owns discovery. Unchanged (including no-demand) bindings need
+    // no graphics lock or registry call.
+    if(weak==s->sight_depth_gpu_owner){
+        if(weak)obs_weak_source_release(weak);
+        if(producer)obs_source_release(producer);
+        return s->sight_depth_gpu.acquire!=NULL;
+    }
+    obs_enter_graphics();
+    {
+        if(s->sight_depth_gpu_owner)obs_weak_source_release(s->sight_depth_gpu_owner);
+        s->sight_depth_gpu_owner=weak;
+        memset(&s->sight_depth_gpu,0,sizeof(s->sight_depth_gpu));
+        if(producer){
+            sight_depth_gpu_provider_v1 *p=&s->sight_depth_gpu;
+            p->abi_version=SIGHT_DEPTH_GPU_ABI_V1;p->struct_size=sizeof(*p);
+            uint8_t storage[128];calldata_t args;
+            calldata_init_fixed(&args,storage,sizeof(storage));
+            calldata_set_ptr(&args,"provider",p);
+            if(!proc_handler_call(obs_source_get_proc_handler(producer),SIGHT_DEPTH_GPU_PROC_V1,&args)||
+               p->abi_version!=SIGHT_DEPTH_GPU_ABI_V1||p->struct_size!=sizeof(*p)||
+               !p->acquire||!p->release)memset(p,0,sizeof(*p));
+        }
+    }
+    const bool available=s->sight_depth_gpu.acquire!=NULL;
+    if(available&&s->sight_depth_tex){
+        gs_texture_destroy(s->sight_depth_tex);s->sight_depth_tex=NULL;
+        s->sight_depth_sequence=0;
+    }
+    obs_leave_graphics();
+    if(producer)obs_source_release(producer);
+    return available;
+}
+
 static void sight_depth_tick(struct hypershader_data *s,bool enabled)
 {
     s->sight_depth_present=false;
     bool surface=s->ep_sight_surface_uv||s->ep_sight_surface_present;
-    if(!enabled||(!s->ep_sight_depth&&!s->ep_sight_depth_present&&!surface)){
+    const bool demand=enabled&&(s->ep_sight_depth||s->ep_sight_depth_present||surface);
+    // CPU consumers (persistent surface coordinates) and non-adjacent or
+    // older producers retain the existing snapshot/upload path.
+    if(sight_depth_gpu_bind(s,demand&&!surface)){
         s->sight_surface_depth.sequence=0;return;
     }
+    if(!demand){s->sight_surface_depth.sequence=0;return;}
     sight_depth_v1 snap;
     if(!hs_sight_depth_read(s->context,surface?(s->sight_surface_depth.sequence==s->sight_depth_sequence?s->sight_depth_sequence:0):s->sight_depth_sequence,&snap)){
         s->sight_surface_depth.sequence=0;return;
@@ -3095,6 +3154,7 @@ static void sight_depth_tick(struct hypershader_data *s,bool enabled)
         if(s->sight_depth_tex){
             gs_texture_set_image(s->sight_depth_tex,snap.pixels,snap.width,false);
             s->sight_depth_sequence=snap.sequence;
+            atomic_fetch_add(&s->sight_depth_private_uploads,1);
         }
         obs_leave_graphics();
     }
@@ -4530,8 +4590,10 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 				(s->mp_enabled && s->mp_landmarks_tex ? 1.f : 0.f));
 	if (s->ep_sight_matte_present)
 		gs_effect_set_float(s->ep_sight_matte_present,sight_selected && s->sight_matte_present ? 1.f : 0.f);
-    const bool depth=sight_selected&&s->sight_depth_present&&s->sight_depth_tex;
-    if(s->ep_sight_depth)gs_effect_set_texture(s->ep_sight_depth,depth?s->sight_depth_tex:s->dummy_texture);
+    gs_texture_t *depth_tex=s->sight_depth_borrowed?s->sight_depth_borrowed:
+        (s->sight_depth_present?s->sight_depth_tex:NULL);
+    const bool depth=sight_selected&&depth_tex;
+    if(s->ep_sight_depth)gs_effect_set_texture(s->ep_sight_depth,depth?depth_tex:s->dummy_texture);
     if(s->ep_sight_depth_present)gs_effect_set_float(s->ep_sight_depth_present,depth?1.f:0.f);
     const bool flow=sight_selected&&s->sight_flow_present;
     if(s->ep_sight_flow)gs_effect_set_texture(s->ep_sight_flow,flow?s->sight_flow_texture:s->dummy_texture);
@@ -4913,8 +4975,10 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     if(s->ep_sight_flow_step)gs_effect_set_float(s->ep_sight_flow_step,flow_step?1.f:0.f);
     // Rebind the same source-local matte in every graph pass.  Do not
     // replace the existing native MediaPipe binding when Sight is off.
-    const bool depth=sight_selected&&s->sight_depth_present&&s->sight_depth_tex;
-    if(s->ep_sight_depth)gs_effect_set_texture(s->ep_sight_depth,depth?s->sight_depth_tex:s->dummy_texture);
+    gs_texture_t *depth_tex=s->sight_depth_borrowed?s->sight_depth_borrowed:
+        (s->sight_depth_present?s->sight_depth_tex:NULL);
+    const bool depth=sight_selected&&depth_tex;
+    if(s->ep_sight_depth)gs_effect_set_texture(s->ep_sight_depth,depth?depth_tex:s->dummy_texture);
     if(s->ep_sight_depth_present)gs_effect_set_float(s->ep_sight_depth_present,depth?1.f:0.f);
     sight_surface_bind(s,sight_selected);
     sight_semantic_bind(s,sight_selected);
@@ -5404,7 +5468,7 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 	return true;
 }
 
-static void filter_video_render(void *data, gs_effect_t *effect)
+static void filter_video_render_inner(void *data, gs_effect_t *effect)
 {
 	UNUSED_PARAMETER(effect);
 	struct hypershader_data *s = data;
@@ -5630,6 +5694,48 @@ static void filter_video_render(void *data, gs_effect_t *effect)
 	update_performance_stats(s, duration_ms);
 
 	/* pthread_mutex_unlock(&s->mutex); - REMOVED */
+}
+
+// Render scope owns the producer reference and lease. The producer's
+// upstream draw cannot replace the separately pinned shared texture.
+// All exits from the inner renderer release here, including graph failures.
+static void filter_video_render(void *data, gs_effect_t *effect)
+{
+    struct hypershader_data *s=data;
+    if(!s||s->channel_capture_active||s->sight_depth_borrowed)return;
+    obs_source_t *producer=NULL;
+    sight_depth_gpu_provider_v1 provider={0};
+    bool leased=false;
+    if(s->sight_depth_gpu_owner&&s->sight_depth_gpu.acquire&&s->sight_use_tracking&&
+       (s->ep_sight_depth||s->ep_sight_depth_present)&&
+       !s->ep_sight_surface_uv&&!s->ep_sight_surface_present){
+        producer=obs_weak_source_get_source(s->sight_depth_gpu_owner);
+        if(producer&&producer==obs_filter_get_target(s->context)&&
+           obs_filter_get_parent(producer)==obs_filter_get_parent(s->context)&&
+           obs_source_enabled(producer)&&!obs_source_removed(producer)){
+            provider=s->sight_depth_gpu;
+            sight_depth_gpu_view_v1 view={0};
+            view.abi_version=SIGHT_DEPTH_GPU_ABI_V1;view.struct_size=sizeof(view);
+            leased=provider.acquire(provider.context,1500,&view)==1;
+            if(leased&&view.abi_version==SIGHT_DEPTH_GPU_ABI_V1&&view.struct_size==sizeof(view)&&
+               view.texture&&view.sequence&&view.width&&view.height&&
+               view.width<=SIGHT_DEPTH_MAX_EDGE&&view.height<=SIGHT_DEPTH_MAX_EDGE&&
+               gs_texture_get_width(view.texture)==view.width&&
+               gs_texture_get_height(view.texture)==view.height&&
+               gs_texture_get_color_format(view.texture)==GS_R8&&
+               view.source_width==obs_source_get_base_width(producer)&&
+               view.source_height==obs_source_get_base_height(producer)){
+                s->sight_depth_borrowed=view.texture;
+                atomic_fetch_add(&s->sight_depth_borrowed_draws,1);
+            }
+        }
+    }
+    filter_video_render_inner(data,effect);
+    if(s->sight_depth_borrowed&&s->ep_sight_depth)
+        gs_effect_set_texture(s->ep_sight_depth,s->dummy_texture);
+    s->sight_depth_borrowed=NULL;
+    if(leased)provider.release(provider.context);
+    if(producer)obs_source_release(producer);
 }
 
 /* Shader metadata parsing moved to src/shader/shader_metadata.c */
