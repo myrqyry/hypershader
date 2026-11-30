@@ -89,6 +89,7 @@ size_t delta(const Frame& a,const Frame& b){
 // Real producer model + native filter chain. Model content is intentionally
 // external; this fixture is a synthetic test image, not a depth estimator.
 
+#include "verify-sight-shared-leases.hpp"
 int main(int argc,char**argv){
  if(argc!=7||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queue_ui);
@@ -129,6 +130,9 @@ int main(int argc,char**argv){
  if(legacy){good &= cs("borrowed_draws")==0;}
  else{
     auto before=cs("borrowed_draws");good &= wait([&]{return cs("borrowed_draws")>before+5;})&&cs("private_uploads")==0;
+    if(std::getenv("SIGHT_TEST_SHARED_READERS"))
+        good &= verify_shared_leases(cutout,SIGHT_MATTE_GPU_PROC_V2,750,ps,
+            [&]{capture(src);},[&]{return cs("borrowed_draws");});
     sight_matte_gpu_provider_v1 p{};p.abi_version=SIGHT_MATTE_GPU_ABI_V1;p.struct_size=sizeof(p);
     calldata_t a{};calldata_set_ptr(&a,"provider",&p);
     bool found=proc_handler_call(obs_source_get_proc_handler(cutout),SIGHT_MATTE_GPU_PROC_V1,&a)&&p.acquire&&p.release;calldata_free(&a);

@@ -52,3 +52,19 @@ Relight pairing remains green. 39/39 shipped shaders pass. Evidence
 /tmp/hs-matte-gpu-shipped.log. No measured scene speedup or claim of
 general chain/multiple-consumer sharing. Sight companion documentation
 docs/shared-matte-gpu.md includes NVIDIA profiling evidence.
+
+## v2 shared readers
+
+Prefer the optional tokenized sight_matte_gpu_provider_v2 for eligible
+direct GPU-only consumers. Depth uses sight_depth_gpu_provider_v2.
+The shared layout is src/interop/sight_gpu_map_v2.h. Up to eight
+simultaneous graphics-scoped views, no extra copy/upload; token release
+is producer-local and idempotent for invalid/already-released tokens.
+Fallback to exclusive v1 or CPU snapshots is unchanged. No traversal of
+unknown image transforms.
+
+SIGHT_TEST_SHARED_READERS=1 on the real model acceptance scripts
+requires v2 and exercises a separate native diagnostic reader holding
+a map while HyperShader renders, eight admissions/ninth refusal,
+same texture/sequence, duplicate release and final zero active count.
+See Sight docs/shared-gpu-map-v2.md for qualification and limitations.

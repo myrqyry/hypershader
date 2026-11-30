@@ -88,6 +88,7 @@ size_t delta(const Frame& a,const Frame& b){
 }
 // Real producer model + native filter chain. Model content is intentionally
 // external; this fixture is a synthetic test image, not a depth estimator.
+#include "verify-sight-shared-leases.hpp"
 int main(int argc,char**argv){
  if(argc!=7)return 2;
  if(!obs_startup("en-US",nullptr,nullptr))return 3;
@@ -174,6 +175,9 @@ int main(int argc,char**argv){
  if(expect_lease){
     // Inspect the actual R8 texture against the caller-owned CPU snapshot
     // of the same inference sequence. Sampling and release stay in graphics.
+    if(std::getenv("SIGHT_TEST_SHARED_READERS"))
+        lease_ok &= verify_shared_leases(depth,SIGHT_DEPTH_GPU_PROC_V2,1500,producer_stat,
+            [&]{capture(src);},[&]{return consumer_stat("borrowed_draws");});
     sight_depth_gpu_provider_v1 p{};
     p.abi_version=SIGHT_DEPTH_GPU_ABI_V1;p.struct_size=sizeof(p);
     calldata_t discover{};calldata_set_ptr(&discover,"provider",&p);

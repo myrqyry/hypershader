@@ -35,6 +35,7 @@
 #include "interop/sight_surface.h"
 #include "interop/sight_depth_gpu_v1.h"
 #include "interop/sight_matte_gpu_v1.h"
+#include "interop/sight_gpu_map_v2.h"
 #include "interop/data_driver.h"
 
 /* Input mode choices */
@@ -530,6 +531,7 @@ struct hypershader_data {
     // Owned CPU fallback and render-scoped borrowed GPU texture are separate.
     obs_weak_source_t *sight_depth_gpu_owner;
     sight_depth_gpu_provider_v1 sight_depth_gpu;
+    sight_gpu_map_provider_v2 sight_depth_gpu_v2;
     gs_texture_t *sight_depth_borrowed;
     atomic_llong sight_depth_private_uploads,sight_depth_borrowed_draws;
 	uint64_t sight_depth_sequence;
@@ -543,6 +545,7 @@ struct hypershader_data {
 	gs_texture_t *sight_matte_tex;
     obs_weak_source_t *sight_matte_gpu_owner;
     sight_matte_gpu_provider_v1 sight_matte_gpu;
+    sight_gpu_map_provider_v2 sight_matte_gpu_v2;
     gs_texture_t *sight_matte_borrowed;
     atomic_llong sight_matte_private_uploads,sight_matte_borrowed_draws;
 	uint64_t sight_matte_sequence;
