@@ -80,6 +80,15 @@ static bool readSdTensor(const hs_data_key& key,sight_sd_tensor_v1& snap,std::ve
     if(proc&&proc_handler_call(proc,"sight_sd_tensor_read_v1",&args))calldata_get_bool(&args,"available",&ok);
     calldata_free(&args);return ok;
 }
+struct TextureFrame {
+    sight_sd_tensor_v1 header{};
+    std::vector<float> rgba;
+    uint64_t revision=0;
+};
+static uint64_t steadyNs(){
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
+}
+static bool recentDemand(uint64_t now,uint64_t demand){return demand&&now>=demand&&now-demand<=400000000;}
 struct Entry {
     hs_data_key key{};
     hs_data_sample sample{};
@@ -93,16 +102,41 @@ struct hs_data_driver {
     std::array<Entry,HS_DATA_MAX_KEYS> entries{};
     size_t count=0;
     uint64_t generation=0;
+    hs_data_key texture_key{};
+    std::shared_ptr<const TextureFrame> texture_frame;
+    std::atomic<uint64_t> texture_demand_ns{0},texture_config_epoch{0};
+    uint64_t texture_revision=0; // worker only
+
     std::atomic<uint64_t> tensor_demand_ns{0};
     urlsource_snapshot_v1_fn fixture=nullptr;
     void run(){
         std::vector<uint8_t> tensorBytes;
         std::unique_lock<std::mutex> lock(mutex);
         while(!stop){
-            cv.wait(lock,[&]{return stop||count;});
+            cv.wait(lock,[&]{return stop||count||texture_key.uuid[0];});
             if(stop)break;
             auto next=entries;const auto size=count;const auto revision=generation;
+            const auto tex_key=texture_key;
+            auto old_texture=texture_frame;
+            std::shared_ptr<const TextureFrame> next_texture;
             lock.unlock();
+            bool texture_polled=false;
+            const bool texture_wanted=tex_key.uuid[0]&&recentDemand(steadyNs(),texture_demand_ns.load(std::memory_order_relaxed));
+            auto consume_texture=[&](bool valid,const sight_sd_tensor_v1& snap){
+                texture_polled=true;
+                const auto now=steadyNs();
+                if(!valid||!snap.published_ns||now<snap.published_ns||now-snap.published_ns>=1000000000||now>=snap.expires_ns)return;
+                if(old_texture&&old_texture->header.sequence==snap.sequence&&
+                   old_texture->header.meta.stream==snap.meta.stream&&old_texture->header.meta.epoch==snap.meta.epoch&&
+                   old_texture->header.published_ns==snap.published_ns){
+                    next_texture=old_texture;return;
+                }
+                try{
+                    auto f=std::make_shared<TextureFrame>();
+                    if(!hs_sd_tensor_rgba(snap,tensorBytes.data(),tensorBytes.size(),f->rgba))return;
+                    f->header=snap;f->revision=++texture_revision;next_texture=std::move(f);
+                }catch(...){next_texture.reset();}
+            };
             // One poll per provider UUID, even when consumers use different
             // freshness windows. Each cache entry gets its own expiry.
             for(size_t i=0;i<size;++i){
@@ -118,7 +152,8 @@ struct hs_data_driver {
                     const auto demand=tensor_demand_ns.load(std::memory_order_relaxed);
                     // A configured but unrendered shader must not keep a
                     // hidden neural decoder resident indefinitely.
-                    if(demand&&start_ns>=demand&&start_ns-demand<=400000000){
+                    const bool shared_texture=sd&&texture_wanted&&sameProvider(e.key,tex_key);
+                    if(recentDemand(start_ns,demand)||shared_texture){
                         try{valid=sd?readSdTensor(e.key,sd_snapshot,tensorBytes):readTensor(e.key,snapshot,tensorBytes);}catch(...){valid=false;}
                     }
                     const auto now=Clock::now();
@@ -126,6 +161,7 @@ struct hs_data_driver {
                     const auto published=sd?sd_snapshot.published_ns:snapshot.published_ns;
                     const auto elapsed=valid&&published&&ns>=published?(ns-published)/1000000:UINT64_MAX;
                     if(sd&&(!sd_snapshot.expires_ns||ns>=sd_snapshot.expires_ns))valid=false;
+                    if(shared_texture)consume_texture(valid,sd_snapshot);
                     for(size_t j=i;j<size;++j)if(sameProvider(e.key,next[j].key)){
                         auto& item=next[j];float value=0;const auto limit=uint64_t(item.key.age_ms);
                         item.sample={valid&&elapsed<limit&&(sd?
@@ -148,8 +184,13 @@ struct hs_data_driver {
                     item.deadline=item.sample.valid?start+std::chrono::milliseconds(limit-elapsed):start;
                 }
             }
+            if(texture_wanted&&!texture_polled){
+                sight_sd_tensor_v1 snap{};bool valid=false;
+                try{valid=readSdTensor(tex_key,snap,tensorBytes);}catch(...){valid=false;}
+                consume_texture(valid,snap);
+            }
             lock.lock();
-            if(generation==revision&&!stop)entries=next;
+            if(generation==revision&&!stop){entries=next;texture_frame=std::move(next_texture);}
             cv.wait_for(lock,100ms,[&]{return stop||generation!=revision;});
         }
     }
@@ -167,6 +208,45 @@ extern "C" void hs_data_driver_destroy(hs_data_driver *d){
     {std::lock_guard<std::mutex> lock(d->mutex);d->stop=true;d->cv.notify_all();}
     if(d->thread.joinable())d->thread.join();
     delete d;
+}
+extern "C" void hs_data_driver_configure_texture(hs_data_driver*d,const char*uuid){
+    if(!d)return;
+    hs_data_key key{};
+    if(validUuid(uuid)){std::memcpy(key.uuid,uuid,37);key.tensor_kind=HS_SD_TENSOR_KIND;key.age_ms=1000;}
+    std::lock_guard<std::mutex> lock(d->mutex);
+    if(sameKey(key,d->texture_key))return;
+    d->texture_key=key;d->texture_frame.reset();d->texture_demand_ns=0;++d->generation;++d->texture_config_epoch;
+    if(key.uuid[0]&&!d->thread.joinable()){
+        try{d->thread=std::thread([d]{d->run();});}catch(...){d->texture_key={};}
+    }
+    d->cv.notify_all();
+}
+extern "C" bool hs_data_driver_upload_texture(hs_data_driver*d,gs_texture_t**tex,uint64_t*revision){
+    if(!d||!tex||!revision)return false;
+    d->texture_demand_ns.store(steadyNs(),std::memory_order_relaxed);
+    std::shared_ptr<const TextureFrame> frame;
+    uint64_t epoch=0;
+    {
+        std::unique_lock<std::mutex> lock(d->mutex,std::try_to_lock);
+        if(!lock||!d->texture_key.uuid[0])return false;
+        frame=d->texture_frame;epoch=d->texture_config_epoch;
+    }
+    const auto fresh=[&]{
+        const auto now=steadyNs();
+        return frame&&d->texture_config_epoch==epoch&&now<frame->header.expires_ns&&
+            now>=frame->header.published_ns&&now-frame->header.published_ns<1000000000;
+    };
+    if(!fresh())return false;
+    const auto w=frame->header.meta.width,h=frame->header.meta.height;
+    if(*tex&&*revision==frame->revision)return fresh();
+    if(*tex&&(gs_texture_get_width(*tex)!=w||gs_texture_get_height(*tex)!=h)){
+        gs_texture_destroy(*tex);*tex=nullptr;
+    }
+    if(!*tex)*tex=gs_texture_create(w,h,GS_RGBA32F,1,nullptr,GS_DYNAMIC);
+    if(!*tex)return false;
+    gs_texture_set_image(*tex,reinterpret_cast<const uint8_t*>(frame->rgba.data()),w*16,false);
+    *revision=frame->revision;
+    return fresh();
 }
 extern "C" void hs_data_driver_configure_many(hs_data_driver *d,const hs_data_key *keys,size_t count){
     if(!d)return;

@@ -151,3 +151,59 @@ Full HyperShader suite not run. Sight's preceding 14/14 focused
 regression passed; Sight HEAD db78aca, native MLVC 6e26a16,
 experimental stable-diffusion extension 69be905 (reproducible patch
 stored in Sight). Public diffusion ABI headers copied unchanged.
+
+## Direct spatial FP32 texture (experimental)
+
+One explicit provider UUID per HyperShader instance, setting
+sd_latent_uuid, selected through OBS properties or Requested inputs.
+Only shaders declaring the opt-in sd_latent.glsl uniforms request
+texture data. Provider is a Sight processor/denoiser with publication
+enabled. Same native data-driver worker handles texture and scalar
+routes; it shares a read if both use the same provider and format.
+A 400ms render demand lease prevents hidden shaders from keeping
+headless stages active. Validated signed four-plane FP32 is packed
+exactly into RGBA32F at the native latent resolution (max 128x128,
+256 KiB per snapshot/texture). One latest immutable packed snapshot,
+bounded temporary copy, one GPU upload per consumer revision.
+No inference, source proc call, or blocking worker mutex on graphics
+callbacks. The graphics thread does the bounded texture upload.
+Config epoch and expiry prevent reuse after a changed binding;
+unavailable values bind a zero float texture and zero dimensions.
+All passes rebind the same snapshot; exact-composition reflection
+already rejects external hs_ resources, so no stale exact-pass reuse.
+Not zero-copy GPU sharing: private worker tensor -> CPU ABI -> GPU.
+No writeback into SD, learned adapter, or cross-model equivalence.
+The optional built-in Diffusion: Latent Refraction effect demonstrates
+creative displacement; it is not a neural transform itself.
+
+Real NVIDIA single-pass and Mesa multipass source fixtures with
+actual Sight CUDA encoder and Rust processor. Fixed-cell signed
+R/G samples match original FP32 values after 8-bit display rounding
+within two levels. Selective suppression, restore, picker visibility,
+clear/rebind route, idle/wake, disabled publication and fallback pass.
+Separate video filter fixture renders Latent Refraction with actual
+field: sample changes on active warp, equals original when missing
+or strength zero. Unit checks exact interleaved FP32 including
+negative and fractional values, rejects nonfinite and missing model
+identity. Initial red old module failed; a constant-coordinate
+shader fixture also optimized away its UV attribute on GL; fixed
+probe to retain UV dependency and guard integer Load on presence.
+Logs /tmp/hs-sd-tex-obs-red.log, /tmp/hs-sd-tex-final-nvidia.log,
+ /tmp/hs-sd-tex-final-graph.log. The texture tests use deterministic
+processor output, not denoiser-specific field content. No production
+install or push; no throughput or multiple LCM scheduling claims.
+
+Final focused regression: Qt and headless builds passed, original
+SD/MLVC scalar modulation through the actual Qt editor passed,
+URL data-driver unit, signed FP32 descriptor/packing unit,
+3/3 render-control cache tests and 6/6 exact graph fixtures passed.
+All 41 shipped shaders compiled and met their advertised fallback
+and input contracts (including pixel-exact no-data fallback for
+Latent Refraction). Release-source staging unit tests 4/4 passed;
+new/changed shader assets pinned, no actual release archive built.
+Logs /tmp/hs-sd-tex-scalar-regression.log,
+/tmp/hs-sd-tex-mlvc-regression.log, /tmp/hs-sd-tex-exact-regression.log,
+/tmp/hs-sd-tex-shipped.log. Full repository suite not run.
+Next: sustained multi-stage CUDA workload measurement and bounded
+admission/resource policy; shader-to-latent writeback needs a
+separate safe typed publishing path and real reconstruction parity.

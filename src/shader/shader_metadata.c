@@ -207,6 +207,7 @@ static void metadata_scan_input_use(const char *line, bool *in_block_comment,
                 caps->audio_required = true;
             if (strncmp(token, "hs_sight_", 9) == 0)
                 caps->sight_required = true;
+            if (!strncmp(token,"hs_sd_latent",12))caps->sd_latent_required=true;
             if (hs_shared_analysis_uniform(token))
                 caps->shared_analysis_required = true;
         }

@@ -1,6 +1,7 @@
 #include "interop/sight_tensor_signal.h"
 #include "shader/modulation-routes.h"
 #include <cassert>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -43,7 +44,15 @@ int main(){
     assert(hs_sd_tensor_signal(sd,f,sizeof(f),5,v)&&v==0);
     assert(!hs_sd_tensor_signal(sd,f,sizeof(f),8,v));
     f[255]=NAN;assert(!hs_sd_tensor_signal(sd,f,sizeof(f),4,v));
+    f[255]=0;
+    f[2]=-3.5f;f[64+2]=1.25f;f[128+2]=-0.125f;f[192+2]=4.25f;
+    std::vector<float> packed;
+    assert(hs_sd_tensor_rgba(sd,f,sizeof(f),packed)&&packed.size()==256);
+    assert(packed[8]==-3.5f&&packed[9]==1.25f&&packed[10]==-.125f&&packed[11]==4.25f);
+    assert(packed[0]==2.f&&packed[1]==0&&packed[2]==0&&packed[3]==0);
+    f[255]=INFINITY;assert(!hs_sd_tensor_rgba(sd,f,sizeof(f),packed)&&packed.empty());
     f[255]=0;sd.meta.vae[0]=0;assert(!hs_sd_tensor_signal(sd,f,sizeof(f),4,v));
+    assert(!hs_sd_tensor_rgba(sd,f,sizeof(f),packed)&&packed.empty());
     assert(!hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,"bad",500,1,1));
     std::cout<<"NEURAL_TENSOR_UNIT_PASS=1\n";
 }

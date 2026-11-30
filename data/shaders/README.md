@@ -5,6 +5,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `audio_demo.effect`
 - `filter.afterimage_press.effect`
 - `filter.contact_filaments.effect`
+- `filter.diffusion_latent_warp.effect` — signed FP32 diffusion latent refraction; requires a published Sight tensor
 - `filter.face_mesh_wireframe.effect`
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`

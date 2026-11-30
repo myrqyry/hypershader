@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstddef>
+#include <vector>
 // Representation-independent numerical descriptors, not semantic features.
 inline bool hs_tensor_signal(const sight_tensor_v1& s,const void* bytes,size_t n,unsigned kind,unsigned metric,float& value){
     value=0;
@@ -59,4 +60,18 @@ inline bool hs_sd_tensor_signal(const sight_sd_tensor_v1&s,const void*bytes,size
     double v=metric==0?abs_sum/count:metric==2?double(nonzero)/count:metric==3?sum/count:std::sqrt(square/count);
     value=float(metric==2?v:metric==3?.5+.5*v/(1+std::abs(v)):v/(1+v));
     return std::isfinite(value);
+}
+
+// Keep signed FP32 values unnormalized. One texel contains the four
+// channels at the same spatial position. Validation covers all planes.
+inline bool hs_sd_tensor_rgba(const sight_sd_tensor_v1&s,const void*bytes,size_t n,std::vector<float>&out){
+    out.clear();
+    float ignored=0;
+    if(!hs_sd_tensor_signal(s,bytes,n,0,ignored))return false;
+    const size_t plane=size_t(s.meta.width)*s.meta.height;
+    const auto*p=static_cast<const uint8_t*>(bytes);
+    out.resize(plane*4);
+    for(size_t i=0;i<plane;i++)for(size_t c=0;c<4;c++)
+        std::memcpy(&out[i*4+c],p+(c*plane+i)*sizeof(float),sizeof(float));
+    return true;
 }

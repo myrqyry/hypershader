@@ -59,6 +59,7 @@ static const Contract contracts[] = {
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
+ {"filter.diffusion_latent_warp.effect",0,0,0,"0000",1,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},

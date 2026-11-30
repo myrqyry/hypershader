@@ -777,7 +777,7 @@ private:
    for(auto*v=obs_properties_first(p);v;obs_property_next(&v)){
     QString key=QString::fromUtf8(obs_property_name(v));
     if(!obs_property_visible(v))continue;
-    if(key=="enable_sound"||key=="audio_source"||key=="sight_use_tracking"||key=="sight_tracking_channel"||key=="mp_controlnet_model")
+    if(key=="enable_sound"||key=="audio_source"||key=="sight_use_tracking"||key=="sight_tracking_channel"||key=="sd_latent_uuid"||key=="mp_controlnet_model")
      addField(il,v,s);
     else if(key.startsWith("channel")&&key.endsWith("_group"))addGroup(l,v,s);
    }

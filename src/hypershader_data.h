@@ -204,6 +204,7 @@ typedef DARRAY(struct shader_param_meta) shader_meta_t;
 struct shader_capabilities {
 	bool audio_required;
 	bool sight_required;
+    bool sd_latent_required;
 	bool shared_analysis_required;
 	bool mediapipe_enabled;
 	bool mediapipe_has_modes;
@@ -337,6 +338,10 @@ struct hypershader_data {
     atomic_uint_fast64_t reaction_preview_edges, reaction_preview_values;
     struct hs_atlas_config atlas_config[4];
 	hs_data_driver *data_driver;
+    gs_eparam_t *ep_sd_latent,*ep_sd_latent_present,*ep_sd_latent_resolution;
+    gs_texture_t *sd_latent_texture,*sd_latent_zero;
+    uint64_t sd_latent_revision;
+    bool sd_latent_present;
 	char *shader_error; /* Last compilation error message */
 	struct vec2 mouse_pos;
 	struct vec2 mouse_click;
@@ -861,6 +866,8 @@ static inline bool is_builtin_uniform(const char *name)
 		return true;
 	if (strcmp(name, "image") == 0)
 		return true;
+	if (strncmp(name, "hs_sd_latent", 12) == 0)
+        return true; /* Explicit diffusion texture builtins */
 	if (strncmp(name, "hs_sight_", 9) == 0)
 		return true; /* Sight-owned tracking snapshots, never editable metadata sliders */
 	if (hs_shared_analysis_uniform(name))

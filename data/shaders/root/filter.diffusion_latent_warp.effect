@@ -1,0 +1,23 @@
+// @label "Diffusion: Latent Refraction"
+// @description "Use signed diffusion latent channels as a spatial refraction field. Creative displacement, not optical flow."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+#include "../../stdlib/sd_latent.glsl"
+uniform float strength; // @label "Refraction" @min 0 @max .25 @step .005 @default .05 @group "Field"
+uniform float gain; // @label "Latent Gain" @min .1 @max 8 @step .1 @default 1 @group "Field"
+uniform bool alternate_pair; // @label "Use Channels 2 and 3" @default false @group "Field"
+uniform bool view_field; // @label "View Signed Field" @default false @group "Debug"
+sampler_state imageLinear {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+sampler_state fieldLinear {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VS(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PS(VertData v):TARGET {
+    float4 original=image.Sample(imageLinear,v.uv);
+    if(hs_sd_latent_present<.5)return original;
+    float4 latent=hs_sd_latent.Sample(fieldLinear,v.uv);
+    float2 field=clamp((alternate_pair?latent.ba:latent.rg)*gain,-1,1);
+    if(view_field)return float4(.5+.5*field,.5,1);
+    if(strength<=0)return original;
+    return image.Sample(imageLinear,saturate(v.uv+field*strength));
+}
+technique Draw {pass {vertex_shader=VS(v);pixel_shader=PS(v);}}

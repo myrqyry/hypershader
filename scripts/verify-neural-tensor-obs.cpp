@@ -58,7 +58,9 @@ static std::array<int,3> render(obs_source_t*s,bool read){
 }
 int main(int argc,char**argv){
  if(argc!=5)return 2;
- const bool diffusion=std::getenv("HYPER_NEURAL_SD")!=nullptr;
+ const bool graph=std::getenv("HYPER_NEURAL_TEXTURE_GRAPH")!=nullptr;
+ const bool texture=graph||std::getenv("HYPER_NEURAL_TEXTURE")!=nullptr;
+ const bool diffusion=texture||std::getenv("HYPER_NEURAL_SD")!=nullptr;
 #ifdef HS_NEURAL_QT
  QApplication app(argc,argv);
 #endif
@@ -83,7 +85,7 @@ int main(int argc,char**argv){
  auto*dec=obs_source_create(diffusion?"sight_sd_latent_processor_source":"sight_mlvc_decoder_source","Neural stage offscreen",d,nullptr);obs_data_release(d);
  if(!src||!enc||!dec)return 6;
  obs_source_filter_add(src,enc);obs_source_inc_showing(src);
- const char*path="shaders/tests/neural_tensor_probe.effect";
+ const char*path=graph?"shaders/tests/neural_texture_graph.effect":texture?"shaders/tests/neural_texture_probe.effect":"shaders/tests/neural_tensor_probe.effect";
  d=obs_data_create();obs_data_set_string(d,"shader_file",path);
  obs_data_set_int(d,"source_width",128);obs_data_set_int(d,"source_height",128);
  obs_data_set_double(d,"param_amount",.15);obs_data_set_double(d,"param_density",.1);
@@ -91,6 +93,89 @@ int main(int argc,char**argv){
  auto*shader=obs_source_create("hypershader_source","Neural driven shader",d,nullptr);obs_data_release(d);
  if(!shader)return 7;
  obs_source_inc_showing(shader);
+ if(texture){
+   for(int i=0;i<20;i++){drain();render(shader,false);std::this_thread::sleep_for(25ms);}
+   auto*props=obs_source_properties(shader);
+   auto*picker=props?obs_properties_get(props,"sd_latent_uuid"):nullptr;
+   bool picker_ok=false;
+   if(picker&&obs_property_visible(picker))for(size_t i=0;i<obs_property_list_item_count(picker);i++){
+      const char*uuid=obs_property_list_item_string(picker,i);
+      if(uuid&&!strcmp(uuid,obs_source_get_uuid(dec)))picker_ok=true;
+   }
+   if(props)obs_properties_destroy(props);
+   auto*settings=obs_source_get_settings(shader);
+   obs_data_set_string(settings,"sd_latent_uuid",obs_source_get_uuid(dec));obs_source_update(shader,settings);
+   obs_data_release(settings);
+   auto step=[&](bool draw=true){
+     drain();render(src,false);auto pixel=draw?render(shader,true):std::array<int,3>{-1,-1,-1};
+     std::this_thread::sleep_for(36ms);return pixel;
+   };
+   auto until=[&](auto condition,int max=240){for(int i=0;i<max;i++)if(condition(step()))return true;return false;};
+   auto stats=[&](const char*key){calldata_t z{};proc_handler_call(obs_source_get_proc_handler(dec),"sight_sd_latent_stats_v1",&z);auto n=calldata_int(&z,key);calldata_free(&z);return n;};
+   bool live=until([&](auto p){return p[2]>240&&stats("frames")>0;},400);
+   std::vector<float> values(SIGHT_SD_TENSOR_MAX_BYTES/4);
+   auto expected=[&](std::array<int,3> pixel){
+      sight_sd_tensor_v1 snap{};snap.abi_version=1;snap.struct_size=sizeof(snap);
+      calldata_t args{};calldata_set_ptr(&args,"snapshot",&snap);calldata_set_ptr(&args,"data",values.data());
+      calldata_set_int(&args,"capacity",values.size()*4);calldata_set_int(&args,"max_age_ms",500);
+      bool ok=proc_handler_call(obs_source_get_proc_handler(dec),"sight_sd_tensor_read_v1",&args)&&calldata_bool(&args,"available");
+      calldata_free(&args);
+      if(!ok||snap.meta.width!=32||snap.meta.height!=16)return false;
+      size_t plane=size_t(snap.meta.width)*snap.meta.height,cell=5*snap.meta.width+3;
+      auto encode=[](float v){return int(std::lround(255*std::clamp(.5f+v/16.f,0.f,1.f)));};
+      return std::abs(pixel[0]-encode(values[cell]))<=2&&std::abs(pixel[1]-encode(values[cell+plane]))<=2&&pixel[2]>240;
+   };
+   bool exact=live&&until(expected);
+   // Remove the route while active; no stale tensor may keep appearing.
+   auto*route=obs_source_get_settings(shader);
+   obs_data_set_string(route,"sd_latent_uuid","");obs_source_update(shader,route);
+   bool unbound=until([](auto p){return p[0]<5&&p[1]<5&&p[2]<5;});
+   obs_data_set_string(route,"sd_latent_uuid",obs_source_get_uuid(dec));obs_source_update(shader,route);obs_data_release(route);
+   bool rebound=until(expected);
+   settings=obs_source_get_settings(dec);
+   obs_data_set_int(settings,"latent_mode",1);obs_data_set_int(settings,"latent_channels",1);obs_data_set_int(settings,"latent_amount",100);obs_source_update(dec,settings);
+   bool selective=until([&](auto p){return p[0]>=126&&p[0]<=129&&p[2]>240&&stats("edited")>0&&expected(p);});
+   obs_data_set_int(settings,"latent_mode",0);obs_source_update(dec,settings);
+   bool restore=until([&](auto p){return p[0]<125||p[0]>130;})&&until(expected);
+   obs_source_dec_showing(shader);
+   for(int i=0;i<40;i++)step(false);
+   auto n=stats("frames");for(int i=0;i<25;i++)step(false);
+   bool idle=n>0&&stats("frames")==n;
+   obs_source_inc_showing(shader);
+   bool wake=until([&](auto p){return p[2]>240&&stats("frames")>n;});
+   obs_data_set_bool(settings,"publish_tensor",false);obs_source_update(dec,settings);obs_data_release(settings);
+   bool fallback=until([](auto p){return p[0]<5&&p[1]<5&&p[2]<5;});
+   bool zero=until([&](auto p){return p[2]<5;});
+   for(int i=0;i<15;i++)zero &= step()[2]<5;
+   // Exercise the shipped creative filter on a separate video source,
+   // sharing the live neural field without a decoder.
+   auto*target=obs_source_create(info.id,"Warp target",nullptr,nullptr);
+   auto*cfg=obs_data_create();
+   obs_data_set_string(cfg,"shader_file","shaders/root/filter.diffusion_latent_warp.effect");
+   obs_data_set_string(cfg,"sd_latent_uuid",obs_source_get_uuid(dec));
+   obs_data_set_double(cfg,"param_strength",.20);obs_data_set_double(cfg,"param_gain",2);
+   auto*warp=obs_source_create("hypershader_filter","Latent Refraction",cfg,nullptr);obs_data_release(cfg);
+   bool warp_fallback=false,warp_active=false,warp_zero=false;
+   if(target&&warp){
+      obs_source_inc_showing(target);auto dry=render(target,true);obs_source_filter_add(target,warp);
+      auto capture=[&]{step(false);return render(target,true);};
+      auto wait=[&](auto test){for(int i=0;i<240;i++)if(test(capture()))return true;return false;};
+      warp_fallback=wait([&](auto p){return p==dry;});
+      auto*publish=obs_source_get_settings(dec);obs_data_set_bool(publish,"publish_tensor",true);obs_source_update(dec,publish);obs_data_release(publish);
+      warp_active=wait([&](auto p){return p!=dry&&p[0]>=0;});
+      cfg=obs_source_get_settings(warp);obs_data_set_double(cfg,"param_strength",0);obs_source_update(warp,cfg);obs_data_release(cfg);
+      warp_zero=wait([&](auto p){return p==dry;});
+      obs_source_filter_remove(target,warp);obs_source_dec_showing(target);
+   }
+   if(warp)obs_source_release(warp);if(target)obs_source_release(target);
+
+   obs_source_dec_showing(shader);obs_source_release(shader);drain();
+   obs_source_release(dec);obs_source_filter_remove(src,enc);obs_source_release(enc);obs_source_dec_showing(src);obs_source_release(src);drain();obs_shutdown();
+   bool ok=picker_ok&&live&&exact&&unbound&&rebound&&selective&&restore&&idle&&wake&&fallback&&zero&&warp_fallback&&warp_active&&warp_zero;
+   std::cout<<"SD_TEXTURE_SHADER graph="<<graph<<" picker="<<picker_ok<<" live="<<live<<" exact="<<exact<<" unbound="<<unbound<<" rebound="<<rebound<<" selective="<<selective<<" restore="<<restore
+            <<" idle="<<idle<<" wake="<<wake<<" fallback="<<fallback<<" zero="<<zero<<" warp_fallback="<<warp_fallback<<" warp_active="<<warp_active<<" warp_zero="<<warp_zero<<" PASS="<<ok<<"\n";
+   return ok?0:1;
+ }
  unsigned ticks=0;auto step=[&](){drain();if(++ticks%3==0)flip=!flip.load();render(src,false);auto pixel=render(shader,true);std::this_thread::sleep_for(36ms);return pixel;};
  auto until=[&](auto predicate,int limit=220){for(int i=0;i<limit;i++){auto p=step();if(predicate(p))return true;}return false;};
  auto base=[](auto p){return p[0]>=36&&p[0]<=40&&p[1]>=23&&p[1]<=28;};

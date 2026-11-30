@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <string.h>
+#include <graphics/graphics.h>
 #include "urlsource_snapshot_v1.h"
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,11 @@ static inline bool hs_sd_tensor_source(const char*id){return id&&(!strcmp(id,HS_
 static inline bool hs_tensor_source_accepts(const char*id,unsigned kind){return kind==HS_SD_TENSOR_KIND?hs_sd_tensor_source(id):id&&kind>=1&&kind<=6&&!strcmp(id,HS_TENSOR_SOURCE_ID);}
 typedef struct hs_data_key { char uuid[37]; int age_ms; unsigned tensor_kind,tensor_metric; } hs_data_key;
 typedef struct hs_data_sample { bool valid; float value; } hs_data_sample;
+// One explicit SD FP32 texture provider per shader instance.
+void hs_data_driver_configure_texture(hs_data_driver *driver,const char *uuid);
+// Graphics context only; nonblocking cache acquisition, no provider call.
+// The caller owns the texture and upload revision.
+bool hs_data_driver_upload_texture(hs_data_driver *driver,gs_texture_t **texture,uint64_t *revision);
 void hs_data_driver_configure_many(hs_data_driver *driver,const hs_data_key *keys,size_t count);
 void hs_data_driver_read_many(hs_data_driver *driver,const hs_data_key *keys,size_t count,hs_data_sample *samples);
 hs_data_driver *hs_data_driver_create(void);

@@ -2039,6 +2039,8 @@ static void filter_destroy(void *data)
 	if (s->sight_depth_tex) gs_texture_destroy(s->sight_depth_tex);
     if (s->sight_text_mask) gs_texture_destroy(s->sight_text_mask);
     if (s->sight_flow_texture) gs_texture_destroy(s->sight_flow_texture);
+    if(s->sd_latent_texture)gs_texture_destroy(s->sd_latent_texture);
+    if(s->sd_latent_zero)gs_texture_destroy(s->sd_latent_zero);
     hs_surface_gpu_free(&s->sight_surface);
     hs_sight_upload_rgba32f(&s->sight_text_bounds,0,0,NULL);
     hs_sight_upload_rgba32f(&s->sight_semantic_bounds,0,0,NULL);
@@ -2766,6 +2768,7 @@ static void filter_update(void *data, obs_data_t *settings)
     size_t requested_count=hs_mod_routes_read(settings,requested_routes);
     size_t key_count=hs_mod_data_keys(requested_routes,requested_count,keys);
     hs_data_driver_configure_many(s->data_driver,keys,key_count);
+    hs_data_driver_configure_texture(s->data_driver,obs_data_get_string(settings,"sd_latent_uuid"));
 	hs_source_audio_defaults(s, settings);
 	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
@@ -4854,6 +4857,9 @@ static void shader_load_complete_task(void *param)
 		s->ep_sight_matte_present = gs_effect_get_param_by_name(s->effect, "hs_sight_matte_present");
         s->ep_sight_depth=gs_effect_get_param_by_name(s->effect,"hs_sight_depth");
         s->ep_sight_depth_present=gs_effect_get_param_by_name(s->effect,"hs_sight_depth_present");
+        s->ep_sd_latent=gs_effect_get_param_by_name(s->effect,"hs_sd_latent");
+        s->ep_sd_latent_present=gs_effect_get_param_by_name(s->effect,"hs_sd_latent_present");
+        s->ep_sd_latent_resolution=gs_effect_get_param_by_name(s->effect,"hs_sd_latent_resolution");
         s->ep_sight_flow=gs_effect_get_param_by_name(s->effect,"hs_sight_flow");
         s->ep_sight_flow_present=gs_effect_get_param_by_name(s->effect,"hs_sight_flow_present");
         s->ep_sight_flow_interval=gs_effect_get_param_by_name(s->effect,"hs_sight_flow_interval");
@@ -5517,9 +5523,39 @@ static void snapshot_subject_motion(struct hypershader_data *s,bool enabled)
     }
     bind_subject_motion(s);
 }
+static void bind_sd_latent(struct hypershader_data *s)
+{
+    const bool present=s->sd_latent_present&&s->sd_latent_texture;
+    if(s->ep_sd_latent){
+        if(!present&&!s->sd_latent_zero){
+            const float zero[4]={0};const uint8_t*initial=(const uint8_t*)zero;
+            s->sd_latent_zero=gs_texture_create(1,1,GS_RGBA32F,1,&initial,0);
+        }
+        gs_effect_set_texture(s->ep_sd_latent,present?s->sd_latent_texture:s->sd_latent_zero);
+    }
+    if(s->ep_sd_latent_present)gs_effect_set_float(s->ep_sd_latent_present,present?1.f:0.f);
+    if(s->ep_sd_latent_resolution){
+        float w=present?(float)gs_texture_get_width(s->sd_latent_texture):0.f;
+        float h=present?(float)gs_texture_get_height(s->sd_latent_texture):0.f;
+        struct vec4 v;vec4_set(&v,w,h,w?1.f/w:0.f,h?1.f/h:0.f);
+        gs_effect_set_vec4(s->ep_sd_latent_resolution,&v);
+    }
+}
+static void update_sd_latent(struct hypershader_data*s)
+{
+    s->sd_latent_present=false;
+    if(!s->effect||(!s->ep_sd_latent&&!s->ep_sd_latent_present&&!s->ep_sd_latent_resolution)){
+        if(s->sd_latent_texture){gs_texture_destroy(s->sd_latent_texture);s->sd_latent_texture=NULL;}
+        s->sd_latent_revision=0;
+        return;
+    }
+    s->sd_latent_present=hs_data_driver_upload_texture(s->data_driver,&s->sd_latent_texture,&s->sd_latent_revision);
+    bind_sd_latent(s);
+}
 static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, uint32_t height)
 {
     if (s->effect && width && height) workload_touch_draw(s);
+    update_sd_latent(s);
 	capture_live_channels(s);
 	float dt = s->last_tick_delta;
 	if (dt < 0.0f)
@@ -6404,6 +6440,7 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     bind_stereo(s);
     bind_gesture_masks(s);
     bind_subject_motion(s);
+    bind_sd_latent(s);
 	for (int i = 0; i < 8; i++) {
 		if (s->ep_audio_band[i])
 			gs_effect_set_float(s->ep_audio_band[i], s->render_audio_bands[i]);

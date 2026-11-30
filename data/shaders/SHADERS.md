@@ -599,3 +599,33 @@ either loaded plugin binary. If the shader list is cached, refresh or
 select Custom Shader File from the installed data directory.
 
 See [subject motion](../../docs/subject-motion.md) for units, timing, compatibility and reset semantics.
+
+### Signed diffusion latent field
+
+Include `../../stdlib/sd_latent.glsl` in a native effect under
+`shaders/root`. Select **Diffusion latent texture** in Requested
+inputs, choosing a Sight Diffusion Latent Processor or Denoiser with
+FP32 publication enabled. The source must have a live rendered
+upstream encoder. This input is independent of Use Sight tracking.
+
+| Uniform | Type | Meaning |
+|---|---|---|
+| `hs_sd_latent` | texture2d | RGBA32F, one latent cell per texel; R/G/B/A are four signed diffusion-scaled channels |
+| `hs_sd_latent_present` | float | 1 for a fresh compatible tensor, 0 otherwise |
+| `hs_sd_latent_resolution` | float4 | latent width, height, inverse width, inverse height; all zero if unavailable |
+
+These are numerical values, not RGB or opacity; do not sRGB-decode
+or premultiply them. Test presence before integer Load or sampling.
+Point sampling inspects cells; linear sampling provides a smooth
+creative field. A missing field binds a zero-valued 1x1 texture.
+The latest snapshot is read on a worker, packed CHW to interleaved
+RGBA without normalization, and uploaded only when it changes.
+All graph passes share the same frame decision. There is no VAE
+reconstruction or writable latent path in HyperShader.
+
+**Diffusion: Latent Refraction** samples an arbitrary video input
+using the first or second pair of signed channels as a displacement
+field. Refraction and gain control its extent; View Signed Field
+visualizes the selected pair. This is a creative effect, not optical
+flow, physical motion, or an estimate of depth. Missing publication
+or zero strength preserves the original video.

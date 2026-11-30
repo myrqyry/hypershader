@@ -904,6 +904,13 @@ static bool sight_provider_changed(void *priv, obs_properties_t *props, obs_prop
 	return true;
 }
 
+static bool sd_latent_provider(void *data,obs_source_t *source){
+    if(!obs_source_removed(source)&&hs_sd_tensor_source(obs_source_get_id(source))){
+        const char*uuid=obs_source_get_uuid(source),*name=obs_source_get_name(source);
+        if(uuid&&name)obs_property_list_add_string(data,name,uuid);
+    }
+    return true;
+}
 void properties_add_sight_settings(obs_properties_t *props, struct hypershader_data *s)
 {
 	obs_property_t *sight_enable = obs_properties_add_bool(
@@ -914,6 +921,14 @@ void properties_add_sight_settings(obs_properties_t *props, struct hypershader_d
 		"Requires Sight's producer filter on the chosen channel. Add one enabled Subject Cutout in Original source diagnostic view and/or Spatial Motion in Original source mode on this source. No second MediaPipe inference. "
 		"Text Obfuscation Original source and Depth Camera Original source (share depth) can also share data. Keep analysis-only Sight filters consecutively upstream of hypershader; transformed or unknown filters block deeper data. One enabled producer of each type. Flow expires after 500 ms, depth after 1500 ms, text after 2000 ms, other snapshots after 750 ms. Changing this setting does not modify Sight.");
 	obs_data_t *sight_settings = s && s->context ? obs_source_get_settings(s->context) : NULL;
+    obs_property_t *latent=obs_properties_add_list(props,"sd_latent_uuid","Diffusion latent texture",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(latent,"None","");
+    obs_enum_sources(sd_latent_provider,latent);
+    const char*saved_latent=sight_settings?obs_data_get_string(sight_settings,"sd_latent_uuid"):"";
+    if(*saved_latent&&!picker_has_value(latent,saved_latent))
+        obs_property_list_add_string(latent,"Saved source (unavailable)",saved_latent);
+    obs_property_set_long_description(latent,"Opt-in FP32 tensor source for shaders including sd_latent.glsl. Enable tensor publication on a Sight processor or denoiser. No VAE or color conversion.");
+
 	const char *saved_channel = sight_settings ? obs_data_get_string(sight_settings, "sight_tracking_channel") : "face";
 	obs_property_t *sight_channel = obs_properties_add_list(props, "sight_tracking_channel",
 		"Sight Channel", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
@@ -1620,6 +1635,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
 		return;
 	bool audio_required = false;
 	bool sight_required = false;
+    bool sd_latent_required=false;
 	bool channels[CHANNEL_COUNT] = {0};
 	bool mediapipe_enabled = false;
 	bool mediapipe_has_modes = false;
@@ -1629,7 +1645,8 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
 			audio_required = s->metadata_rc->capabilities.audio_required;
 			sight_required = s->metadata_rc->capabilities.sight_required ||
 				s->metadata_rc->capabilities.shared_analysis_required;
-			mediapipe_enabled = s->metadata_rc->capabilities.mediapipe_enabled;
+			sd_latent_required=s->metadata_rc->capabilities.sd_latent_required;
+            mediapipe_enabled = s->metadata_rc->capabilities.mediapipe_enabled;
 			mediapipe_has_modes = s->metadata_rc->capabilities.mediapipe_has_modes;
 		}
 		memcpy(channels, s->channel_required, sizeof(channels));
@@ -1673,6 +1690,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     set_property_visible_if_present(props,"stereo_analysis",audio_required);
 	set_property_visible_if_present(props, "sight_use_tracking", sight_required);
 	set_property_visible_if_present(props, "sight_tracking_channel", sight_required);
+    set_property_visible_if_present(props,"sd_latent_uuid",sd_latent_required);
 	set_property_visible_if_present(props, "mp_controlnet_model",
 				       !obs_data_get_bool(settings, "sight_use_tracking") &&
 				       mediapipe_enabled && mediapipe_has_modes);
@@ -3234,6 +3252,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 		set_property_visible_if_present(props, "audio_source", false);
 		set_property_visible_if_present(props, "sight_use_tracking", false);
 		set_property_visible_if_present(props, "sight_tracking_channel", false);
+        set_property_visible_if_present(props,"sd_latent_uuid",false);
 		set_property_visible_if_present(props, "mp_controlnet_model", false);
 	}
 
