@@ -26,4 +26,4 @@ runner=(xvfb-run -a)
 if [[ "${HYPER_NEURAL_DIRECT:-0}" == 1 ]];then runner=();fi
 (cd "$work/home"; HOME="$PWD" XDG_CONFIG_HOME="$PWD" "${runner[@]}" timeout 120 "$work/probe" "$sight" "$sightData" "$hs" "$work/data") >"$work/result.log" 2>&1 || { tail -45 "$work/result.log";exit 1; }
 if grep -Eq "device_draw .GL. failed|Error compiling shader|No vertex shader specified" "$work/result.log";then tail -35 "$work/result.log";exit 1;fi
-grep -E '^NEURAL_(SHADER |UI |ACTIVE |ZERO )' "$work/result.log"
+grep -E '^(SD_)?NEURAL_(SHADER |UI |ACTIVE |ZERO )' "$work/result.log"

@@ -160,4 +160,4 @@ GetState includes a telemetry object with independently sampled CPU/GPU duration
 
 Driver 13 uses the stable named-expression slot number 0–51 (see [Sight expression drivers](sight-expression-drivers.md)), with additive depth and the instance’s explicitly configured Sight face channel. It does not require a controller or data-provider UUID.
 
-Driver 14 uses a decoder UUID, channel 1–6 for tensor kind, and number 0–99 for a numerical descriptor; see [Sight neural tensor modulation](neural-tensor-drivers.md).
+Driver 14 uses a neural source UUID: MLVC decoder channel 1–6 and number 0–99, or diffusion processor/denoiser channel 7 and number 0–7; see [Sight neural tensor modulation](neural-tensor-drivers.md).

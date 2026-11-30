@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <string.h>
 #include "urlsource_snapshot_v1.h"
 #ifdef __cplusplus
 extern "C" {
@@ -8,6 +9,11 @@ typedef struct hs_data_driver hs_data_driver;
 #define HS_DATA_MAX_KEYS 8
 #define HS_DRIVER_NEURAL_TENSOR 14
 #define HS_TENSOR_SOURCE_ID "sight_mlvc_decoder_source"
+#define HS_SD_TENSOR_KIND 7u
+#define HS_SD_PROCESSOR_SOURCE_ID "sight_sd_latent_processor_source"
+#define HS_SD_DENOISER_SOURCE_ID "sight_sd_latent_denoiser_source"
+static inline bool hs_sd_tensor_source(const char*id){return id&&(!strcmp(id,HS_SD_PROCESSOR_SOURCE_ID)||!strcmp(id,HS_SD_DENOISER_SOURCE_ID));}
+static inline bool hs_tensor_source_accepts(const char*id,unsigned kind){return kind==HS_SD_TENSOR_KIND?hs_sd_tensor_source(id):id&&kind>=1&&kind<=6&&!strcmp(id,HS_TENSOR_SOURCE_ID);}
 typedef struct hs_data_key { char uuid[37]; int age_ms; unsigned tensor_kind,tensor_metric; } hs_data_key;
 typedef struct hs_data_sample { bool valid; float value; } hs_data_sample;
 void hs_data_driver_configure_many(hs_data_driver *driver,const hs_data_key *keys,size_t count);

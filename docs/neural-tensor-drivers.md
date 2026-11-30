@@ -96,3 +96,58 @@ pixels), temporal descriptors with continuity reset, or explicit
 model-identified residual processor/decoder orchestration. A learned
 cross-model adapter requires paired training/validation, not a
 shape-only conversion.
+
+## Diffusion FP32 providers
+
+The same driver 14 also supports Sight Diffusion Latent Processor
+and Diffusion Latent Denoiser sources, using their separate
+sight_sd_tensor_read_v1 ABI. Select the source by UUID and enable
+"Publish FP32 tensor to other plugins" on that source. The editor
+selects Diffusion latent (FP32) automatically; four whole-tensor
+descriptors and channel 0..3 RMS are available. No VAE decoder or
+visible neural source is required. Upstream video encoder must render.
+Existing MLVC tensor selectors 1..6 and saved bindings are unchanged.
+Vendor SetModulation channel=7 identifies the separate FP32 provider,
+number=0..7 (0..3 global metrics, 4..7 channels 0..3 RMS). Provider
+type and selector must agree. Native provider metadata includes
+both exact model/TAE hashes, continuity and capture/ready/expiry.
+All float values checked finite and bounded ±64. No conversion to
+MLVC dtype or assumption of semantic correspondence. The consumer
+cache honors producer expiry as well as configured publication age.
+One off-render-thread read per UUID/representation per cycle; same
+400ms render-demand lease as other neural routes.
+
+Real NVIDIA OpenGL + CUDA test: actual Sight encoder and headless
+Rust processor publish FP32; HyperShader alone requests the stream,
+two independent routes drive shader controls using channel 0/1 RMS.
+Sample R/G 38/25 baseline, 132/122 active. Suppress first channel
+restores R while G modulates; suppress both restores baseline,
+resume, hide/idle, wake, disable and unchanged saved sliders pass.
+Actual Qt editor on Mesa OpenGL + CUDA binds both routes (kind 7)
+and passes same lifecycle test, sampled active R/G 128/127.
+No neural decoder source in these tests. Existing native LCM
+denoiser uses the identical FP32 producer ABI and was independently
+qualified with a C consumer in Sight; no HyperShader-to-LCM-stage
+specific host fixture in this checkpoint. No GPU texture upload,
+external tensor replacement or learned adapter. Vendor code builds
+but no live WebSocket roundtrip. No install/push.
+Run existing scripts/verify-neural-tensor.sh with HYPER_NEURAL_SD=1
+and absolute SIGHT_SD_LATENT_CONFIG. HYPER_NEURAL_QT=1 exercises
+the actual Play dock, HYPER_NEURAL_DIRECT=1 uses native GL display.
+Evidence /tmp/hs-sd-obs-red.log (old module baseline only, PASS=0),
+/tmp/hs-sd-obs-green.log and /tmp/hs-sd-qt-obs.log.
+
+Final regression: both headless and Qt builds, FP32/MLVC descriptor
+unit and existing URL data-driver cache unit passed. Existing MLVC
+Qt host fixture initially failed before any encode output with the
+older direct-worker config and inherited library environment. Retried
+with the established MLVC qualification launcher using absolute home
+and exact private libs (rather than isolated fixture HOME); passed
+NEURAL_UI bound=1 and NEURAL_SHADER ... PASS=1, live R/G 121/82.
+No inference change or deadline relaxation. Logs
+/tmp/hs-sd-mlvc-qt-regression.log and /tmp/hs-sd-mlvc-qt-retry.log.
+Performance model unit and 3/3 render-control cache tests passed.
+Full HyperShader suite not run. Sight's preceding 14/14 focused
+regression passed; Sight HEAD db78aca, native MLVC 6e26a16,
+experimental stable-diffusion extension 69be905 (reproducible patch
+stored in Sight). Public diffusion ABI headers copied unchanged.

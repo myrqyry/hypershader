@@ -264,14 +264,19 @@ QJsonObject run(const Job&job,bool&deferred){
    if(!boundedString(r.value("providerUuid"),36)||r.value("providerUuid").toString().size()!=36)return failure("invalid_provider");
    provider=r.value("providerUuid").toString();
    Source input(obs_get_source_by_uuid(provider.toUtf8().constData()),obs_source_release);
-   if(!input||obs_source_removed(input.get())||!obs_source_get_id(input.get())||strcmp(obs_source_get_id(input.get()),driver==8?"url_source":driver==HS_DRIVER_NEURAL_TENSOR?HS_TENSOR_SOURCE_ID:HS_BUS_SOURCE_ID))return failure("invalid_provider");
+   if(!input||obs_source_removed(input.get())||!obs_source_get_id(input.get()))return failure("invalid_provider");
+   const char* type=obs_source_get_id(input.get());
+   if(driver==HS_DRIVER_NEURAL_TENSOR){
+    if(!exactInt(r.value("channel"),1,7)||!hs_tensor_source_accepts(type,r.value("channel").toInt()))return failure("invalid_tensor_provider");
+   }else if(strcmp(type,driver==8?"url_source":HS_BUS_SOURCE_ID))return failure("invalid_provider");
    if(r.contains("ageMs")){if(!exactInt(r.value("ageMs"),100,60000))return failure("invalid_age");age=r.value("ageMs").toInt();}
   }
   if(driver>=HS_DRIVER_MIDI_CC){
    if(!exactInt(r.value("number"),0,driver==HS_DRIVER_NEURAL_TENSOR?99:driver==HS_DRIVER_EXPRESSION?HS_EXPR_COUNT-1:driver==HS_DRIVER_OBS_BUS?HS_BUS_VALUES-1:127))return failure("invalid_controller_number");
    controlNumber=r.value("number").toInt();
    if(driver==HS_DRIVER_NEURAL_TENSOR){
-    if(!exactInt(r.value("channel"),1,6))return failure("invalid_tensor_kind");
+    if(!exactInt(r.value("channel"),1,7))return failure("invalid_tensor_kind");
+    if(r.value("channel").toInt()==7&&controlNumber>7)return failure("invalid_tensor_descriptor");
     channel=r.value("channel").toInt()-1;age=std::min(age,1000);
    }else if(driver<HS_DRIVER_OSC){
     if(!exactInt(r.value("channel"),1,16))return failure("invalid_midi_channel");

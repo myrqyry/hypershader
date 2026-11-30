@@ -23,7 +23,7 @@ static inline bool hs_mod_route_decode(struct hs_mod_route *r,const char *param,
 {
     if(!param||strncmp(param,"param_",6)||!param[6]||strlen(param)>=sizeof r->param||
        driver<1||driver>HS_DRIVER_NEURAL_TENSOR || (driver>=HS_DRIVER_MIDI_CC &&
-       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&driver!=HS_DRIVER_NEURAL_TENSOR&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES)||(driver==HS_DRIVER_EXPRESSION&&number>=HS_EXPR_COUNT)||(driver==HS_DRIVER_NEURAL_TENSOR&&(channel>5||number>99)))))return false;
+       (channel<0||channel>15||number<0||number>127||(driver>=HS_DRIVER_OSC&&driver!=HS_DRIVER_NEURAL_TENSOR&&channel!=0)||(driver==HS_DRIVER_OBS_BUS&&number>=HS_BUS_VALUES)||(driver==HS_DRIVER_EXPRESSION&&number>=HS_EXPR_COUNT)||(driver==HS_DRIVER_NEURAL_TENSOR&&(channel>6||number>99||(channel==6&&number>7))))))return false;
     memset(r,0,sizeof *r);
     memcpy(r->param,param,strlen(param)+1);
     r->driver=(int)driver;

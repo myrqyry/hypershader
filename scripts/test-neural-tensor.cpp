@@ -28,7 +28,22 @@ int main(){
     const char* uuid="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     assert(hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,uuid,500,1,1));
     assert(r.data.tensor_kind==2&&r.data.tensor_metric==1);
-    assert(!hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,uuid,500,6,1));
+    assert(hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,uuid,500,6,4));
+    assert(r.data.tensor_kind==7&&r.data.tensor_metric==4);
+    assert(!hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,uuid,500,6,8));
+    assert(!hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,uuid,500,7,1));
+    sight_sd_tensor_v1 sd{};
+    sd.abi_version=1;sd.struct_size=sizeof(sd);sd.meta.version=1;sd.meta.width=8;sd.meta.height=8;
+    sd.meta.stream=1;sd.meta.epoch=1;sd.meta.sequence=1;sd.sequence=1;sd.bytes=1024;
+    sd.meta.model[0]=1;sd.meta.vae[0]=2;sd.capture_ns=sd.ready_ns=100;sd.published_ns=200;sd.expires_ns=300;
+    strcpy(sd.stream_name,"test");
+    float f[256]{};for(int i=0;i<64;i++)f[i]=2.f;
+    assert(hs_sd_tensor_signal(sd,f,sizeof(f),0,v)&&fabs(v-1.f/3)<1e-6);
+    assert(hs_sd_tensor_signal(sd,f,sizeof(f),4,v)&&fabs(v-2.f/3)<1e-6);
+    assert(hs_sd_tensor_signal(sd,f,sizeof(f),5,v)&&v==0);
+    assert(!hs_sd_tensor_signal(sd,f,sizeof(f),8,v));
+    f[255]=NAN;assert(!hs_sd_tensor_signal(sd,f,sizeof(f),4,v));
+    f[255]=0;sd.meta.vae[0]=0;assert(!hs_sd_tensor_signal(sd,f,sizeof(f),4,v));
     assert(!hs_mod_route_decode(&r,"param_amount",HS_DRIVER_NEURAL_TENSOR,1,.5,"bad",500,1,1));
     std::cout<<"NEURAL_TENSOR_UNIT_PASS=1\n";
 }

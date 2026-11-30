@@ -67,6 +67,19 @@ static bool readTensor(const hs_data_key& key,sight_tensor_v1& snap,std::vector<
     }
     return ok;
 }
+static bool readSdTensor(const hs_data_key& key,sight_sd_tensor_v1& snap,std::vector<uint8_t>& data){
+    std::unique_ptr<obs_source_t,decltype(&obs_source_release)> source(obs_get_source_by_uuid(key.uuid),obs_source_release);
+    if(!source||obs_source_removed(source.get())||!obs_source_enabled(source.get())||
+       !hs_sd_tensor_source(obs_source_get_id(source.get())))return false;
+    data.resize(SIGHT_SD_TENSOR_MAX_BYTES);
+    snap={};snap.abi_version=1;snap.struct_size=sizeof(snap);
+    calldata_t args;calldata_init(&args);
+    calldata_set_ptr(&args,"snapshot",&snap);calldata_set_ptr(&args,"data",data.data());
+    calldata_set_int(&args,"capacity",data.size());calldata_set_int(&args,"max_age_ms",1000);
+    bool ok=false;auto*proc=obs_source_get_proc_handler(source.get());
+    if(proc&&proc_handler_call(proc,"sight_sd_tensor_read_v1",&args))calldata_get_bool(&args,"available",&ok);
+    calldata_free(&args);return ok;
+}
 struct Entry {
     hs_data_key key{};
     hs_data_sample sample{};
@@ -99,21 +112,27 @@ struct hs_data_driver {
                 if(reused)continue;
                 const auto start=Clock::now();
                 if(e.key.tensor_kind){
-                    sight_tensor_v1 snapshot{};bool valid=false;
+                    sight_tensor_v1 snapshot{};sight_sd_tensor_v1 sd_snapshot{};bool valid=false;
+                    const bool sd=e.key.tensor_kind==HS_SD_TENSOR_KIND;
                     const auto start_ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
                     const auto demand=tensor_demand_ns.load(std::memory_order_relaxed);
                     // A configured but unrendered shader must not keep a
                     // hidden neural decoder resident indefinitely.
                     if(demand&&start_ns>=demand&&start_ns-demand<=400000000){
-                        try{valid=readTensor(e.key,snapshot,tensorBytes);}catch(...){valid=false;}
+                        try{valid=sd?readSdTensor(e.key,sd_snapshot,tensorBytes):readTensor(e.key,snapshot,tensorBytes);}catch(...){valid=false;}
                     }
                     const auto now=Clock::now();
                     const auto ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
-                    const auto elapsed=valid&&snapshot.published_ns&&ns>=snapshot.published_ns?(ns-snapshot.published_ns)/1000000:UINT64_MAX;
+                    const auto published=sd?sd_snapshot.published_ns:snapshot.published_ns;
+                    const auto elapsed=valid&&published&&ns>=published?(ns-published)/1000000:UINT64_MAX;
+                    if(sd&&(!sd_snapshot.expires_ns||ns>=sd_snapshot.expires_ns))valid=false;
                     for(size_t j=i;j<size;++j)if(sameProvider(e.key,next[j].key)){
                         auto& item=next[j];float value=0;const auto limit=uint64_t(item.key.age_ms);
-                        item.sample={valid&&elapsed<limit&&hs_tensor_signal(snapshot,tensorBytes.data(),tensorBytes.size(),item.key.tensor_kind,item.key.tensor_metric,value),value};
+                        item.sample={valid&&elapsed<limit&&(sd?
+                            hs_sd_tensor_signal(sd_snapshot,tensorBytes.data(),tensorBytes.size(),item.key.tensor_metric,value):
+                            hs_tensor_signal(snapshot,tensorBytes.data(),tensorBytes.size(),item.key.tensor_kind,item.key.tensor_metric,value)),value};
                         item.deadline=item.sample.valid?now+std::chrono::milliseconds(limit-elapsed):now;
+                        if(sd&&item.sample.valid)item.deadline=std::min(item.deadline,now+std::chrono::nanoseconds(sd_snapshot.expires_ns-ns));
                     }
                     continue;
                 }
