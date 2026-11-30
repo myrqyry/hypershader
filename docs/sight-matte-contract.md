@@ -68,3 +68,50 @@ requires v2 and exercises a separate native diagnostic reader holding
 a map while HyperShader renders, eight admissions/ninth refusal,
 same texture/sequence, duplicate release and final zero active count.
 See Sight docs/shared-gpu-map-v2.md for qualification and limitations.
+
+## Multiple actual effect consumers (v2)
+
+Enable **Allow downstream Sight maps (coordinates preserved)** on an
+intervening HyperShader filter only when its shader really preserves
+the original image coordinates. Default off. This is the user's
+explicit assertion, not shader-language analysis or an automatic proof;
+never enable it for warps, flip, crop, displacement, scaling or other
+coordinate-changing effects. Selecting another shader clears the
+assertion; debug hot reload also clears it. Re-evaluate if editing a
+shader externally at the same path. A bounded walk of actual enabled
+render edges allows an asserted HyperShader intermediary for GPU v2
+only; the producer must still directly target the same parent. Unknown
+links, revoked assertions, detached/reordered nodes fail closed.
+The chain is rechecked at render time; original CPU semantics and
+exclusive v1 direct-reader fallback remain unchanged.
+
+SIGHT_TEST_EFFECT_CHAIN=1 on native matte/depth acceptance probes
+exercises two actual HyperShader instances on the same source with the
+actual local model. RED old module could not borrow through first effect.
+GREEN on NVIDIA OpenGL + CUDA: both actual consumers borrow, zero
+private uploads on either, revocation stops downstream borrow while
+upstream still renders, restoration resumes, active leases return to 0.
+Matte shader-file replacement clears assertion. Existing token capacity,
+pixel parity, topology, reparent, and Relight shadow/AO checks pass.
+39/39 shipped shaders pass. Logs matte-effect-chain.log,
+depth-effect-chain.log, chain-shaders.log on Windows AI-Storage
+benchmarks/sight-u2net.6KD3EL/.
+
+## Matched isolated scene timing
+
+SIGHT_TEST_RENDER_BENCH=1 measures 100 captures of a private OBS scene
+containing the fixture and one matte shader after 20 warmup captures.
+Same 320x192 fixture, U2Net weights and HyperShader build; alternate
+pre-matte-lease Sight (CPU snapshot fallback) and current Sight (v2)
+for three independent runs per mode. Capture elapsed time includes
+graphics acquisition, draw, texture/staging allocation and synchronous
+readback; not GPU timer, full streaming pipeline or production FPS.
+All sampled frames valid. Median times in ms:
+old 0.5086,0.4946,0.5778; shared 0.5109,0.5436,0.5562.
+P95 old 2.5784,2.3691,3.0959; shared 2.6453,2.9327,2.3218.
+Private uploads old 14,14,17; shared 0,0,0 (borrowed draws 162,164,163).
+No measurable single-consumer speedup. Overlapping timing ranges,
+and comparison uses two Sight builds rather than an isolated feature
+toggle. Not a matched multi-effect benchmark. Logs scene-{legacy,shared}-{1,2,3}.log
+on Windows AI-Storage. Actual multi-effect sharing reduces private
+resource duplication; production frame-time impact remains unknown.

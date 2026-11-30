@@ -4,6 +4,7 @@
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <thread>
+#include <string>
 #include <chrono>
 #include <vector>
 #include <cstdio>
@@ -127,12 +128,66 @@ int main(int argc,char**argv){
  const bool legacy=std::getenv("SIGHT_TEST_MATTE_LEGACY")!=nullptr;
  bool ready=wait([&]{return delta(current,baseline)>1000&&(legacy?cs("private_uploads")>0:cs("borrowed_draws")>0);});
  bool good=ready;
+ if(std::getenv("SIGHT_TEST_RENDER_BENCH")){
+    // Same local model, shader and composed scene in both modes. The
+    // elapsed measurement includes graphics ownership and synchronous
+    // readback; it is NOT a GPU timer or production streaming FPS.
+    auto* scene=obs_scene_create_private("Matte benchmark scene");
+    auto* item=scene?obs_scene_add(scene,src):nullptr;
+    auto* scene_source=scene?obs_scene_get_source(scene):nullptr;
+    std::vector<double> times;
+    if(item&&scene_source&&ready){
+        for(int i=0;i<20;++i){capture(scene_source);std::this_thread::sleep_for(10ms);}
+        for(int i=0;i<100;++i){
+            auto begin=std::chrono::steady_clock::now();
+            auto frame=capture(scene_source);
+            auto end=std::chrono::steady_clock::now();
+            good &= frame.size()==baseline.size()&&delta(frame,baseline)>1000;
+            times.push_back(std::chrono::duration<double,std::milli>(end-begin).count());
+            std::this_thread::sleep_for(10ms);
+        }
+        std::sort(times.begin(),times.end());
+        printf("MATTE_SCENE_TIMING legacy=%d n=%zu median_ms=%.4f p95_ms=%.4f private_uploads=%lld borrowed_draws=%lld valid=%d\n",
+            legacy,times.size(),times[times.size()/2],times[94],(long long)cs("private_uploads"),(long long)cs("borrowed_draws"),good);
+    }else good=false;
+    if(scene)obs_scene_release(scene);
+ }
+
  if(legacy){good &= cs("borrowed_draws")==0;}
  else{
     auto before=cs("borrowed_draws");good &= wait([&]{return cs("borrowed_draws")>before+5;})&&cs("private_uploads")==0;
     if(std::getenv("SIGHT_TEST_SHARED_READERS"))
         good &= verify_shared_leases(cutout,SIGHT_MATTE_GPU_PROC_V2,750,ps,
             [&]{capture(src);},[&]{return cs("borrowed_draws");});
+    if(std::getenv("SIGHT_TEST_EFFECT_CHAIN")){
+        // Two actual renderers, not merely diagnostic token readers.
+        auto* settings=obs_source_get_settings(filter);
+        obs_data_set_bool(settings,"sight_preserve_coordinates",true);
+        obs_source_update(filter,settings);
+        auto* second=obs_source_create_private("hypershader_filter","Second matte shader",settings);
+        obs_data_release(settings);
+        bool both=false,blocked=false,resumed_chain=false,clean=false;
+        if(second){
+            obs_source_filter_add(src,second);
+            auto cs2=[&](const char*k){return stat(second,"hypershader_matte_gpu_stats_v1",k);};
+            auto start1=cs("borrowed_draws"),start2=cs2("borrowed_draws");
+            both=wait([&]{return cs("borrowed_draws")>start1+5&&cs2("borrowed_draws")>start2+5&&delta(current,baseline)>1000;},100)
+                 &&cs("private_uploads")==0&&cs2("private_uploads")==0;
+            settings=obs_source_get_settings(filter);
+            obs_data_set_bool(settings,"sight_preserve_coordinates",false);
+            obs_source_update(filter,settings);
+            std::this_thread::sleep_for(100ms);capture(src);
+            auto stopped=cs2("borrowed_draws");start1=cs("borrowed_draws");
+            blocked=wait([&]{return cs("borrowed_draws")>start1+8;},100)&&cs2("borrowed_draws")==stopped;
+            obs_data_set_bool(settings,"sight_preserve_coordinates",true);
+            obs_source_update(filter,settings);obs_data_release(settings);
+            resumed_chain=wait([&]{return cs2("borrowed_draws")>stopped+5;},100);
+            obs_enter_graphics();clean=ps("active")==0;obs_leave_graphics();
+            obs_source_filter_remove(src,second);obs_source_release(second);
+        }
+        printf("MATTE_EFFECT_CHAIN both=%d revoked=%d restored=%d released=%d\n",both,blocked,resumed_chain,clean);
+        good &= both&&blocked&&resumed_chain&&clean;
+    }
     sight_matte_gpu_provider_v1 p{};p.abi_version=SIGHT_MATTE_GPU_ABI_V1;p.struct_size=sizeof(p);
     calldata_t a{};calldata_set_ptr(&a,"provider",&p);
     bool found=proc_handler_call(obs_source_get_proc_handler(cutout),SIGHT_MATTE_GPU_PROC_V1,&a)&&p.acquire&&p.release;calldata_free(&a);
@@ -206,6 +261,21 @@ int main(int argc,char**argv){
  bool lost=wait([&]{return current==baseline;},100);
  obs_source_set_enabled(cutout,true);
  bool restored=wait([&]{return delta(current,baseline)>1000;});
+ if(std::getenv("SIGHT_TEST_EFFECT_CHAIN")){
+    auto* cfg=obs_source_get_settings(filter);
+    obs_data_set_bool(cfg,"sight_preserve_coordinates",true);obs_source_update(filter,cfg);
+    std::string different=std::string(argv[4])+"/shaders/tests/sight_matte_pipeline_probe.effect";
+    obs_data_set_string(cfg,"shader_file",different.c_str());
+    obs_source_update(filter,cfg);obs_data_release(cfg);
+    bool revoked=false;
+    for(int j=0;j<50&&!revoked;++j){
+        std::this_thread::sleep_for(40ms);capture(src);
+        calldata_t args{};bool called=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_coordinate_assertion_v1",&args);
+        revoked=called&&!calldata_bool(&args,"preserves_coordinates");calldata_free(&args);
+    }
+    printf("MATTE_CHAIN_SHADER_CHANGE revoked=%d\n",revoked);
+    good &= revoked;
+ }
  printf("MATTE_GPU ready=%d lost=%d restored=%d legacy=%d PASS=%d\n",ready,lost,restored,legacy,good&&lost&&restored);
  obs_set_output_source(0,nullptr);obs_source_dec_showing(src);
  obs_source_filter_remove(src,filter);obs_source_release(filter);drain_ui();

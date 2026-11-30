@@ -178,6 +178,34 @@ int main(int argc,char**argv){
     if(std::getenv("SIGHT_TEST_SHARED_READERS"))
         lease_ok &= verify_shared_leases(depth,SIGHT_DEPTH_GPU_PROC_V2,1500,producer_stat,
             [&]{capture(src);},[&]{return consumer_stat("borrowed_draws");});
+    if(std::getenv("SIGHT_TEST_EFFECT_CHAIN")){
+        auto* cfg=obs_source_get_settings(relight);
+        obs_data_set_bool(cfg,"sight_preserve_coordinates",true);
+        obs_source_update(relight,cfg);
+        auto* second=obs_source_create_private("hypershader_filter","Second Relight",cfg);
+        obs_data_release(cfg);
+        bool both=false,blocked=false,resumed_chain=false,clean=false;
+        if(second){
+            obs_source_filter_add(src,second);
+            auto cs2=[&](const char*k){return stat(second,"hypershader_depth_gpu_stats_v1",k);};
+            auto start1=consumer_stat("borrowed_draws"),start2=cs2("borrowed_draws");
+            both=wait([&]{return consumer_stat("borrowed_draws")>start1+5&&cs2("borrowed_draws")>start2+5&&delta(current,baseline)>1000;},100)
+                &&consumer_stat("private_uploads")==0&&cs2("private_uploads")==0;
+            cfg=obs_source_get_settings(relight);
+            obs_data_set_bool(cfg,"sight_preserve_coordinates",false);
+            obs_source_update(relight,cfg);
+            std::this_thread::sleep_for(100ms);capture(src);
+            auto stopped=cs2("borrowed_draws");start1=consumer_stat("borrowed_draws");
+            blocked=wait([&]{return consumer_stat("borrowed_draws")>start1+8;},100)&&cs2("borrowed_draws")==stopped;
+            obs_data_set_bool(cfg,"sight_preserve_coordinates",true);
+            obs_source_update(relight,cfg);obs_data_release(cfg);
+            resumed_chain=wait([&]{return cs2("borrowed_draws")>stopped+5;},100);
+            obs_enter_graphics();clean=producer_stat("active")==0;obs_leave_graphics();
+            obs_source_filter_remove(src,second);obs_source_release(second);
+        }
+        printf("DEPTH_EFFECT_CHAIN both=%d revoked=%d restored=%d released=%d\n",both,blocked,resumed_chain,clean);
+        lease_ok &= both&&blocked&&resumed_chain&&clean;
+    }
     sight_depth_gpu_provider_v1 p{};
     p.abi_version=SIGHT_DEPTH_GPU_ABI_V1;p.struct_size=sizeof(p);
     calldata_t discover{};calldata_set_ptr(&discover,"provider",&p);

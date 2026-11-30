@@ -560,6 +560,7 @@ struct hypershader_data {
 	/* Optional Sight Tracking Signal Bus consumer. Sight owns inference; this
 	 * instance reads snapshots from a private receiver source via libobs. */
 	bool sight_use_tracking;
+	atomic_bool sight_preserve_coordinates;
 	char sight_channel[97];
 	char sight_render_channel[97];
 	bool sight_announced;

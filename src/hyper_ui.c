@@ -844,6 +844,9 @@ void properties_add_sight_settings(obs_properties_t *props, struct hypershader_d
 		"Opt in to Face/Body/Hand Motion data published by Latent Lab Sight in the same OBS process. "
 		"Requires Sight's producer filter on the chosen channel. Add one enabled Subject Cutout in Original source diagnostic view and/or Spatial Motion in Original source mode on this source. No second MediaPipe inference. "
 		"Text Obfuscation Original source and Depth Camera Original source (share depth) can also share data. Keep analysis-only Sight filters consecutively upstream of hypershader; transformed or unknown filters block deeper data. One enabled producer of each type. Flow expires after 500 ms, depth after 1500 ms, text after 2000 ms, other snapshots after 750 ms. Changing this setting does not modify Sight.");
+    obs_property_t *coordinate_assertion=obs_properties_add_bool(props,"sight_preserve_coordinates","Allow downstream Sight maps (coordinates preserved)");
+    obs_property_set_long_description(coordinate_assertion,
+        "Only enable for an effect that preserves the original image coordinates. Do not enable for warps, crop, scale, flip, displacement or coordinate-changing shaders. This is your explicit assertion, not automatic shader validation. Changing the shader resets it. Downstream GPU depth/matte readers can share the upstream map.");
 	obs_data_t *sight_settings = s && s->context ? obs_source_get_settings(s->context) : NULL;
 	const char *saved_channel = sight_settings ? obs_data_get_string(sight_settings, "sight_tracking_channel") : "face";
 	obs_property_t *sight_channel = obs_properties_add_list(props, "sight_tracking_channel",
@@ -3018,6 +3021,7 @@ void hyper_ui_get_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "audio_window_type", AUDIO_WIN_HANN);
 	obs_data_set_default_int(settings, "mp_controlnet_model", MP_GRAPH_FACE_MESH);
 	obs_data_set_default_bool(settings, "sight_use_tracking", false);
+    obs_data_set_default_bool(settings,"sight_preserve_coordinates",false);
 	obs_data_set_default_string(settings, "sight_tracking_channel", "face");
 	obs_data_set_default_bool(settings, "raw_edit_mode", false);
 	obs_data_set_default_string(settings, "shader_file", "");
