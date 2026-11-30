@@ -7081,7 +7081,7 @@ static bool graph_render(struct hypershader_data *s, obs_source_t *target,
     else hs_exact_unbind(cert);
     if(!eligible)cert->valid=false;
 	/* A standalone generator has no upstream image. Match the existing
-	 * source lane's opaque-black placeholder; external channels still work. */
+	 * source lane's opaque-black input texture; external channels remain available. */
 	gs_texture_t *input = s->dummy_texture;
 	if (target) {
 		/* Capture the upstream source independently of the filter-end helper. */
