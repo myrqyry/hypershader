@@ -1499,6 +1499,10 @@ static void filter_destroy(void *data)
 	if (!s)
 		return;
 
+    // The decoder never uses graphics; join before freeing any source state.
+    hs_channel_worker_destroy(s->channel_worker);
+    s->channel_worker = NULL;
+
 	hs_data_driver_destroy(s->data_driver);
 	s->data_driver = NULL;
 	effect_hotkeys_unregister(s->effect_hotkeys);
@@ -2690,21 +2694,29 @@ static void filter_update(void *data, obs_data_t *settings)
 		const char *src_name = obs_data_get_string(settings, key_src);
 		const char *src_uuid = obs_data_get_string(settings, key_uuid);
 
-        /* Image storage, type and texture publication share the graphics
-         * lock with animation uploads. Never leave a retired file bound. */
+        // Serialize request/cancel and GPU commit with the same graphics
+        // ownership as render. Decode and file I/O run on the CPU worker.
         if (type == 1) {
             obs_enter_graphics();
             if (s->channel_types[i] == 2)
                 clear_channel_source(s, i);
-            bool changed = s->channel_types[i] != 1 ||
-                !s->channel_files[i] || strcmp(s->channel_files[i], file ? file : "") != 0;
+            const char *requested = file ? file : "";
+            const char *previous = s->channel_files[i] ? s->channel_files[i] : "";
+            bool changed = s->channel_types[i] != 1 || strcmp(previous, requested) != 0;
             if (changed) {
                 bfree(s->channel_files[i]);
-                s->channel_files[i] = file && file[0] ? bstrdup(file) : NULL;
-                hs_channel_image_free(&s->channel_images[i]);
-                memset(&s->atlas_clock[i],0,sizeof(s->atlas_clock[i]));
-                if (s->channel_files[i])
-                    hs_channel_image_load(&s->channel_images[i], s->channel_files[i]);
+                s->channel_files[i] = *requested ? bstrdup(requested) : NULL;
+                if (!*requested) {
+                    hs_channel_worker_cancel(s->channel_worker, i);
+                    hs_channel_image_free(&s->channel_images[i]);
+                    memset(&s->atlas_clock[i], 0, sizeof(s->atlas_clock[i]));
+                } else {
+                    if (!s->channel_worker)
+                        s->channel_worker = hs_channel_worker_create();
+                    if (!hs_channel_worker_request(s->channel_worker, i, requested))
+                        blog(LOG_WARNING, "[hypershader] Unable to schedule image channel %d", i);
+                    // Keep the last valid image during loading or failure.
+                }
             }
             s->channel_types[i] = type;
             s->channel_textures[i] = hs_channel_image_texture(&s->channel_images[i]);
@@ -2712,8 +2724,9 @@ static void filter_update(void *data, obs_data_t *settings)
         } else {
             obs_enter_graphics();
             if (s->channel_types[i] == 1) {
+                hs_channel_worker_cancel(s->channel_worker, i);
                 hs_channel_image_free(&s->channel_images[i]);
-                memset(&s->atlas_clock[i],0,sizeof(s->atlas_clock[i]));
+                memset(&s->atlas_clock[i], 0, sizeof(s->atlas_clock[i]));
                 bfree(s->channel_files[i]);
                 s->channel_files[i] = NULL;
             }
@@ -4471,7 +4484,28 @@ static void update_sprite_atlases(struct hypershader_data *s)
 /* Helper: Update all standard uniforms and parameters shared by Filter and Source */
 static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, uint32_t height)
 {
-	capture_live_channels(s);
+    // At most one new image upload per source per video frame, even when
+    // the source is rendered into multiple scenes or feedback passes.
+    const uint64_t frame = obs_get_video_frame_time();
+    if (s->channel_worker && frame != s->channel_upload_frame) {
+        s->channel_upload_frame = frame;
+        for (unsigned n = 0; n < CHANNEL_COUNT; ++n) {
+            unsigned i = (s->channel_upload_cursor + n) % CHANNEL_COUNT;
+            if (s->channel_types[i] != 1) continue;
+            int result = hs_channel_worker_commit(s->channel_worker, i, &s->channel_images[i]);
+            if (result) {
+                s->channel_upload_cursor = (i + 1) % CHANNEL_COUNT;
+                if (result > 0) {
+                    s->channel_textures[i] = hs_channel_image_texture(&s->channel_images[i]);
+                    memset(&s->atlas_clock[i], 0, sizeof(s->atlas_clock[i]));
+                } else {
+                    blog(LOG_WARNING, "[hypershader] Image channel %u GPU upload failed", i);
+                }
+                break;
+            }
+        }
+    }
+    capture_live_channels(s);
 	float dt = s->last_tick_delta;
 	if (dt < 0.0f)
 		dt = 0.0f;

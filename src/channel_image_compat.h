@@ -6,6 +6,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define HS_CHANNEL_IMAGE_STORAGE_SIZE 65536
 
 typedef struct hs_channel_image {
@@ -17,6 +21,9 @@ typedef struct hs_channel_image {
 bool hs_channel_image_runtime_init(void);
 bool hs_channel_image_loaded(const hs_channel_image_t *image);
 gs_texture_t *hs_channel_image_texture(const hs_channel_image_t *image);
+// Decode into an empty CPU-only image. Upload requires graphics ownership.
+bool hs_channel_image_decode(hs_channel_image_t *image, const char *path);
+bool hs_channel_image_upload(hs_channel_image_t *image);
 bool hs_channel_image_load(hs_channel_image_t *image, const char *path);
 void hs_channel_image_free(hs_channel_image_t *image);
 
@@ -32,3 +39,7 @@ enum hs_image_playback {
 };
 void hs_channel_image_play(hs_channel_image_t *image, uint64_t frame_ns,
                           enum hs_image_playback mode, bool triggered, bool visible);
+
+#ifdef __cplusplus
+}
+#endif

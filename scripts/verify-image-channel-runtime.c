@@ -3,6 +3,8 @@
 #include <stdio.h>
 
 #include "channel_image_compat.h"
+#include "channel_image_worker.h"
+#include <util/platform.h>
 
 /* Read actual GPU pixels, not merely decoder status. */
 static bool color(gs_texture_t *texture, unsigned component)
@@ -21,6 +23,60 @@ static bool color(gs_texture_t *texture, unsigned component)
     }
     gs_stagesurface_destroy(stage);
     return match;
+}
+
+static bool await_image(struct hs_channel_worker *worker, size_t slot, hs_channel_image_t *image)
+{
+    for (int i = 0; i < 500; ++i) {
+        obs_enter_graphics();
+        int result = hs_channel_worker_commit(worker, slot, image);
+        obs_leave_graphics();
+        if (result != 0) return result > 0;
+        os_sleep_ms(5);
+    }
+    return false;
+}
+
+static bool async_images(const char *png, const char *gif)
+{
+    struct hs_channel_worker *worker = hs_channel_worker_create();
+    if (!worker) return false;
+    hs_channel_image_t image = {0};
+    bool ok = hs_channel_worker_request(worker, 0, png) && await_image(worker, 0, &image);
+    obs_enter_graphics();
+    ok = ok && color(hs_channel_image_texture(&image), 0);
+    obs_leave_graphics();
+    ok = ok && hs_channel_worker_request(worker, 0, "/missing/hs-test-image.png");
+    // Failed replacement must never evict the previous valid texture.
+    for (int i=0; i<100; ++i) {
+        obs_enter_graphics();
+        ok = ok && hs_channel_worker_commit(worker, 0, &image) == 0 &&
+             color(hs_channel_image_texture(&image), 0);
+        obs_leave_graphics();
+        os_sleep_ms(5);
+    }
+    ok = ok && hs_channel_worker_request(worker, 0, png);
+    ok = ok && hs_channel_worker_request(worker, 0, gif);
+    ok = ok && await_image(worker, 0, &image);
+    obs_enter_graphics();
+    ok = ok && hs_channel_image_animated(&image) &&
+         hs_channel_image_advance(&image, 150000000ULL) &&
+         color(hs_channel_image_texture(&image), 1);
+    obs_leave_graphics();
+    hs_channel_worker_request(worker, 0, png);
+    hs_channel_worker_cancel(worker, 0);
+    os_sleep_ms(100);
+    obs_enter_graphics();
+    ok = ok && hs_channel_worker_commit(worker, 0, &image) == 0 &&
+         hs_channel_image_animated(&image);
+    obs_leave_graphics();
+    hs_channel_worker_request(worker, 1, gif);
+    hs_channel_worker_destroy(worker);
+    obs_enter_graphics();
+    hs_channel_image_free(&image);
+    obs_leave_graphics();
+    printf("Async channel decode, failure retention, newest request, GIF, cancel and teardown: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
 }
 
 int main(int argc, char **argv)
@@ -50,6 +106,10 @@ int main(int argc, char **argv)
 		return 5;
 	}
 
+    if (!async_images(argv[1], argv[2])) {
+        obs_shutdown();
+        return 7;
+    }
 	hs_channel_image_t image = {0};
 	bool empty_safe = !hs_channel_image_loaded(&image) && hs_channel_image_texture(&image) == NULL;
 	if (!empty_safe) {

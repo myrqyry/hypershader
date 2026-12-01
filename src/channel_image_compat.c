@@ -147,33 +147,50 @@ void hs_channel_image_free(hs_channel_image_t *image)
 	image->playback_triggered = false;
 }
 
+bool hs_channel_image_decode(hs_channel_image_t *image, const char *path)
+{
+    if (!image || image->storage || !path || !*path || !image_api_ready)
+        return false;
+    image->storage = bzalloc(HS_CHANNEL_IMAGE_STORAGE_SIZE);
+    if (!image->storage)
+        return false;
+    if (image_api_ex)
+        image_init_ex(image->storage, path, GS_IMAGE_ALPHA_STRAIGHT);
+    else
+        image_init_legacy(image->storage, path);
+    const struct hs_image_file_view *view = image_view_const(image);
+    // Bound retained decoded dimensions. OBS's decoder can allocate
+    // temporary memory before this validation; it is not a sandbox.
+    if (!view || !view->loaded || !view->cx || !view->cy ||
+        view->cx > 8192 || view->cy > 8192 ||
+        (uint64_t)view->cx * view->cy > 16777216ULL) {
+        hs_channel_image_free(image);
+        return false;
+    }
+    return true;
+}
+
+bool hs_channel_image_upload(hs_channel_image_t *image)
+{
+    if (!hs_channel_image_loaded(image))
+        return false;
+    if (!hs_channel_image_texture(image))
+        image_init_texture(image->storage);
+    return hs_channel_image_texture(image) != NULL;
+}
+
 bool hs_channel_image_load(hs_channel_image_t *image, const char *path)
 {
-	if (!image || !path || !*path || !image_api_ready)
-		return false;
-
-	hs_channel_image_free(image);
-	image->storage = bzalloc(HS_CHANNEL_IMAGE_STORAGE_SIZE);
-	if (!image->storage)
-		return false;
-
-	if (image_api_ex)
-		image_init_ex(image->storage, path, GS_IMAGE_ALPHA_STRAIGHT);
-	else
-		image_init_legacy(image->storage, path);
-
-	const struct hs_image_file_view *view = image_view_const(image);
-	if (!view || !view->loaded) {
-		hs_channel_image_free(image);
-		return false;
-	}
-
-	image_init_texture(image->storage);
-	if (!image_view_const(image)->texture) {
-		hs_channel_image_free(image);
-		return false;
-	}
-	return true;
+    hs_channel_image_t next = {0};
+    if (!image || !hs_channel_image_decode(&next, path))
+        return false;
+    if (!hs_channel_image_upload(&next)) {
+        hs_channel_image_free(&next);
+        return false;
+    }
+    hs_channel_image_free(image);
+    *image = next;
+    return true;
 }
 
 bool hs_channel_image_animated(const hs_channel_image_t *image)

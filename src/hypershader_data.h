@@ -11,6 +11,7 @@
 #include "shader/graph-budget.h"
 #include <graphics/graphics.h>
 #include "channel_image_compat.h"
+#include "channel_image_worker.h"
 #include <pthread.h>
 #include <util/darray.h>
 #include <string.h>
@@ -260,7 +261,10 @@ struct hypershader_data {
 	bool channel_required[4];         /* Whether the shader code actually uses this channel */
 	bool channel_named[4];            /* Named binding uses this existing slot */
 
-	hs_channel_image_t channel_images[4]; /* Runtime-compatible OBS image state */
+	struct hs_channel_worker *channel_worker;
+    uint64_t channel_upload_frame;
+    unsigned channel_upload_cursor;
+    hs_channel_image_t channel_images[4]; /* Runtime-compatible OBS image state */
 	gs_texture_t *channel_textures[4]; /* The final texture to bind (either from image or source) */
 
 	/* Cached effect params (NULL if not present in the effect) */
