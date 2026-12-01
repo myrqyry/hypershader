@@ -22,6 +22,13 @@ porting paths, not the underlying runtime architecture.
 > target. Windows and macOS are not yet qualified. This is a conservative initial
 > source snapshot with a reduced native preset collection.
 
+Optional **Timeline musical clock** support lets compatible shaders follow a
+shared playhead/BPM and beat/bar phase, with local audio timing as the fallback.
+See the [audio visualizer guide](docs/audio-visualizer.md). Sight depth/matte
+consumers can select shared GPU or private CPU map transport; the matched
+two-effect experiment reduced private uploads but did not demonstrate faster
+frame time ([qualification](docs/sight-matte-contract.md)).
+
 ## Original instruments
 
 | Brass Register | Paper Tide | Spectral Garden |
@@ -81,7 +88,7 @@ photographs are committed to this repository.
 - **Conditional controls** with native `@show_if` expressions tied to other shader uniforms.
 - **Global animation speed**, timer reset, opacity and blend controls.
 - **Mouse input**, resolution/time/frame uniforms, and OBS source dimensions.
-- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported.
+- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported. Local image decoding runs asynchronously and retains the last valid texture during replacement.
 - **Audio reactivity** with bass, mid, treble, and level bindings.
 - **Previous-frame feedback** through `hs_history`.
 - **Named texture inputs** with semantic names, custom labels and optional resolution/time uniforms, backed by the existing four input slots.
