@@ -824,6 +824,12 @@ void properties_add_audio_settings(obs_properties_t *props, struct hypershader_d
 								 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(audio_source, obs_module_text("NoneOption"), "");
 	populate_source_picker(audio_source, s, "audio_source", NULL, OBS_SOURCE_AUDIO);
+    obs_property_t *transport=obs_properties_add_bool(props,"timeline_music_clock","Follow Timeline musical clock");
+    obs_property_set_long_description(transport,
+        "Optional: use the installed Timeline dock BPM and playhead for beat and bar phase. "
+        "Pause or hold freezes phase; missing or stale Timeline falls back to audio detection. "
+        "Does not change audio capture, kick, snare or spectral flux.");
+
 
 }
 
@@ -1608,6 +1614,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
 	}
 	set_property_visible_if_present(props, "enable_sound", audio_required);
 	set_property_visible_if_present(props, "audio_source", audio_required);
+    set_property_visible_if_present(props, "timeline_music_clock", audio_required);
 	set_property_visible_if_present(props, "sight_use_tracking", sight_required);
 	set_property_visible_if_present(props, "sight_tracking_channel", sight_required);
 	set_property_visible_if_present(props, "mp_controlnet_model",
@@ -3159,6 +3166,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 		set_property_visible_if_present(props, "shader_file", false);
 		set_property_visible_if_present(props, "enable_sound", false);
 		set_property_visible_if_present(props, "audio_source", false);
+        set_property_visible_if_present(props, "timeline_music_clock", false);
 		set_property_visible_if_present(props, "sight_use_tracking", false);
 		set_property_visible_if_present(props, "sight_tracking_channel", false);
 		set_property_visible_if_present(props, "mp_controlnet_model", false);

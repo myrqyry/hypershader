@@ -149,11 +149,26 @@ onsets the tempo and phase clear. A source disconnect also clears them.
 At the default 1024-point FFT / 48 kHz configuration, the bins are roughly
 46.9 Hz apart, limiting the precision of bass-band discrimination.
 
+### Optional Timeline clock
+
+For a shader using musical uniforms, enable **Follow Timeline musical clock**
+in its OBS properties. The installed Timeline module's main dock then supplies
+BPM, beat phase and four-beat bar phase. Play, pause, seek and Freeze Time follow
+the dock; a paused playhead holds phase. Kick, snare, flux, ordinary audio
+capture and the remaining audio controls still use local audio. Confidence is
+1 while the explicit clock is fresh, rather than the detector's regularity
+estimate. The option is off by default.
+
+The versioned caller-owned ABI is copied from Timeline commit 9afc77e9d980; module resolution
+and snapshot reads run on an opt-in background worker, never on the graphics
+or audio callback. Frames use a nonblocking cached read; after 100 ms without
+a fresh provider timestamp, the ordinary local audio values remain in effect.
+This is a cue/playhead clock, not audio-sample or MIDI hardware synchronization.
+No extra plugin dependency or second audio capture.
+
 **Kick and Snare are frequency-region labels, not accurate isolated drum
 recognition.** Bass synthesizers and speech may trigger them; tempo may
-halve, double, drift or stay unavailable for complex music. There is no
-manual tap/lock, tempo grid alignment, dual-resolution FFT or global flash
-safety control in this checkpoint. Visual brightness control and
+halve, double, drift or stay unavailable for complex music. The local onset estimator is not a manual tap/lock or external audio beat-grid alignment system. No global flash safety control is claimed. Visual brightness control and
 photosensitivity precautions remain the shader author's responsibility.
 
 Verification: pure-C test RED stub → GREEN, checks separate kick/snare,

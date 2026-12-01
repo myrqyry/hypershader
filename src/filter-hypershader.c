@@ -1503,7 +1503,9 @@ static void filter_destroy(void *data)
     hs_channel_worker_destroy(s->channel_worker);
     s->channel_worker = NULL;
 
-	hs_data_driver_destroy(s->data_driver);
+	hs_transport_driver_destroy(s->transport_driver);
+    s->transport_driver = NULL;
+    hs_data_driver_destroy(s->data_driver);
 	s->data_driver = NULL;
 	effect_hotkeys_unregister(s->effect_hotkeys);
 	log_debug_direct("filter_destroy: START");
@@ -2344,6 +2346,7 @@ static void filter_update(void *data, obs_data_t *settings)
         data_uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
     long long data_age=obs_data_get_int(settings,"perf_mod_data_age_ms");
     hs_data_driver_configure(s->data_driver,data_uuid,data_age>0?(int)fmin(60000.,(double)data_age):5000);
+    hs_transport_driver_configure(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"));
 	hs_source_audio_defaults(s, settings);
 	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
@@ -2819,6 +2822,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->live_audio_permille, 0);
 	s->context = context;
 	s->data_driver = hs_data_driver_create();
+    s->transport_driver = hs_transport_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
 	s->scene = NULL;
@@ -4520,6 +4524,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 
     float music_snap[HS_MUSIC_FIELDS]={0};
 	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap);
+    hs_transport_driver_apply(s->transport_driver,music_snap);
     memcpy(s->render_audio_music,music_snap,sizeof(music_snap));
 	s->render_audio_level = level_snap;
 	s->render_audio_peak = peak_snap;

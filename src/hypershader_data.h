@@ -38,6 +38,7 @@
 #include "interop/sight_matte_gpu_v1.h"
 #include "interop/sight_gpu_map_v2.h"
 #include "interop/data_driver.h"
+#include "interop/transport_driver.h"
 
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
@@ -243,6 +244,7 @@ struct hypershader_data {
 	char *shader_path;
 	char *performance_compiled_path;
 	hs_data_driver *data_driver;
+    hs_transport_driver *transport_driver;
 	char *shader_error; /* Last compilation error message */
 	struct vec2 mouse_pos;
 	struct vec2 mouse_click;

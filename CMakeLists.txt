@@ -60,6 +60,7 @@ set(
   PLUGIN_SOURCES
   src/filter-hypershader.c
   src/interop/data_driver.cpp
+  src/interop/transport_driver.cpp
   src/channel_image_compat.c
   src/channel_image_worker.cpp
   src/shader/shader_metadata.c
