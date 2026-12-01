@@ -108,7 +108,7 @@ int main(int argc,char**argv){
  obs_data_set_int(settings,"view_mode",2);
  obs_data_set_int(settings,"inference_edge",252);
  obs_data_set_int(settings,"inference_cadence",4);
- auto* depth=obs_source_create("sight_depth_filter","Depth analysis",settings,nullptr);
+ auto* depth=obs_source_create("lll.sight.depth_filter","Depth analysis",settings,nullptr);
  obs_data_release(settings);
  if(!depth)return 7;
  obs_source_filter_add(src,depth);

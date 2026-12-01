@@ -128,7 +128,7 @@ int main(int argc,char**argv){
  obs_data_set_bool(d,"semantic_analysis_only",true);obs_data_set_string(d,"semantic_model",argv[7]);
  obs_data_set_string(d,"semantic_classes",materials?"0,1":"1");obs_data_set_double(d,"semantic_confidence",.2);
  obs_data_set_int(d,"privacy_edge",512);obs_data_set_int(d,"privacy_cadence",1);
- auto* producer=obs_source_create("sight_privacy_v2_filter","Semantic analysis",d,nullptr);obs_data_release(d);
+ auto* producer=obs_source_create("lll.sight.privacy_v2_filter","Semantic analysis",d,nullptr);obs_data_release(d);
  if(!producer)return 9;
  obs_source_filter_remove(source,filter);obs_source_filter_add(source,producer);obs_source_filter_add(source,filter);
  bool active=wait(true);
@@ -217,10 +217,10 @@ int main(int argc,char**argv){
    d=obs_data_create();obs_data_set_string(d,"model_path",depth_model);
    obs_data_set_int(d,"view_mode",2);obs_data_set_int(d,"inference_edge",252);
    obs_data_set_int(d,"inference_cadence",4);
-   auto* depth=obs_source_create("sight_depth_filter","Material depth",d,nullptr);obs_data_release(d);
+   auto* depth=obs_source_create("lll.sight.depth_filter","Material depth",d,nullptr);obs_data_release(d);
    d=obs_data_create();obs_data_set_string(d,"model_path",matte_model);
    obs_data_set_int(d,"matte_view",4);
-   auto* matte=obs_source_create("sight_u2net_filter","Material matte",d,nullptr);obs_data_release(d);
+   auto* matte=obs_source_create("lll.sight.u2net_filter","Material matte",d,nullptr);obs_data_release(d);
    if(!depth||!matte)return 13;
    obs_source_filter_add(source,depth);obs_source_filter_add(source,matte);obs_source_filter_add(source,filter);
    auto set=[&](const char* key,double value){
@@ -259,7 +259,7 @@ int main(int argc,char**argv){
    if(shifted){
      obs_source_filter_remove(source,filter);
      d=obs_data_create();obs_data_set_int(d,"flow_view",0);obs_data_set_int(d,"flow_interval",150);
-     auto* flow=obs_source_create("sight_spatial_motion_filter","Material motion",d,nullptr);obs_data_release(d);
+     auto* flow=obs_source_create("lll.sight.spatial_motion_filter","Material motion",d,nullptr);obs_data_release(d);
      if(!flow)return 15;
      obs_source_filter_add(source,flow);obs_source_filter_add(source,filter);
      set("param_flow_mix",1);set("param_matte_mix",1);set("param_material_a",2);

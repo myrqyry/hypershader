@@ -79,10 +79,10 @@ int main(int argc,char**argv){
  obs_register_source(&info);
  auto*src=obs_source_create(info.id,"Pattern",nullptr,nullptr);
  auto*d=obs_data_create();obs_data_set_string(d,"stream_name","neural-fixture");obs_data_set_int(d,"resolution",diffusion?256:320);
- auto*enc=obs_source_create(diffusion?"sight_sd_latent_encoder_filter":"sight_mlvc_encoder_filter","Encode",d,nullptr);
+ auto*enc=obs_source_create(diffusion?"lll.sight.sd_latent_encoder_filter":"lll.sight.mlvc_encoder_filter","Encode",d,nullptr);
  obs_data_set_int(d,"tensor_publish",2);obs_data_set_int(d,"idle_seconds",2);
  obs_data_set_bool(d,"publish_tensor",true);obs_data_set_string(d,"output_stream","neural-fp32");
- auto*dec=obs_source_create(diffusion?"sight_sd_latent_processor_source":"sight_mlvc_decoder_source","Neural stage offscreen",d,nullptr);obs_data_release(d);
+ auto*dec=obs_source_create(diffusion?"lll.sight.sd_latent_processor_source":"lll.sight.mlvc_decoder_source","Neural stage offscreen",d,nullptr);obs_data_release(d);
  if(!src||!enc||!dec)return 6;
  obs_source_filter_add(src,enc);obs_source_inc_showing(src);
  const char*path=graph?"shaders/tests/neural_texture_graph.effect":texture?"shaders/tests/neural_texture_probe.effect":"shaders/tests/neural_tensor_probe.effect";

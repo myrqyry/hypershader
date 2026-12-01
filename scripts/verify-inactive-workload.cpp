@@ -94,7 +94,7 @@ static void* reader_create(obs_data_t*,obs_source_t* src){
 static void dummy_destroy(void* data){delete static_cast<int*>(data);}
 static void* pcm_create(obs_data_t*,obs_source_t*){return new int(1);}
 static obs_source_info reader_info={
-    .id="sight_tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
+    .id="lll.sight.tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
     .get_name=reader_name,.create=reader_create,.destroy=dummy_destroy
 };
 static obs_source_info pcm_info={

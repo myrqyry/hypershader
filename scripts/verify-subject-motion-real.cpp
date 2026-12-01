@@ -69,7 +69,7 @@ int main(int argc,char**argv){
  auto*d=obs_data_create();obs_data_set_string(d,"file",argv[8]);
  auto*source=obs_source_create("image_source","Subject fixture",d,nullptr);obs_data_release(d);
  d=obs_data_create();obs_data_set_string(d,"model_path",argv[7]);obs_data_set_int(d,"matte_view",4);obs_data_set_int(d,"cutout_model_family",0);
- auto*producer=obs_source_create("sight_u2net_filter","Subject inference",d,nullptr);obs_data_release(d);
+ auto*producer=obs_source_create("lll.sight.u2net_filter","Subject inference",d,nullptr);obs_data_release(d);
  d=obs_data_create();obs_data_set_string(d,"shader_file","shaders/tests/subject.effect");obs_data_set_bool(d,"sight_use_tracking",true);
  auto*filter=obs_source_create("hypershader_filter","Subject velocity",d,nullptr);obs_data_release(d);
  if(!source||!producer||!filter)return 5;

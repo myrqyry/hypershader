@@ -11,9 +11,9 @@
 static inline obs_source_t *hs_sight_reader_create(void)
 {
     /* Check source registration before creating a private instance: unknown IDs can return invalid sources. */
-    if (!obs_source_get_display_name("sight_tracking_receiver_filter"))
+    if (!obs_source_get_display_name("lll.sight.tracking_receiver_filter"))
         return NULL;
-    return obs_source_create_private("sight_tracking_receiver_filter",
+    return obs_source_create_private("lll.sight.tracking_receiver_filter",
                                      "hypershader Sight snapshot reader", NULL);
 }
 
@@ -142,11 +142,11 @@ static inline bool hs_sight_analysis_only(obs_source_t *source)
     const char *id=obs_source_get_id(source);
     const char *key=NULL;
     int expected=0;
-    if(!strcmp(id,"sight_u2net_filter")){key="matte_view";expected=4;}
-    else if(!strcmp(id,"sight_spatial_motion_filter")){key="flow_view";expected=0;}
-    else if(!strcmp(id,"sight_text_obfuscation_filter")){key="ocr_view";expected=3;}
-    else if(!strcmp(id,"sight_depth_filter")){key="view_mode";expected=2;}
-    else if(!strcmp(id,"sight_privacy_v2_filter")){
+    if(!strcmp(id,"lll.sight.u2net_filter")){key="matte_view";expected=4;}
+    else if(!strcmp(id,"lll.sight.spatial_motion_filter")){key="flow_view";expected=0;}
+    else if(!strcmp(id,"lll.sight.text_obfuscation_filter")){key="ocr_view";expected=3;}
+    else if(!strcmp(id,"lll.sight.depth_filter")){key="view_mode";expected=2;}
+    else if(!strcmp(id,"lll.sight.privacy_v2_filter")){
         obs_data_t *cfg=obs_source_get_settings(source);
         if(!cfg)return false;
         bool analysis=obs_data_get_bool(cfg,"semantic_enabled")&&
@@ -196,12 +196,12 @@ static inline obs_source_t *hs_sight_local_producer(obs_source_t *consumer,const
 
 static inline obs_source_t *hs_sight_subject_producer(obs_source_t *consumer)
 {
-    return hs_sight_local_producer(consumer,"sight_u2net_filter");
+    return hs_sight_local_producer(consumer,"lll.sight.u2net_filter");
 }
 
 static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sight_depth_v1 *out)
 {
-    obs_source_t *producer=hs_sight_local_producer(consumer,"sight_depth_filter");
+    obs_source_t *producer=hs_sight_local_producer(consumer,"lll.sight.depth_filter");
     if(!producer)return false;
     out->abi_version=SIGHT_DEPTH_ABI_V1;out->struct_size=sizeof(*out);out->sequence=0;
     calldata_t params;calldata_init(&params);
@@ -225,7 +225,7 @@ static inline bool hs_sight_flow_read_linked(obs_source_t *consumer,sight_flow_v
 {
     if(predecessor)*predecessor=0;
     if(linked)*linked=false;
-    obs_source_t *producer=hs_sight_local_producer(consumer,"sight_spatial_motion_filter");
+    obs_source_t *producer=hs_sight_local_producer(consumer,"lll.sight.spatial_motion_filter");
     if(!producer)return false;
     out->abi_version=SIGHT_FLOW_ABI_V1;out->struct_size=sizeof(*out);out->sequence=0;
     calldata_t params;calldata_init(&params);
@@ -258,7 +258,7 @@ static inline bool hs_sight_flow_read(obs_source_t *consumer,sight_flow_v1 *out)
 
 static inline bool hs_sight_text_read(obs_source_t *consumer,sight_text_v1 *out)
 {
-    obs_source_t *producer=hs_sight_local_producer(consumer,"sight_text_obfuscation_filter");
+    obs_source_t *producer=hs_sight_local_producer(consumer,"lll.sight.text_obfuscation_filter");
     if(!producer)return false;
     out->abi_version=SIGHT_TEXT_ABI_V1;
     out->struct_size=sizeof(*out);
@@ -280,7 +280,7 @@ static inline bool hs_sight_semantic_read(obs_source_t *consumer,sight_semantic_
 {
     memset(out,0,sizeof(*out));
     out->abi_version=SIGHT_SEMANTIC_ABI_V1;out->struct_size=sizeof(*out);
-    obs_source_t *producer=hs_sight_local_producer(consumer,"sight_privacy_v2_filter");
+    obs_source_t *producer=hs_sight_local_producer(consumer,"lll.sight.privacy_v2_filter");
     if(!producer)return false;
     calldata_t params;calldata_init(&params);
     calldata_set_int(&params,"max_age_ms",650);

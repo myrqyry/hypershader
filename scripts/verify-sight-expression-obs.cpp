@@ -104,7 +104,7 @@ static void* reader_create(obs_data_t*,obs_source_t* src){
  return new int(1);
 }
 static void reader_destroy(void* d){delete static_cast<int*>(d);}
-static obs_source_info reader_info={.id="sight_tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,.get_name=reader_name,.create=reader_create,.destroy=reader_destroy};
+static obs_source_info reader_info={.id="lll.sight.tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,.get_name=reader_name,.create=reader_create,.destroy=reader_destroy};
 int main(int argc,char**argv){
  if(argc!=4||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_video_info vi={};vi.graphics_module="libobs-opengl";vi.fps_num=30;vi.fps_den=1;

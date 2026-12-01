@@ -105,7 +105,7 @@ static void* reader_create(obs_data_t*,obs_source_t* src){
  return new int(1);
 }
 static void reader_destroy(void* d){delete static_cast<int*>(d);}
-static obs_source_info reader_info={.id="sight_u2net_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,.get_name=reader_name,.create=reader_create,.destroy=reader_destroy};
+static obs_source_info reader_info={.id="lll.sight.u2net_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,.get_name=reader_name,.create=reader_create,.destroy=reader_destroy};
 int main(int argc,char**argv){
  if(argc!=4||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_video_info vi={};vi.graphics_module="libobs-opengl";vi.fps_num=30;vi.fps_den=1;
@@ -115,7 +115,7 @@ int main(int argc,char**argv){
  obs_module_t* module=nullptr;if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 4;
  const bool graph=!strcmp(argv[3],"graph"),legacy=std::getenv("HS_SUBJECT_LEGACY");
  auto*cfg=obs_data_create();obs_data_set_int(cfg,"matte_view",4);
- auto*producer=obs_source_create("sight_u2net_filter","Matte fixture",cfg,nullptr);obs_data_release(cfg);
+ auto*producer=obs_source_create("lll.sight.u2net_filter","Matte fixture",cfg,nullptr);obs_data_release(cfg);
  cfg=obs_data_create();obs_data_set_bool(cfg,"sight_use_tracking",true);
  obs_data_set_string(cfg,"shader_file",graph?"shaders/tests/subject_graph.effect":"shaders/tests/subject.effect");
  auto*effect=obs_source_create("hypershader_filter","Subject motion test",cfg,nullptr);obs_data_release(cfg);

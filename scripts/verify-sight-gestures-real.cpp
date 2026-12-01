@@ -70,7 +70,7 @@ int main(int argc,char**argv){
  obs_data_set_string(d,"hand_model_path",argv[7]);obs_data_set_string(d,"hand_mediapipe_runtime",argv[8]);
  obs_data_set_string(d,"hand_signal_channel","gesture/real");obs_data_set_bool(d,"hand_draw_overlay",false);
  obs_data_set_int(d,"hand_inference_cadence",1);
- auto* producer=obs_source_create("sight_unified_tracking_filter","Hand inference",d,nullptr);obs_data_release(d);
+ auto* producer=obs_source_create("lll.sight.unified_tracking_filter","Hand inference",d,nullptr);obs_data_release(d);
  d=obs_data_create();obs_data_set_string(d,"shader_file","shaders/tests/gesture.effect");
  obs_data_set_bool(d,"sight_use_tracking",true);obs_data_set_string(d,"sight_tracking_channel","gesture/real");
  auto* filter=obs_source_create("hypershader_filter","Gesture shader",d,nullptr);obs_data_release(d);

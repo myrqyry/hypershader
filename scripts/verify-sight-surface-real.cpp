@@ -68,7 +68,7 @@ int main(int argc,char**argv){
  auto*d=obs_data_create();obs_data_set_string(d,"file",argv[7]);
  auto*source=obs_source_create("image_source","Motion fixture",d,nullptr);obs_data_release(d);
  d=obs_data_create();obs_data_set_int(d,"flow_view",0);
- auto*producer=obs_source_create("sight_spatial_motion_filter","Real optical flow",d,nullptr);obs_data_release(d);
+ auto*producer=obs_source_create("lll.sight.spatial_motion_filter","Real optical flow",d,nullptr);obs_data_release(d);
  d=obs_data_create();obs_data_set_string(d,"shader_file","shaders/tests/surface.effect");obs_data_set_bool(d,"sight_use_tracking",true);
  auto*filter=obs_source_create("hypershader_filter","Surface GPU fixture",d,nullptr);obs_data_release(d);
  if(!source||!producer||!filter)return 5;

@@ -71,14 +71,14 @@ int main(int argc,char**argv){
  d=obs_data_create();obs_data_set_string(d,"tracking_mode","face");
  obs_data_set_string(d,"face_model_path",argv[7]);obs_data_set_string(d,"face_mediapipe_runtime",argv[8]);
  obs_data_set_string(d,"face_signal_channel","expression/real");obs_data_set_bool(d,"face_draw_overlay",false);obs_data_set_int(d,"face_inference_cadence",1);
- auto*producer=obs_source_create("sight_unified_tracking_filter","Face inference",d,nullptr);obs_data_release(d);
+ auto*producer=obs_source_create("lll.sight.unified_tracking_filter","Face inference",d,nullptr);obs_data_release(d);
  d=obs_data_create();const char*path="shaders/tests/expression.effect";
  obs_data_set_string(d,"shader_file",path);obs_data_set_double(d,"param_amount",.1);
  obs_data_set_bool(d,"sight_use_tracking",true);obs_data_set_string(d,"sight_tracking_channel","expression/real");
  obs_data_set_string(d,"perf_mod_shader",path);obs_data_set_string(d,"perf_mod_param","param_amount");
  obs_data_set_int(d,"perf_mod_source",HS_DRIVER_EXPRESSION);obs_data_set_double(d,"perf_mod_depth",.5);
  auto*filter=obs_source_create("hypershader_filter","Expression shader",d,nullptr);obs_data_release(d);
- auto*reader=obs_source_create_private("sight_tracking_receiver_filter","Expression reference",nullptr);
+ auto*reader=obs_source_create_private("lll.sight.tracking_receiver_filter","Expression reference",nullptr);
  if(!source||!producer||!filter||!reader)return 5;
  obs_source_filter_add(source,producer);obs_source_filter_add(source,filter);obs_source_inc_showing(source);obs_set_output_source(0,source);
  auto read=[&](){sight_snapshot_v1 s{};s.abi_version=SIGHT_SNAPSHOT_ABI_V1;s.struct_size=sizeof(s);
