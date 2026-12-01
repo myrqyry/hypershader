@@ -530,6 +530,8 @@ struct hypershader_data {
 	gs_texture_t *sight_depth_tex;
     // Owned CPU fallback and render-scoped borrowed GPU texture are separate.
     obs_weak_source_t *sight_depth_gpu_owner;
+    obs_weak_source_t *sight_depth_cpu_owner;
+    uint32_t sight_depth_cpu_width,sight_depth_cpu_height;
     sight_depth_gpu_provider_v1 sight_depth_gpu;
     sight_gpu_map_provider_v2 sight_depth_gpu_v2;
     gs_texture_t *sight_depth_borrowed;
@@ -544,6 +546,8 @@ struct hypershader_data {
 	bool sight_subject_present;
 	gs_texture_t *sight_matte_tex;
     obs_weak_source_t *sight_matte_gpu_owner;
+    obs_weak_source_t *sight_matte_cpu_owner;
+    uint32_t sight_matte_cpu_width,sight_matte_cpu_height;
     sight_matte_gpu_provider_v1 sight_matte_gpu;
     sight_gpu_map_provider_v2 sight_matte_gpu_v2;
     gs_texture_t *sight_matte_borrowed;
@@ -561,6 +565,7 @@ struct hypershader_data {
 	 * instance reads snapshots from a private receiver source via libobs. */
 	bool sight_use_tracking;
 	atomic_bool sight_preserve_coordinates;
+	atomic_bool sight_prefer_gpu_maps;
 	char sight_channel[97];
 	char sight_render_channel[97];
 	bool sight_announced;

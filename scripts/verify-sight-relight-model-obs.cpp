@@ -351,6 +351,42 @@ int main(int argc,char**argv){
  bool restored=wait([&](){return fresh()&&delta(current,baseline)>1000;});
  update("param_effect_mix",0);
  bool dry=wait([&](){return current.size()==baseline.size()&&delta(current,baseline)<2;});
+ if(std::getenv("SIGHT_TEST_MATCHED_CHAIN")){
+    update("param_effect_mix",1);
+    auto* cfg=obs_source_get_settings(relight);
+    obs_data_set_bool(cfg,"sight_preserve_coordinates",true);
+    obs_source_update(relight,cfg);
+    auto* second=obs_source_create_private("hypershader_filter","Matched second Relight",cfg);
+    obs_data_release(cfg);
+    bool cpu=false,gpu=false,blocked=false;
+    if(second){
+        obs_source_filter_add(src,second);
+        auto cs2=[&](const char*k){return stat(second,"hypershader_depth_gpu_stats_v1",k);};
+        bool ready=wait([&]{return cs2("borrowed_draws")>5;});
+        auto change=[&](bool shared){
+            for(auto* f:{relight,second}){
+                auto* settings=obs_source_get_settings(f);
+                obs_data_set_bool(settings,"sight_prefer_gpu_maps",shared);
+                obs_source_update(f,settings);obs_data_release(settings);
+            }
+        };
+        change(false);
+        auto b1=consumer_stat("borrowed_draws"),b2=cs2("borrowed_draws");
+        cpu=ready&&wait([&]{return consumer_stat("private_uploads")>1&&cs2("private_uploads")>1;},100);
+        cpu &= consumer_stat("borrowed_draws")==b1&&cs2("borrowed_draws")==b2;
+        cfg=obs_source_get_settings(relight);
+        obs_data_set_bool(cfg,"sight_preserve_coordinates",false);obs_source_update(relight,cfg);
+        std::this_thread::sleep_for(100ms);capture(src);
+        auto stopped=cs2("private_uploads"),first=consumer_stat("private_uploads");
+        blocked=wait([&]{return consumer_stat("private_uploads")>first+4;},100)&&cs2("private_uploads")==stopped;
+        obs_data_set_bool(cfg,"sight_preserve_coordinates",true);obs_source_update(relight,cfg);obs_data_release(cfg);
+        change(true);
+        gpu=wait([&]{return consumer_stat("borrowed_draws")>b1+5&&cs2("borrowed_draws")>b2+5;},100);
+        obs_source_filter_remove(src,second);obs_source_release(second);
+    }
+    printf("DEPTH_MATCHED_SWITCH cpu=%d blocked=%d gpu=%d\n",cpu,blocked,gpu);
+    lease_ok &= cpu&&blocked&&gpu;
+ }
  bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao&&lease_ok;
  printf("SIGHT_RELIGHT_REAL_MODEL lit=%d moved=%d ui=%d lost=%d restored=%d dry=%d PASS=%d\n",lit,moved,ui,lost,restored,dry,pass);
  fflush(stdout);

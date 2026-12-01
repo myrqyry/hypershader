@@ -261,6 +261,81 @@ int main(int argc,char**argv){
  bool lost=wait([&]{return current==baseline;},100);
  obs_source_set_enabled(cutout,true);
  bool restored=wait([&]{return delta(current,baseline)>1000;});
+ if(std::getenv("SIGHT_TEST_MATCHED_CHAIN")){
+    auto* cfg=obs_source_get_settings(filter);
+    obs_data_set_bool(cfg,"sight_preserve_coordinates",true);
+    obs_source_update(filter,cfg);
+    auto* second=obs_source_create_private("hypershader_filter","Matched second matte",cfg);
+    obs_data_release(cfg);
+    bool pass=ready&&second;
+    if(second){
+        obs_source_filter_add(src,second);
+        auto cs2=[&](const char*k){return stat(second,"hypershader_matte_gpu_stats_v1",k);};
+        pass &= wait([&]{return cs2("borrowed_draws")>5;});
+        auto change=[&](bool shared){
+            for(auto* f:{filter,second}){
+                auto* settings=obs_source_get_settings(f);
+                obs_data_set_bool(settings,"sight_prefer_gpu_maps",shared);
+                obs_source_update(f,settings);obs_data_release(settings);
+            }
+        };
+        change(false);
+        auto b1=cs("borrowed_draws"),b2=cs2("borrowed_draws");
+        bool cpu=wait([&]{return cs("private_uploads")>1&&cs2("private_uploads")>1;},100);
+        cpu &= cs("borrowed_draws")==b1&&cs2("borrowed_draws")==b2;
+        change(true);
+        bool gpu=wait([&]{return cs("borrowed_draws")>b1+5&&cs2("borrowed_draws")>b2+5;},100);
+        printf("MATCHED_CHAIN_SWITCH cpu=%d gpu=%d\n",cpu,gpu);
+        // Same two effects and model, alternate paths in this process.
+        // The scene is kept identical, and each phase is warmed up.
+        auto* scene=obs_scene_create_private("Matched two-effect scene");
+        auto* item=scene?obs_scene_add(scene,src):nullptr;
+        auto* scene_source=scene?obs_scene_get_source(scene):nullptr;
+        bool benchmark=cpu&&gpu&&item&&scene_source;
+        Frame reference;
+        for(int repeat=0;benchmark&&repeat<3;++repeat){
+            for(bool shared:{false,true}){
+                auto p1=cs("private_uploads"),p2=cs2("private_uploads");
+                auto d1=cs("borrowed_draws"),d2=cs2("borrowed_draws");
+                change(shared);
+                bool ready_mode=wait([&]{return shared?(cs("borrowed_draws")>d1+5&&cs2("borrowed_draws")>d2+5):
+                    (cs("private_uploads")>p1&&cs2("private_uploads")>p2);},100);
+                for(int j=0;j<20;++j){capture(scene_source);std::this_thread::sleep_for(35ms);}
+                p1=cs("private_uploads");p2=cs2("private_uploads");
+                d1=cs("borrowed_draws");d2=cs2("borrowed_draws");
+                const auto u=ps("uploads");
+                std::vector<double> timings;
+                bool pixels=ready_mode;
+                for(int j=0;j<60;++j){
+                    auto begin=std::chrono::steady_clock::now();
+                    auto frame=capture(scene_source);
+                    timings.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());
+                    pixels &= frame.size()==baseline.size()&&delta(frame,baseline)>1000;
+                    if(reference.empty())reference=frame;
+                    // Actual normalized alpha output should not materially
+                    // differ on the fixed fixture after warmup.
+                    pixels &= frame.size()==reference.size()&&delta(frame,reference)<W*H/100;
+                    std::this_thread::sleep_for(35ms);
+                }
+                std::sort(timings.begin(),timings.end());
+                auto private1=cs("private_uploads")-p1,private2=cs2("private_uploads")-p2;
+                auto borrowed1=cs("borrowed_draws")-d1,borrowed2=cs2("borrowed_draws")-d2;
+                bool path=shared?(private1==0&&private2==0&&borrowed1>=30&&borrowed2>=30):
+                    (private1>0&&private2>0&&borrowed1==0&&borrowed2==0);
+                printf("MATCHED_SCENE repeat=%d shared=%d median_ms=%.4f p95_ms=%.4f private1=%lld private2=%lld producer=%lld borrowed1=%lld borrowed2=%lld valid=%d\n",
+                    repeat+1,shared,timings[30],timings[56],(long long)private1,(long long)private2,(long long)(ps("uploads")-u),(long long)borrowed1,(long long)borrowed2,pixels&&path);
+                benchmark &= pixels&&path;
+            }
+        }
+        if(scene)obs_scene_release(scene);
+        pass &= benchmark;
+
+        pass &= cpu&&gpu;
+        obs_source_filter_remove(src,second);obs_source_release(second);
+    }
+    good &= pass;
+ }
+
  if(std::getenv("SIGHT_TEST_EFFECT_CHAIN")){
     auto* cfg=obs_source_get_settings(filter);
     obs_data_set_bool(cfg,"sight_preserve_coordinates",true);obs_source_update(filter,cfg);

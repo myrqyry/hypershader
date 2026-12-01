@@ -115,3 +115,33 @@ and comparison uses two Sight builds rather than an isolated feature
 toggle. Not a matched multi-effect benchmark. Logs scene-{legacy,shared}-{1,2,3}.log
 on Windows AI-Storage. Actual multi-effect sharing reduces private
 resource duplication; production frame-time impact remains unknown.
+
+## Matched CPU/GPU preference and two-effect benchmark
+
+Prefer shared GPU depth/matte maps (sight_prefer_gpu_maps) defaults on.
+Disable for private CPU snapshot textures. Explicit coordinate
+preservation assertions also permit downstream CPU depth/matte reads;
+motion/text/tracking discovery is unchanged. CPU maps retain weak
+producer identity and source geometry, revalidated against render edges
+before draw. Changing the shader still revokes the coordinate assertion.
+Native depth and matte two-effect switching passes; depth CPU downstream
+uploads stop when the assertion is revoked, resume in shared mode.
+Existing v2 reader capacity, exact map parity, topology, reparent, legacy
+CPU and CPU geometry probes pass. Full Qt/frontend build, 39/39 shipped
+shader render audit. Legacy retry needed explicit installed ORT runtime
+path for archived Sight module; initial load failed without it.
+
+SIGHT_TEST_MATCHED_CHAIN=1 on the matte probe: same model, modules,
+two coordinate-preserving effects, 320x192 private scene and in-process
+alternating CPU/shared modes (three pairs, 20 warmup, 60 paced captures
+per phase). Same fixture output validated (difference threshold in
+probe). CPU private uploads 46/46/44 = 136, shared producer 22/27/22 =
+71 with zero private uploads. Median capture/readback times (ms) CPU
+0.5474/0.7985/0.7162, shared 0.6614/0.8865/0.7279. No demonstrated
+frame-time improvement. Includes graphics lock, allocation and
+synchronous readback, not production streaming FPS. Initial unpaced
+probe overcounted required upstream callbacks; corrected for same-tick
+OBS reuse. Evidence Windows AI-Storage/benchmarks/sight-u2net.6KD3EL/
+matched-two-effect-paced.log, depth-matched-switch.log,
+matched-final-{matte,geometry,legacy-retry}.log, matched-shaders.log.
+No production installation of this revision while OBS is running.

@@ -142,6 +142,17 @@ static inline bool hs_sight_analysis_only(obs_source_t *source)
     obs_data_release(settings);
     return valid;
 }
+static inline bool hs_sight_coordinate_asserted(obs_source_t *node)
+{
+    if(!node||strcmp(obs_source_get_id(node),"hypershader_filter")||
+       !obs_source_enabled(node)||obs_source_removed(node))return false;
+    uint8_t storage[128];calldata_t args;
+    calldata_init_fixed(&args,storage,sizeof(storage));
+    bool asserted=false;
+    return proc_handler_call(obs_source_get_proc_handler(node),"hypershader_coordinate_assertion_v1",&args)&&
+        calldata_get_bool(&args,"preserves_coordinates",&asserted)&&asserted;
+}
+
 struct hs_sight_matte_search {
     unsigned count;
     const char *id;
@@ -152,7 +163,7 @@ static inline void hs_sight_matte_find(obs_source_t *parent, obs_source_t *child
     struct hs_sight_matte_search *search=(struct hs_sight_matte_search *)data;
     if(!strcmp(obs_source_get_id(child),search->id)&&obs_source_enabled(child))++search->count;
 }
-static inline obs_source_t *hs_sight_local_producer(obs_source_t *consumer,const char *id)
+static inline obs_source_t *hs_sight_local_producer_impl(obs_source_t *consumer,const char *id,bool asserted_maps)
 {
     obs_source_t *parent=obs_filter_get_parent(consumer);
     if(!parent)return NULL;
@@ -164,10 +175,11 @@ static inline obs_source_t *hs_sight_local_producer(obs_source_t *consumer,const
     // as we walk; reject cross-source edges, unknown transforms and loops.
     obs_source_t *node=obs_source_get_ref(obs_filter_get_target(consumer));
     for(unsigned depth=0;node&&depth<16;++depth){
-        if(obs_filter_get_parent(node)!=parent)break;
+        if(obs_filter_get_parent(node)!=parent||obs_source_removed(node))break;
         if(obs_source_enabled(node)){
-            if(!hs_sight_analysis_only(node))break;
-            if(!strcmp(obs_source_get_id(node),id))return node;
+            if(hs_sight_analysis_only(node)){
+                if(!strcmp(obs_source_get_id(node),id))return node;
+            }else if(!asserted_maps||!hs_sight_coordinate_asserted(node))break;
         }
         obs_source_t *next=obs_source_get_ref(obs_filter_get_target(node));
         obs_source_release(node);node=next;
@@ -176,14 +188,25 @@ static inline obs_source_t *hs_sight_local_producer(obs_source_t *consumer,const
     return NULL;
 }
 
+static inline obs_source_t *hs_sight_local_producer(obs_source_t *consumer,const char *id)
+{
+    return hs_sight_local_producer_impl(consumer,id,false);
+}
+
+static inline obs_source_t *hs_sight_map_producer(obs_source_t *consumer,const char *id)
+{
+    return hs_sight_local_producer_impl(consumer,id,true);
+}
+
 static inline obs_source_t *hs_sight_subject_producer(obs_source_t *consumer)
 {
     return hs_sight_local_producer(consumer,"sight_u2net_filter");
 }
 
-static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sight_depth_v1 *out)
+static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sight_depth_v1 *out, obs_weak_source_t **owner)
 {
-    obs_source_t *producer=hs_sight_local_producer(consumer,"sight_depth_filter");
+    *owner=NULL;
+    obs_source_t *producer=hs_sight_map_producer(consumer,"sight_depth_filter");
     if(!producer)return false;
     out->abi_version=SIGHT_DEPTH_ABI_V1;out->struct_size=sizeof(*out);out->sequence=0;
     calldata_t params;calldata_init(&params);
@@ -196,10 +219,13 @@ static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sig
         calldata_get_bool(&params,"available",&available);
     calldata_free(&params);
     const uint32_t width=obs_source_get_base_width(producer),height=obs_source_get_base_height(producer);
-    obs_source_release(producer);
-    return available&&out->abi_version==SIGHT_DEPTH_ABI_V1&&out->struct_size==sizeof(*out)&&
+    const bool valid=available&&out->abi_version==SIGHT_DEPTH_ABI_V1&&out->struct_size==sizeof(*out)&&
         out->sequence&&width&&height&&out->source_width==width&&out->source_height==height&&
         out->width&&out->height&&out->width<=SIGHT_DEPTH_MAX_EDGE&&out->height<=SIGHT_DEPTH_MAX_EDGE;
+    if(valid)*owner=obs_source_get_weak_source(producer);
+    obs_source_release(producer);
+    return valid&&*owner;
+
 }
 
 static inline bool hs_sight_flow_read_linked(obs_source_t *consumer,sight_flow_v1 *out,
@@ -278,9 +304,10 @@ static inline bool hs_sight_semantic_read(obs_source_t *consumer,sight_semantic_
 }
 
 static inline bool hs_sight_matte_read(obs_source_t *consumer, uint64_t known,
-                                      sight_matte_v1 *out)
+                                      sight_matte_v1 *out, obs_weak_source_t **owner)
 {
-    obs_source_t *producer=hs_sight_subject_producer(consumer);
+    *owner=NULL;
+    obs_source_t *producer=hs_sight_map_producer(consumer,"sight_u2net_filter");
     if (!producer) return false;
     bool available = false;
     {
@@ -298,12 +325,15 @@ static inline bool hs_sight_matte_read(obs_source_t *consumer, uint64_t known,
         calldata_free(&params);
     }
     const uint32_t width=obs_source_get_base_width(producer), height=obs_source_get_base_height(producer);
-    obs_source_release(producer);
-    return available && out->abi_version == SIGHT_MATTE_ABI_V1 &&
+    const bool valid=available && out->abi_version == SIGHT_MATTE_ABI_V1 &&
         out->struct_size == sizeof(*out) && out->sequence &&
         out->width && out->height && out->width <= SIGHT_MATTE_MAX_EDGE &&
         out->height <= SIGHT_MATTE_MAX_EDGE &&
         out->source_width == width && out->source_height == height;
+    if(valid)*owner=obs_source_get_weak_source(producer);
+    obs_source_release(producer);
+    return valid&&*owner;
+
 }
 
 static inline bool hs_sight_motion_read(obs_source_t *consumer, sight_motion_v1 *out)

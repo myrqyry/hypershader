@@ -1610,8 +1610,10 @@ static void filter_destroy(void *data)
 	}
 	if (s->sight_matte_tex) gs_texture_destroy(s->sight_matte_tex);
     if(s->sight_matte_gpu_owner)obs_weak_source_release(s->sight_matte_gpu_owner);
+    if(s->sight_matte_cpu_owner)obs_weak_source_release(s->sight_matte_cpu_owner);
 	if (s->sight_depth_tex) gs_texture_destroy(s->sight_depth_tex);
     if(s->sight_depth_gpu_owner)obs_weak_source_release(s->sight_depth_gpu_owner);
+    if(s->sight_depth_cpu_owner)obs_weak_source_release(s->sight_depth_cpu_owner);
     if (s->sight_text_mask) gs_texture_destroy(s->sight_text_mask);
     if (s->sight_flow_texture) gs_texture_destroy(s->sight_flow_texture);
     if (s->sight_surface_texture) gs_texture_destroy(s->sight_surface_texture);
@@ -2641,6 +2643,7 @@ static void filter_update(void *data, obs_data_t *settings)
 	if(s->shader_path && strcmp(s->shader_path,new_path)!=0)
         obs_data_set_bool(settings,"sight_preserve_coordinates",false);
     atomic_store(&s->sight_preserve_coordinates,obs_data_get_bool(settings,"sight_preserve_coordinates"));
+    atomic_store(&s->sight_prefer_gpu_maps,obs_data_get_bool(settings,"sight_prefer_gpu_maps"));
     if (!s->shader_path || strcmp(s->shader_path, new_path) != 0) {
 		/* Disable stale dock schema immediately during async replacement. */
 		obs_data_t *live_status = obs_source_get_private_settings(s->context);
@@ -2966,6 +2969,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	}
 
     atomic_init(&s->sight_preserve_coordinates,false);
+    atomic_init(&s->sight_prefer_gpu_maps,true);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
     atomic_init(&s->sight_depth_private_uploads,0);
@@ -3141,17 +3145,6 @@ static gs_texture_t *sight_gpu_borrow_v2(sight_gpu_map_provider_v2 *p,obs_source
     return view.texture;
 }
 
-static bool sight_gpu_coordinate_asserted(obs_source_t *node)
-{
-    if(!node||strcmp(obs_source_get_id(node),"hypershader_filter")!=0||
-       !obs_source_enabled(node)||obs_source_removed(node))return false;
-    uint8_t storage[128];calldata_t args;
-    calldata_init_fixed(&args,storage,sizeof(storage));
-    bool asserted=false;
-    return proc_handler_call(obs_source_get_proc_handler(node),"hypershader_coordinate_assertion_v1",&args)&&
-        calldata_get_bool(&args,"preserves_coordinates",&asserted)&&asserted;
-}
-
 // Bounded traversal of the actual render edges. No arbitrary filter is
 // assumed transparent. The producer still validates its direct parent.
 static obs_source_t *sight_gpu_chain_producer(obs_source_t *consumer,const char *id)
@@ -3162,7 +3155,7 @@ static obs_source_t *sight_gpu_chain_producer(obs_source_t *consumer,const char 
     for(unsigned i=0;node&&i<8;++i){
         if(obs_filter_get_parent(node)!=parent||!obs_source_enabled(node)||obs_source_removed(node))break;
         if(!strcmp(obs_source_get_id(node),id)&&obs_filter_get_target(node)==parent)return node;
-        if(!sight_gpu_coordinate_asserted(node))break;
+        if(!hs_sight_coordinate_asserted(node))break;
         obs_source_t *next=obs_source_get_ref(obs_filter_get_target(node));
         obs_source_release(node);node=next;
     }
@@ -3220,6 +3213,8 @@ static bool sight_depth_gpu_bind(struct hypershader_data *s, bool demand)
     if(available&&s->sight_depth_tex){
         gs_texture_destroy(s->sight_depth_tex);s->sight_depth_tex=NULL;
         s->sight_depth_sequence=0;
+        if(s->sight_depth_cpu_owner)obs_weak_source_release(s->sight_depth_cpu_owner);
+        s->sight_depth_cpu_owner=NULL;
     }
     obs_leave_graphics();
     if(producer)obs_source_release(producer);
@@ -3233,12 +3228,13 @@ static void sight_depth_tick(struct hypershader_data *s,bool enabled)
     const bool demand=enabled&&(s->ep_sight_depth||s->ep_sight_depth_present||surface);
     // CPU consumers (persistent surface coordinates) and non-adjacent or
     // older producers retain the existing snapshot/upload path.
-    if(sight_depth_gpu_bind(s,demand&&!surface)){
+    if(sight_depth_gpu_bind(s,demand&&!surface&&atomic_load(&s->sight_prefer_gpu_maps))){
         s->sight_surface_depth.sequence=0;return;
     }
     if(!demand){s->sight_surface_depth.sequence=0;return;}
     sight_depth_v1 snap;
-    if(!hs_sight_depth_read(s->context,surface?(s->sight_surface_depth.sequence==s->sight_depth_sequence?s->sight_depth_sequence:0):s->sight_depth_sequence,&snap)){
+    obs_weak_source_t *cpu_owner=NULL;
+    if(!hs_sight_depth_read(s->context,surface?(s->sight_surface_depth.sequence==s->sight_depth_sequence?s->sight_depth_sequence:0):s->sight_depth_sequence,&snap,&cpu_owner)){
         s->sight_surface_depth.sequence=0;return;
     }
     if(surface&&snap.sequence!=s->sight_surface_depth.sequence)
@@ -3254,10 +3250,15 @@ static void sight_depth_tick(struct hypershader_data *s,bool enabled)
         if(s->sight_depth_tex){
             gs_texture_set_image(s->sight_depth_tex,snap.pixels,snap.width,false);
             s->sight_depth_sequence=snap.sequence;
+            if(s->sight_depth_cpu_owner)obs_weak_source_release(s->sight_depth_cpu_owner);
+            s->sight_depth_cpu_owner=cpu_owner;cpu_owner=NULL;
+            s->sight_depth_cpu_width=snap.source_width;
+            s->sight_depth_cpu_height=snap.source_height;
             atomic_fetch_add(&s->sight_depth_private_uploads,1);
         }
         obs_leave_graphics();
     }
+    if(cpu_owner)obs_weak_source_release(cpu_owner);
     s->sight_depth_present=s->sight_depth_tex&&s->sight_depth_sequence==snap.sequence;
     if(s->sight_depth_present&&!s->sight_depth_announced){
         s->sight_depth_announced=true;
@@ -3312,6 +3313,8 @@ static bool sight_matte_gpu_bind(struct hypershader_data *s, bool demand)
         s->sight_subject_present=false;
         gs_texture_destroy(s->sight_matte_tex);s->sight_matte_tex=NULL;
         s->sight_matte_sequence=0;
+        if(s->sight_matte_cpu_owner)obs_weak_source_release(s->sight_matte_cpu_owner);
+        s->sight_matte_cpu_owner=NULL;
     }
     obs_leave_graphics();
     if(producer)obs_source_release(producer);
@@ -3330,10 +3333,11 @@ static void sight_matte_tick(struct hypershader_data *s, bool enabled)
     s->sight_matte_present = false;
     const bool cpu=sight_matte_needs_cpu(s);
     const bool demand=enabled&&(s->ep_segmentation||s->ep_sight_matte_present||cpu);
-    if(sight_matte_gpu_bind(s,demand&&!cpu))return;
+    if(sight_matte_gpu_bind(s,demand&&!cpu&&atomic_load(&s->sight_prefer_gpu_maps)))return;
     if(!demand)return;
     sight_matte_v1 snapshot;
-    if (!hs_sight_matte_read(s->context,s->sight_matte_sequence,&snapshot)) return;
+    obs_weak_source_t *cpu_owner=NULL;
+    if (!hs_sight_matte_read(s->context,s->sight_matte_sequence,&snapshot,&cpu_owner)) return;
     if (snapshot.sequence != s->sight_matte_sequence) {
         const struct hs_sight_subject_stats subject =
             hs_sight_subject_measure(snapshot.pixels,snapshot.width,snapshot.height);
@@ -3350,10 +3354,15 @@ static void sight_matte_tick(struct hypershader_data *s, bool enabled)
             s->sight_subject_coverage=subject.coverage;
             s->sight_subject_present=subject.present;
             s->sight_matte_sequence=snapshot.sequence;
+            if(s->sight_matte_cpu_owner)obs_weak_source_release(s->sight_matte_cpu_owner);
+            s->sight_matte_cpu_owner=cpu_owner;cpu_owner=NULL;
+            s->sight_matte_cpu_width=snapshot.source_width;
+            s->sight_matte_cpu_height=snapshot.source_height;
             atomic_fetch_add(&s->sight_matte_private_uploads,1);
         }
         obs_leave_graphics();
     }
+    if(cpu_owner)obs_weak_source_release(cpu_owner);
     s->sight_matte_present=s->sight_matte_tex && s->sight_matte_sequence==snapshot.sequence;
     if (s->sight_matte_present && !s->sight_matte_announced) {
         s->sight_matte_announced=true;
@@ -5868,6 +5877,18 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	/* pthread_mutex_unlock(&s->mutex); - REMOVED */
 }
 
+// Revalidate private map provenance against actual render edges.
+static bool sight_cpu_map_current(obs_source_t *consumer,const char *id,
+                                  obs_weak_source_t *owner,uint32_t w,uint32_t h)
+{
+    if(!owner)return false;
+    obs_source_t *producer=hs_sight_map_producer(consumer,id);
+    bool ok=producer&&obs_weak_source_references_source(owner,producer)&&
+        w==obs_source_get_base_width(producer)&&h==obs_source_get_base_height(producer);
+    if(producer)obs_source_release(producer);
+    return ok;
+}
+
 // Render scope owns the producer reference and lease. The producer's
 // upstream draw cannot replace the separately pinned shared texture.
 // All exits from the inner renderer release here, including graph failures.
@@ -5880,7 +5901,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
     bool leased=false;
     uint64_t token=0;
     sight_gpu_map_provider_v2 provider_v2={0};
-    if(s->sight_depth_gpu_owner&&(s->sight_depth_gpu_v2.acquire||s->sight_depth_gpu.acquire)&&s->sight_use_tracking&&
+    if(atomic_load(&s->sight_prefer_gpu_maps)&&s->sight_depth_gpu_owner&&(s->sight_depth_gpu_v2.acquire||s->sight_depth_gpu.acquire)&&s->sight_use_tracking&&
        (s->ep_sight_depth||s->ep_sight_depth_present)&&
        !s->ep_sight_surface_uv&&!s->ep_sight_surface_present){
         producer=obs_weak_source_get_source(s->sight_depth_gpu_owner);
@@ -5915,7 +5936,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
     bool matte_leased=false;
     uint64_t matte_token=0;
     sight_gpu_map_provider_v2 matte_provider_v2={0};
-    if(s->sight_matte_gpu_owner&&(s->sight_matte_gpu_v2.acquire||s->sight_matte_gpu.acquire)&&s->sight_use_tracking&&
+    if(atomic_load(&s->sight_prefer_gpu_maps)&&s->sight_matte_gpu_owner&&(s->sight_matte_gpu_v2.acquire||s->sight_matte_gpu.acquire)&&s->sight_use_tracking&&
        (s->ep_segmentation||s->ep_sight_matte_present)&&
        !sight_matte_needs_cpu(s)){
         matte_producer=obs_weak_source_get_source(s->sight_matte_gpu_owner);
@@ -5944,6 +5965,13 @@ static void filter_video_render(void *data, gs_effect_t *effect)
             }
             }
         }
+    }
+    if(s->sight_depth_present&&!sight_cpu_map_current(s->context,"sight_depth_filter",
+        s->sight_depth_cpu_owner,s->sight_depth_cpu_width,s->sight_depth_cpu_height))
+        s->sight_depth_present=false;
+    if(s->sight_matte_present&&!sight_cpu_map_current(s->context,"sight_u2net_filter",
+        s->sight_matte_cpu_owner,s->sight_matte_cpu_width,s->sight_matte_cpu_height)){
+        s->sight_matte_present=false;
     }
     filter_video_render_inner(data,effect);
     if(s->sight_depth_borrowed&&s->ep_sight_depth)
