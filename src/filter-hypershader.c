@@ -3175,10 +3175,10 @@ static bool sight_gpu_chain_matches(obs_source_t *consumer,obs_source_t *produce
 
 static bool sight_depth_gpu_bind(struct hypershader_data *s, bool demand)
 {
-    obs_source_t *producer=demand?sight_gpu_chain_producer(s->context,"sight_depth_filter"):NULL;
+    obs_source_t *producer=demand?sight_gpu_chain_producer(s->context,"lll.sight.depth_filter"):NULL;
     if(producer){
         struct hs_sight_matte_search search={0};
-        search.id="sight_depth_filter";
+        search.id="lll.sight.depth_filter";
         obs_source_enum_filters(obs_filter_get_parent(s->context),hs_sight_matte_find,&search);
         if(search.count!=1){obs_source_release(producer);producer=NULL;}
     }
@@ -3268,10 +3268,10 @@ static void sight_depth_tick(struct hypershader_data *s,bool enabled)
 
 static bool sight_matte_gpu_bind(struct hypershader_data *s, bool demand)
 {
-    obs_source_t *producer=demand?sight_gpu_chain_producer(s->context,"sight_u2net_filter"):NULL;
+    obs_source_t *producer=demand?sight_gpu_chain_producer(s->context,"lll.sight.u2net_filter"):NULL;
     if(producer){
         struct hs_sight_matte_search search={0};
-        search.id="sight_u2net_filter";
+        search.id="lll.sight.u2net_filter";
         obs_source_enum_filters(obs_filter_get_parent(s->context),hs_sight_matte_find,&search);
         if(search.count!=1){obs_source_release(producer);producer=NULL;}
     }
@@ -5905,7 +5905,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
        (s->ep_sight_depth||s->ep_sight_depth_present)&&
        !s->ep_sight_surface_uv&&!s->ep_sight_surface_present){
         producer=obs_weak_source_get_source(s->sight_depth_gpu_owner);
-        if(producer&&sight_gpu_chain_matches(s->context,producer,"sight_depth_filter",s->sight_depth_gpu_v2.acquire!=NULL)&&
+        if(producer&&sight_gpu_chain_matches(s->context,producer,"lll.sight.depth_filter",s->sight_depth_gpu_v2.acquire!=NULL)&&
            obs_filter_get_parent(producer)==obs_filter_get_parent(s->context)&&
            obs_source_enabled(producer)&&!obs_source_removed(producer)){
             provider_v2=s->sight_depth_gpu_v2;
@@ -5940,7 +5940,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
        (s->ep_segmentation||s->ep_sight_matte_present)&&
        !sight_matte_needs_cpu(s)){
         matte_producer=obs_weak_source_get_source(s->sight_matte_gpu_owner);
-        if(matte_producer&&sight_gpu_chain_matches(s->context,matte_producer,"sight_u2net_filter",s->sight_matte_gpu_v2.acquire!=NULL)&&
+        if(matte_producer&&sight_gpu_chain_matches(s->context,matte_producer,"lll.sight.u2net_filter",s->sight_matte_gpu_v2.acquire!=NULL)&&
            obs_filter_get_parent(matte_producer)==obs_filter_get_parent(s->context)&&
            obs_source_enabled(matte_producer)&&!obs_source_removed(matte_producer)){
             matte_provider_v2=s->sight_matte_gpu_v2;
@@ -5966,10 +5966,10 @@ static void filter_video_render(void *data, gs_effect_t *effect)
             }
         }
     }
-    if(s->sight_depth_present&&!sight_cpu_map_current(s->context,"sight_depth_filter",
+    if(s->sight_depth_present&&!sight_cpu_map_current(s->context,"lll.sight.depth_filter",
         s->sight_depth_cpu_owner,s->sight_depth_cpu_width,s->sight_depth_cpu_height))
         s->sight_depth_present=false;
-    if(s->sight_matte_present&&!sight_cpu_map_current(s->context,"sight_u2net_filter",
+    if(s->sight_matte_present&&!sight_cpu_map_current(s->context,"lll.sight.u2net_filter",
         s->sight_matte_cpu_owner,s->sight_matte_cpu_width,s->sight_matte_cpu_height)){
         s->sight_matte_present=false;
     }

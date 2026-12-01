@@ -107,7 +107,7 @@ int main(int argc,char**argv){
  auto baseline=capture(src);
  auto* cfg=obs_data_create();obs_data_set_string(cfg,"model_path",argv[5]);
  obs_data_set_int(cfg,"matte_view",4);obs_data_set_int(cfg,"cutout_device",2);
- auto* cutout=obs_source_create("sight_u2net_filter","Matte producer",cfg,nullptr);obs_data_release(cfg);
+ auto* cutout=obs_source_create("lll.sight.u2net_filter","Matte producer",cfg,nullptr);obs_data_release(cfg);
  if(!cutout)return 5;
  obs_source_filter_add(src,cutout);
  cfg=obs_data_create();obs_data_set_int(cfg,"preset",-1);
@@ -225,7 +225,7 @@ int main(int argc,char**argv){
     printf("MATTE_GPU parity=%d reuse=%d nested=%d reclaimed=%d cold=%d resumed=%d private=%lld\n",parity,reused,nested,reclaimed,cold_ok,resumed,(long long)cs("private_uploads"));
     good &= found&&parity&&reused&&nested&&reclaimed&&cold_ok&&resumed;
     auto* off=obs_data_create();obs_data_set_string(off,"mode_id","off");
-    auto* barrier=obs_source_create_private("sight_preprocessors_filter","Unknown transform",off);obs_data_release(off);
+    auto* barrier=obs_source_create_private("lll.sight.preprocessors_filter","Unknown transform",off);obs_data_release(off);
     bool blocked=false,unblocked=false;
     if(barrier){
         obs_source_filter_add(src,barrier);

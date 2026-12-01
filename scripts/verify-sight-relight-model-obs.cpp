@@ -110,7 +110,7 @@ int main(int argc,char**argv){
  obs_data_set_int(settings,"view_mode",2);
  obs_data_set_int(settings,"inference_edge",252);
  obs_data_set_int(settings,"inference_cadence",4);
- auto* depth=obs_source_create("sight_depth_filter","Depth analysis",settings,nullptr);
+ auto* depth=obs_source_create("lll.sight.depth_filter","Depth analysis",settings,nullptr);
  obs_data_release(settings);
  if(!depth)return 7;
  obs_source_filter_add(src,depth);
@@ -279,7 +279,7 @@ int main(int argc,char**argv){
     lease_ok &= reclaimed&&no_upload&&resumed;
     // Unknown intermediate filter cannot inherit coordinate certification.
     auto* off=obs_data_create();obs_data_set_string(off,"mode_id","off");
-    auto* barrier=obs_source_create_private("sight_preprocessors_filter","Unknown transform",off);
+    auto* barrier=obs_source_create_private("lll.sight.preprocessors_filter","Unknown transform",off);
     obs_data_release(off);
     bool barrier_lost=false,barrier_restored=false;
     if(barrier){

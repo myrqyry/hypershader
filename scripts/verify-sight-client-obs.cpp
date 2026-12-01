@@ -33,7 +33,7 @@ int main(int argc, char** argv)
     obs_data_set_string(settings,"holistic_signal_channel_face","camera/custom-face");
     obs_data_set_string(settings,"holistic_signal_channel_body","camera/custom-body");
     obs_data_set_string(settings,"holistic_signal_channel_hand","camera/custom-hand");
-    auto* producer=obs_source_create("sight_unified_tracking_filter","Discovery producer",settings,nullptr);
+    auto* producer=obs_source_create("lll.sight.unified_tracking_filter","Discovery producer",settings,nullptr);
     obs_data_release(settings);
     if(!producer)return 8;
     obs_source_set_enabled(producer,false);
