@@ -207,6 +207,8 @@ This is intended as a practical creative authoring surface, not a separate shade
 
 See [`docs/shader-builder-webgl-preview.md`](docs/shader-builder-webgl-preview.md) and [`tools/shader-builder/COLORMAPS.md`](tools/shader-builder/COLORMAPS.md).
 
+The optional [Native Graph Studio](tools/native-graph/README.md) uses pinned QtNodes and the same graph catalog, portable .hsgraph format, and shader compiler. It runs separately from OBS.
+
 ## Portable native effect bundles
 
 `tools/effect-packager/pack.py` can package an existing native `.effect`,
