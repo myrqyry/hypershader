@@ -43,6 +43,8 @@ static void* create(obs_data_t*settings,obs_source_t*){
  if(obs_data_get_bool(settings,"alpha_fixture")){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){auto i=(y*W+x)*4;frame[i]=frame[i+1]=frame[i+2]=0;frame[i+3]=x<W/3?0:x<2*W/3?128:255;}
  }
+ if(obs_data_get_bool(settings,"solid_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=230;frame[i+1]=20;frame[i+2]=90;frame[i+3]=255;}}
+ if(obs_data_get_bool(settings,"premul_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=115;frame[i+1]=10;frame[i+2]=45;frame[i+3]=128;}}
  const uint8_t*p=frame.data();obs_enter_graphics();f->texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return f;
 }
 static void destroy(void*p){auto*f=static_cast<Fixture*>(p);obs_enter_graphics();gs_texture_destroy(f->texture);obs_leave_graphics();delete f;}
@@ -75,7 +77,7 @@ static const Contract contracts[] = {
  {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
  {"filter.despill.effect",0,0,0,"0000",0,0},
  {"filter.corner_pin.effect",0,0,0,"0000",0,0},
- {"filter.spatial_studio.effect",0,0,0,"1000",0,0},
+ {"filter.spatial_studio.effect",0,0,0,"1100",0,0},
  {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
@@ -314,10 +316,28 @@ int main(int argc,char**argv){
    obs_data_set_string(cfg,"channel0_source",obs_source_get_name(env));
    obs_source_update(effect,cfg);obs_data_release(cfg);
    auto pano=apply(1,0,0,0,1),panoTurn=apply(1,0,45,0,1);
+   auto atlasFront=apply(1,0,0,0,2),atlasLeft=apply(1,0,90,0,2);
+   const size_t atlasCenter=(H/2*W+W/2)*4;
+   bool atlas=atlasFront.size()==room.size()&&atlasLeft.size()==room.size()&&atlasFront!=atlasLeft;
+   if(atlas){
+     atlas&=abs(int(atlasFront[atlasCenter])-42)<=5&&abs(int(atlasFront[atlasCenter+1])-64)<=5;
+     atlas&=abs(int(atlasLeft[atlasCenter])-42)<=5&&abs(int(atlasLeft[atlasCenter+1])-191)<=5;
+   }
+   auto atlasFace=[&](double yaw,double pitch,int red,int green){
+     auto*opts=obs_source_get_settings(effect);obs_data_set_double(opts,"param_camera_pitch",pitch);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     auto frame=apply(1,0,yaw,0,2);
+     return frame.size()==room.size()&&abs(int(frame[atlasCenter])-red)<=7&&abs(int(frame[atlasCenter+1])-green)<=7;
+   };
+   atlas&=atlasFace(-90,0,127,64)&&atlasFace(180,0,212,64)&&
+     atlasFace(0,89,127,191)&&atlasFace(0,-89,212,191);
+   cfg=obs_source_get_settings(effect);obs_data_set_double(cfg,"param_camera_pitch",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
    cfg=obs_source_get_settings(effect);
    obs_data_set_int(cfg,"channel0_type",0);
    obs_source_update(effect,cfg);obs_data_release(cfg);
    auto disconnected=apply(1,0,0,0,1);
+   atlas&=apply(1,0,0,0,2)==room;
    obs_source_dec_showing(env);obs_source_remove(env);obs_source_release(env);
    bool panorama=pano.size()==room.size()&&pano!=room&&panoTurn!=pano&&disconnected==room;
    // Reflection reuses the panel intersection. Look toward the reflected panel.
@@ -350,7 +370,82 @@ int main(int argc,char**argv){
    }
    obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
    obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
-   behavior=pixels&&dry==reference&&room!=full&&shifted!=full&&turned!=full&&fallback==full&&panorama&&reflection&&transparent;
+   cfg=obs_data_create();obs_data_set_bool(cfg,"solid_fixture",true);
+   auto*layer=obs_source_create("hs_audit_input","Spatial second panel",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(layer);
+   auto layerFrame=[&](bool enabled,double z,double opacity){
+     auto*opts=obs_source_get_settings(effect);
+     obs_data_set_int(opts,"channel1_type",2);
+     obs_data_set_string(opts,"channel1_source",obs_source_get_name(layer));
+     obs_data_set_bool(opts,"param_second_enabled",enabled);
+     obs_data_set_double(opts,"param_second_z",z);
+     obs_data_set_double(opts,"param_second_opacity",opacity);
+     obs_data_set_double(opts,"param_second_x",0);
+     obs_data_set_double(opts,"param_second_height",1.6);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     return apply(1,1,0,0,0);
+   };
+   auto off=layerFrame(false,-2,1),front=layerFrame(true,-2,1),behind=layerFrame(true,-4,1),blend=layerFrame(true,-2,.5);
+   const size_t center=(H/2*W+W/2)*4;
+   bool order=front.size()==full.size()&&behind.size()==full.size()&&blend.size()==full.size()&&full.size()==W*H*4;
+   if(order){
+     for(int c=0;c<3;c++)order&=abs(int(behind[center+c])-int(full[center+c]))<=2&&
+       blend[center+c]>=std::min(front[center+c],full[center+c])&&blend[center+c]<=std::max(front[center+c],full[center+c]);
+     order&=front[center]>200&&front[center+1]<40&&front[center+2]>65&&front[center+2]<115;
+   }
+   // Crossing planes must change ordering across a single frame.
+   cfg=obs_source_get_settings(effect);obs_data_set_double(cfg,"param_second_yaw",45);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto crossing=layerFrame(true,-3,1);
+   const size_t left=(H/2*W+W*46/100)*4,right=(H/2*W+W*54/100)*4;
+   bool crossOrder=crossing.size()==full.size();
+   if(crossOrder){
+     crossOrder&=crossing[left]>200&&crossing[left+1]<40;
+     for(int c=0;c<3;c++)crossOrder&=abs(int(crossing[right+c])-int(full[right+c]))<=3;
+   }
+   cfg=obs_data_create();obs_data_set_bool(cfg,"premul_fixture",true);
+   auto*alphaLayer=obs_source_create("hs_audit_input","Spatial premultiplied panel",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(alphaLayer);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_string(cfg,"channel1_source",obs_source_get_name(alphaLayer));
+   obs_data_set_double(cfg,"param_second_yaw",0);
+   obs_data_set_double(cfg,"param_second_z",-2);
+   obs_data_set_int(cfg,"param_second_alpha_mode",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto premul=apply(1,1,0,0,0);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_second_alpha_mode",1);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto straight=apply(1,1,0,0,0);
+   bool alphaConvention=premul.size()==blend.size()&&straight.size()==blend.size()&&blend.size()==W*H*4;
+   if(alphaConvention){
+     for(int c=0;c<3;c++)alphaConvention&=abs(int(premul[center+c])-int(blend[center+c]))<=4;
+     alphaConvention&=premul[center]>straight[center]+20;
+   }
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel1_type",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto noLayer=apply(1,1,0,0,0);
+   obs_source_dec_showing(alphaLayer);obs_source_remove(alphaLayer);obs_source_release(alphaLayer);
+   obs_source_dec_showing(layer);obs_source_remove(layer);obs_source_release(layer);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_camera_mode",1);
+   obs_data_set_double(cfg,"param_orbit_distance",3);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto orbit0=apply(1,1,0,0,0),orbit40=apply(1,1,40,0,0);
+   bool orbit=orbit0==full&&orbit40.size()==full.size()&&orbit40!=turned&&orbit40!=orbit0;
+   if(orbit)for(int c=0;c<2;c++)orbit&=abs(int(orbit40[center+c])-int(full[center+c]))<=5;
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_camera_mode",0);
+   obs_data_set_bool(cfg,"param_second_enabled",false);obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto curvedFrame=[&](double degrees,double yaw){
+     auto*opts=obs_source_get_settings(effect);
+     obs_data_set_double(opts,"param_panel_curve",degrees);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     return apply(1,1,yaw,0,0);
+   };
+   auto flat=curvedFrame(0,0),curved=curvedFrame(120,0),curvedSide=curvedFrame(120,35),restored=curvedFrame(0,0);
+   bool curve=flat==full&&restored==flat&&curved.size()==full.size()&&curved!=flat&&curvedSide!=curved;
+   if(curve)for(int c=0;c<2;c++)curve&=abs(int(curved[center+c])-int(full[center+c]))<=4;
+   std::cout<<"SPATIAL_STUDIO atlas="<<atlas<<" curve="<<curve<<" crossing="<<crossOrder<<" second_alpha="<<alphaConvention<<std::endl;
+   behavior=pixels&&dry==reference&&room!=full&&shifted!=full&&turned!=full&&fallback==full&&panorama&&reflection&&transparent&&order&&off==full&&noLayer==full&&orbit&&atlas&&curve&&crossOrder&&alphaConvention;
+   std::cout<<"SPATIAL_STUDIO layer_order="<<order<<" missing_layer="<<(noLayer==full)<<" orbit="<<orbit<<std::endl;
    std::cout<<"SPATIAL_STUDIO panorama="<<panorama<<" reflection="<<reflection<<" source_alpha="<<transparent<<std::endl;
    std::cout<<"SPATIAL_STUDIO dry="<<(dry==reference)<<" alpha="<<pixels<<" translation="<<(shifted!=full)<<" yaw="<<(turned!=full)<<" fallback="<<(fallback==full)<<" PASS="<<behavior<<std::endl;
  }
