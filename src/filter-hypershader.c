@@ -73,6 +73,7 @@ static void graph_reset(struct hypershader_data *s)
 			}
 		}
 	}
+	s->graph_baked_slots[0] = s->graph_baked_slots[1] = 0;
 	s->graph_write_idx = 0;
 	s->graph_frame = 0;
 	s->graph_flow_sequence = 0;
@@ -147,8 +148,8 @@ static bool graph_valid_id(const char *id, size_t len)
 		    !(id[i] >= '0' && id[i] <= '9') && id[i] != '_')
 			return false;
 	/* Prevent a resource name from colliding with another's companions. */
-	const char *suffixes[] = {"_order", "_previous", "_resolution", "_divisor", "_format"};
-	for (unsigned i = 0; i < 5; ++i) {
+	const char *suffixes[] = {"_order", "_previous", "_resolution", "_divisor", "_format", "_bake"};
+	for (unsigned i = 0; i < sizeof(suffixes)/sizeof(suffixes[0]); ++i) {
 		size_t n = strlen(suffixes[i]);
 		if (len >= n && !memcmp(id + len - n, suffixes[i], n))
 			return false;
@@ -191,7 +192,7 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 		    gs_effect_get_technique(effect, "BufferB"))
 			return false;
 		/* Reject misspelled or orphaned reserved resource uniforms. */
-		const char *suffixes[] = {"", "_order", "_previous", "_resolution", "_divisor", "_format"};
+		const char *suffixes[] = {"", "_order", "_previous", "_resolution", "_divisor", "_format", "_bake"};
 		for (size_t i = 0; i < nparams; ++i) {
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(gs_effect_get_param_by_idx(effect, i), &info);
@@ -199,7 +200,7 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 				continue;
 			bool known = false;
 			for (unsigned j = 0; j < plan->count; ++j)
-				for (unsigned k = 0; k < 6; ++k) {
+				for (unsigned k = 0; k < sizeof(suffixes)/sizeof(suffixes[0]); ++k) {
 					char name[80];
 					snprintf(name, sizeof(name), "%s%s", plan->resource[j], suffixes[k]);
 					known |= strcmp(name, info.name) == 0;
@@ -241,6 +242,15 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 			goto bad_descriptor;
 		plan->divisor[i] = (uint32_t)divisor;
 		plan->float16[i] = format == 1;
+        // Only explicit named-pass declarations opt in. This is an author
+        // assertion of immutable UV/resolution-only computation, not
+        // automatic dependency inference from effect source.
+        int bake=0;
+        snprintf(name,sizeof(name),"%s_bake",plan->resource[i]);
+        if (!graph_read_descriptor(effect,name,0,&bake) ||
+            (bake!=0 && (bake!=1 || !plan->named)))
+            goto bad_descriptor;
+        plan->bake[i]=bake==1;
 		plan->current[i] = gs_effect_get_param_by_name(effect, plan->resource[i]);
 		snprintf(name, sizeof(name), "%s_previous", plan->resource[i]);
 		plan->previous[i] = gs_effect_get_param_by_name(effect, name);
@@ -2828,6 +2838,14 @@ static void hs_sight_coordinate_assertion(void *data,calldata_t *out)
     calldata_set_bool(out,"preserves_coordinates",atomic_load(&s->sight_preserve_coordinates));
 }
 
+static void hs_graph_bake_stats(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(out,"baked_draws",(long long)atomic_load(&s->graph_baked_draws));
+    calldata_set_int(out,"baked_hits",(long long)atomic_load(&s->graph_baked_hits));
+    calldata_set_int(out,"live_draws",(long long)atomic_load(&s->graph_live_draws));
+}
+
 static void hs_depth_gpu_stats(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
@@ -3036,6 +3054,12 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->sight_prefer_gpu_maps,true);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
+    atomic_init(&s->graph_baked_draws,0);
+    atomic_init(&s->graph_baked_hits,0);
+    atomic_init(&s->graph_live_draws,0);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_graph_bake_stats_v1(out int baked_draws, out int baked_hits, out int live_draws)",
+        hs_graph_bake_stats,s);
     atomic_init(&s->sight_depth_private_uploads,0);
     atomic_init(&s->sight_depth_borrowed_draws,0);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -5627,6 +5651,12 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
     const bool flow_step=s->graph_valid&&hs_sight_flow_step(s->graph_flow_sequence,flow_sequence,flow);
 	const unsigned write = s->graph_write_idx;
 	const unsigned read = write ^ 1U;
+    // Bake only the qualified SDR graph context. In other contexts use
+    // the original dynamic renderer and invalidate retained bake slots.
+    const bool bake_context=format==GS_RGBA && gs_get_color_space()==GS_CS_SRGB && !gs_get_effect();
+    if(!bake_context)
+        s->graph_baked_slots[0]=s->graph_baked_slots[1]=0;
+    unsigned baked_slots=s->graph_baked_slots[write];
 	/* A 1x1 fallback is not sufficient for integer texel access. Initialize
 	 * each actual history allocation to opaque black before its first read,
 	 * preserving the existing initial color/alpha contract. */
@@ -5657,6 +5687,20 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 		gs_texrender_t *destination = s->graph_history[pass][write];
 		const uint32_t pass_width = hs_graph_extent(width, s->graph.divisor[pass]);
 		const uint32_t pass_height = hs_graph_extent(height, s->graph.divisor[pass]);
+        const bool bake=bake_context&&s->graph.bake[pass];
+        const unsigned bit=1U<<pass;
+        if(bake && s->graph_valid && (baked_slots&bit)) {
+            gs_texture_t *retained=gs_texrender_get_texture(destination);
+            if(retained && gs_texture_get_width(retained)==pass_width &&
+               gs_texture_get_height(retained)==pass_height &&
+               gs_texture_get_color_format(retained)==(s->graph.float16[pass]?GS_RGBA16F:format)) {
+                current[pass]=retained;
+                atomic_fetch_add(&s->graph_baked_hits,1);
+                continue;
+            }
+            baked_slots&=~bit;
+            s->graph_baked_slots[write]&=~bit;
+        }
 		gs_texrender_reset(destination);
 		if (!gs_texrender_begin(destination, pass_width, pass_height))
 			return false;
@@ -5697,6 +5741,12 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 		    gs_texture_get_color_format(output) != (s->graph.float16[pass] ? GS_RGBA16F : format))
 			return false;
 		current[pass] = output;
+        if(bake) {
+            baked_slots|=bit;
+            atomic_fetch_add(&s->graph_baked_draws,1);
+        } else {
+            atomic_fetch_add(&s->graph_live_draws,1);
+        }
 	}
 
 	if (image)
@@ -5717,6 +5767,7 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
             gs_draw_sprite(input, 0, width, height);
     }
 
+	s->graph_baked_slots[write]=baked_slots;
 	s->graph_write_idx = read;
 	s->graph_flow_sequence = flow_sequence;
     if(s->ep_sight_flow_step&&flow_step&&!s->graph_flow_announced) {

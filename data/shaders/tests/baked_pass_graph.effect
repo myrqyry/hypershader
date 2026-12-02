@@ -1,0 +1,27 @@
+// Explicitly immutable procedural pass. No frame, user controls, live textures or history.
+uniform float4x4 ViewProj;
+uniform int hs_pass_field_order = 0;
+uniform int hs_pass_field_bake = 1;
+uniform int hs_pass_field_format = 1;
+uniform int hs_pass_field_divisor = 2;
+uniform texture2d hs_pass_field;
+uniform texture2d hs_pass_field_previous;
+uniform int hs_pass_live_order = 1;
+uniform texture2d hs_pass_live;
+uniform texture2d hs_pass_live_previous;
+uniform int hs_graph_frame;
+sampler_state linearSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v) { VertData o; o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o; }
+float4 PSField(VertData v):TARGET { return float4(0.2+v.uv.x*0.2,v.uv.y,-0.5,1.5); }
+float4 PSLive(VertData v):TARGET {
+ float4 c=hs_pass_field.Sample(linearSampler,v.uv);
+ float4 p=hs_pass_field_previous.Sample(linearSampler,v.uv);
+ bool valid=abs(c.b+0.5)<0.01 && abs(c.a-1.5)<0.01 &&
+  (hs_graph_frame==0 ? abs(p.a-1.0)<0.01 : length(c-p)<0.01);
+ return float4(c.r,hs_graph_frame%2==0?0.2:0.8,valid?0:1,1);
+}
+float4 PSFinal(VertData v):TARGET { return hs_pass_live.Sample(linearSampler,v.uv); }
+technique Pass_field { pass {vertex_shader=VSDefault(v);pixel_shader=PSField(v);} }
+technique Pass_live { pass {vertex_shader=VSDefault(v);pixel_shader=PSLive(v);} }
+technique Draw { pass {vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);} }

@@ -1,3 +1,4 @@
+#include <array>
 // Audit every shipped effect through the real loader and its advertised OBS lane.
 #include <obs.h>
 #include <obs-module.h>
@@ -61,6 +62,7 @@ struct Contract {const char* file; bool source,audio,sight; const char* slots; b
 static const Contract contracts[] = {
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
+ {"filter.baked_etched_glass.effect",0,0,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
@@ -163,6 +165,31 @@ int main(int argc,char**argv){
    obs_data_release(cfg);
  }
  bool behavior=true;
+ if(file.filename()=="filter.baked_etched_glass.effect"&&state=="succeeded"){
+   auto counts=[&](){
+     calldata_t args;calldata_init(&args);
+     const bool ok=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_graph_bake_stats_v1",&args);
+     std::array<long long,2> values{ok?calldata_int(&args,"baked_draws"):-1,ok?calldata_int(&args,"baked_hits"):-1};
+     calldata_free(&args);return values;
+   };
+   auto apply=[&](double mix,double distortion,double highlight){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     obs_data_set_double(cfg,"param_distortion",distortion);
+     obs_data_set_double(cfg,"param_highlight",highlight);
+     obs_data_set_double(cfg,"param_sweep_speed",0.0);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto initial=counts();
+   auto neutral=apply(0,1,0),active=apply(1,1,0),lit=apply(1,1,1);
+   auto final=counts();
+   behavior=initial[0]==2&&final[0]==2&&final[1]>initial[1]&&
+       neutral==reference&&active!=neutral&&lit!=active;
+   std::cout<<"BAKED_GLASS bakes="<<final[0]<<" reuse_delta="<<final[1]-initial[1]
+       <<" dry="<<(neutral==reference)<<" distortion="<<(active!=neutral)<<" lighting="<<(lit!=active)<<" PASS="<<behavior<<std::endl;
+ }
  if(file.filename()=="playground.effect"&&state=="succeeded"){
    auto apply=[&](int bg,int distortion,int post,double strength){
      auto*cfg=obs_source_get_settings(effect);

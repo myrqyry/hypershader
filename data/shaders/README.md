@@ -4,6 +4,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 
 - `audio_demo.effect`
 - `filter.afterimage_press.effect`
+- `filter.baked_etched_glass.effect` — immutable FP16 procedural etching, live video refraction and animated lighting
 - `filter.channel_shuffle.effect` — independent RGB channel routing, constants and luminance; retains alpha
 - `filter.contact_filaments.effect`
 - `filter.corner_pin.effect` — four-corner perspective projection with transparent exterior

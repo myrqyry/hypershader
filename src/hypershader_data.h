@@ -56,6 +56,7 @@ struct hs_graph_plan {
     char resource[HS_GRAPH_MAX_PASSES][48];
     uint32_t divisor[HS_GRAPH_MAX_PASSES];
     bool float16[HS_GRAPH_MAX_PASSES];
+    bool bake[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *current[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *previous[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *resolution[HS_GRAPH_MAX_PASSES];
@@ -329,6 +330,8 @@ struct hypershader_data {
 	uint32_t graph_width, graph_height;
 	enum gs_color_format graph_format;
 	bool graph_budget_rejected;
+	unsigned graph_baked_slots[2];
+	atomic_uint_fast64_t graph_baked_draws, graph_baked_hits, graph_live_draws;
 
 	unsigned graph_write_idx;
 	uint32_t graph_frame; /* reset on reload/resize, independent of OBS source age */
