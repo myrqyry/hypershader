@@ -87,9 +87,26 @@ cmake --install /path/to/noise-build
 ```
 
 Upstream's pinned release disables stack protection in its SIMD dispatch
-target. Keep the graph interface bounded and review/harden the dependency
-build before broad distribution. Local qualification used upstream
-strict FP; bit identity across architectures has not been measured.
+target. For Linux, prefer `scripts/provision-fastnoise2-linux.sh` with
+local Git checkouts at the two revisions above and a new output directory.
+It archives exactly the pinned source (no changes to the checkouts),
+restores strong stack protection, uses the local FastSIMD source with
+fetching disabled, audits compile commands and checks for the stack
+canary symbol in the static library. Example:
+
+```sh
+scripts/provision-fastnoise2-linux.sh /path/to/FastNoise2 /path/to/FastSIMD /path/to/new-noise-build
+# Set FastNoise2_DIR to /path/to/new-noise-build/install/lib/cmake/FastNoise2
+```
+
+Linux qualification: seven dispatch compile entries have the strong
+stack-protector flag; rebuilt HyperShader passes the real Noise Atelier
+texture-channel/image-switch probe and all 45 shipped shader cases.
+Colorway's three offline procedural SVG recipes generate byte-identical
+output with the hardened and original strict-FP libraries on this host.
+This is a scoped build hardening, not a full security audit, stack
+coverage of every function or cross-architecture reproducibility proof.
+MSVC/ClangCL and macOS builds remain to be qualified.
 
 ### Qualification and remaining scope
 
