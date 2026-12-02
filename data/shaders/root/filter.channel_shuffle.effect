@@ -1,0 +1,27 @@
+// @label "Channel Shuffle"
+// @description "Route input channels or constants into RGB while retaining source transparency."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1
+sampler_state sourceSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform int red_channel; // @label "Red Output" @list "Red,Green,Blue,Alpha,Black,White,Luminance" @default 0
+uniform int green_channel; // @label "Green Output" @list "Red,Green,Blue,Alpha,Black,White,Luminance" @default 1
+uniform int blue_channel; // @label "Blue Output" @list "Red,Green,Blue,Alpha,Black,White,Luminance" @default 2
+float select_channel(float4 c,int n){
+    if(n==0)return c.r;
+    if(n==1)return c.g;
+    if(n==2)return c.b;
+    if(n==3)return c.a;
+    if(n==4)return 0.0;
+    if(n==5)return 1.0;
+    return dot(c.rgb,float3(0.2126,0.7152,0.0722));
+}
+float4 PSMain(VertData v):TARGET{
+    float4 c=image.Sample(sourceSampler,v.uv);
+    if(effect_mix<=0.0)return c;
+    float3 result=float3(select_channel(c,red_channel),select_channel(c,green_channel),select_channel(c,blue_channel));
+    return float4(lerp(c.rgb,result,saturate(effect_mix)),c.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

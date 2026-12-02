@@ -60,6 +60,8 @@ static const Contract contracts[] = {
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
+ {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
+ {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
@@ -207,6 +209,33 @@ int main(int argc,char**argv){
    auto neutral=apply(0,1),plain=apply(1,0),warm=apply(1,1);
    behavior=!neutral.empty()&&neutral==reference&&plain==reference&&warm!=plain&&opaque==W*H;
    std::cout<<"BOILING_INK bypass="<<(neutral==reference)<<" neutral="<<(plain==reference)<<" paper="<<(warm!=plain)<<" PASS="<<behavior<<std::endl;
+ }
+ if((file.filename()=="filter.channel_shuffle.effect"||file.filename()=="filter.matte_monitor.effect")&&state=="succeeded"){
+   const bool shuffle=file.filename()=="filter.channel_shuffle.effect";
+   auto apply=[&](int mode,double amount){
+     auto*cfg=obs_source_get_settings(effect);
+     if(shuffle){
+       obs_data_set_int(cfg,"param_red_channel",mode);
+       obs_data_set_int(cfg,"param_green_channel",1);
+       obs_data_set_int(cfg,"param_blue_channel",0);
+     }else obs_data_set_int(cfg,"param_view_channel",mode);
+     obs_data_set_double(cfg,"param_effect_mix",amount);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;
+     for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto bypass=apply(2,0), active=apply(2,1), constant=apply(shuffle?5:3,1);
+   bool pixelsCorrect=active.size()==reference.size()&&constant.size()==reference.size()&&!reference.empty();
+   for(size_t i=0;pixelsCorrect&&i+3<reference.size();i+=4){
+     auto near=[](int a,int b){return abs(a-b)<=3;};
+     pixelsCorrect=near(active[i],reference[i+2])&&near(active[i+1],shuffle?reference[i+1]:reference[i+2])&&
+       near(active[i+2],shuffle?reference[i]:reference[i+2])&&active[i+3]==reference[i+3]&&
+       near(constant[i],255)&&constant[i+3]==reference[i+3];
+     if(!shuffle)pixelsCorrect=pixelsCorrect&&near(constant[i+1],255)&&near(constant[i+2],255);
+   }
+   behavior=bypass==reference&&pixelsCorrect&&active!=reference;
+   std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

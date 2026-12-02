@@ -4,10 +4,12 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 
 - `audio_demo.effect`
 - `filter.afterimage_press.effect`
+- `filter.channel_shuffle.effect` — independent RGB channel routing, constants and luminance; retains alpha
 - `filter.contact_filaments.effect`
 - `filter.face_mesh_wireframe.effect`
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`
+- `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; retains alpha (transparent regions remain transparent)
 - `filter.reactive_sprite.effect`
 - `filter.ripple_glass.effect`
 - `filter.sight_depth_glass.effect`
