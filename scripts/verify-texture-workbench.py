@@ -1,0 +1,93 @@
+"""Exercise real Qt controls, background jobs and exported PNGs."""
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from PyQt6.QtWidgets import QApplication
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from texture_workbench import Workbench
+
+app = QApplication([])
+w = Workbench()
+w.show()
+
+def wait():
+    deadline = time.monotonic() + 15
+    while w.task is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(.01)
+    assert w.task is None, "worker failed to finish"
+    assert w.tabs.isEnabled()
+
+with tempfile.TemporaryDirectory() as tmp:
+    p = Path(tmp)
+    a = np.array([[[12, 25, 37, 0], [46, 58, 69, 255]]], np.uint8)
+    Image.fromarray(a).save(p / "input.png")
+    w.rows[0][1].setText(str(p / "input.png"))
+    w.rows[0][2].setCurrentText("B")
+    w.rows[1][1].setText(str(p / "input.png"))
+    w.rows[1][2].setCurrentText("R")
+    w.rows[1][3].setChecked(True)
+    w.preview()
+    wait()
+    assert w.picture.pixmap() is not None, w.status.text()
+    w.view.setCurrentText("G")
+    pix = w.picture.pixmap().toImage().pixelColor(0, 0)
+    assert pix.red() == 243 and pix.green() == 243
+    w.output.setText(str(p / "packed.png"))
+    w.export()
+    wait()
+    assert (p / "packed.png").exists(), w.status.text()
+    actual = np.asarray(Image.open(p / "packed.png"))
+    np.testing.assert_array_equal(actual[0], [[37, 243, 0, 255], [69, 209, 0, 255]])
+    w.tabs.setCurrentIndex(1)
+    w.split_input.setText(str(p / "packed.png"))
+    w.scan()
+    wait()
+    assert [check.isChecked() for check, _ in w.channel_views] == [True, True, False, False], w.status.text()
+    w.split_prefix.setText(str(p / "split"))
+    w.split_preset.setCurrentText("ORM")
+    w.split()
+    wait()
+    np.testing.assert_array_equal(np.asarray(Image.open(p / "split_AO.png")), actual[..., 0])
+    np.testing.assert_array_equal(np.asarray(Image.open(p / "split_Roughness.png")), actual[..., 1])
+    assert not (p / "split_Metallic.png").exists()
+    w.tabs.setCurrentIndex(2)
+    w.convert_input.setText(str(p / "packed.png"))
+    w.convert_output.setText(str(p / "hdrp.png"))
+    w.convert_source.setCurrentText("ORM")
+    w.convert_target.setCurrentText("Unity-HDRP")
+    w.convert()
+    wait()
+    assert (p / "hdrp.png").exists(), w.status.text()
+    hdrp = np.asarray(Image.open(p / "hdrp.png"))
+    np.testing.assert_array_equal(hdrp[...,0], actual[...,2])
+    np.testing.assert_array_equal(hdrp[...,1], actual[...,0])
+    np.testing.assert_array_equal(hdrp[...,3], 255-actual[...,1])
+    w.tabs.setCurrentIndex(3)
+    w.add_gradient_stop()
+    assert w.gradient_table.rowCount()==3
+    w.gradient_table.selectRow(1)
+    w.remove_gradient_stop()
+    assert w.gradient_table.rowCount()==2
+    w.gradient_table.cellWidget(0, 4).setValue(2.)
+    w.gradient_table.cellWidget(0, 5).setValue(0.)
+    w.gradient_width.setValue(3)
+    w.gradient_height.setValue(2)
+    w.preview_gradient()
+    wait()
+    assert w.gradient_picture.pixmap() is not None, w.status.text()
+    w.gradient_output.setText(str(p / "gradient.npy"))
+    w.export_gradient()
+    wait()
+    out=np.load(p / "gradient.npy")
+    assert out.shape==(2,3,4) and out.dtype==np.float32
+    np.testing.assert_allclose(out[0,0], [.2,.6,2.,0.])
+    np.testing.assert_allclose(out[0,-1], [4.,.8,.4,1.])
+    np.testing.assert_array_equal(out[0],out[1])
+    print("WORKBENCH PASS: conversion, pack preview, channel switching, disk export, unpack preview, uniform detection and disk extraction")
+w.close()

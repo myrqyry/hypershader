@@ -1,0 +1,43 @@
+uniform float4x4 ViewProj;
+uniform int hs_graph_transition = 1;
+uniform int hs_graph_budget_mib = 8;
+uniform float hs_transition_progress;
+uniform float hs_transition_previous_progress;
+uniform float hs_transition_delta_progress;
+uniform int hs_graph_frame;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform int hs_pass_integrate_order = 0;
+uniform int hs_pass_integrate_divisor = 4;
+uniform int hs_pass_integrate_format = 1;
+uniform texture2d hs_pass_integrate;
+uniform texture2d hs_pass_integrate_previous;
+uniform int hs_pass_verify_order = 1;
+uniform int hs_pass_verify_divisor = 4;
+uniform int hs_pass_verify_format = 1;
+uniform texture2d hs_pass_verify;
+uniform texture2d hs_pass_verify_previous;
+sampler_state ss {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VS(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 Integrate(VertData v):TARGET{
+ float old=hs_pass_integrate_previous.Load(int3(0,0,0)).r;
+ float value=hs_graph_frame==0?.2:old+hs_transition_delta_progress;
+ float a=hs_input0.Sample(ss,v.uv).r;
+ float expected=hs_transition_previous_progress+hs_transition_delta_progress;
+ if(abs(expected-hs_transition_progress)>.001||a<.01)return float4(0,0,0,1);
+ return float4(value,hs_input1.Sample(ss,v.uv).g,hs_transition_previous_progress,1);
+}
+float4 Verify(VertData v):TARGET {
+ float4 state=hs_pass_integrate.Sample(ss,v.uv);
+ if(abs(state.g-hs_input1.Sample(ss,v.uv).g)>.001||abs(state.b-hs_transition_previous_progress)>.001||hs_input0.Sample(ss,v.uv).r<.01)return float4(0,0,0,1);
+ return float4(state.r,state.g,hs_transition_progress,1);
+}
+float4 Final(VertData v):TARGET {
+ float4 state=hs_pass_verify.Sample(ss,v.uv);
+ if(abs(state.g-hs_input1.Sample(ss,v.uv).g)>.001||abs(state.b-hs_transition_progress)>.001||hs_input0.Sample(ss,v.uv).r<.01)return float4(0,0,0,1);
+ return float4(state.r,state.g,state.b,1);
+}
+technique Pass_integrate{pass{vertex_shader=VS(v);pixel_shader=Integrate(v);}}
+technique Pass_verify{pass{vertex_shader=VS(v);pixel_shader=Verify(v);}}
+technique Draw{pass{vertex_shader=VS(v);pixel_shader=Final(v);}}

@@ -106,6 +106,7 @@ private:
 	QString finalizeGeneratedShader(const QString &generatedCode) const;
 
 	QTabWidget *m_tabs;
+	QWidget *m_builderWidget = nullptr;
 	QWidget *m_managerWidget;
 	QListWidget *m_activeShadersList;
 	QListWidget *m_shaderFilesList;

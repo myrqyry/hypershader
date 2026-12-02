@@ -31,7 +31,7 @@ uniform float3 hs_pass_integrate_resolution;
 
 Use lowercase identifiers starting with a letter (up to 24 characters,
 letters, digits and underscores). Resource companion suffixes
-`_order`, `_previous`, `_resolution`, `_divisor`, `_format` are
+`_order`, `_previous`, `_resolution`, `_divisor`, `_format`, `_bake` are
 reserved at the end of pass identifiers. Orders must be unique and
 contiguous from zero, regardless of declaration or technique order.
 For each id, declare a matching `Pass_<id>` technique, the two texture2d
@@ -55,7 +55,7 @@ The loader rejects noncontiguous or duplicate orders, out-of-range
 orders, unknown reserved resource names, missing techniques, incorrect
 resource types and invalid allocation descriptors. A rejected named
 schedule leaves the previous working effect in place. Do not mix the
-named form with BufferA/BufferB. Named schedules are filter-only.
+named form with BufferA/BufferB. Named schedules default to filters; explicitly opted-in SDR A/B transitions are described in [TRANSITION-GRAPHS.md](TRANSITION-GRAPHS.md).
 The existing A/B contract remains supported, not a second renderer.
 
 The native fixture
@@ -63,6 +63,43 @@ The native fixture
 contains a complete integrate/diffuse/resolve schedule. The regression
 runner also derives an eight-pass chain and six malformed schedules
 inside an isolated copy of the plugin data directory.
+
+## Immutable procedural pass baking
+
+Inspired by [QuickBaker](https://github.com/EmbarrassingMoment/QuickBaker),
+named passes may explicitly declare:
+
+```hlsl
+uniform int hs_pass_field_bake = 1;
+```
+
+The declaration is an immutable author assertion, not a user slider or
+automatic shader analysis. A baked technique must depend **only** on its
+UV, graph/pass resolutions and fixed compile-time constants. Do not use
+source/channel textures, other graph passes, previous textures, time,
+frame count, audio, tracking, pointer or editable parameters. Put live
+controls and animation in ordinary passes or final Draw instead. Missing
+or zero descriptor means live execution; values other than 0/1 reject
+the named plan. Existing legacy A/B passes do not opt in.
+
+Both existing ping-pong slots are rendered once (preserving the initial
+opaque-black history and previous-frame semantics). After both successful
+frames, a static pass returns its retained GPU texture rather than
+executing its technique again. Final Draw and unbaked passes still run on
+every graph render. Shader replacement, history reset, resize, format or
+unsupported rendering context invalidate bake slots. Only ordinary SDR
+graph contexts are eligible; other contexts retain the original renderer.
+No texture export, CPU readback, extra target, cross-instance sharing,
+persistent disk asset or automatic dependency detection is introduced.
+The existing two-surface graph admission budget is unchanged.
+
+`hypershader_graph_bake_stats_v1(out int baked_draws, out int baked_hits,
+out int live_draws)` reports lifetime pass evaluations/hits (not whole
+frames or GPU timings). Each technique may have multiple draw calls.
+The native fixture verifies byte-identical baked vs live reference,
+advancing frame parity, reload and resize on Mesa and NVIDIA OpenGL.
+The shipped **Etched Glass (Baked)** filter is a practical example:
+fixed five-octave procedural texture, live refraction and moving highlight.
 
 ## Contract
 A graph effect must declare all four texture uniforms hs_buffer_a,
@@ -209,6 +246,10 @@ separate persistent phosphor trail in BufferB, composited with input
 image using tunable defaults. It is a visual effect, not a
 scientifically validated physical simulation.
 
+## Persistent particle simulation
+
+The installed Particle Fountain filter and [Particle Studio](PARTICLE-STUDIO.md) authoring tab reuse the named-pass scheduler: two floating-point texels per particle in a persistent state pass, a reduced-resolution sprite pass, and full-resolution composition. The particle recipe is a separate typed authoring document; the GPU pass schedule is still the existing ordered filter graph.
+
 ## Native verification
 Run from repository root:
 
@@ -231,7 +272,7 @@ The runtime checks actual texture dimensions and format, not only
 the requested allocation. Graph mode remains intentionally opt-in.
 
 ## Current limits
-- Not wired to the standalone source or transition lanes.
+- Standalone sources are not supported. Explicitly opted-in SDR named transition graphs are supported with the separate [transition contract](TRANSITION-GRAPHS.md); legacy BufferA/BufferB graphs remain filter-only.
 - The single-output hs_history feedback path is separate; graph effects
   use explicit per-pass previous textures.
 - Real-time full-resolution performance, HDR correctness on other

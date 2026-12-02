@@ -22,6 +22,13 @@ porting paths, not the underlying runtime architecture.
 > target. Windows and macOS are not yet qualified. This is a conservative initial
 > source snapshot with a reduced native preset collection.
 
+Optional **Timeline musical clock** support lets compatible shaders follow a
+shared playhead/BPM and beat/bar phase, with local audio timing as the fallback.
+See the [audio visualizer guide](docs/audio-visualizer.md). Sight depth/matte
+consumers can select shared GPU or private CPU map transport; the matched
+two-effect experiment reduced private uploads but did not demonstrate faster
+frame time ([qualification](docs/sight-matte-contract.md)).
+
 ## Original instruments
 
 | Brass Register | Paper Tide | Spectral Garden |
@@ -50,6 +57,11 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
+The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds seven independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery and Ember Disintegration. Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
+
+**Current qualification:** 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks passed on Linux software OpenGL. The transition graph probe also passed with the headless build. Physical GPU performance, HDR transition graphs and other platforms remain unqualified.
+
+[Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 
 ### Native MediaPipe face surface
 
@@ -81,7 +93,7 @@ photographs are committed to this repository.
 - **Conditional controls** with native `@show_if` expressions tied to other shader uniforms.
 - **Global animation speed**, timer reset, opacity and blend controls.
 - **Mouse input**, resolution/time/frame uniforms, and OBS source dimensions.
-- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported.
+- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported. Local image decoding runs asynchronously and retains the last valid texture during replacement.
 - **Audio reactivity** with bass, mid, treble, and level bindings.
 - **Previous-frame feedback** through `hs_history`.
 - **Named texture inputs** with semantic names, custom labels and optional resolution/time uniforms, backed by the existing four input slots.
@@ -155,9 +167,12 @@ Capture **A** and **B** to interpolate shared float controls without changing
 routing, shader identity, or discrete modes. Undo restores the preceding
 variation/morph values. These working looks and locks are session-local.
 
-One optional live modulation per instance can drive a bounded float using
-an oscillator, audio level/bass/kick/beat, Sight motion, hand pinch, or an
-optional Data Source value.
+The **Modulation matrix** supports up to eight bounded float controls per
+instance, each with an oscillator, audio level/bass/kick/beat, Sight
+motion, hand pinch, optional Data Source value, or shared JKPS gesture
+X/Y driver. Select a parameter and Bind/Update route; Clear route affects
+only the selected parameter. The same gesture axis can drive several
+controls, and both axes can be mapped at once.
 The runtime evaluates the modulation at draw time, never overwriting the
 stored base value. Missing/stale signals return to the base value; mappings
 are tied to the exact shader selection. Audio/Sight capture remains opt-in.
@@ -196,6 +211,10 @@ Current builder work includes:
 This is intended as a practical creative authoring surface, not a separate shader dialect. Generated output targets the same native hypershader runtime.
 
 See [`docs/shader-builder-webgl-preview.md`](docs/shader-builder-webgl-preview.md) and [`tools/shader-builder/COLORMAPS.md`](tools/shader-builder/COLORMAPS.md).
+
+The optional [Native Graph Studio](tools/native-graph/README.md) uses pinned QtNodes and the same graph catalog, portable .hsgraph format, and shader compiler. Enable `HYPERSHADER_NATIVE_GRAPH=ON` for a native Graph tab inside the existing OBS dock, or build the standalone application. The Graph tab can render a private live preview of the current graph snapshot, then build and validate a draft before you explicitly Apply it to a selected instance.
+
+The same dock now includes [Particle Studio](docs/PARTICLE-STUDIO.md): a native dual-emitter/forces/lifetime/renderer graph with shape emitters, collisions, turbulence, editable curves, textured sprites and audio response, private animated preview, editable particle recipes and export of persistent GPU filters. The bundled Particle Fountain (GPU) preset exposes live properties without requiring the graph editor.
 
 ## Portable native effect bundles
 
@@ -341,6 +360,8 @@ cmake -S . -B build \
 
 cmake --build build --parallel
 ```
+
+To include the optional native Graph and Particle Studio tabs, configure with Qt 6 development dependencies, `-DENABLE_QT=ON -DENABLE_FRONTEND_API=ON -DHYPERSHADER_NATIVE_GRAPH=ON`. This builds the pinned QtNodes dependency; the ordinary shader runtime does not require it. Node.js is needed for the existing shader graph compiler, not Particle Studio. See the [native editor build instructions](tools/native-graph/README.md).
 
 ### Install locally
 

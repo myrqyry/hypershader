@@ -1,0 +1,52 @@
+// @label "Etched Glass (Baked)"
+// @description "Fine engraved glass refraction. A fixed procedural field is baked once per history slot; lighting and source imagery remain live."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float hs_time;
+uniform int hs_pass_etch_order = 0;
+uniform int hs_pass_etch_bake = 1;
+uniform int hs_pass_etch_divisor = 2;
+uniform int hs_pass_etch_format = 1;
+uniform texture2d hs_pass_etch;
+uniform texture2d hs_pass_etch_previous;
+uniform float3 hs_resolution;
+uniform float distortion; // @min 0.0 @max 2.0 @step 0.01 @default 0.6 @label "Refraction" @group "Glass"
+uniform float highlight; // @min 0.0 @max 1.0 @step 0.01 @default 0.3 @label "Light Sweep" @group "Glass"
+uniform float sweep_speed; // @min 0.0 @max 2.0 @step 0.01 @default 0.45 @label "Sweep Speed" @group "Motion"
+uniform float effect_mix; // @min 0.0 @max 1.0 @step 0.01 @default 0.85 @label "Effect Mix" @group "Output"
+sampler_state glassSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v) {VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float hash2(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise2(float2 p) {
+ float2 a=floor(p), f=frac(p);f=f*f*(3.0-2.0*f);
+ return lerp(lerp(hash2(a),hash2(a+float2(1,0)),f.x),
+             lerp(hash2(a+float2(0,1)),hash2(a+float2(1,1)),f.x),f.y);
+}
+float field(float2 p) {
+ float s=0.0,w=0.5;
+ for(int i=0;i<5;i++){s+=w*noise2(p);p=p*2.03+float2(17.3,9.7);w*=0.5;}
+ return s;
+}
+// Immutable: only UV, target aspect, and fixed constants. No input,
+// histories, clock or editable controls may enter this technique.
+float4 PSEtch(VertData v):TARGET {
+ float2 q=v.uv*float2(hs_resolution.z,1.0)*18.0;
+ float n=field(q);
+ float dx=field(q+float2(0.07,0))-n;
+ float dy=field(q+float2(0,0.07))-n;
+ float engraved=pow(saturate(1.0-abs(frac(n*11.0)-0.5)*2.0),8.0);
+ return float4(dx,dy,engraved,n);
+}
+float4 PSGlass(VertData v):TARGET {
+ float4 base=image.Sample(glassSampler,v.uv);
+ if(effect_mix<=0.0||base.a<=0.0001)return base;
+ float4 e=hs_pass_etch.Sample(glassSampler,v.uv);
+ float2 bend=e.rg*distortion*0.22;
+ float3 refracted=image.Sample(glassSampler,v.uv+bend).rgb;
+ float sweep=0.5+0.5*cos((v.uv.x+v.uv.y*0.3)*12.0-hs_time*sweep_speed);
+ float3 glint=float3(0.64,0.84,1.0)*e.b*highlight*(0.3+0.7*sweep)*base.a;
+ return float4(lerp(base.rgb,saturate(refracted+glint),effect_mix),base.a);
+}
+technique Pass_etch {pass {vertex_shader=VSDefault(v);pixel_shader=PSEtch(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSGlass(v);}}

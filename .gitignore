@@ -16,11 +16,19 @@ __pycache__/
 /data/shaderfilter/
 /data/shaders/platform/
 /data/shaders/root/*
+!/data/shaders/root/transitionfx/
+/data/shaders/root/transitionfx/*
+!/data/shaders/root/transitionfx/transition.tfx_*.effect
+!/data/shaders/root/vfx-lab/
+/data/shaders/root/vfx-lab/*
+!/data/shaders/root/vfx-lab/transition.vfx_*.effect
 !/data/shaders/root/previews/
 /data/shaders/root/previews/*
 !/data/shaders/root/audio_demo.effect
 !/data/shaders/root/filter.afterimage_press.effect
 !/data/shaders/root/filter.contact_filaments.effect
+!/data/shaders/root/filter.contour_glyphs.effect
+!/data/shaders/root/filter.boiling_ink.effect
 !/data/shaders/root/filter.face_mesh_wireframe.effect
 !/data/shaders/root/filter.ink_currents.effect
 !/data/shaders/root/filter.liquid_light.effect
@@ -47,6 +55,7 @@ __pycache__/
 !/data/shaders/root/source.brass_register.effect
 !/data/shaders/root/source.paper_tide.effect
 !/data/shaders/root/source.phosphor_scope.effect
+!/data/shaders/root/source.texture_channel_pack.effect
 !/data/shaders/root/source.reactive_sprite.effect
 !/data/shaders/root/source.spectral_garden.effect
 !/data/shaders/root/source.spectral_strata.effect

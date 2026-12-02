@@ -1,0 +1,102 @@
+// @label "VFX: Prism Fracture"
+// @description "Crack-first deterministic sixteen-cell Voronoi fracture with independent rigid shard motion."
+// Independently written from public visual references. No Fab assets or code.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float hash2(float2 p){return frac(sin(dot(p,float2(41.73,289.21)))*43758.5453);}
+float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash2(i),hash2(i+float2(1,0)),f.x),lerp(hash2(i+float2(0,1)),hash2(i+1),f.x),f.y);}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 metric(){return float2(max(hs_resolution.x/max(hs_resolution.y,1),.001),1);}
+float farthest(float2 center,float2 m){return length(max(center,1-center)*m);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+uniform float seed; // @min 0 @max 100 @step 1 @default 7 @label "Fracture seed" @group "Effect"
+uniform float crack_duration; // @min 0.1 @max 0.45 @step 0.01 @default 0.23 @label "Crack phase" @group "Motion"
+uniform float crack_width; // @min 0.001 @max 0.025 @step 0.001 @default 0.005 @label "Crack width" @group "Effect"
+uniform float shine; // @min 0 @max 2 @step 0.05 @default 0.8 @label "Crack shine" @group "Effect"
+uniform float impulse; // @min 0.1 @max 2 @step 0.05 @default 0.8 @label "Scatter impulse" @group "Motion"
+uniform float spin; // @min 0 @max 5 @step 0.1 @default 2.1 @label "Angular impulse" @group "Motion"
+uniform float gravity; // @min -1 @max 2 @step 0.05 @default 0.45 @label "Gravity" @group "Motion"
+uniform float shrink; // @min 0 @max 0.8 @step 0.05 @default 0.45 @label "Scale loss" @group "Motion"
+uniform float damping; // @min 0 @max 3 @step 0.05 @default 0.7 @label "Linear damping" @group "Motion"
+uniform float fade_start; // @min 0.2 @max 0.95 @step 0.05 @default 0.68 @label "Fade starts" @group "Motion"
+uniform float center_x; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center X" @group "Geometry"
+uniform float center_y; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center Y" @group "Geometry"
+
+float2 site(int i){
+ float2 cell=float2(i%4,i/4);
+ float2 h=float2(hash2(cell+seed),hash2(cell+seed+29.7))-.5;
+ return (cell+.5+h*.64)/4;
+}
+float2 distances(float2 uv,float2 m,int id){
+ float d0=length((uv-site(id))*m);
+ float other=100;
+ for(int j=0;j<16;j++){if(j!=id)other=min(other,length((uv-site(j))*m));}
+ return float2(d0,other);
+}
+float gap(float2 uv,float2 m){
+ float first=100,second=100;
+ for(int i=0;i<16;i++){
+  float d=length((uv-site(i))*m);
+  if(d<first){second=first;first=d;}else second=min(second,d);
+ }
+ return second-first;
+}
+
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ t=saturate(t+curve*t*(1-t));
+ float2 m=metric();
+
+ float2 center=float2(center_x,center_y);
+ float crack=smoothstep(0,crack_duration,t);
+ if(t<crack_duration){
+  float4 col=A(uv);
+  float d=gap(uv,m);
+  float rim=(1-smoothstep(crack_width*.5,crack_width*1.5,d))*crack;
+  col.rgb=col.rgb*(1-rim*.55)+rim*shine*float3(.77,.9,1)*col.a;
+  return col;
+ }
+ float u=saturate((t-crack_duration)/max(1-crack_duration,.001));
+ float travel=(damping>.001?(1-exp(-damping*u))/damping:u);
+ float scale=max(.1,1-shrink*u);
+ float fade=1-smoothstep(fade_start,1,u);
+ float4 col=B(uv);
+ // Sixteen analytic inverse rigid transforms, with a conservative
+ // bounding-radius rejection before the exact Voronoi membership test.
+ // No frame history, seed state, dynamic allocation or scene capture.
+ float bound=length(m)*.42;
+ for(int i=0;i<16;i++){
+  float2 origin=site(i);
+  float2 away=(origin-center)*m;
+  float2 random=float2(hash2(float2(i,seed+53))-0.5,hash2(float2(i,seed+91))-0.5);
+  float2 velocity=(away/max(length(away),.01)*.5+random*.45)*impulse*strength;
+  float2 offset=velocity*travel+float2(0,gravity*u*u*.5);
+  float2 displaced=(uv-origin)*m-offset;
+  if(length(displaced)>bound*scale)continue;
+  float angle=(hash2(float2(i,seed+8))-.5)*spin*u*strength;
+  float2 original=origin+rotate2(displaced,-angle)/(m*scale);
+  if(original.x<0||original.x>1||original.y<0||original.y>1)continue;
+  float2 dist=distances(original,m,i);
+  if(dist.x>dist.y)continue;
+  float rim=1-smoothstep(crack_width*.5,crack_width*1.5,dist.y-dist.x);
+  float4 shard=A(original);
+  shard.rgb=shard.rgb*(1-rim*.45)+rim*shine*.5*float3(.77,.9,1)*shard.a;
+  shard*=fade;
+  col=shard+col*(1-shard.a);
+ }
+ return col;
+
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

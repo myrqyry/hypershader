@@ -100,7 +100,9 @@ The three-stage native fixture checks signed and above-one histories,
 resource dimensions, same-frame dependencies, forward history reads,
 controls, compositing, isolation and resize. Malformed plans reject
 before replacement. This is a bounded ordered scheduler, not an
-automatic dependency sorter or transient-resource allocator.
+automatic dependency sorter or transient-resource allocator. Explicit
+immutable UV/resolution-only named pass baking is available in SDR, with
+GPU-resident ping-pong reuse and normal live final composition.
 
 ## Capability matrix
 
@@ -143,3 +145,17 @@ and teardown checks where applicable, and a capability report for each
 supported graphics backend. Existing shader IDs and settings remain
 stable. All new distributable runtime assets need explicit provenance
 and inventory entries.
+
+## Native HDR scope metadata
+
+The optional float4 `hs_color_info` is read-only and supplied only in the
+ordinary matching-space single-pass filter path: x=1 SDR, 2 extended
+Rec.709, 3 scRGB, or 0 unavailable; y=OBS SDR white in nits, z=nominal
+HDR peak, w=linear sampler flag. No guarantee for high-precision SDR,
+graph/feedback/compositor, source or transition lanes. In unavailable
+contexts the HDR Scope shader passes input through. It deliberately
+inspects opaque samples only; it does not guess alpha association.
+False-color palette uses the declared space and white; negative RGB,
+reference-white exceedance and nominal-peak warnings are independent.
+Reference tests exercise SDR and actual FP16 scRGB on Mesa and NVIDIA.
+No HDR display/encoder or whole-scene histogram claim.

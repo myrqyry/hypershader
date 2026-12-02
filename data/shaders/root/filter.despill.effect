@@ -1,0 +1,20 @@
+// @label "Despill"
+// @description "Suppress excess green or blue screen contamination without changing alpha."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1
+sampler_state sourceSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform int screen_color; // @label "Screen" @list "Green,Blue" @default 0
+uniform float strength; // @label "Suppression" @min 0 @max 1 @step 0.01 @default 1
+float4 PSMain(VertData v):TARGET{
+    float4 c=image.Sample(sourceSampler,v.uv);
+    float amount=saturate(strength)*saturate(effect_mix);
+    if(amount<=0.0)return c;
+    float3 result=c.rgb;
+    if(screen_color==0)result.g-=max(c.g-max(c.r,c.b),0.0)*amount;
+    else result.b-=max(c.b-max(c.r,c.g),0.0)*amount;
+    return float4(result,c.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

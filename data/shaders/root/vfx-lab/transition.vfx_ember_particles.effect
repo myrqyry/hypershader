@@ -1,0 +1,130 @@
+// @label "VFX: Ember Disintegration"
+// @description "Persistent source-colored debris born at the advancing erosion frontier."
+// Independently written from public visual references. No Fab assets or code.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+uniform float3 hs_graph_output_resolution;
+uniform int hs_graph_transition = 1;
+uniform int hs_graph_budget_mib = 128;
+uniform float hs_transition_previous_progress;
+uniform float hs_transition_delta_progress;
+uniform int hs_graph_frame;
+uniform int hs_pass_birth_order = 0;
+uniform int hs_pass_birth_divisor = 8;
+uniform int hs_pass_birth_format = 1;
+uniform texture2d hs_pass_birth;
+uniform texture2d hs_pass_birth_previous;
+uniform float3 hs_pass_birth_resolution;
+uniform int hs_pass_debris_order = 1;
+uniform int hs_pass_debris_divisor = 4;
+uniform int hs_pass_debris_format = 1;
+uniform texture2d hs_pass_debris;
+uniform texture2d hs_pass_debris_previous;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+uniform float noise_scale; // @min 2 @max 32 @step 0.5 @default 9 @label "Noise scale" @group "Effect"
+uniform float bias_x; // @min -1 @max 1 @step 0.05 @default 0.25 @label "Direction X" @group "Motion"
+uniform float bias_y; // @min -1 @max 1 @step 0.05 @default -0.25 @label "Direction Y" @group "Motion"
+uniform float edge_width; // @min 0.005 @max 0.09 @step 0.001 @default 0.027 @label "Front width" @group "Effect"
+uniform float edge_gain; // @min 0 @max 3 @step 0.05 @default 1.4 @label "Edge energy" @group "Effect"
+uniform float edge_r; // @min 0 @max 1 @step 0.01 @default 1 @label "Edge red" @group "Color"
+uniform float edge_g; // @min 0 @max 1 @step 0.01 @default 0.42 @label "Edge green" @group "Color"
+uniform float edge_b; // @min 0 @max 1 @step 0.01 @default 0.08 @label "Edge blue" @group "Color"
+
+
+uniform int particle_count; // @min 0 @max 64 @step 1 @default 64 @label "Debris slots" @group "Particles"
+uniform float particle_seed; // @min 0 @max 100 @step 1 @default 7 @label "Seed" @group "Particles"
+uniform float particle_life; // @min 0.05 @max 0.7 @step 0.01 @default 0.35 @label "Lifetime (progress fraction)" @group "Particles"
+uniform float particle_size; // @min 0.005 @max 0.07 @step 0.001 @default 0.018 @label "Radius / canvas height" @group "Particles"
+uniform float particle_speed; // @min 0 @max 1 @step 0.01 @default 0.35 @label "Scatter distance / progress" @group "Particles"
+uniform float particle_gravity; // @min -2 @max 2 @step 0.05 @default 0.65 @label "Gravity / progress squared" @group "Particles"
+uniform float particle_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Debris mix" @group "Particles"
+
+#include "../../../stdlib/transition_emission.glsl"
+
+float2 metric(){return float2(max(hs_graph_output_resolution.z,.001),1);}
+int slots(){
+ int2 dim=int2(hs_pass_birth_resolution.xy);
+ return min(clamp(particle_count,0,64),(dim.x*dim.y)/2);
+}
+int2 coord(int index){
+ int w=max(1,int(hs_pass_birth_resolution.x));return int2(index%w,index/w);
+}
+float2 sampleOrigin(int id){
+ float2 cell=float2(id%8,id/8);
+ float2 key=cell+float2(particle_seed*17,particle_seed*29);
+ return (cell+.15+.7*float2(hash2(key),hash2(key+37.2)))/8;
+}
+float4 PSBirth(VertData v):TARGET {
+ int2 dim=int2(hs_pass_birth_resolution.xy);
+ int2 p=min(int2(v.uv*float2(dim)),dim-1);
+ int index=p.y*dim.x+p.x;
+ int id=index/2;
+ if(id>=slots()||hs_graph_frame==0)return float4(0,0,0,0);
+ int2 mi=coord(id*2),ci=coord(id*2+1);
+ float4 meta=hs_pass_birth_previous.Load(int3(mi,0));
+ float4 color=hs_pass_birth_previous.Load(int3(ci,0));
+ float progress=hs_transition_progress;
+ // The state texture owns the sampled color and source coordinate.
+ // A slot births only when its own erosion threshold is crossed.
+ if(meta.x<.5&&hs_transition_delta_progress>0){
+  float2 origin=sampleOrigin(id);
+  float n=hs_emission_field(origin,metric(),noise_scale*strength,bias_x,bias_y);
+  float w=max(.001,edge_width);
+  float previous=hs_emission_threshold(hs_transition_previous_progress,curve,w);
+  float current=hs_emission_threshold(progress,curve,w);
+  if(previous<n&&current>=n){
+   float born=lerp(hs_transition_previous_progress,progress,saturate((n-previous)/max(current-previous,.00001)));
+   meta=float4(1,born,origin);
+   color=A(origin);
+  }
+ }
+ // Retain even expired births so a stable slot never emits twice.
+ return index%2==0?meta:color;
+}
+float4 PSDebris(VertData v):TARGET {
+ float4 outColor=float4(0,0,0,0);
+ if(particle_mix<=.0001)return outColor;
+ float2 m=metric();
+ for(int i=0;i<64;i++){
+  if(i>=slots())break;
+  float4 meta=hs_pass_birth.Load(int3(coord(i*2),0));
+  if(meta.x<.5)continue;
+  float age=max(0,hs_transition_progress-meta.y);
+  float u=age/max(.001,particle_life);
+  if(u>=1)continue;
+  float key=float(i)+particle_seed*47;
+  float a=hash2(float2(key,9))*6.2831853;
+  float2 vel=float2(cos(a),sin(a))*particle_speed*(.5+.5*hash2(float2(key,13)));
+  float2 center=meta.zw+(vel*age+float2(0,.5*particle_gravity*age*age))/m;
+  float radius=particle_size*lerp(1,.3,u);
+  float soft=1/max(hs_resolution.y,1);
+  float weight=(1-smoothstep(max(0,radius-soft),radius+soft,length((v.uv-center)*m)))*(1-smoothstep(.3,1,u));
+  float4 color=hs_pass_birth.Load(int3(coord(i*2+1),0))*weight;
+  outColor=color+outColor*(1-color.a);
+ }
+ return outColor;
+}
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ float n=hs_emission_field(uv,metric(),noise_scale*strength,bias_x,bias_y),w=max(.001,edge_width);
+ float threshold=hs_emission_threshold(t,curve,w);
+ float coverage=smoothstep(n-w,n+w,threshold);
+ float edge=1-smoothstep(w*.25,w*1.5,abs(n-threshold));
+ float4 col=lerp(A(uv),B(uv),coverage);
+ col.rgb+=float3(edge_r,edge_g,edge_b)*edge*edge_gain*strength*col.a;
+ float4 debris=hs_pass_debris.Sample(sceneSampler,uv)*saturate(particle_mix);
+ return debris+col*(1-debris.a);
+}
+technique Pass_birth {pass {vertex_shader=VSDefault(v);pixel_shader=PSBirth(v);}}
+technique Pass_debris {pass {vertex_shader=VSDefault(v);pixel_shader=PSDebris(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

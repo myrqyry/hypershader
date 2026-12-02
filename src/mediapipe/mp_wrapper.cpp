@@ -63,8 +63,12 @@
 #endif
 
 // Global availability flags
+#ifdef USE_ONNX_MEDIAPIPE
 static std::atomic<bool> g_onnx_available{false};
+#endif
+#ifdef USE_LITERT_MEDIAPIPE
 static std::atomic<bool> g_litert_available{false};
+#endif
 
 // Face mesh constants
 constexpr int FACE_MESH_LANDMARK_COUNT = 468;

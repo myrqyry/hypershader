@@ -1,3 +1,6 @@
+#include <array>
+#include <cmath>
+#include <util/platform.h>
 // Audit every shipped effect through the real loader and its advertised OBS lane.
 #include <obs.h>
 #include <obs-module.h>
@@ -14,7 +17,11 @@
 #include "shader/shader_display_name.h"
 namespace fs=std::filesystem;
 using namespace std::chrono_literals;
-constexpr unsigned W=160,H=96;
+#ifndef HS_TEST_WIDTH
+#define HS_TEST_WIDTH 160
+#define HS_TEST_HEIGHT 96
+#endif
+constexpr unsigned W=HS_TEST_WIDTH,H=HS_TEST_HEIGHT;
 using Frame=std::vector<uint8_t>;
 static std::mutex uiMutex;
 static std::vector<std::pair<obs_task_t,void*>> uiTasks;
@@ -27,14 +34,22 @@ static void drainUI(){
  {std::lock_guard<std::mutex> lock(uiMutex);tasks.swap(uiTasks);}
  for(auto&t:tasks)t.first(t.second);
 }
+static const char* pcmName(void*){return "Spatial PCM";}
+static void* pcmCreate(obs_data_t*,obs_source_t*){return new int(1);}
+static void pcmDestroy(void*p){delete static_cast<int*>(p);}
 struct Fixture{gs_texture_t* texture=nullptr;};
 static const char* fixtureName(void*){return "Audit video";}
 static unsigned width(void*){return W;}static unsigned height(void*){return H;}
-static void* create(obs_data_t*,obs_source_t*){
+static void* create(obs_data_t*settings,obs_source_t*){
  auto*f=new Fixture;
  Frame frame(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
  auto i=(y*W+x)*4;frame[i]=uint8_t(x*255/(W-1));frame[i+1]=uint8_t(y*255/(H-1));frame[i+2]=((x/13+y/11)%2)*200+20;frame[i+3]=255;}
+ if(obs_data_get_bool(settings,"alpha_fixture")){
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){auto i=(y*W+x)*4;frame[i]=frame[i+1]=frame[i+2]=0;frame[i+3]=x<W/3?0:x<2*W/3?128:255;}
+ }
+ if(obs_data_get_bool(settings,"solid_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=230;frame[i+1]=20;frame[i+2]=90;frame[i+3]=255;}}
+ if(obs_data_get_bool(settings,"premul_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=115;frame[i+1]=10;frame[i+2]=45;frame[i+3]=128;}}
  const uint8_t*p=frame.data();obs_enter_graphics();f->texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return f;
 }
 static void destroy(void*p){auto*f=static_cast<Fixture*>(p);obs_enter_graphics();gs_texture_destroy(f->texture);obs_leave_graphics();delete f;}
@@ -58,7 +73,19 @@ struct Contract {const char* file; bool source,audio,sight; const char* slots; b
 static const Contract contracts[] = {
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
+ {"filter.temporal_ghosts.effect",0,0,1,"0000",0,0},
+ {"filter.baked_etched_glass.effect",0,0,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
+ {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
+ {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
+ {"filter.hue_correct.effect",0,0,0,"0000",0,0},
+ {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
+ {"filter.despill.effect",0,0,0,"0000",0,0},
+ {"filter.corner_pin.effect",0,0,0,"0000",0,0},
+ {"filter.spatial_studio.effect",0,1,1,"1100",0,0},
+ {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
+ {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
+ {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},
@@ -86,6 +113,8 @@ static const Contract contracts[] = {
  {"shaderfilter_demo.effect",0,0,0,"0000",0,0},
  {"source.audio_spectrum_orbit.effect",1,1,0,"0000",0,0},
  {"source.brass_register.effect",1,1,0,"0000",0,0},
+ {"source.noise_atelier.effect",1,0,0,"1000",0,0},
+ {"source.texture_channel_pack.effect",1,0,0,"1111",0,0},
  {"source.paper_tide.effect",1,1,0,"0000",0,0},
  {"source.phosphor_scope.effect",1,1,0,"1000",0,0},
  {"source.reactive_sprite.effect",1,1,0,"1111",0,1},
@@ -95,20 +124,27 @@ static const Contract contracts[] = {
  {"warp_tape.effect",0,0,0,"0000",0,0},
 };
 int main(int argc,char**argv){
- if(argc!=3||!obs_startup("en-US",nullptr,nullptr))return 2;
+ if((argc!=3&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queueUI);
+ obs_audio_info audio{};audio.samples_per_sec=48000;audio.speakers=SPEAKERS_STEREO;
+ if(!obs_reset_audio(&audio))return 3;
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
  v.base_width=v.output_width=W;v.base_height=v.output_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
  if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS)return 3;
  obs_source_info fixture{};fixture.id="hs_audit_input";fixture.type=OBS_SOURCE_TYPE_INPUT;fixture.output_flags=OBS_SOURCE_VIDEO;
  fixture.get_name=fixtureName;fixture.create=create;fixture.destroy=destroy;fixture.get_width=width;fixture.get_height=height;fixture.video_render=render;
  obs_register_source(&fixture);
+ obs_source_info pcmFixture{};pcmFixture.id="hs_audit_pcm";pcmFixture.type=OBS_SOURCE_TYPE_INPUT;
+ pcmFixture.output_flags=OBS_SOURCE_AUDIO;pcmFixture.get_name=pcmName;pcmFixture.create=pcmCreate;pcmFixture.destroy=pcmDestroy;
+ obs_register_source(&pcmFixture);
  obs_module_t*mod=nullptr;if(obs_open_module(&mod,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(mod))return 4;
  auto*base=obs_source_create("hs_audit_input","Audit base",nullptr,nullptr);obs_source_inc_showing(base);
  auto reference=capture(base);std::vector<fs::path> files;
  auto root=fs::path(argv[2])/"shaders/root";
  for(auto&e:fs::directory_iterator(root))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
- std::sort(files.begin(),files.end());bool all=files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ std::sort(files.begin(),files.end());
+ if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){return p.filename()!=argv[3];}),files.end());
+ bool all=argc==4?files.size()==1:files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+file.filename().string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -149,6 +185,31 @@ int main(int argc,char**argv){
    obs_data_release(cfg);
  }
  bool behavior=true;
+ if(file.filename()=="filter.baked_etched_glass.effect"&&state=="succeeded"){
+   auto counts=[&](){
+     calldata_t args;calldata_init(&args);
+     const bool ok=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_graph_bake_stats_v1",&args);
+     std::array<long long,2> values{ok?calldata_int(&args,"baked_draws"):-1,ok?calldata_int(&args,"baked_hits"):-1};
+     calldata_free(&args);return values;
+   };
+   auto apply=[&](double mix,double distortion,double highlight){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     obs_data_set_double(cfg,"param_distortion",distortion);
+     obs_data_set_double(cfg,"param_highlight",highlight);
+     obs_data_set_double(cfg,"param_sweep_speed",0.0);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto initial=counts();
+   auto neutral=apply(0,1,0),active=apply(1,1,0),lit=apply(1,1,1);
+   auto final=counts();
+   behavior=initial[0]==2&&final[0]==2&&final[1]>initial[1]&&
+       neutral==reference&&active!=neutral&&lit!=active;
+   std::cout<<"BAKED_GLASS bakes="<<final[0]<<" reuse_delta="<<final[1]-initial[1]
+       <<" dry="<<(neutral==reference)<<" distortion="<<(active!=neutral)<<" lighting="<<(lit!=active)<<" PASS="<<behavior<<std::endl;
+ }
  if(file.filename()=="playground.effect"&&state=="succeeded"){
    auto apply=[&](int bg,int distortion,int post,double strength){
      auto*cfg=obs_source_get_settings(effect);
@@ -173,6 +234,454 @@ int main(int argc,char**argv){
    bool active=!clean.empty()&&clean!=pixelated;
    behavior=solidPreserved&&zeroBypass&&active;
    std::cout<<"PLAYGROUND solid_chromatic="<<solidPreserved<<" zero_pixelate="<<zeroBypass<<" active_pixelate="<<active<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.contour_glyphs.effect"&&state=="succeeded"){
+   auto apply=[&](double amount,double structure){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",amount);
+     obs_data_set_double(cfg,"param_structure",structure);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;
+     for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto neutral=apply(0,1),density=apply(1,0),spatial=apply(1,1);
+   behavior=!neutral.empty()&&neutral==reference&&density!=spatial&&spatial!=reference&&opaque==W*H;
+   std::cout<<"GLYPHS zero_bypass="<<(neutral==reference)<<" spatial_changes="<<(density!=spatial)<<" active="<<(spatial!=reference)<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.boiling_ink.effect"&&state=="succeeded"){
+   auto apply=[&](double amount,double paper){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",amount);
+     obs_data_set_double(cfg,"param_wobble",0);
+     obs_data_set_double(cfg,"param_grain",0);
+     obs_data_set_double(cfg,"param_paper",paper);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;
+     for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto neutral=apply(0,1),plain=apply(1,0),warm=apply(1,1);
+   behavior=!neutral.empty()&&neutral==reference&&plain==reference&&warm!=plain&&opaque==W*H;
+   std::cout<<"BOILING_INK bypass="<<(neutral==reference)<<" neutral="<<(plain==reference)<<" paper="<<(warm!=plain)<<" PASS="<<behavior<<std::endl;
+ }
+ if((file.filename()=="filter.channel_shuffle.effect"||file.filename()=="filter.matte_monitor.effect")&&state=="succeeded"){
+   const bool shuffle=file.filename()=="filter.channel_shuffle.effect";
+   auto apply=[&](int mode,double amount){
+     auto*cfg=obs_source_get_settings(effect);
+     if(shuffle){
+       obs_data_set_int(cfg,"param_red_channel",mode);
+       obs_data_set_int(cfg,"param_green_channel",1);
+       obs_data_set_int(cfg,"param_blue_channel",0);
+     }else obs_data_set_int(cfg,"param_view_channel",mode);
+     obs_data_set_double(cfg,"param_effect_mix",amount);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;
+     for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}
+     return out;
+   };
+   auto bypass=apply(2,0), active=apply(2,1), constant=apply(shuffle?5:3,1);
+   bool pixelsCorrect=active.size()==reference.size()&&constant.size()==reference.size()&&!reference.empty();
+   for(size_t i=0;pixelsCorrect&&i+3<reference.size();i+=4){
+     auto near=[](int a,int b){return abs(a-b)<=3;};
+     pixelsCorrect=near(active[i],reference[i+2])&&near(active[i+1],shuffle?reference[i+1]:reference[i+2])&&
+       near(active[i+2],shuffle?reference[i]:reference[i+2])&&active[i+3]==reference[i+3]&&
+       near(constant[i],255)&&constant[i+3]==reference[i+3];
+     if(!shuffle)pixelsCorrect=pixelsCorrect&&near(constant[i+1],255)&&near(constant[i+2],255);
+   }
+   behavior=bypass==reference&&pixelsCorrect&&active!=reference;
+   std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.spatial_studio.effect"&&state=="succeeded"){
+   auto apply=[&](double mix,double opacity,double yaw,double x,int mode){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     obs_data_set_double(cfg,"param_panel_opacity",opacity);
+     obs_data_set_double(cfg,"param_camera_yaw",yaw);
+     obs_data_set_double(cfg,"param_camera_x",x);
+     obs_data_set_int(cfg,"param_environment_mode",mode);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto dry=apply(0,1,0,0,0), room=apply(1,0,0,0,0), full=apply(1,1,0,0,0);
+   auto half=apply(1,.5,0,0,0), shifted=apply(1,1,0,.6,0), turned=apply(1,1,25,0,0);
+   auto fallback=apply(1,1,0,0,1);
+   bool pixels=room.size()==W*H*4&&full.size()==room.size()&&half.size()==room.size();
+   if(pixels){
+     size_t center=(H/2*W+W/2)*4, corner=(H/10*W+W/10)*4;
+     bool intermediate=false;
+     for(int c=0;c<3;c++){
+       int lo=std::min(room[center+c],full[center+c]),hi=std::max(room[center+c],full[center+c]);
+       pixels&=half[center+c]>=lo&&half[center+c]<=hi;
+       intermediate|=hi-lo>12&&half[center+c]>lo&&half[center+c]<hi;
+       pixels&=room[corner+c]==full[corner+c];
+     }
+     pixels&=intermediate&&room[center+3]==255&&half[center+3]==255&&full[center+3]==255;
+   }
+   // Real live texture routing, independent of the filtered source.
+   auto*env=obs_source_create("hs_audit_input","Spatial panorama fixture",nullptr,nullptr);
+   obs_source_inc_showing(env);
+   auto*cfg=obs_source_get_settings(effect);
+   obs_data_set_int(cfg,"channel0_type",2);
+   obs_data_set_string(cfg,"channel0_source",obs_source_get_name(env));
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto pano=apply(1,0,0,0,1),panoTurn=apply(1,0,45,0,1);
+   auto atlasFront=apply(1,0,0,0,2),atlasLeft=apply(1,0,90,0,2);
+   const size_t atlasCenter=(H/2*W+W/2)*4;
+   bool atlas=atlasFront.size()==room.size()&&atlasLeft.size()==room.size()&&atlasFront!=atlasLeft;
+   if(atlas){
+     atlas&=abs(int(atlasFront[atlasCenter])-42)<=5&&abs(int(atlasFront[atlasCenter+1])-64)<=5;
+     atlas&=abs(int(atlasLeft[atlasCenter])-42)<=5&&abs(int(atlasLeft[atlasCenter+1])-191)<=5;
+   }
+   auto atlasFace=[&](double yaw,double pitch,int red,int green){
+     auto*opts=obs_source_get_settings(effect);obs_data_set_double(opts,"param_camera_pitch",pitch);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     auto frame=apply(1,0,yaw,0,2);
+     return frame.size()==room.size()&&abs(int(frame[atlasCenter])-red)<=7&&abs(int(frame[atlasCenter+1])-green)<=7;
+   };
+   atlas&=atlasFace(-90,0,127,64)&&atlasFace(180,0,212,64)&&
+     atlasFace(0,89,127,191)&&atlasFace(0,-89,212,191);
+   cfg=obs_source_get_settings(effect);obs_data_set_double(cfg,"param_camera_pitch",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_int(cfg,"channel0_type",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto disconnected=apply(1,0,0,0,1);
+   atlas&=apply(1,0,0,0,2)==room;
+   obs_source_dec_showing(env);obs_source_remove(env);obs_source_release(env);
+   bool panorama=pano.size()==room.size()&&pano!=room&&panoTurn!=pano&&disconnected==room;
+   // Reflection reuses the panel intersection. Look toward the reflected panel.
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_double(cfg,"param_camera_pitch",-50);
+   obs_data_set_double(cfg,"param_floor_reflection",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto matteFloor=apply(1,1,0,0,0);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_double(cfg,"param_floor_reflection",1);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto reflectiveFloor=apply(1,1,0,0,0);
+   bool reflection=matteFloor.size()==room.size()&&reflectiveFloor!=matteFloor;
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_double(cfg,"param_camera_pitch",0);
+   obs_data_set_double(cfg,"param_floor_reflection",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   apply(1,1,0,0,0);
+   // Transparent, half-alpha, opaque black bands in a real filtered source.
+   obs_source_filter_remove(base,effect);
+   cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*alpha=obs_source_create("hs_audit_input","Spatial alpha",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(alpha);obs_set_output_source(0,alpha);obs_source_filter_add(alpha,effect);
+   Frame alphaFrame;for(int i=0;i<20;i++){drainUI();alphaFrame=capture(alpha);std::this_thread::sleep_for(25ms);}
+   bool transparent=alphaFrame.size()==room.size();
+   if(transparent){
+     auto l=(H/2*W+W*36/100)*4,m=(H/2*W+W/2)*4,r=(H/2*W+W*64/100)*4;
+     for(int c=0;c<3;c++)transparent&=abs(int(alphaFrame[l+c])-int(room[l+c]))<=2&&alphaFrame[m+c]<room[m+c]&&alphaFrame[r+c]<=2;
+     transparent&=alphaFrame[l+3]==255&&alphaFrame[m+3]==255&&alphaFrame[r+3]==255;
+   }
+   obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
+   obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
+   cfg=obs_data_create();obs_data_set_bool(cfg,"solid_fixture",true);
+   auto*layer=obs_source_create("hs_audit_input","Spatial second panel",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(layer);
+   auto layerFrame=[&](bool enabled,double z,double opacity){
+     auto*opts=obs_source_get_settings(effect);
+     obs_data_set_int(opts,"channel1_type",2);
+     obs_data_set_string(opts,"channel1_source",obs_source_get_name(layer));
+     obs_data_set_bool(opts,"param_second_enabled",enabled);
+     obs_data_set_double(opts,"param_second_z",z);
+     obs_data_set_double(opts,"param_second_opacity",opacity);
+     obs_data_set_double(opts,"param_second_x",0);
+     obs_data_set_double(opts,"param_second_height",1.6);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     return apply(1,1,0,0,0);
+   };
+   auto off=layerFrame(false,-2,1),front=layerFrame(true,-2,1),behind=layerFrame(true,-4,1),blend=layerFrame(true,-2,.5);
+   const size_t center=(H/2*W+W/2)*4;
+   bool order=front.size()==full.size()&&behind.size()==full.size()&&blend.size()==full.size()&&full.size()==W*H*4;
+   if(order){
+     for(int c=0;c<3;c++)order&=abs(int(behind[center+c])-int(full[center+c]))<=2&&
+       blend[center+c]>=std::min(front[center+c],full[center+c])&&blend[center+c]<=std::max(front[center+c],full[center+c]);
+     order&=front[center]>200&&front[center+1]<40&&front[center+2]>65&&front[center+2]<115;
+   }
+   // Crossing planes must change ordering across a single frame.
+   cfg=obs_source_get_settings(effect);obs_data_set_double(cfg,"param_second_yaw",45);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto crossing=layerFrame(true,-3,1);
+   const size_t left=(H/2*W+W*46/100)*4,right=(H/2*W+W*54/100)*4;
+   bool crossOrder=crossing.size()==full.size();
+   if(crossOrder){
+     crossOrder&=crossing[left]>200&&crossing[left+1]<40;
+     for(int c=0;c<3;c++)crossOrder&=abs(int(crossing[right+c])-int(full[right+c]))<=3;
+   }
+   cfg=obs_data_create();obs_data_set_bool(cfg,"premul_fixture",true);
+   auto*alphaLayer=obs_source_create("hs_audit_input","Spatial premultiplied panel",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(alphaLayer);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_string(cfg,"channel1_source",obs_source_get_name(alphaLayer));
+   obs_data_set_double(cfg,"param_second_yaw",0);
+   obs_data_set_double(cfg,"param_second_z",-2);
+   obs_data_set_int(cfg,"param_second_alpha_mode",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto premul=apply(1,1,0,0,0);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_second_alpha_mode",1);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto straight=apply(1,1,0,0,0);
+   bool alphaConvention=premul.size()==blend.size()&&straight.size()==blend.size()&&blend.size()==W*H*4;
+   if(alphaConvention){
+     for(int c=0;c<3;c++)alphaConvention&=abs(int(premul[center+c])-int(blend[center+c]))<=4;
+     alphaConvention&=premul[center]>straight[center]+20;
+   }
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel1_type",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto noLayer=apply(1,1,0,0,0);
+   obs_source_dec_showing(alphaLayer);obs_source_remove(alphaLayer);obs_source_release(alphaLayer);
+   obs_source_dec_showing(layer);obs_source_remove(layer);obs_source_release(layer);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_camera_mode",1);
+   obs_data_set_double(cfg,"param_orbit_distance",3);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto orbit0=apply(1,1,0,0,0),orbit40=apply(1,1,40,0,0);
+   bool orbit=orbit0==full&&orbit40.size()==full.size()&&orbit40!=turned&&orbit40!=orbit0;
+   if(orbit)for(int c=0;c<2;c++)orbit&=abs(int(orbit40[center+c])-int(full[center+c]))<=5;
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_camera_mode",0);
+   obs_data_set_bool(cfg,"param_second_enabled",false);obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto curvedFrame=[&](double degrees,double yaw){
+     auto*opts=obs_source_get_settings(effect);
+     obs_data_set_double(opts,"param_panel_curve",degrees);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     return apply(1,1,yaw,0,0);
+   };
+   auto flat=curvedFrame(0,0),curved=curvedFrame(120,0),curvedSide=curvedFrame(120,35),restored=curvedFrame(0,0);
+   bool curve=flat==full&&restored==flat&&curved.size()==full.size()&&curved!=flat&&curvedSide!=curved;
+   if(curve)for(int c=0;c<2;c++)curve&=abs(int(curved[center+c])-int(full[center+c]))<=4;
+   std::cout<<"SPATIAL_STUDIO atlas="<<atlas<<" curve="<<curve<<" crossing="<<crossOrder<<" second_alpha="<<alphaConvention<<std::endl;
+   auto setFloat=[&](const char*key,double value){
+     auto*opts=obs_source_get_settings(effect);obs_data_set_double(opts,key,value);
+     obs_source_update(effect,opts);obs_data_release(opts);
+   };
+   setFloat("param_shadow_strength",1);
+   auto shadow=apply(1,1,0,0,0),noCaster=apply(1,0,0,0,0);
+   bool shadows=shadow.size()==full.size()&&noCaster==room;
+   size_t darkened=0;
+   if(shadows)for(size_t i=0;i<full.size();i+=4)
+     if(full[i]==room[i]&&full[i+1]==room[i+1]&&full[i+2]==room[i+2]&&shadow[i]+5<full[i])darkened++;
+   shadows&=darkened>20;
+   setFloat("param_shadow_strength",0);
+   setFloat("param_environment_spill",1);
+   auto spill=apply(1,1,0,0,0);
+   bool lighting=spill.size()==full.size()&&spill!=full&&apply(1,0,0,0,0)==room;
+   setFloat("param_environment_spill",0);
+   setFloat("param_depth_relight",1);
+   bool noDepth=apply(1,1,0,0,0)==full;
+   setFloat("param_depth_relight",0);
+   // Use a genuine partially transparent black input, not synthetic shader uniforms.
+   cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*window=obs_source_create("hs_audit_input","Spatial window",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(window);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",2);
+   obs_data_set_string(cfg,"channel0_source",obs_source_get_name(window));
+   obs_data_set_bool(cfg,"param_environment_transparent",true);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto windowOnly=apply(1,0,0,0,1),windowPanel=apply(1,1,0,0,1);
+   bool windows=windowOnly.size()==full.size()&&windowPanel.size()==full.size();
+   if(windows)windows&=windowOnly[center+3]>100&&windowOnly[center+3]<155&&windowPanel[center+3]==255;
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",0);
+   obs_data_set_bool(cfg,"param_environment_transparent",false);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   obs_source_dec_showing(window);obs_source_remove(window);obs_source_release(window);
+   auto*pcm=obs_source_create("hs_audit_pcm","Spatial test tone",nullptr,nullptr);
+   obs_source_inc_showing(pcm);obs_set_output_source(1,pcm);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_string(cfg,"audio_source",obs_source_get_name(pcm));
+   obs_data_set_bool(cfg,"enable_sound",true);
+   obs_data_set_int(cfg,"input_mode",0);
+   obs_data_set_double(cfg,"param_music_fov",30);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   apply(1,1,0,0,0);
+   double phase=0;
+   auto pcmFrame=[&](bool tone,int frames){
+     Frame out;
+     for(int k=0;k<frames;k++){
+       std::array<float,1024> l{},r{};
+       for(size_t j=0;j<l.size();j++){
+         l[j]=r[j]=tone?0.8f*std::sin(phase):0.0f;phase+=6.283185307179586*94.0/48000.0;
+         if(phase>6.283185307179586)phase-=6.283185307179586;
+       }
+       obs_source_audio data{};data.frames=l.size();data.samples_per_sec=48000;data.speakers=SPEAKERS_STEREO;
+       data.format=AUDIO_FORMAT_FLOAT_PLANAR;data.timestamp=os_gettime_ns();
+       data.data[0]=(const uint8_t*)l.data();data.data[1]=(const uint8_t*)r.data();
+       obs_source_output_audio(pcm,&data);drainUI();out=capture(base);std::this_thread::sleep_for(24ms);
+     }
+     return out;
+   };
+   auto silent=pcmFrame(false,25),loud=pcmFrame(true,65);
+   setFloat("param_music_fov",0);
+   auto disabled=pcmFrame(true,20);
+   bool music=silent==full&&loud.size()==full.size()&&loud!=silent&&disabled==full;
+   cfg=obs_source_get_settings(effect);obs_data_set_string(cfg,"audio_source","");
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   obs_set_output_source(1,nullptr);obs_source_dec_showing(pcm);obs_source_remove(pcm);obs_source_release(pcm);
+   std::cout<<"SPATIAL_STUDIO shadows="<<shadows<<" darkened="<<darkened<<" spill="<<lighting<<" no_depth="<<noDepth<<" windows="<<windows<<" music="<<music<<std::endl;
+   behavior=pixels&&dry==reference&&room!=full&&shifted!=full&&turned!=full&&fallback==full&&panorama&&reflection&&transparent&&order&&off==full&&noLayer==full&&orbit&&atlas&&curve&&crossOrder&&alphaConvention&&shadows&&lighting&&noDepth&&windows&&music;
+   std::cout<<"SPATIAL_STUDIO layer_order="<<order<<" missing_layer="<<(noLayer==full)<<" orbit="<<orbit<<std::endl;
+   std::cout<<"SPATIAL_STUDIO panorama="<<panorama<<" reflection="<<reflection<<" source_alpha="<<transparent<<std::endl;
+   std::cout<<"SPATIAL_STUDIO dry="<<(dry==reference)<<" alpha="<<pixels<<" translation="<<(shifted!=full)<<" yaw="<<(turned!=full)<<" fallback="<<(fallback==full)<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.matte_monitor.effect"&&state=="succeeded"){
+   obs_source_filter_remove(base,effect);
+   auto*cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*alpha=obs_source_create("hs_audit_input","Audit alpha",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(alpha);obs_set_output_source(0,alpha);
+   auto alphaRef=capture(alpha);
+   obs_source_filter_add(alpha,effect);
+   auto apply=[&](int mode,double mix){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_int(cfg,"param_view_channel",3);obs_data_set_int(cfg,"param_output_mode",mode);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(alpha);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto preserved=apply(0,1), diagnostic=apply(1,1), bypass=apply(1,0);
+   bool pixels=diagnostic.size()==alphaRef.size()&&preserved.size()==alphaRef.size()&&alphaRef.size()==W*H*4;
+   if(pixels){
+     for(unsigned x:{W/6,W/2,5*W/6}){
+       size_t i=(H/2*W+x)*4;
+       const int a=alphaRef[i+3];
+       pixels&=preserved[i+3]==a&&diagnostic[i+3]==255;
+       for(int c=0;c<3;c++)pixels&=abs(int(diagnostic[i+c])-a)<=3;
+       std::cout<<"MATTE_ALPHA x="<<x<<" ref="<<a<<" diag="<<int(diagnostic[i])<<","<<int(diagnostic[i+3])<<std::endl;
+     }
+     pixels&=alphaRef[(H/2*W+W/6)*4+3]==0&&alphaRef[(H/2*W+W/2)*4+3]>0&&alphaRef[(H/2*W+W/2)*4+3]<255;
+   }
+   behavior&=pixels&&bypass==alphaRef;
+   std::cout<<"MATTE_ALPHA bypass="<<(bypass==alphaRef)<<" pixels="<<pixels<<" PASS="<<behavior<<std::endl;
+   obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
+   obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);
+   obs_source_filter_add(base,effect);
+ }
+ if((file.filename()=="filter.hue_correct.effect"||file.filename()=="filter.despill.effect"||file.filename()=="filter.corner_pin.effect")&&state=="succeeded"){
+   const auto name=file.filename().string();
+   auto apply=[&](double mix,int mode){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     if(name=="filter.hue_correct.effect"){
+       obs_data_set_double(cfg,"param_hue_center",120);
+       obs_data_set_double(cfg,"param_hue_width",30);
+       obs_data_set_double(cfg,"param_hue_feather",10);
+       obs_data_set_double(cfg,"param_saturation",mode==1?0:1);
+       obs_data_set_double(cfg,"param_hue_shift",mode==2?120:0);
+     }else if(name=="filter.despill.effect"){
+       obs_data_set_int(cfg,"param_screen_color",mode==2?1:0);
+       obs_data_set_double(cfg,"param_strength",mode==0?0:1);
+     }else{
+       obs_data_set_double(cfg,"param_tl_x",mode==0?0:0.25);
+       obs_data_set_double(cfg,"param_tr_x",mode==0?1:mode==2?0.25:0.75);
+       obs_data_set_double(cfg,"param_bl_x",mode==0||mode==3?0:0.25);
+       obs_data_set_double(cfg,"param_br_x",mode==0||mode==3?1:mode==2?0.25:0.75);
+     }
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto neutral=apply(1,0),bypass=apply(0,1),active=apply(1,1);
+   bool pixels=active.size()==reference.size()&&reference.size()==W*H*4;
+   size_t selected=0,untouched=0;
+   if(pixels&&name=="filter.corner_pin.effect"){
+     auto outside=(H/2*W+W/8)*4,inside=(H/2*W+3*W/8)*4,src=(H/2*W+W/4)*4;
+     pixels=active[outside+3]==0&&active[inside+3]==255&&abs(int(active[inside])-int(reference[src]))<=4&&apply(1,2)==reference;
+     auto perspective=apply(1,3);
+     // For this trapezoid, (u,v)=(.25,.5) maps to (1/3,1/3), not the affine midpoint.
+     size_t dst=(H/3*W+W/3)*4, expected=(H/2*W+W/4)*4;
+     pixels&=perspective.size()==reference.size();
+     if(perspective.size()==reference.size())
+       pixels&=perspective[dst+3]==255&&abs(int(perspective[dst])-int(reference[expected]))<=5&&abs(int(perspective[dst+1])-int(reference[expected+1]))<=5;
+     // Independent closed-form inverse for top half-width trapezoid:
+     // u=(2*x+0.5*y-0.5)/(1+y), v=2*y/(1+y).
+     // Compare a grid well away from source borders and checker edges.
+     size_t tested=0;
+     if(perspective.size()==reference.size()){
+       for(unsigned y=4;y<H-4;y+=4)for(unsigned x=4;x<W-4;x+=4){
+         const double dx=(x+.5)/W,dy=(y+.5)/H;
+         const double u=(2*dx+.5*dy-.5)/(1+dy),v=2*dy/(1+dy);
+         const size_t i=(y*W+x)*4;
+         if(u<-.02||u>1.02){
+           pixels&=perspective[i+3]==0;tested++;
+         }else if(u>.02&&u<.98&&v>.02&&v<.98){
+           const int red=int(255*(u*W-.5)/(W-1)+.5);
+           const int green=int(255*(v*H-.5)/(H-1)+.5);
+           pixels&=perspective[i+3]==255&&abs(int(perspective[i])-red)<=4&&abs(int(perspective[i+1])-green)<=4;tested++;
+         }
+       }
+     }
+     pixels&=tested>500&&apply(1,0)==reference&&apply(1,3)==perspective;
+     std::cout<<"CORNER_PERSPECTIVE grid="<<tested<<" PASS="<<pixels<<std::endl;
+   }else if(pixels){
+     for(size_t i=0;i+3<reference.size();i+=4){
+       int r=reference[i],g=reference[i+1],b=reference[i+2];
+       pixels&=active[i+3]==reference[i+3];
+       if(name=="filter.despill.effect"){
+         pixels&=abs(int(active[i+1])-std::min(g,std::max(r,b)))<=3&&abs(int(active[i])-r)<=3&&abs(int(active[i+2])-b)<=3;
+       }else if(g>r+100&&g>b+100&&abs(r-b)<12){
+         selected++;pixels&=abs(int(active[i])-int(active[i+1]))<=3&&abs(int(active[i+2])-int(active[i+1]))<=3;
+       }else if(r>g+100&&r>b+100){
+         untouched++;for(int c=0;c<3;c++)pixels&=abs(int(active[i+c])-int(reference[i+c]))<=3;
+       }
+     }
+     if(name=="filter.hue_correct.effect"){
+       pixels&=selected>10&&untouched>10;
+       auto rotated=apply(1,2);pixels&=rotated.size()==reference.size();
+       if(rotated.size()==reference.size()){
+         for(size_t i=0;i+3<reference.size();i+=4){
+           int r=reference[i],g=reference[i+1],b=reference[i+2];
+           if(g>r+100&&g>b+100&&abs(r-b)<12){
+             pixels&=abs(int(rotated[i])-b)<=3&&abs(int(rotated[i+1])-r)<=3&&abs(int(rotated[i+2])-g)<=3;
+           }
+         }
+       }
+     }else{
+       auto blue=apply(1,2);pixels&=blue.size()==reference.size();
+       if(blue.size()==reference.size()){
+         for(size_t i=0;i+3<reference.size();i+=4){
+           int r=reference[i],g=reference[i+1],b=reference[i+2];
+           pixels&=abs(int(blue[i+2])-std::min(b,std::max(r,g)))<=3&&abs(int(blue[i])-r)<=3&&abs(int(blue[i+1])-g)<=3&&blue[i+3]==reference[i+3];
+         }
+       }
+     }
+   }
+   behavior=neutral==reference&&bypass==reference&&pixels&&active!=reference;
+   std::cout<<"COMPOSITE_NEXT "<<name<<" neutral="<<(neutral==reference)<<" bypass="<<(bypass==reference)<<" pixels="<<pixels<<" selected="<<selected<<" untouched="<<untouched<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="source.noise_atelier.effect"&&state=="succeeded"){
+   auto apply=[&](int mode,double z,double w,double warp,int octaves,double seed=7.0){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_int(cfg,"param_noise_mode",mode);
+     obs_data_set_double(cfg,"param_slice_z",z);
+     obs_data_set_double(cfg,"param_slice_w",w);
+     obs_data_set_double(cfg,"param_warp",warp);
+     obs_data_set_double(cfg,"param_speed",0);
+     obs_data_set_int(cfg,"param_octaves",octaves);
+     obs_data_set_double(cfg,"param_seed_offset",seed);
+     obs_data_set_int(cfg,"param_palette_mode",0);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(effect);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto a=apply(0,.25,.25,0,3),z=apply(0,1.25,.25,0,3),w=apply(0,.25,1.25,0,3);
+   auto ridged=apply(1,.25,.25,0,3),cell=apply(2,.25,.25,0,3),warped=apply(0,.25,.25,.8,3);
+   auto detail=apply(0,.25,.25,0,1),again=apply(0,.25,.25,0,3);
+   auto d3=apply(3,.25,.25,0,3),d3z=apply(3,1.25,.25,0,3),d3w=apply(3,.25,1.25,0,3);
+   auto seed=apply(0,.25,.25,0,3,13),left=apply(0,.999,.25,0,3),right=apply(0,1.001,.25,0,3);
+   double seam=0;
+   if(left.size()==right.size()&&!left.empty()){
+     for(size_t i=0;i<left.size();i+=4)seam+=abs(int(left[i])-int(right[i]));
+     seam/=left.size()/4;
+   }else seam=255;
+   auto good=[](const Frame& f){
+     if(f.size()!=W*H*4)return false;
+     unsigned lo=255,hi=0;for(size_t i=0;i<f.size();i+=4){
+       if(f[i+3]!=255||abs(int(f[i])-int(f[i+1]))>1||abs(int(f[i])-int(f[i+2]))>1)return false;
+       lo=std::min(lo,unsigned(f[i]));hi=std::max(hi,unsigned(f[i]));
+     }return hi-lo>25;
+   };
+   behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
+   std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

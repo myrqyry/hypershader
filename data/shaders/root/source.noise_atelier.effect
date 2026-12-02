@@ -1,0 +1,43 @@
+// @label "Noise Atelier"
+// @description "Seeded multidimensional procedural material: fractal, ridged, cellular, and true 3D slices."
+#include "../../stdlib/procedural_noise.glsl"
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform texture2d noise_texture; // @input 0 @label "Baked Noise / Texture"
+uniform float4 noise_texture_resolution;
+sampler_state noiseSampler {Filter=Linear;AddressU=Wrap;AddressV=Wrap;};
+uniform int noise_mode; // @label "Field" @list "4D Fractal,4D Ridged,Cellular,3D Fractal,Texture Input" @default 0 @group "Field"
+uniform float scale; // @label "Scale" @min 1 @max 24 @step 0.1 @default 5 @group "Field"
+uniform int octaves; // @label "Octaves" @min 1 @max 5 @step 1 @default 3 @group "Field"
+uniform float warp; // @label "Domain Warp" @min 0 @max 3 @step 0.05 @default 0.65 @group "Field"
+uniform float seed_offset; // @label "Seed Offset" @min 0 @max 100 @step 1 @default 7 @group "Field"
+uniform float slice_z; // @label "Z Slice" @min -10 @max 10 @step 0.05 @default 0.25 @group "Motion"
+uniform float slice_w; // @label "W Slice" @min -10 @max 10 @step 0.05 @default 0.25 @group "Motion"
+uniform float speed; // @label "Evolution Speed" @min 0 @max 2 @step 0.01 @default 0.2 @group "Motion"
+uniform int palette_mode; // @label "Palette" @list "Grayscale,Ink and Gold" @default 1 @group "Palette"
+uniform float3 dark_color; // @label "Shadow" @default "0.035,0.07,0.14" @group "Palette" @show_if "palette_mode == 1"
+uniform float3 mid_color; // @label "Midtone" @default "0.12,0.43,0.43" @group "Palette" @show_if "palette_mode == 1"
+uniform float3 light_color; // @label "Highlight" @default "0.98,0.74,0.38" @group "Palette" @show_if "palette_mode == 1"
+struct VertData{float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET{
+    float n=0.0;
+    if(noise_mode==4){
+        // Missing input has a defined black field, with no procedural work.
+        if(noise_texture_resolution.x>0.0)n=noise_texture.Sample(noiseSampler,v.uv).r;
+    }else{
+    float2 xy=(v.uv-0.5)*float2(hs_resolution.x/max(hs_resolution.y,1.0),1.0)*scale+seed_offset;
+    float t=hs_time*speed;
+    float4 p=float4(xy,slice_z+t,slice_w+t*0.37);
+    p.xy=hs_domain_warp4(p,warp);
+    if(noise_mode==1)n=hs_fractal4(p,octaves,true);
+    else if(noise_mode==2)n=hs_cellular2(p.xy+float2(p.z,p.w)*0.3);
+    else if(noise_mode==3)n=hs_fractal3(p.xyz,octaves);
+    else n=hs_fractal4(p,octaves,false);
+    }
+    float3 color=float3(n,n,n);
+    if(palette_mode==1)color=lerp(lerp(dark_color,mid_color,smoothstep(0.15,0.55,n)),light_color,smoothstep(0.55,0.85,n));
+    return float4(saturate(color),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

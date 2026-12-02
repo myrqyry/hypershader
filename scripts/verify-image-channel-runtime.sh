@@ -35,7 +35,10 @@ obs32_include="$(pkg-config --variable=includedir libobs)/obs"
 gcc -std=c17 -O1 -I"$repo/src" -I"$obs32_include" \
     -c "$repo/src/channel_image_compat.c" -o "$work/compat.o"
 gcc -std=c17 -O1 -I"$repo/src" -I"$obs32_include" \
-    "$repo/scripts/verify-image-channel-runtime.c" "$work/compat.o" \
+    -c "$repo/scripts/verify-image-channel-runtime.c" -o "$work/test.o"
+g++ -std=c++17 -O1 -pthread -I"$repo/src" -I"$obs32_include" \
+    -c "$repo/src/channel_image_worker.cpp" -o "$work/worker.o"
+g++ -pthread "$work/test.o" "$work/compat.o" "$work/worker.o" \
     $(pkg-config --libs libobs) -ldl -o "$work/image-runtime"
 
 echo "OBS32 host runtime:"

@@ -14,7 +14,7 @@ const inputs = [
   'src/filter-hypershader.c',
   'data/shaders/root/source.reactive_sprite.effect',
   'data/shaders/root/filter.reactive_sprite.effect',
-  'src/ui/shader_performance_panel.hpp',
+  'src/interop/modulation_matrix.h',
 ];
 function check(t, mutate) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-settings-'));
@@ -54,4 +54,11 @@ test('unknown param key is not silently exempted', (t) => {
     '"param_response_driver"', '"param_unknown_control"'));
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing UI binding for key 'param_unknown_control'/);
+});
+
+test('modulation route array contract cannot disappear silently', (t) => {
+  const result = check(t, (root) => change(root, 'src/interop/modulation_matrix.h',
+    'obs_data_set_array(cfg,"perf_mod_extra_routes",', 'obs_data_set_array(cfg,"unrelated_routes",'));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing native modulation route array contract/);
 });

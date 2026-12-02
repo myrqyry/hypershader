@@ -11,6 +11,7 @@
 #include "shader/graph-budget.h"
 #include <graphics/graphics.h>
 #include "channel_image_compat.h"
+#include "channel_image_worker.h"
 #include <pthread.h>
 #include <util/darray.h>
 #include <string.h>
@@ -33,7 +34,12 @@
 #include "mediapipe/face_surface.h"
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
+#include "interop/sight_depth_gpu_v1.h"
+#include "interop/sight_matte_gpu_v1.h"
+#include "interop/sight_gpu_map_v2.h"
 #include "interop/data_driver.h"
+#include "interop/modulation_matrix.h"
+#include "interop/transport_driver.h"
 
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
@@ -45,16 +51,18 @@
  * Effect pointers belong to the compiled candidate and swap with it. */
 struct hs_graph_plan {
     unsigned count;
-    bool enabled, named, valid;
+    bool enabled, named, valid, transition;
     uint32_t budget_mib;
     char technique[HS_GRAPH_MAX_PASSES][48];
     char resource[HS_GRAPH_MAX_PASSES][48];
     uint32_t divisor[HS_GRAPH_MAX_PASSES];
     bool float16[HS_GRAPH_MAX_PASSES];
+    bool bake[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *current[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *previous[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *resolution[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *output_resolution;
+    gs_eparam_t *transition_progress, *transition_previous, *transition_delta;
 };
 
 /* Instance kind: filter, source, or transition */
@@ -239,6 +247,9 @@ struct hypershader_data {
 	char *shader_path;
 	char *performance_compiled_path;
 	hs_data_driver *data_driver;
+    hs_mod_matrix render_mod_matrix;
+    hs_data_snapshot render_mod_snapshot;
+    hs_transport_driver *transport_driver;
 	char *shader_error; /* Last compilation error message */
 	struct vec2 mouse_pos;
 	struct vec2 mouse_click;
@@ -253,17 +264,23 @@ struct hypershader_data {
 	char *channel_source_names[4];    /* The name of the selected source (saved setting) */
 	char *channel_source_uuids[4];    /* UUID of the selected source (more reliable than name) */
 	char *channel_files[4];           /* The path to the selected image file (saved setting) */
-	int channel_types[4];             /* 0=None, 1=Image, 2=Source */
+	int channel_types[4];             /* 0=None, 1=Image, 2=Source, 3=Audio, 4=Noise */
 	bool channel_required[4];         /* Whether the shader code actually uses this channel */
 	bool channel_named[4];            /* Named binding uses this existing slot */
 
-	hs_channel_image_t channel_images[4]; /* Runtime-compatible OBS image state */
+	struct hs_channel_worker *channel_worker;
+    struct hs_noise_request channel_noise[4];
+    bool channel_noise_requested[4];
+    uint64_t channel_upload_frame;
+    unsigned channel_upload_cursor;
+    hs_channel_image_t channel_images[4]; /* Runtime-compatible OBS image state */
 	gs_texture_t *channel_textures[4]; /* The final texture to bind (either from image or source) */
 
 	/* Cached effect params (NULL if not present in the effect) */
 	gs_eparam_t *ep_time;
 	gs_eparam_t *ep_scale; /* RESTORED */
 	gs_eparam_t *ep_resolution;
+	gs_eparam_t *ep_color_info; /* native single-pass input color metadata */
 	gs_eparam_t *ep_screen_size; /* Helper for some shaders */
 	gs_eparam_t *ep_pointer;
 	/* gs_eparam_t *ep_iMouseClick; REMOVED */
@@ -318,12 +335,20 @@ struct hypershader_data {
 	uint32_t graph_width, graph_height;
 	enum gs_color_format graph_format;
 	bool graph_budget_rejected;
+	unsigned graph_baked_slots[2];
+	atomic_uint_fast64_t graph_baked_draws, graph_baked_hits, graph_live_draws;
 
 	unsigned graph_write_idx;
 	uint32_t graph_frame; /* reset on reload/resize, independent of OBS source age */
 	uint64_t graph_flow_sequence; /* last successfully rendered Sight flow snapshot */
 	bool graph_flow_announced;
 	bool graph_valid;
+	/* Transition notifications publish epochs only, never manipulate GPU
+	 * resources while libobs owns its transition lifecycle locks. */
+	atomic_uint_fast64_t graph_transition_epoch;
+	uint64_t graph_transition_seen_epoch;
+	float graph_transition_last_progress;
+	bool graph_transition_has_progress;
 	gs_eparam_t *ep_graph_frame;
 	/* Note: Removed duplicate 'inputs' array - channels ARE the shader inputs (hs_input0-3) */
 
@@ -525,6 +550,14 @@ struct hypershader_data {
 	gs_eparam_t *ep_sight_matte_present;
 	gs_eparam_t *ep_sight_depth, *ep_sight_depth_present;
 	gs_texture_t *sight_depth_tex;
+    // Owned CPU fallback and render-scoped borrowed GPU texture are separate.
+    obs_weak_source_t *sight_depth_gpu_owner;
+    obs_weak_source_t *sight_depth_cpu_owner;
+    uint32_t sight_depth_cpu_width,sight_depth_cpu_height;
+    sight_depth_gpu_provider_v1 sight_depth_gpu;
+    sight_gpu_map_provider_v2 sight_depth_gpu_v2;
+    gs_texture_t *sight_depth_borrowed;
+    atomic_llong sight_depth_private_uploads,sight_depth_borrowed_draws;
 	uint64_t sight_depth_sequence;
 	bool sight_depth_present, sight_depth_announced;
 	gs_eparam_t *ep_sight_subject_present;
@@ -534,6 +567,13 @@ struct hypershader_data {
 	float sight_subject_bounds[4], sight_subject_center[2], sight_subject_coverage;
 	bool sight_subject_present;
 	gs_texture_t *sight_matte_tex;
+    obs_weak_source_t *sight_matte_gpu_owner;
+    obs_weak_source_t *sight_matte_cpu_owner;
+    uint32_t sight_matte_cpu_width,sight_matte_cpu_height;
+    sight_matte_gpu_provider_v1 sight_matte_gpu;
+    sight_gpu_map_provider_v2 sight_matte_gpu_v2;
+    gs_texture_t *sight_matte_borrowed;
+    atomic_llong sight_matte_private_uploads,sight_matte_borrowed_draws;
 	uint64_t sight_matte_sequence;
 	bool sight_matte_present;
 	bool sight_matte_announced;
@@ -546,6 +586,9 @@ struct hypershader_data {
 	/* Optional Sight Tracking Signal Bus consumer. Sight owns inference; this
 	 * instance reads snapshots from a private receiver source via libobs. */
 	bool sight_use_tracking;
+	/* Integer flags keep C11 atomics portable on MSVC; values are 0 or 1. */
+	atomic_uint sight_preserve_coordinates;
+	atomic_uint sight_prefer_gpu_maps;
 	char sight_channel[97];
 	char sight_render_channel[97];
 	bool sight_announced;
@@ -676,9 +719,10 @@ static inline bool is_builtin_uniform(const char *name)
 		return true;
 	if (strcmp(name, "hs_sample_rate") == 0)
 		return true;
-	if (strcmp(name, "hs_resolution") == 0)
+	if (strcmp(name, "hs_resolution") == 0 || strcmp(name,"hs_color_info") == 0)
 		return true;
-	if (strcmp(name, "hs_transition_progress") == 0 || strcmp(name, "hs_scale") == 0)
+	if (strcmp(name, "hs_transition_progress") == 0 || strcmp(name, "hs_transition_previous_progress") == 0 ||
+	    strcmp(name, "hs_transition_delta_progress") == 0 || strcmp(name, "hs_scale") == 0)
 		return true; /* Engine-injected transition progress and source scale */
 	if (strcmp(name, "hs_pointer") == 0)
 		return true;
@@ -701,7 +745,7 @@ static inline bool is_builtin_uniform(const char *name)
 	if (strcmp(name, "hs_history") == 0)
 		return true;
 	if (strncmp(name, "hs_pass_", 8) == 0 || strcmp(name, "hs_graph_frame") == 0 || strcmp(name, "hs_graph_output_resolution") == 0 ||
-	    strcmp(name, "hs_graph_budget_mib") == 0 ||
+	    strcmp(name, "hs_graph_budget_mib") == 0 || strcmp(name, "hs_graph_transition") == 0 ||
 	    strncmp(name, "hs_buffer_a", 11) == 0 ||
 	    strncmp(name, "hs_buffer_b", 11) == 0)
 		return true;

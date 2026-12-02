@@ -1,0 +1,128 @@
+// @label "Temporal Ghosts"
+// @description "Four independently spaced, captured afterimages with luma or Sight subject isolation and age-ordered decay."
+// Independent recreation of general temporal sampling techniques; no Fab code or assets.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_segmentation;
+uniform float hs_sight_matte_present;
+uniform int hs_graph_frame;
+uniform float hs_time;
+uniform float hs_delta_time;
+uniform float3 hs_resolution;
+uniform int ghost_count; // @label "Ghost count" @min 1 @max 4 @step 1 @default 4 @group "History"
+uniform float spacing; // @label "Capture spacing (seconds)" @min 0.05 @max 1 @step 0.01 @default 0.18 @group "History"
+uniform float decay; // @label "Opacity per older capture" @min 0 @max 1 @step 0.01 @default 0.7 @group "History"
+uniform float threshold; // @label "Luma key threshold" @min 0 @max 1 @step 0.01 @default 0.15 @group "Isolation"
+uniform float feather; // @label "Key feather" @min 0.01 @max 0.5 @step 0.01 @default 0.12 @group "Isolation"
+uniform bool subject_only; // @label "Use Sight subject matte" @default false @group "Isolation"
+uniform float tint_r; // @label "Tint red" @min 0 @max 1 @step 0.01 @default 1 @group "Color"
+uniform float tint_g; // @label "Tint green" @min 0 @max 1 @step 0.01 @default 0.8 @group "Color"
+uniform float tint_b; // @label "Tint blue" @min 0 @max 1 @step 0.01 @default 1 @group "Color"
+uniform float effect_mix; // @label "Ghost mix" @min 0 @max 1 @step 0.01 @default 0.8 @group "Output"
+uniform bool clear_ghosts; // @label "Clear / hold empty" @default false @group "Output"
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform int hs_pass_clock_order = 0;
+uniform int hs_pass_clock_divisor = 8;
+uniform int hs_pass_clock_format = 1;
+uniform texture2d hs_pass_clock;
+uniform texture2d hs_pass_clock_previous;
+uniform int hs_pass_ghost0_order = 1;
+uniform int hs_pass_ghost0_divisor = 4;
+uniform int hs_pass_ghost0_format = 1;
+uniform texture2d hs_pass_ghost0;
+uniform texture2d hs_pass_ghost0_previous;
+uniform int hs_pass_ghost1_order = 2;
+uniform int hs_pass_ghost1_divisor = 4;
+uniform int hs_pass_ghost1_format = 1;
+uniform texture2d hs_pass_ghost1;
+uniform texture2d hs_pass_ghost1_previous;
+uniform int hs_pass_ghost2_order = 3;
+uniform int hs_pass_ghost2_divisor = 4;
+uniform int hs_pass_ghost2_format = 1;
+uniform texture2d hs_pass_ghost2;
+uniform texture2d hs_pass_ghost2_previous;
+uniform int hs_pass_ghost3_order = 4;
+uniform int hs_pass_ghost3_divisor = 4;
+uniform int hs_pass_ghost3_format = 1;
+uniform texture2d hs_pass_ghost3;
+uniform texture2d hs_pass_ghost3_previous;
+
+bool disabled(){return clear_ghosts||effect_mix<=0.0001||(subject_only&&hs_sight_matte_present<0.5);}
+float key(float4 src,float2 uv){
+ if(subject_only)return smoothstep(.15,.85,hs_segmentation.Sample(sceneSampler,uv).r);
+ float luma=dot(src.rgb/max(src.a,.0001),float3(.2126,.7152,.0722));
+ return smoothstep(threshold,min(threshold+max(feather,.01),1.001),luma);
+}
+float4 captureGhost(float2 uv){
+ float4 src=image.Sample(sceneSampler,uv);
+ return src*key(src,uv);
+}
+// All texels in the small clock target carry the same metadata, sampled
+// at a fixed point. Quantized 64 Hz ticks fit exactly in half precision.
+// Store a ring's logical age and shift only on an actual sampling event,
+// not on each draw. Large discontinuities and mode changes reseed.
+float4 PSClock(VertData v):TARGET {
+ if(disabled())return float4(0,0,0,0);
+ float mode=subject_only?2.0:1.0;
+ float tick=floor(frac(max(hs_time,0.0)/32.0)*2048.0);
+ float4 old=hs_pass_clock_previous.Load(int3(0,0,0));
+ float elapsed=fmod(tick-old.x+2048.0,2048.0);
+ if(hs_graph_frame==0||old.w!=mode||elapsed>128.0)
+  return float4(tick,1,1,mode);
+ if(hs_delta_time>0.0&&elapsed>=max(1.0,round(spacing*64.0)))
+  return float4(tick,min(old.y+1.0,4.0),1,mode);
+ return float4(old.x,old.y,0,mode);
+}
+float4 PSGhost0(VertData v):TARGET {
+ float4 c=hs_pass_clock.Load(int3(0,0,0));
+ if(c.y<1.0)return float4(0,0,0,0);
+ if(c.z>.5)return captureGhost(v.uv);
+ return hs_pass_ghost0_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+}
+float4 PSGhost1(VertData v):TARGET {
+ float4 c=hs_pass_clock.Load(int3(0,0,0));
+ if(c.y<2.0)return float4(0,0,0,0);
+ if(c.z>.5)return hs_pass_ghost0_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+ return hs_pass_ghost1_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+}
+float4 PSGhost2(VertData v):TARGET {
+ float4 c=hs_pass_clock.Load(int3(0,0,0));
+ if(c.y<3.0)return float4(0,0,0,0);
+ if(c.z>.5)return hs_pass_ghost1_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+ return hs_pass_ghost2_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+}
+float4 PSGhost3(VertData v):TARGET {
+ float4 c=hs_pass_clock.Load(int3(0,0,0));
+ if(c.y<4.0)return float4(0,0,0,0);
+ if(c.z>.5)return hs_pass_ghost2_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+ return hs_pass_ghost3_previous.Load(int3(min(int2(v.uv*hs_resolution.xy),int2(hs_resolution.xy)-1),0));
+}
+
+float4 compositeGhost(float4 base,float4 ghost,float factor){
+ ghost.rgb*=float3(tint_r,tint_g,tint_b);
+ ghost*=saturate(factor);
+ return ghost+base*(1-ghost.a);
+}
+float4 PSFinal(VertData v):TARGET {
+ float4 src=image.Sample(sceneSampler,v.uv);
+ if(disabled())return src;
+ float4 c=hs_pass_clock.Load(int3(0,0,0));
+ float foreground=key(src,v.uv)*src.a;
+ float amount=saturate(effect_mix)*(1-saturate(foreground));
+ float falloff=saturate(decay);
+ float4 result=src;
+ // Oldest first. The current keyed foreground occludes its ghosts.
+ if(ghost_count>=4&&c.y>=4.0)result=compositeGhost(result,hs_pass_ghost3.Sample(sceneSampler,v.uv),amount*falloff*falloff*falloff*falloff);
+ if(ghost_count>=3&&c.y>=3.0)result=compositeGhost(result,hs_pass_ghost2.Sample(sceneSampler,v.uv),amount*falloff*falloff*falloff);
+ if(ghost_count>=2&&c.y>=2.0)result=compositeGhost(result,hs_pass_ghost1.Sample(sceneSampler,v.uv),amount*falloff*falloff);
+ if(ghost_count>=1&&c.y>=1.0)result=compositeGhost(result,hs_pass_ghost0.Sample(sceneSampler,v.uv),amount*falloff);
+ return result;
+}
+technique Pass_clock {pass {vertex_shader=VSDefault(v);pixel_shader=PSClock(v);}}
+technique Pass_ghost0 {pass {vertex_shader=VSDefault(v);pixel_shader=PSGhost0(v);}}
+technique Pass_ghost1 {pass {vertex_shader=VSDefault(v);pixel_shader=PSGhost1(v);}}
+technique Pass_ghost2 {pass {vertex_shader=VSDefault(v);pixel_shader=PSGhost2(v);}}
+technique Pass_ghost3 {pass {vertex_shader=VSDefault(v);pixel_shader=PSGhost3(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}

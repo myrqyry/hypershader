@@ -1,0 +1,45 @@
+// @label "VFX: Ember Erosion"
+// @description "Fractal erosion front with localized emissive edge, without persistent particles."
+// Independently written from public visual references. No Fab assets or code.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float2 metric(){return float2(max(hs_resolution.x/max(hs_resolution.y,1),.001),1);}
+float farthest(float2 center,float2 m){return length(max(center,1-center)*m);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+uniform float noise_scale; // @min 2 @max 32 @step 0.5 @default 9 @label "Noise scale" @group "Effect"
+uniform float bias_x; // @min -1 @max 1 @step 0.05 @default 0.25 @label "Direction X" @group "Motion"
+uniform float bias_y; // @min -1 @max 1 @step 0.05 @default -0.25 @label "Direction Y" @group "Motion"
+uniform float edge_width; // @min 0.005 @max 0.09 @step 0.001 @default 0.027 @label "Front width" @group "Effect"
+uniform float edge_gain; // @min 0 @max 3 @step 0.05 @default 1.4 @label "Edge energy" @group "Effect"
+uniform float edge_r; // @min 0 @max 1 @step 0.01 @default 1 @label "Edge red" @group "Color"
+uniform float edge_g; // @min 0 @max 1 @step 0.01 @default 0.42 @label "Edge green" @group "Color"
+uniform float edge_b; // @min 0 @max 1 @step 0.01 @default 0.08 @label "Edge blue" @group "Color"
+
+#include "../../../stdlib/transition_emission.glsl"
+
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ float2 m=metric();
+
+ float n=hs_emission_field(uv,m,noise_scale*strength,bias_x,bias_y),w=max(.001,edge_width);
+ float threshold=hs_emission_threshold(t,curve,w);
+ float coverage=smoothstep(n-w,n+w,threshold);
+ float edge=1-smoothstep(w*.25,w*1.5,abs(n-threshold));
+ float4 col=lerp(A(uv),B(uv),coverage);
+ col.rgb+=float3(edge_r,edge_g,edge_b)*edge*edge_gain*strength*col.a;
+ return col;
+
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

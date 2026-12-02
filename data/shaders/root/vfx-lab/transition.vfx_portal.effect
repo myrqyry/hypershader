@@ -1,0 +1,70 @@
+// @label "VFX: Rift Portal"
+// @description "Expanding aperture, swirl, refractive ring and procedural orbit debris."
+// Independently written from public visual references. No Fab assets or code.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float hash2(float2 p){return frac(sin(dot(p,float2(41.73,289.21)))*43758.5453);}
+float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash2(i),hash2(i+float2(1,0)),f.x),lerp(hash2(i+float2(0,1)),hash2(i+1),f.x),f.y);}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 metric(){return float2(max(hs_resolution.x/max(hs_resolution.y,1),.001),1);}
+float farthest(float2 center,float2 m){return length(max(center,1-center)*m);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+uniform float center_x; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center X" @group "Geometry"
+uniform float center_y; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center Y" @group "Geometry"
+uniform float swirl; // @min -3 @max 3 @step 0.05 @default 1.1 @label "Interior swirl" @group "Effect"
+uniform float ripple; // @min 0 @max 0.2 @step 0.005 @default 0.055 @label "Radial refraction" @group "Effect"
+uniform float rim_width; // @min 0.003 @max 0.06 @step 0.001 @default 0.018 @label "Rim width" @group "Effect"
+uniform float rim_gain; // @min 0 @max 3 @step 0.05 @default 1.15 @label "Rim energy" @group "Effect"
+uniform float fringe; // @min 0 @max 0.035 @step 0.001 @default 0.008 @label "Chromatic fringe" @group "Effect"
+uniform float debris; // @min 0 @max 1 @step 0.05 @default 0.45 @label "Orbit debris" @group "Effect"
+uniform float rim_r; // @min 0 @max 1 @step 0.01 @default 1 @label "Rim red" @group "Color"
+uniform float rim_g; // @min 0 @max 1 @step 0.01 @default 0.47 @label "Rim green" @group "Color"
+uniform float rim_b; // @min 0 @max 1 @step 0.01 @default 0.12 @label "Rim blue" @group "Color"
+
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ t=saturate(t+curve*t*(1-t));
+ float2 m=metric();
+
+ float2 center=float2(center_x,center_y),q=(uv-center)*m;
+ float r=length(q);
+ float2 n=q/max(r,.0001);
+ float pulse=sin(t*3.14159265);
+ float radius=lerp(-rim_width,farthest(center,m)+rim_width*4,t*t*(3-2*t));
+ float width=max(.002,rim_width*strength);
+ float wobble=(noise2(n*7+float2(t*2,-t*3))-.5)*width*1.6*pulse;
+ float edge=r-radius-wobble;
+ float opening=1-smoothstep(-width,width,edge);
+ float nearRim=exp(-abs(edge)/max(width,.001));
+ float distortion=pulse*strength;
+ float inside=saturate(1-r/max(radius,.001));
+ float2 warped=rotate2(q,swirl*inside*inside*distortion);
+ warped+=n*(ripple*sin(30*r-18*t)*nearRim*distortion);
+ float2 sampleUV=center+warped/m;
+ float4 incoming=B(sampleUV);
+ float2 ca=n*fringe*nearRim*distortion/m;
+ // Preserve the alpha of the central sample. Fringe fades on translucent input.
+ float rr=B(sampleUV+ca).r,bb=B(sampleUV-ca).b;
+ incoming.rgb=lerp(incoming.rgb,float3(rr,incoming.g,bb),incoming.a);
+ float4 col=lerp(A(uv),incoming,opening);
+ float a=atan2(n.y,n.x+.000001);
+ float grit=pow(saturate(noise2(float2(a*13+t*7,r*37))),5);
+ float motes=grit*exp(-abs(edge-width*3)/max(width*2,.001))*debris;
+ float halo=nearRim*(.6+.4*sin(a*11+t*29))*rim_gain;
+ col.rgb+=(halo+motes)*distortion*float3(rim_r,rim_g,rim_b)*col.a;
+ return col;
+
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

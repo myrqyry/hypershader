@@ -1,0 +1,48 @@
+// @label "HDR Scope"
+// @description "False-color luminance, reference-white/peak warnings and negative RGB diagnostics in the declared native color space. Opaque inputs only."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+// Native single-pass filter input: encoding id, SDR white nits, nominal HDR peak,
+// linear-sampler flag. 0 = unavailable; 1 = SDR, 2 = extended 709, 3 = scRGB.
+uniform float4 hs_color_info;
+uniform int scope_mode; // @label "Scope" @list "False Color,Reference White,Nominal Peak,Negative RGB" @default 0
+uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1
+sampler_state scopeSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float3 decode_srgb(float3 c) {
+    return float3(c.r<=0.04045?c.r/12.92:pow((c.r+0.055)/1.055,2.4),
+                  c.g<=0.04045?c.g/12.92:pow((c.g+0.055)/1.055,2.4),
+                  c.b<=0.04045?c.b/12.92:pow((c.b+0.055)/1.055,2.4));
+}
+float3 palette(float ratio) {
+    if(ratio<0.01)return float3(20,20,28)/255.0;
+    if(ratio<0.18)return float3(36,90,220)/255.0;
+    if(ratio<1.0)return float3(40,190,116)/255.0;
+    if(ratio<2.0)return float3(247,218,60)/255.0;
+    if(ratio<5.0)return float3(247,111,42)/255.0;
+    return float3(225,34,40)/255.0;
+}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(scopeSampler,v.uv);
+    if(hs_color_info.x<0.5||hs_color_info.y<=0.0||effect_mix<=0.0||c.a<0.999)return c;
+    bool sdr=hs_color_info.x<1.5;
+    bool scrgb=hs_color_info.x>2.5;
+    float3 linearRGB=(sdr&&hs_color_info.w<0.5)?decode_srgb(c.rgb):c.rgb;
+    float3 nits=linearRGB*(scrgb?80.0:hs_color_info.y);
+    float luma=dot(nits,float3(0.2126,0.7152,0.0722));
+    bool negative=min(nits.r,min(nits.g,nits.b))<0.0;
+    float3 mark=negative?float3(1,0,1):palette(luma/hs_color_info.y);
+    if(scope_mode==1&&luma<=hs_color_info.y)return c;
+    if(scope_mode==2&&(hs_color_info.z<=0.0||luma<=hs_color_info.z))return c;
+    if(scope_mode==3&&!negative)return c;
+    if(scope_mode==1)mark=float3(1,0.8,0);
+    if(scope_mode==2)mark=float3(1,0.1,0);
+    if(scope_mode==3)mark=float3(1,0,1);
+    // Palette authored in sRGB; output it in the same native encoding as
+    // input. HDR markers use reference white, not full display peak.
+    float3 native=(sdr&&hs_color_info.w<0.5)?mark:decode_srgb(mark);
+    if(scrgb)native*=hs_color_info.y/80.0;
+    return float4(lerp(c.rgb,native,saturate(effect_mix)),c.a);
+}
+technique Draw{pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -8,6 +8,7 @@
 #include "filter_callbacks.h"
 #include "source-selection.h"
 #include "interop/sight_client.h"
+#include "interop/modulation_matrix.h"
 #include <util/darray.h>
 #include "jsmn.h"
 #include "platform_compat.h"
@@ -783,6 +784,36 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
 		obs_property_list_add_int(ptype, obs_module_text("ImageFile"), 1);
 		obs_property_list_add_int(ptype, obs_module_text("OBSSourceByName"), 2);
 		obs_property_list_add_int(ptype, obs_module_text("AudioSpectrum"), 3);
+        if (hs_noise_available()) {
+            obs_property_list_add_int(ptype, "Procedural Noise (FastNoise2)", 4);
+            char key[64];
+            snprintf(key,sizeof(key),"channel%d_noise_mode",i);
+            obs_property_t *mode=obs_properties_add_list(ch_props,key,"Noise Field",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+            obs_property_list_add_int(mode,"Simplex FBm",0);
+            obs_property_list_add_int(mode,"Ridged Simplex",1);
+            obs_property_list_add_int(mode,"Cellular Distance",2);
+            obs_property_list_add_int(mode,"Warped Simplex FBm",3);
+            snprintf(key,sizeof(key),"channel%d_noise_size",i);
+            obs_property_t *size=obs_properties_add_list(ch_props,key,"Texture Size",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+            for (int n=64;n<=1024;n*=2) {
+                char size_label[40];snprintf(size_label,sizeof(size_label),"%d × %d",n,n);
+                obs_property_list_add_int(size,size_label,n);
+            }
+            snprintf(key,sizeof(key),"channel%d_noise_seed",i);
+            obs_properties_add_int(ch_props,key,"Seed",-1000000,1000000,1);
+            snprintf(key,sizeof(key),"channel%d_noise_octaves",i);
+            obs_properties_add_int_slider(ch_props,key,"Octaves (Fractal)",1,5,1);
+            snprintf(key,sizeof(key),"channel%d_noise_scale",i);
+            obs_properties_add_int_slider(ch_props,key,"Field Scale",1,32,1);
+            snprintf(key,sizeof(key),"channel%d_noise_tile",i);
+            obs_properties_add_bool(ch_props,key,"Seamless Tile");
+            const char *fields[]={"mode","size","seed","octaves","scale","tile"};
+            for (size_t n=0;n<6;n++) {
+                snprintf(key,sizeof(key),"channel%d_noise_%s",i,fields[n]);
+                obs_property_set_visible(obs_properties_get(ch_props,key),used && s && s->channel_types[i]==4);
+            }
+        }
+
 
 		obs_properties_add_path(ch_props, key_file, "Image File Path", OBS_PATH_FILE,
 					"Image files (*.png *.jpg *.jpeg *.bmp *.tga *.webp *.gif);;All files (*.*)", NULL);
@@ -800,7 +831,7 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
             props, key_group, label, OBS_GROUP_NORMAL, ch_props);
         obs_property_set_long_description(group,
             "Optional shader texture input. Select an image,"
-            " OBS video source or audio spectrum, or leave None for no texture."
+            " OBS video source, audio spectrum or optional procedural noise, or leave None for no texture."
             " Live video inputs must already be showing; hidden, removed and"
             " self-referential sources are unavailable. Live capture is supported"
             " by filters and standalone sources, not transitions."
@@ -824,6 +855,12 @@ void properties_add_audio_settings(obs_properties_t *props, struct hypershader_d
 								 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(audio_source, obs_module_text("NoneOption"), "");
 	populate_source_picker(audio_source, s, "audio_source", NULL, OBS_SOURCE_AUDIO);
+    obs_property_t *transport=obs_properties_add_bool(props,"timeline_music_clock","Follow Timeline musical clock");
+    obs_property_set_long_description(transport,
+        "Optional: use the installed Timeline dock BPM and playhead for beat and bar phase. "
+        "Pause or hold freezes phase; missing or stale Timeline falls back to audio detection. "
+        "Does not change audio capture, kick, snare or spectral flux.");
+
 
 }
 
@@ -844,6 +881,11 @@ void properties_add_sight_settings(obs_properties_t *props, struct hypershader_d
 		"Opt in to Face/Body/Hand Motion data published by Latent Lab Sight in the same OBS process. "
 		"Requires Sight's producer filter on the chosen channel. Add one enabled Subject Cutout in Original source diagnostic view and/or Spatial Motion in Original source mode on this source. No second MediaPipe inference. "
 		"Text Obfuscation Original source and Depth Camera Original source (share depth) can also share data. Keep analysis-only Sight filters consecutively upstream of hypershader; transformed or unknown filters block deeper data. One enabled producer of each type. Flow expires after 500 ms, depth after 1500 ms, text after 2000 ms, other snapshots after 750 ms. Changing this setting does not modify Sight.");
+    obs_property_t *prefer_gpu=obs_properties_add_bool(props,"sight_prefer_gpu_maps","Prefer shared GPU depth/matte maps");
+    obs_property_set_long_description(prefer_gpu,"Keep enabled to borrow prepared Sight textures when eligible. Disable to use caller-owned CPU snapshots and private textures for troubleshooting or comparison.");
+    obs_property_t *coordinate_assertion=obs_properties_add_bool(props,"sight_preserve_coordinates","Allow downstream Sight maps (coordinates preserved)");
+    obs_property_set_long_description(coordinate_assertion,
+        "Only enable for an effect that preserves the original image coordinates. Do not enable for warps, crop, scale, flip, displacement or coordinate-changing shaders. This is your explicit assertion, not automatic shader validation. Changing the shader resets it. Downstream depth/matte readers can use the upstream map.");
 	obs_data_t *sight_settings = s && s->context ? obs_source_get_settings(s->context) : NULL;
 	const char *saved_channel = sight_settings ? obs_data_get_string(sight_settings, "sight_tracking_channel") : "face";
 	obs_property_t *sight_channel = obs_properties_add_list(props, "sight_tracking_channel",
@@ -1587,22 +1629,23 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
             ? obs_property_group_content(channel_group) : NULL;
         set_property_visible_if_present(inputs, file_key, channel_needed && ch_type == 1);
         set_property_visible_if_present(inputs, src_key, channel_needed && ch_type == 2);
+        const char *fields[]={"mode","size","seed","octaves","scale","tile"};
+        for (size_t n=0;n<6;n++) {
+            char noise_key[64];
+            snprintf(noise_key,sizeof(noise_key),"channel%d_noise_%s",i,fields[n]);
+            set_property_visible_if_present(inputs,noise_key,channel_needed && ch_type==4 && hs_noise_available());
+        }
+
 	}
 
 	/* User modulation can request native signals even if the effect did not
 	 * declare them itself. Never silently enable capture or select a source. */
-	const char *mod_shader = obs_data_get_string(settings, "perf_mod_shader");
-	const char *selected_shader = obs_data_get_string(settings, "shader_file");
-	if (mod_shader && *mod_shader && selected_shader && strcmp(mod_shader, selected_shader) == 0 &&
-	    *obs_data_get_string(settings, "perf_mod_param")) {
-		int driver = (int)obs_data_get_int(settings, "perf_mod_source");
-		if (driver >= 2 && driver <= 5)
-			audio_required = true;
-		if (driver == 6 || driver == 7)
-			sight_required = true;
-	}
+    const hs_mod_matrix matrix=hs_mod_read(settings);
+    if(hs_mod_uses(&matrix,2,5))audio_required=true;
+    if(hs_mod_uses(&matrix,6,7))sight_required=true;
 	set_property_visible_if_present(props, "enable_sound", audio_required);
 	set_property_visible_if_present(props, "audio_source", audio_required);
+    set_property_visible_if_present(props, "timeline_music_clock", audio_required);
 	set_property_visible_if_present(props, "sight_use_tracking", sight_required);
 	set_property_visible_if_present(props, "sight_tracking_channel", sight_required);
 	set_property_visible_if_present(props, "mp_controlnet_model",
@@ -3000,6 +3043,18 @@ bool pg_insert_func_changed(void *priv, obs_properties_t *props, obs_property_t 
 
 void hyper_ui_get_defaults(obs_data_t *settings)
 {
+    for (int i=0;i<CHANNEL_COUNT;i++) {
+        char key[64];
+        const char *fields[]={"mode","size","seed","octaves","scale"};
+        const int values[]={0,256,1337,3,8};
+        for (size_t n=0;n<5;n++) {
+            snprintf(key,sizeof(key),"channel%d_noise_%s",i,fields[n]);
+            obs_data_set_default_int(settings,key,values[n]);
+        }
+        snprintf(key,sizeof(key),"channel%d_noise_tile",i);
+        obs_data_set_default_bool(settings,key,true);
+    }
+
 	obs_data_set_default_string(settings, "ui_page", "general");
 	obs_data_set_default_int(settings, "preset", -1);
     obs_data_set_default_string(settings, "shader_category", "filter");
@@ -3018,6 +3073,8 @@ void hyper_ui_get_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "audio_window_type", AUDIO_WIN_HANN);
 	obs_data_set_default_int(settings, "mp_controlnet_model", MP_GRAPH_FACE_MESH);
 	obs_data_set_default_bool(settings, "sight_use_tracking", false);
+    obs_data_set_default_bool(settings,"sight_preserve_coordinates",false);
+    obs_data_set_default_bool(settings,"sight_prefer_gpu_maps",true);
 	obs_data_set_default_string(settings, "sight_tracking_channel", "face");
 	obs_data_set_default_bool(settings, "raw_edit_mode", false);
 	obs_data_set_default_string(settings, "shader_file", "");
@@ -3152,6 +3209,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 		set_property_visible_if_present(props, "shader_file", false);
 		set_property_visible_if_present(props, "enable_sound", false);
 		set_property_visible_if_present(props, "audio_source", false);
+        set_property_visible_if_present(props, "timeline_music_clock", false);
 		set_property_visible_if_present(props, "sight_use_tracking", false);
 		set_property_visible_if_present(props, "sight_tracking_channel", false);
 		set_property_visible_if_present(props, "mp_controlnet_model", false);

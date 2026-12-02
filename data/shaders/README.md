@@ -4,10 +4,18 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 
 - `audio_demo.effect`
 - `filter.afterimage_press.effect`
+- `filter.baked_etched_glass.effect` — immutable FP16 procedural etching, live video refraction and animated lighting
+- `filter.channel_shuffle.effect` — independent RGB channel routing, constants and luminance; retains alpha
 - `filter.contact_filaments.effect`
+- `filter.corner_pin.effect` — four-corner perspective projection with transparent exterior
+- `filter.spatial_studio.effect` — free/orbit camera, two depth-sorted curved live panels, procedural room or Texture Input 0 panorama/cubemap atlas, rounded edges, lighting, shadows, Sight depth relief/parallax, transparent environments and audio motion; see [Spatial Studio](../../docs/spatial-studio.md)
+- `filter.despill.effect` — green/blue screen color suppression
 - `filter.face_mesh_wireframe.effect`
+- `filter.hdr_scope.effect` — native HDR false-color luminance and range warnings for opaque matching-space input
+- `filter.hue_correct.effect` — feathered hue-selective hue, saturation and brightness adjustment
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`
+- `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode
 - `filter.reactive_sprite.effect`
 - `filter.ripple_glass.effect`
 - `filter.sight_depth_glass.effect`
@@ -32,6 +40,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `shaderfilter_demo.effect`
 - `source.audio_spectrum_orbit.effect`
 - `source.brass_register.effect`
+- `source.noise_atelier.effect` — 3D/4D fractal, ridged and cellular fields with domain warping, seed offset, editable palette and optional baked texture input
 - `source.paper_tide.effect`
 - `source.phosphor_scope.effect`
 - `source.reactive_sprite.effect`
@@ -39,3 +48,11 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `source.spectral_strata.effect`
 - `template.effect`
 - `warp_tape.effect`
+
+## TransitionFX collection
+
+33 independently authored A/B scene transitions inspired by [TransitionFX](https://github.com/EmbarrassingMoment/TransitionFX_Dev), including geometric wipes, animated grids, rings, stochastic masks, CRT collapse, pixelation and a custom grayscale texture mask. Select **hypershader Transition** in OBS, then the **Transitionfx** category and a **TFX:** preset. The [collection guide](../../docs/transitionfx.md) lists every effect and controls.
+
+## Texture Channel Pack
+
+Native four-input shader source with per-channel routing, inversion, constants and opaque channel previews. See the [Texture Workbench guide](../../tools/TEXTURE_WORKBENCH.md) for offline linear data packing and live source limitations.

@@ -1,0 +1,68 @@
+// @label "VFX: Hyperspace"
+// @description "Three-phase entry, star-streak tunnel cruise and exit to incoming scene."
+// Independently written from public visual references. No Fab assets or code.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float hash2(float2 p){return frac(sin(dot(p,float2(41.73,289.21)))*43758.5453);}
+float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash2(i),hash2(i+float2(1,0)),f.x),lerp(hash2(i+float2(0,1)),hash2(i+1),f.x),f.y);}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 metric(){return float2(max(hs_resolution.x/max(hs_resolution.y,1),.001),1);}
+float farthest(float2 center,float2 m){return length(max(center,1-center)*m);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+uniform float center_x; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center X" @group "Geometry"
+uniform float center_y; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center Y" @group "Geometry"
+uniform float density; // @min 0.05 @max 1 @step 0.01 @default 0.57 @label "Star density" @group "Effect"
+uniform float stretch; // @min 0.03 @max 0.8 @step 0.01 @default 0.32 @label "Streak length" @group "Effect"
+uniform float entry_duration; // @min 0.15 @max 0.45 @step 0.01 @default 0.34 @label "Entry phase" @group "Motion"
+uniform float exit_duration; // @min 0.15 @max 0.45 @step 0.01 @default 0.34 @label "Exit phase" @group "Motion"
+uniform float travel; // @min 0.2 @max 4 @step 0.05 @default 1.6 @label "Tunnel travel" @group "Effect"
+uniform float tunnel_gain; // @min 0 @max 2 @step 0.05 @default 0.85 @label "Tunnel luminance" @group "Effect"
+uniform float tunnel_r; // @min 0 @max 1 @step 0.01 @default 0.32 @label "Tunnel red" @group "Color"
+uniform float tunnel_g; // @min 0 @max 1 @step 0.01 @default 0.62 @label "Tunnel green" @group "Color"
+uniform float tunnel_b; // @min 0 @max 1 @step 0.01 @default 1 @label "Tunnel blue" @group "Color"
+
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ t=saturate(t+curve*t*(1-t));
+ float2 m=metric();
+
+ float2 center=float2(center_x,center_y),q=(uv-center)*m;
+ float r=length(q);
+ float2 dir=q/max(r,.0001);
+ float enter=smoothstep(0,entry_duration,t),leave=smoothstep(1-exit_duration,1,t);
+ float cover=enter*(1-leave);
+ float speed=cover*strength;
+ float angle=atan2(dir.y,dir.x+.000001)/6.2831853+.5;
+ float angular=angle*96;
+ float lane=floor(angular),laneU=frac(angular)-.5;
+ float depth=log(max(r,.005))*4-t*travel*8+hash2(float2(lane,17.2))*7;
+ float row=floor(depth),rowU=frac(depth);
+ float rnd=hash2(float2(lane,row));
+ float star=step(1-density,rnd);
+ float lengthU=saturate(stretch*(.25+speed)*(.65+.7*rnd));
+ float streak=star*(1-smoothstep(.025,.16,abs(laneU)))*(1-smoothstep(lengthU*.6,lengthU+.04,rowU));
+ float tunnel=noise2(float2(angular*.13,depth*.65));
+ float hollow=smoothstep(.025,.18,r);
+ float3 tint=float3(tunnel_r,tunnel_g,tunnel_b);
+ float3 light=tint*(.09+.32*tunnel+streak*(.55+.75*rnd))*hollow*tunnel_gain*strength;
+ float2 warpA=center+q/m*(1+enter*.9*strength);
+ float2 warpB=center+q/m*(1+(1-leave)*.9*strength);
+ float4 scene=lerp(A(warpA),B(warpB),leave);
+ // Preserve source alpha; use scene coverage for the tunnel overlay.
+ float4 tunnelColor=float4(light*scene.a,scene.a);
+ return lerp(scene,tunnelColor,cover);
+
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

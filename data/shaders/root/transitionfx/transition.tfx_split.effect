@@ -1,0 +1,30 @@
+// @label "TFX: Split"
+// @description "TransitionFX-inspired native A/B scene transition."
+// Independently authored from public effect descriptions; no Unreal material assets.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
+float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float4 mixMask(float2 uv,float d,float t,float f){float m=smoothstep(d-f,d+f,lerp(-f,1+f,t));return lerp(A(uv),B(uv),m);}
+uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength / Scale" @group "Effect"
+uniform float curve; // @min -1.0 @max 1.0 @step 0.05 @default 0.0 @label "Timing Bias" @group "Motion"
+uniform float angle_degrees; // @min -180 @max 180 @step 1 @default 0 @label "Angle" @group "Effect"
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return A(uv);
+ if(t>=0.99999)return B(uv);
+ t=saturate(t+curve*t*(1-t));
+ float aspect=hs_resolution.x/max(hs_resolution.y,1);
+ float2 p=(uv-.5)*float2(aspect,1);float rmax=length(float2(.5*aspect,.5));
+ float ang=atan2(p.y,p.x);float f=.035*strength;
+ float a=angle_degrees*.01745329252;float2 dir=float2(cos(a),sin(a));float d=2*abs(dot(p,dir))/max(abs(dir.x)*aspect+abs(dir.y),.001);return mixMask(uv,d,t,f);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

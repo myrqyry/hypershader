@@ -1,0 +1,78 @@
+// @label "Contour Glyphs"
+// @description "Structure-aware retro glyph reconstruction: each cell matches a directional or density mask, with optional original RGB."
+// First-party implementation; no third-party code or font assets.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float cell_width; // @min 3 @max 80 @step 1 @default 12 @label "Cell Width" @group "Glyphs"
+uniform float cell_height; // @min 3 @max 120 @step 1 @default 18 @label "Cell Height" @group "Glyphs"
+uniform float structure; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Structure" @group "Glyphs"
+uniform float contrast; // @min 0.25 @max 3 @step 0.05 @default 1 @label "Contrast" @group "Appearance"
+uniform float source_color; // @min 0 @max 1 @step 0.01 @default 1 @label "Source Color" @group "Appearance"
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Amount" @group "Appearance"
+sampler_state glyphSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
+float luma(float4 s){return saturate((dot(s.rgb,float3(.2126,.7152,.0722))-.5)*contrast+.5)*s.a;}
+float3 bits(float code){
+    float3 shifted=floor(code/float3(1.0,2.0,4.0));
+    return shifted-2.0*floor(shifted/2.0);
+}
+float2 candidate(float2 best,float code,float3 a,float3 b,float3 c,float mean){
+    float3 p=bits(code),q=bits(floor(code/8.0)),r=bits(floor(code/64.0));
+    float3 da=a-p,db=b-q,dc=c-r;
+    float spatial=(dot(da,da)+dot(db,db)+dot(dc,dc))/9.0;
+    float coverage=(dot(p+q+r,float3(1,1,1)))/9.0;
+    float density=(mean-coverage)*(mean-coverage);
+    float score=lerp(density,spatial,saturate(structure));
+    if(score<best.x)return float2(score,code);
+    return best;
+}
+float4 PSMain(VertData v):TARGET{
+    float4 src=image.Sample(glyphSampler,v.uv);
+    if(effect_mix<=0.0||src.a<=0.0)return src;
+    float2 resolution=max(hs_resolution.xy,float2(1,1));
+    float2 size=max(float2(cell_width,cell_height),float2(3,3));
+    float2 pixel=v.uv*resolution;
+    float2 origin=floor(pixel/size)*size;
+    float2 extent=min(size,resolution-origin);
+    float2 stepSize=extent/(3.0*resolution);
+    float2 start=origin/resolution+stepSize*.5;
+    float4 s0=image.Sample(glyphSampler,start);
+    float4 s1=image.Sample(glyphSampler,start+stepSize*float2(1,0));
+    float4 s2=image.Sample(glyphSampler,start+stepSize*float2(2,0));
+    float4 s3=image.Sample(glyphSampler,start+stepSize*float2(0,1));
+    float4 s4=image.Sample(glyphSampler,start+stepSize*float2(1,1));
+    float4 s5=image.Sample(glyphSampler,start+stepSize*float2(2,1));
+    float4 s6=image.Sample(glyphSampler,start+stepSize*float2(0,2));
+    float4 s7=image.Sample(glyphSampler,start+stepSize*float2(1,2));
+    float4 s8=image.Sample(glyphSampler,start+stepSize*float2(2,2));
+    float3 a=float3(luma(s0),luma(s1),luma(s2));
+    float3 b=float3(luma(s3),luma(s4),luma(s5));
+    float3 c=float3(luma(s6),luma(s7),luma(s8));
+    float mean=dot(a+b+c,float3(1,1,1))/9.0;
+    float2 best=float2(2,0);
+    best=candidate(best,0.0,a,b,c,mean);
+    best=candidate(best,16.0,a,b,c,mean);
+    best=candidate(best,40.0,a,b,c,mean);
+    best=candidate(best,146.0,a,b,c,mean);
+    best=candidate(best,56.0,a,b,c,mean);
+    best=candidate(best,84.0,a,b,c,mean);
+    best=candidate(best,273.0,a,b,c,mean);
+    best=candidate(best,170.0,a,b,c,mean);
+    best=candidate(best,341.0,a,b,c,mean);
+    best=candidate(best,257.0,a,b,c,mean);
+    best=candidate(best,186.0,a,b,c,mean);
+    best=candidate(best,455.0,a,b,c,mean);
+    best=candidate(best,495.0,a,b,c,mean);
+    best=candidate(best,510.0,a,b,c,mean);
+    best=candidate(best,511.0,a,b,c,mean);
+    float2 sub=floor(clamp((pixel-origin)/max(extent,float2(1,1)),0.0,.9999)*3.0);
+    float shifted=floor(best.y/exp2(sub.x+3.0*sub.y));
+    float ink=shifted-2.0*floor(shifted/2.0);
+    float weight=s0.a+s1.a+s2.a+s3.a+s4.a+s5.a+s6.a+s7.a+s8.a;
+    float3 rgb=(s0.rgb*s0.a+s1.rgb*s1.a+s2.rgb*s2.a+s3.rgb*s3.a+s4.rgb*s4.a+s5.rgb*s5.a+s6.rgb*s6.a+s7.rgb*s7.a+s8.rgb*s8.a)/max(weight,.0001);
+    float3 tint=lerp(float3(1,1,1),rgb,saturate(source_color));
+    return float4(lerp(src.rgb,tint*ink,saturate(effect_mix)),src.a);
+}
+technique Draw{pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
