@@ -81,6 +81,16 @@ set(
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c ${PLUGIN_SOURCES})
 
+# Opt-in: use a separately provisioned, pinned FastNoise2 package. No downloads
+# in a normal OBS plugin build and no dependency on the default runtime.
+option(HYPERSHADER_FASTNOISE2 "Enable asynchronous FastNoise2 texture inputs" OFF)
+if(HYPERSHADER_FASTNOISE2)
+  find_package(FastNoise2 1.1.1 EXACT CONFIG REQUIRED)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE FastNoise2::FastNoise)
+  target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_HAVE_FASTNOISE2=1)
+endif()
+
+
 if(MSVC)
   # Visual Studio reliably serializes experimental C11 atomics as per-source
   # AdditionalOptions. Directory/cache C flags were accepted by CMake but

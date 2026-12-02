@@ -259,11 +259,13 @@ struct hypershader_data {
 	char *channel_source_names[4];    /* The name of the selected source (saved setting) */
 	char *channel_source_uuids[4];    /* UUID of the selected source (more reliable than name) */
 	char *channel_files[4];           /* The path to the selected image file (saved setting) */
-	int channel_types[4];             /* 0=None, 1=Image, 2=Source */
+	int channel_types[4];             /* 0=None, 1=Image, 2=Source, 3=Audio, 4=Noise */
 	bool channel_required[4];         /* Whether the shader code actually uses this channel */
 	bool channel_named[4];            /* Named binding uses this existing slot */
 
 	struct hs_channel_worker *channel_worker;
+    struct hs_noise_request channel_noise[4];
+    bool channel_noise_requested[4];
     uint64_t channel_upload_frame;
     unsigned channel_upload_cursor;
     hs_channel_image_t channel_images[4]; /* Runtime-compatible OBS image state */

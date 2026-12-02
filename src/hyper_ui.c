@@ -783,6 +783,36 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
 		obs_property_list_add_int(ptype, obs_module_text("ImageFile"), 1);
 		obs_property_list_add_int(ptype, obs_module_text("OBSSourceByName"), 2);
 		obs_property_list_add_int(ptype, obs_module_text("AudioSpectrum"), 3);
+        if (hs_noise_available()) {
+            obs_property_list_add_int(ptype, "Procedural Noise (FastNoise2)", 4);
+            char key[64];
+            snprintf(key,sizeof(key),"channel%d_noise_mode",i);
+            obs_property_t *mode=obs_properties_add_list(ch_props,key,"Noise Field",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+            obs_property_list_add_int(mode,"Simplex FBm",0);
+            obs_property_list_add_int(mode,"Ridged Simplex",1);
+            obs_property_list_add_int(mode,"Cellular Distance",2);
+            obs_property_list_add_int(mode,"Warped Simplex FBm",3);
+            snprintf(key,sizeof(key),"channel%d_noise_size",i);
+            obs_property_t *size=obs_properties_add_list(ch_props,key,"Texture Size",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+            for (int n=64;n<=1024;n*=2) {
+                char size_label[40];snprintf(size_label,sizeof(size_label),"%d × %d",n,n);
+                obs_property_list_add_int(size,size_label,n);
+            }
+            snprintf(key,sizeof(key),"channel%d_noise_seed",i);
+            obs_properties_add_int(ch_props,key,"Seed",-1000000,1000000,1);
+            snprintf(key,sizeof(key),"channel%d_noise_octaves",i);
+            obs_properties_add_int_slider(ch_props,key,"Octaves (Fractal)",1,5,1);
+            snprintf(key,sizeof(key),"channel%d_noise_scale",i);
+            obs_properties_add_int_slider(ch_props,key,"Field Scale",1,32,1);
+            snprintf(key,sizeof(key),"channel%d_noise_tile",i);
+            obs_properties_add_bool(ch_props,key,"Seamless Tile");
+            const char *fields[]={"mode","size","seed","octaves","scale","tile"};
+            for (size_t n=0;n<6;n++) {
+                snprintf(key,sizeof(key),"channel%d_noise_%s",i,fields[n]);
+                obs_property_set_visible(obs_properties_get(ch_props,key),used && s && s->channel_types[i]==4);
+            }
+        }
+
 
 		obs_properties_add_path(ch_props, key_file, "Image File Path", OBS_PATH_FILE,
 					"Image files (*.png *.jpg *.jpeg *.bmp *.tga *.webp *.gif);;All files (*.*)", NULL);
@@ -800,7 +830,7 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
             props, key_group, label, OBS_GROUP_NORMAL, ch_props);
         obs_property_set_long_description(group,
             "Optional shader texture input. Select an image,"
-            " OBS video source or audio spectrum, or leave None for no texture."
+            " OBS video source, audio spectrum or optional procedural noise, or leave None for no texture."
             " Live video inputs must already be showing; hidden, removed and"
             " self-referential sources are unavailable. Live capture is supported"
             " by filters and standalone sources, not transitions."
@@ -1598,6 +1628,13 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
             ? obs_property_group_content(channel_group) : NULL;
         set_property_visible_if_present(inputs, file_key, channel_needed && ch_type == 1);
         set_property_visible_if_present(inputs, src_key, channel_needed && ch_type == 2);
+        const char *fields[]={"mode","size","seed","octaves","scale","tile"};
+        for (size_t n=0;n<6;n++) {
+            char noise_key[64];
+            snprintf(noise_key,sizeof(noise_key),"channel%d_noise_%s",i,fields[n]);
+            set_property_visible_if_present(inputs,noise_key,channel_needed && ch_type==4 && hs_noise_available());
+        }
+
 	}
 
 	/* User modulation can request native signals even if the effect did not
@@ -3012,6 +3049,18 @@ bool pg_insert_func_changed(void *priv, obs_properties_t *props, obs_property_t 
 
 void hyper_ui_get_defaults(obs_data_t *settings)
 {
+    for (int i=0;i<CHANNEL_COUNT;i++) {
+        char key[64];
+        const char *fields[]={"mode","size","seed","octaves","scale"};
+        const int values[]={0,256,1337,3,8};
+        for (size_t n=0;n<5;n++) {
+            snprintf(key,sizeof(key),"channel%d_noise_%s",i,fields[n]);
+            obs_data_set_default_int(settings,key,values[n]);
+        }
+        snprintf(key,sizeof(key),"channel%d_noise_tile",i);
+        obs_data_set_default_bool(settings,key,true);
+    }
+
 	obs_data_set_default_string(settings, "ui_page", "general");
 	obs_data_set_default_int(settings, "preset", -1);
     obs_data_set_default_string(settings, "shader_category", "filter");

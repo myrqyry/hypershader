@@ -4,7 +4,10 @@
 uniform float4x4 ViewProj;
 uniform float3 hs_resolution;
 uniform float hs_time;
-uniform int noise_mode; // @label "Field" @list "4D Fractal,4D Ridged,Cellular,3D Fractal" @default 0 @group "Field"
+uniform texture2d noise_texture; // @input 0 @label "Baked Noise / Texture"
+uniform float4 noise_texture_resolution;
+sampler_state noiseSampler {Filter=Linear;AddressU=Wrap;AddressV=Wrap;};
+uniform int noise_mode; // @label "Field" @list "4D Fractal,4D Ridged,Cellular,3D Fractal,Texture Input" @default 0 @group "Field"
 uniform float scale; // @label "Scale" @min 1 @max 24 @step 0.1 @default 5 @group "Field"
 uniform int octaves; // @label "Octaves" @min 1 @max 5 @step 1 @default 3 @group "Field"
 uniform float warp; // @label "Domain Warp" @min 0 @max 3 @step 0.05 @default 0.65 @group "Field"
@@ -19,15 +22,20 @@ uniform float3 light_color; // @label "Highlight" @default "0.98,0.74,0.38" @gro
 struct VertData{float4 pos:POSITION;float2 uv:TEXCOORD0;};
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
 float4 PSMain(VertData v):TARGET{
+    float n=0.0;
+    if(noise_mode==4){
+        // Missing input has a defined black field, with no procedural work.
+        if(noise_texture_resolution.x>0.0)n=noise_texture.Sample(noiseSampler,v.uv).r;
+    }else{
     float2 xy=(v.uv-0.5)*float2(hs_resolution.x/max(hs_resolution.y,1.0),1.0)*scale+seed_offset;
     float t=hs_time*speed;
     float4 p=float4(xy,slice_z+t,slice_w+t*0.37);
     p.xy=hs_domain_warp4(p,warp);
-    float n=0.0;
     if(noise_mode==1)n=hs_fractal4(p,octaves,true);
     else if(noise_mode==2)n=hs_cellular2(p.xy+float2(p.z,p.w)*0.3);
     else if(noise_mode==3)n=hs_fractal3(p.xyz,octaves);
     else n=hs_fractal4(p,octaves,false);
+    }
     float3 color=float3(n,n,n);
     if(palette_mode==1)color=lerp(lerp(dark_color,mid_color,smoothstep(0.15,0.55,n)),light_color,smoothstep(0.55,0.85,n));
     return float4(saturate(color),1);

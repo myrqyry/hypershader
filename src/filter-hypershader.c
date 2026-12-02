@@ -2693,14 +2693,60 @@ static void filter_update(void *data, obs_data_t *settings)
 		snprintf(key_uuid, sizeof(key_uuid), "channel%d_uuid", i);
 
 		int type = (int)obs_data_get_int(settings, key_type);
+        if (type == 4 && !hs_noise_available())
+            type = 0; // Preserve the saved setting for builds with the optional backend.
 		const char *file = obs_data_get_string(settings, key_file);
 		const char *src_name = obs_data_get_string(settings, key_src);
 		const char *src_uuid = obs_data_get_string(settings, key_uuid);
 
         // Serialize request/cancel and GPU commit with the same graphics
         // ownership as render. Decode and file I/O run on the CPU worker.
-        if (type == 1) {
+        if (type == 4) {
+            char key[64];
+            long long values[5];
+            const char *fields[] = {"mode", "size", "seed", "octaves", "scale"};
+            bool valid = true;
+            for (size_t n=0;n<5;n++) {
+                snprintf(key,sizeof(key),"channel%d_noise_%s",i,fields[n]);
+                values[n]=obs_data_get_int(settings,key);
+                if (values[n] < -1000000 || values[n] > 1000000) valid=false;
+            }
+            snprintf(key,sizeof(key),"channel%d_noise_tile",i);
+            struct hs_noise_request request={0};
+            if (valid) {
+                request=(struct hs_noise_request){(int)values[0],(int)values[1],(int)values[2],
+                    (int)values[3],(int)values[4],obs_data_get_bool(settings,key)};
+                valid=hs_noise_valid(&request);
+            }
             obs_enter_graphics();
+            if (s->channel_types[i] != 4) {
+                if (s->channel_types[i] == 2) clear_channel_source(s,i);
+                if (s->channel_types[i] == 1) {
+                    hs_channel_worker_cancel(s->channel_worker,i);
+                    hs_channel_image_free(&s->channel_images[i]);
+                    bfree(s->channel_files[i]);s->channel_files[i]=NULL;
+                }
+                memset(&s->atlas_clock[i],0,sizeof(s->atlas_clock[i]));
+                s->channel_noise_requested[i]=false;
+            }
+            if (!valid) {
+                hs_channel_worker_cancel(s->channel_worker,i);
+                s->channel_noise_requested[i]=false;
+            } else if (!s->channel_noise_requested[i] || !hs_noise_equal(&s->channel_noise[i],&request)) {
+                if (!s->channel_worker) s->channel_worker=hs_channel_worker_create();
+                s->channel_noise_requested[i]=hs_channel_worker_request_noise(s->channel_worker,i,&request);
+                s->channel_noise[i]=request;
+            }
+            s->channel_types[i]=4;
+            s->channel_textures[i]=hs_channel_image_texture(&s->channel_images[i]);
+            obs_leave_graphics();
+        } else if (type == 1) {
+            obs_enter_graphics();
+            if (s->channel_types[i] == 4) {
+                hs_channel_worker_cancel(s->channel_worker,i);
+                hs_channel_image_free(&s->channel_images[i]);
+                s->channel_noise_requested[i]=false;
+            }
             if (s->channel_types[i] == 2)
                 clear_channel_source(s, i);
             const char *requested = file ? file : "";
@@ -2726,7 +2772,8 @@ static void filter_update(void *data, obs_data_t *settings)
             obs_leave_graphics();
         } else {
             obs_enter_graphics();
-            if (s->channel_types[i] == 1) {
+            if (s->channel_types[i] == 1 || s->channel_types[i] == 4) {
+                s->channel_noise_requested[i]=false;
                 hs_channel_worker_cancel(s->channel_worker, i);
                 hs_channel_image_free(&s->channel_images[i]);
                 memset(&s->atlas_clock[i], 0, sizeof(s->atlas_clock[i]));
@@ -4495,7 +4542,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
         s->channel_upload_frame = frame;
         for (unsigned n = 0; n < CHANNEL_COUNT; ++n) {
             unsigned i = (s->channel_upload_cursor + n) % CHANNEL_COUNT;
-            if (s->channel_types[i] != 1) continue;
+            if (s->channel_types[i] != 1 && s->channel_types[i] != 4) continue;
             int result = hs_channel_worker_commit(s->channel_worker, i, &s->channel_images[i]);
             if (result) {
                 s->channel_upload_cursor = (i + 1) % CHANNEL_COUNT;
@@ -4908,7 +4955,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 		}
 		if (s->ep_input[i])
 			gs_effect_set_texture(s->ep_input[i], tex ? tex :
-				(s->channel_named[i] || s->channel_types[i] == 2 ? s->dummy_texture : NULL));
+				(s->channel_named[i] || s->channel_types[i] == 2 || s->channel_types[i] == 4 ? s->dummy_texture : NULL));
 	}
 
 	/* Snapshot only actual data usable in this render. */

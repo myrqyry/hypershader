@@ -1,0 +1,13 @@
+// Native texture-channel contract (not a shipped picker effect).
+uniform float4x4 ViewProj;
+uniform texture2d field; // @input 0 @label "Procedural Field"
+uniform float4 field_resolution;
+sampler_state sampleField {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET{
+ float n=0.0;
+ if(field_resolution.x>=64.0 && field_resolution.x<=1024.0)n=field.Sample(sampleField,v.uv).r;
+ return float4(n,n,n,1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

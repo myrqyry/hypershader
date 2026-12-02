@@ -122,13 +122,13 @@ bool hs_channel_image_runtime_init(void)
 bool hs_channel_image_loaded(const hs_channel_image_t *image)
 {
 	const struct hs_image_file_view *view = image_view_const(image);
-	return view && view->loaded;
+	return (image && image->generated_texture) || (view && view->loaded);
 }
 
 gs_texture_t *hs_channel_image_texture(const hs_channel_image_t *image)
 {
 	const struct hs_image_file_view *view = image_view_const(image);
-	return view ? view->texture : NULL;
+	return image && image->generated_texture ? image->generated_texture : view ? view->texture : NULL;
 }
 
 void hs_channel_image_free(hs_channel_image_t *image)
@@ -136,8 +136,12 @@ void hs_channel_image_free(hs_channel_image_t *image)
 	if (!image)
 		return;
 
-	if (!image->storage)
-		return;
+	if (image->generated_texture) {
+        gs_texture_destroy(image->generated_texture);
+        image->generated_texture = NULL;
+    }
+    if (!image->storage)
+        return;
 
 	if (image_api_ready)
 		image_free(image->storage);
@@ -149,7 +153,7 @@ void hs_channel_image_free(hs_channel_image_t *image)
 
 bool hs_channel_image_decode(hs_channel_image_t *image, const char *path)
 {
-    if (!image || image->storage || !path || !*path || !image_api_ready)
+    if (!image || image->storage || image->generated_texture || !path || !*path || !image_api_ready)
         return false;
     image->storage = bzalloc(HS_CHANNEL_IMAGE_STORAGE_SIZE);
     if (!image->storage)
