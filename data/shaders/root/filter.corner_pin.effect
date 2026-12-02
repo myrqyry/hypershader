@@ -5,7 +5,6 @@ uniform texture2d image;
 uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1
 sampler_state sourceSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
-VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
 uniform float tl_x; // @label "Top Left X" @group "Top Left" @min -1 @max 2 @step 0.005 @default 0
 uniform float tl_y; // @label "Top Left Y" @group "Top Left" @min -1 @max 2 @step 0.005 @default 0
 uniform float tr_x; // @label "Top Right X" @group "Top Right" @min -1 @max 2 @step 0.005 @default 1
@@ -15,24 +14,48 @@ uniform float bl_y; // @label "Bottom Left Y" @group "Bottom Left" @min -1 @max 
 uniform float br_x; // @label "Bottom Right X" @group "Bottom Right" @min -1 @max 2 @step 0.005 @default 1
 uniform float br_y; // @label "Bottom Right Y" @group "Bottom Right" @min -1 @max 2 @step 0.005 @default 1
 float cross2(float2 a,float2 b){return a.x*b.y-a.y*b.x;}
-float4 PSMain(VertData v):TARGET{
-    float4 original=image.Sample(sourceSampler,v.uv);
-    if(effect_mix<=0.0)return original;
+// Homogeneous inverse coordinates are linear in screen UV. On the OBS
+// full-screen sprite, interpolate them from vertices and divide per pixel.
+struct PinData {
+    float4 pos:POSITION;
+    float2 uv:TEXCOORD0;
+    float3 pin:TEXCOORD1;
+    float valid:TEXCOORD2;
+};
+PinData VSDefault(VertData v){
+    PinData o;
+    o.pos=mul(float4(v.pos.xyz,1),ViewProj);
+    o.uv=v.uv;
+    o.pin=float3(0,0,1);
+    o.valid=0.0;
+    if(effect_mix<=0.0)return o;
     float2 p0=float2(tl_x,tl_y),p1=float2(tr_x,tr_y),p2=float2(br_x,br_y),p3=float2(bl_x,bl_y);
-    if(tl_x==0.0&&tl_y==0.0&&tr_x==1.0&&tr_y==0.0&&bl_x==0.0&&bl_y==1.0&&br_x==1.0&&br_y==1.0)return original;
+    if(tl_x==0.0&&tl_y==0.0&&tr_x==1.0&&tr_y==0.0&&bl_x==0.0&&bl_y==1.0&&br_x==1.0&&br_y==1.0)return o;
     float2 e0=p1-p0,e1=p2-p1,e2=p3-p2,e3=p0-p3;
     float c0=cross2(e0,e1),c1=cross2(e1,e2),c2=cross2(e2,e3),c3=cross2(e3,e0);
-    if(min(min(c0,c1),min(c2,c3))<=0.00001)return original;
+    if(min(min(c0,c1),min(c2,c3))<=0.00001)return o;
     float2 d1=p1-p2,d2=p3-p2,d3=p0-p1+p2-p3;
     float det=cross2(d1,d2);
-    if(abs(det)<0.00001)return original;
+    if(abs(det)<0.00001)return o;
     float g=cross2(d3,d2)/det,h=cross2(d1,d3)/det;
-    if(min(min(1.0+g,1.0+h),1.0+g+h)<=0.00001)return original;
-    float2 a=p1-p0+g*p1-g*v.uv,b=p3-p0+h*p3-h*v.uv,q=v.uv-p0;
-    float den=cross2(a,b);
+    if(min(min(1.0+g,1.0+h),1.0+g+h)<=0.00001)return o;
+    float2 a=p1-p0+g*p1,b=p3-p0+h*p3;
+    // Adjugate rows of the forward homography; determinant cancels
+    // when converting homogeneous coordinates back to texture UV.
+    float3 row0=float3(b.y-p0.y*h,-b.x+p0.x*h,cross2(b,p0));
+    float3 row1=float3(-a.y+p0.y*g,a.x-p0.x*g,cross2(p0,a));
+    float3 row2=float3(a.y*h-b.y*g,b.x*g-a.x*h,cross2(a,b));
+    float3 q=float3(v.uv,1.0);
+    o.pin=float3(dot(row0,q),dot(row1,q),dot(row2,q));
+    o.valid=1.0;
+    return o;
+}
+float4 PSMain(PinData v):TARGET{
+    float4 original=image.Sample(sourceSampler,v.uv);
+    if(v.valid<0.5)return original;
     float4 warped=float4(0,0,0,0);
-    if(abs(den)>0.00001){
-      float2 uv=float2(cross2(q,b),cross2(a,q))/den;
+    if(abs(v.pin.z)>0.00001){
+      float2 uv=v.pin.xy/v.pin.z;
       if(uv.x>=0.0&&uv.x<=1.0&&uv.y>=0.0&&uv.y<=1.0)warped=image.Sample(sourceSampler,uv);
     }
     float mixAmount=saturate(effect_mix);

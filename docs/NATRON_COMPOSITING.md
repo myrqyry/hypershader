@@ -45,3 +45,25 @@ Follow-up candidates, not implemented: bounded render-graph optimization,
 interactive on-canvas handles and tracking integration. Frame Rot already
 provides temporal ribbons and frame peel;
 avoid duplicating those just to mirror Natron.
+
+
+## Corner Pin vertex-stage optimization
+
+Wolfram Language independently simplified the adjugate of the forward
+homography: the symbolic inverse round-trip residual and all four
+corner residuals were zero. Rather than adding a host-specific derived
+uniform or performing the solve per fragment, the native vertex shader
+computes homogeneous inverse coordinates at each sprite vertex.
+These coordinates interpolate linearly over the OBS screen-space quad;
+the fragment shader divides XY by W, retains the original denominator
+guard, samples the source and blends alpha as before. Existing slider
+names and modulation remain unchanged. No CPU readback or new runtime ABI.
+
+The expanded independent trapezoid fixture checks 785 sample positions,
+including exterior transparency, and identity/reapply behavior. Both
+the original and optimized shader passed in isolated libobs/OpenGL.
+The symbolic check and pixel tests establish correctness for the tested
+paths, not a measured performance gain. Physical GPU timing and D3D
+qualification remain open. A general host-side derived-uniform system
+is still a separate proposal; this shader-stage pattern is reusable
+without it.

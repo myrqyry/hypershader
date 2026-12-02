@@ -18,7 +18,7 @@ include 7dd2b71a71cd5fb81012adaeae0978b52fa58896 data/shaders/root/filter.boilin
 include 0da0253a4d9209b64c40f467c5ecef0fac1a90d0 data/shaders/root/filter.channel_shuffle.effect
 include 4bdb7aab073e9cc8badecb237dc1d2b770a84ac8 data/shaders/root/filter.contact_filaments.effect
 include 6d586123b441b59191d694c91eee4436280a98d7 data/shaders/root/filter.contour_glyphs.effect
-include 99f753756ed6e140f9d6106ee61a667c952eaf57 data/shaders/root/filter.corner_pin.effect
+include 235e5d7415f7eff815c7d2add4e8237631a8757e data/shaders/root/filter.corner_pin.effect
 include 29e45ca231f63276bc017ae4e56af7bb6b4e5f11 data/shaders/root/filter.despill.effect
 include 49b30323a9c035e8532ee6341b0c41b85a60c3a8 data/shaders/root/filter.face_mesh_wireframe.effect
 include 504dee90f0cd138566da8204c7fa5a1fe0496da2 data/shaders/root/filter.hue_correct.effect

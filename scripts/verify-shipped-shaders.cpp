@@ -310,7 +310,26 @@ int main(int argc,char**argv){
      pixels&=perspective.size()==reference.size();
      if(perspective.size()==reference.size())
        pixels&=perspective[dst+3]==255&&abs(int(perspective[dst])-int(reference[expected]))<=5&&abs(int(perspective[dst+1])-int(reference[expected+1]))<=5;
-     std::cout<<"CORNER_PERSPECTIVE PASS="<<pixels<<std::endl;
+     // Independent closed-form inverse for top half-width trapezoid:
+     // u=(2*x+0.5*y-0.5)/(1+y), v=2*y/(1+y).
+     // Compare a grid well away from source borders and checker edges.
+     size_t tested=0;
+     if(perspective.size()==reference.size()){
+       for(unsigned y=4;y<H-4;y+=4)for(unsigned x=4;x<W-4;x+=4){
+         const double dx=(x+.5)/W,dy=(y+.5)/H;
+         const double u=(2*dx+.5*dy-.5)/(1+dy),v=2*dy/(1+dy);
+         const size_t i=(y*W+x)*4;
+         if(u<-.02||u>1.02){
+           pixels&=perspective[i+3]==0;tested++;
+         }else if(u>.02&&u<.98&&v>.02&&v<.98){
+           const int red=int(255*(u*W-.5)/(W-1)+.5);
+           const int green=int(255*(v*H-.5)/(H-1)+.5);
+           pixels&=perspective[i+3]==255&&abs(int(perspective[i])-red)<=4&&abs(int(perspective[i+1])-green)<=4;tested++;
+         }
+       }
+     }
+     pixels&=tested>500&&apply(1,0)==reference&&apply(1,3)==perspective;
+     std::cout<<"CORNER_PERSPECTIVE grid="<<tested<<" PASS="<<pixels<<std::endl;
    }else if(pixels){
      for(size_t i=0;i+3<reference.size();i+=4){
        int r=reference[i],g=reference[i+1],b=reference[i+2];
