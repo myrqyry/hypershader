@@ -85,6 +85,54 @@ static void run(){
  os_sleep_ms(160);expect("stale_fallback",0,0,0);
  settle();expect("recovers",128,96,77);
  set(false);settle();expect("opt_out_restores",0,0,0);
+ // Actual Spatial Studio on a real OBS source, using the same Timeline provider.
+ auto *baseSettings=obs_data_create();
+ obs_data_set_int(baseSettings,"width",128);obs_data_set_int(baseSettings,"height",128);
+ obs_data_set_int(baseSettings,"color",0xffa040e0);
+ auto *base=obs_source_create("color_source_v3","Spatial camera base",baseSettings,nullptr);
+ obs_data_release(baseSettings);
+ auto *pathSettings=obs_data_create();
+ obs_data_set_int(pathSettings,"preset",-1);obs_data_set_int(pathSettings,"preset_schema",2);
+ obs_data_set_string(pathSettings,"shader_file","shaders/root/filter.spatial_studio.effect");
+ obs_data_set_bool(pathSettings,"timeline_music_clock",true);
+ obs_data_set_bool(pathSettings,"param_path_enabled",true);
+ obs_data_set_int(pathSettings,"param_path_clock",2);
+ obs_data_set_int(pathSettings,"param_path_easing",0);
+ obs_data_set_double(pathSettings,"param_path_x",2.2);
+ obs_data_set_double(pathSettings,"param_path_yaw",0);
+ obs_data_set_double(pathSettings,"param_path_progress",0);
+ auto *pathFilter=obs_source_create("hypershader_filter","Spatial camera path",pathSettings,nullptr);
+ obs_data_release(pathSettings);
+ bool spatialReady=base&&pathFilter;
+ check("spatial_modules",spatialReady);
+ if(spatialReady){
+   obs_source_filter_add(base,pathFilter);obs_source_inc_showing(base);
+   QMetaObject::invokeMethod(dock,"onBpmChanged",Qt::DirectConnection,Q_ARG(double,120.0));
+   seek(0);QTest::qWait(1600);
+   for(int i=0;i<8;i++){pixel(base);QTest::qWait(35);}
+   auto setting=[&](const char*key,int value){
+     auto*d=obs_source_get_settings(pathFilter);
+     obs_data_set_int(d,key,value);obs_source_update(pathFilter,d);obs_data_release(d);
+   };
+   auto manual=[&](double phase){
+     auto*d=obs_source_get_settings(pathFilter);
+     obs_data_set_int(d,"param_path_clock",0);obs_data_set_double(d,"param_path_progress",phase);
+     obs_source_update(pathFilter,d);obs_data_release(d);settle();return pixel(base);
+   };
+   auto a=manual(0),b=manual(1);
+   check("spatial_manual_distinct",a!=b&&a[0]>=0&&b[0]>=0);
+   manual(0);setting("param_path_clock",2);seek(0);settle();check("spatial_bar_start",pixel(base)==a);
+   seek(1000);settle();check("spatial_bar_end",pixel(base)==b);
+   settle();check("spatial_pause",pixel(base)==b);
+   seek(2000);settle();check("spatial_wrap",pixel(base)==a);
+   seek(1000);settle();os_sleep_ms(160);check("spatial_stale_fallback",pixel(base)==a);
+   settle();check("spatial_recover",pixel(base)==b);
+   obs_source_dec_showing(base);obs_source_filter_remove(base,pathFilter);
+ }else{
+   for(const char*key:{"spatial_manual_distinct","spatial_bar_start","spatial_bar_end","spatial_pause","spatial_wrap","spatial_stale_fallback","spatial_recover"})check(key,false);
+ }
+ if(pathFilter)obs_source_release(pathFilter);
+ if(base)obs_source_release(base);
  obs_source_dec_showing(source);obs_source_remove(source);obs_source_release(source);
  QTest::qWait(300);main->close();
 }

@@ -10,6 +10,21 @@ filtered image becomes a double-sided, aspect-matched panel inside a procedural
   vertical field of view. Orbit mode uses the same angles to look at the primary
   panel center; orbit distance is shortened when necessary to keep the camera
   inside the room. Free-mode position remains saved when switching modes.
+- **Camera Path:** enable an optional A/B offset path on the current
+  camera pose. Manual progress is seekable and can be animated as a shader
+  property; select Linear or Smooth easing. End offsets control XYZ,
+  yaw/pitch/roll, FOV, and orbit radius. Free mode uses XYZ offsets; Orbit
+  mode uses the radius offset and retains the primary panel as its target.
+  Pitch, position, FOV and orbit radius remain bounded. Yaw and roll
+  offsets intentionally allow full turns rather than shortest-angle interpolation.
+  Time ping-pong uses the host shader clock (one configured duration per
+  leg); Musical bar ping-pong uses the existing four-beat bar phase, with
+  each leg lasting two beats. Cycle phase offset applies to those automatic
+  modes only. No additional clock worker is needed. With no confident
+  musical signal, the manual progress is the fallback. To follow Timeline,
+  enable **Follow Timeline musical clock**; pause and seek follow the
+  producer, and stale provider data falls back to local audio or manual
+  progress. This is a two-pose path, not a multi-keyframe spline editor.
 - **Panel:** independent position and orientation, height, corner rounding and
   opacity. Curved display arc 0 is flat; 1–150 degrees wraps a cylindrical
   display toward its local positive normal while preserving the center and arc
@@ -88,7 +103,7 @@ not HDR/PBR radiometry.
 Independently authored native effect inspired by the supplied skybox audit;
 no original shader source or assets were copied. SDR behavior is the
 qualification target. Remaining expansion: richer spatial A/B modes,
-deeper camera-path automation, physical GPU budgets,
+multi-keyframe camera paths, physical GPU budgets,
 cross-platform and HDR qualification.
 
 ## Verification
@@ -123,8 +138,11 @@ Supply the module's normal runtime library search path if its ONNX runtime
 is not discoverable. This path exercises actual relative-depth inference,
 borrowed GPU texture consumption, lighting, parallax, disable/recover and
 zero mix on a synthetic video source. It is not a live camera or normal GUI
-test. The controlled phase fixture verifies shader response, not a new
-end-to-end Timeline integration. The isolated Linux software OpenGL render
+test. The controlled fixture verifies path endpoints, easing, time and bar
+ping-pong, phase offset, orbit radius/FOV and missing-clock fallback.
+The real Timeline GUI probe additionally tests Spatial Studio bar endpoints,
+paused position, wrap, stale clock fallback and recovery with the installed
+Timeline and HyperShaderFX modules (isolated OBS configuration). The isolated Linux software OpenGL render
 tests do not qualify physical GPU frame time, Windows/macOS, HDR or
 interactive OBS GUI.
 

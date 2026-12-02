@@ -14,6 +14,8 @@ uniform float3 hs_resolution;
 uniform float audio_envelope;
 uniform float audio_beat;
 uniform float audio_beat_phase;
+uniform float audio_bar_phase;
+uniform float hs_time;
 uniform float audio_beat_confidence;
 uniform texture2d hs_sight_depth;
 uniform float hs_sight_depth_present;
@@ -44,6 +46,20 @@ uniform float camera_fov; // @label "Vertical FOV (degrees)" @min 25 @max 120 @s
 uniform float camera_x; // @label "Position X" @min -3.5 @max 3.5 @step 0.01 @default 0 @group "Camera"
 uniform float camera_y; // @label "Position Y" @min -2 @max 2 @step 0.01 @default 0 @group "Camera"
 uniform float camera_z; // @label "Position Z" @min -4.5 @max 4.5 @step 0.01 @default 0 @group "Camera"
+uniform bool path_enabled; // @label "Enable camera path" @default false @group "Camera Path"
+uniform int path_clock; // @label "Path clock" @list "Manual,Time ping-pong,Musical bar ping-pong" @default 0 @group "Camera Path"
+uniform int path_easing; // @label "Easing" @list "Linear,Smooth" @default 1 @group "Camera Path"
+uniform float path_progress; // @label "Manual progress / missing clock fallback" @min 0 @max 1 @step 0.001 @default 0 @group "Camera Path"
+uniform float path_duration; // @label "Time per leg (seconds)" @min 0.1 @max 120 @step 0.1 @default 4 @group "Camera Path" @show_if "path_clock == 1"
+uniform float path_phase; // @label "Cycle phase offset" @min 0 @max 1 @step 0.001 @default 0 @group "Camera Path"
+uniform float path_x; // @label "End offset X" @min -7 @max 7 @step 0.01 @default 1.4 @group "Camera Path"
+uniform float path_y; // @label "End offset Y" @min -4 @max 4 @step 0.01 @default 0 @group "Camera Path"
+uniform float path_z; // @label "End offset Z" @min -9 @max 9 @step 0.01 @default 0 @group "Camera Path"
+uniform float path_yaw; // @label "End yaw offset" @min -360 @max 360 @step 0.1 @default 25 @group "Camera Path"
+uniform float path_pitch; // @label "End pitch offset" @min -178 @max 178 @step 0.1 @default 0 @group "Camera Path"
+uniform float path_roll; // @label "End roll offset" @min -360 @max 360 @step 0.1 @default 0 @group "Camera Path"
+uniform float path_fov; // @label "End FOV offset" @min -95 @max 95 @step 0.1 @default 0 @group "Camera Path"
+uniform float path_radius; // @label "End orbit radius offset" @min -8.8 @max 8.8 @step 0.01 @default 0 @group "Camera Path" @show_if "camera_mode == 1"
 uniform float panel_x; // @label "Position X" @min -3.5 @max 3.5 @step 0.01 @default 0 @group "Panel"
 uniform float panel_y; // @label "Position Y" @min -2 @max 2 @step 0.01 @default 0 @group "Panel"
 uniform float panel_z; // @label "Position Z" @min -4.5 @max 4.5 @step 0.01 @default -3 @group "Panel"
@@ -109,27 +125,38 @@ float3 rotate_xyz(float3 p,float3 s,float3 c){
 }
 float safe_divisor(float x){return x>=0.0?max(x,0.00001):min(x,-0.00001);}
 float3 panel_origin(){return clamp(float3(panel_x,panel_y,panel_z),float3(-3.5,-2,-4.5),float3(3.5,2,4.5));}
-float3 bounded_orbit(float3 target,float3 direction){
+float3 bounded_orbit(float3 target,float3 direction,float radius){
     // Keep the camera inside the room while retaining a true look-at ray.
     float3 extent=float3(3.95,2.45,4.95);
     float3 side=step(float3(0,0,0),direction)*2.0-1.0;
     float3 den=float3(safe_divisor(direction.x),safe_divisor(direction.y),safe_divisor(direction.z));
     float3 exit=(side*extent-target)/den;
-    float distance=min(clamp(orbit_distance,0.2,9.0),min(exit.x,min(exit.y,exit.z)));
+    float distance=min(clamp(radius,0.2,9.0),min(exit.x,min(exit.y,exit.z)));
     return target+direction*distance;
+}
+float camera_path(){
+    if(!path_enabled)return 0.0;
+    float t=saturate(path_progress);
+    if(path_clock==1)t=1.0-abs(2.0*frac(hs_time/(2.0*max(path_duration,0.1))+path_phase)-1.0);
+    if(path_clock==2&&audio_beat_confidence>0.0)
+        t=1.0-abs(2.0*frac(audio_bar_phase+path_phase)-1.0);
+    if(path_easing==1)t=t*t*(3.0-2.0*t);
+    return t;
 }
 SpatialData VSDefault(VertData v){
     SpatialData o;
     o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;
     float sway=music_orbit*saturate(audio_beat_confidence)*sin(audio_beat_phase*6.283185307);
-    float3 a=float3(camera_pitch,camera_yaw+sway,camera_roll)*0.01745329252;
+    float travel=camera_path();
+    float3 a=float3(clamp(camera_pitch+travel*path_pitch,-89.0,89.0),
+        camera_yaw+sway+travel*path_yaw,camera_roll+travel*path_roll)*0.01745329252;
     float3 s=sin(a),c=cos(a);
     float aspect=clamp(hs_resolution.x/max(hs_resolution.y,1.0),0.05,20.0);
-    float lens=tan(clamp(camera_fov-music_fov*saturate(max(audio_envelope,audio_beat)),25.0,120.0)*0.00872664626);
+    float lens=tan(clamp(camera_fov+travel*path_fov-music_fov*saturate(max(audio_envelope,audio_beat)),25.0,120.0)*0.00872664626);
     float2 p=(v.uv*2.0-1.0)*float2(aspect,-1.0)*lens;
     o.ray=rotate_xyz(float3(p,-1.0),s,c);
-    o.origin=clamp(float3(camera_x,camera_y,camera_z),float3(-3.5,-2,-4.5),float3(3.5,2,4.5));
-    if(camera_mode==1)o.origin=bounded_orbit(panel_origin(),rotate_xyz(float3(0,0,1),s,c));
+    o.origin=clamp(float3(camera_x,camera_y,camera_z)+travel*float3(path_x,path_y,path_z),float3(-3.5,-2,-4.5),float3(3.5,2,4.5));
+    if(camera_mode==1)o.origin=bounded_orbit(panel_origin(),rotate_xyz(float3(0,0,1),s,c),orbit_distance+travel*path_radius);
     a=float3(panel_pitch,panel_yaw,panel_roll)*0.01745329252;
     s=sin(a);c=cos(a);
     o.panelRight=rotate_xyz(float3(1,0,0),s,c);

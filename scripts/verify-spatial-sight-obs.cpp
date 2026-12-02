@@ -31,6 +31,7 @@ int main(int argc,char**argv){
     auto tex=[](const Frame&f){const uint8_t*p=f.data();return gs_texture_create(W,H,GS_RGBA,1,&p,GS_DYNAMIC);};
     auto*input=tex(src);auto*map=tex(depth);
     auto*target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(W,H,GS_RGBA);
+    int pathClock=0,pathEase=0;float pathProgress=0,seconds=0,bar=0,phaseOffset=0,baseRadius=3,endRadius=0,endFov=0,baseFov=65;bool pathOn=false,orbitMode=false;
     auto draw=[&](bool present,float relief,float parallax,float lx,float camX,float yaw,float beat=0,float confidence=0,float phase=0){
         Frame out;
         if(!input||!map||!stage||!target)return out;
@@ -46,7 +47,7 @@ int main(int argc,char**argv){
           "third_x","third_y","third_z","third_yaw","third_pitch","third_roll","third_curve","third_height","third_rounding","third_opacity","fourth_x","fourth_y","fourth_z","fourth_yaw","fourth_pitch","fourth_roll","fourth_curve","fourth_height","fourth_rounding","fourth_opacity",
           "floor_reflection","room_ao","room_grid","environment_yaw","environment_spill","shadow_strength",
           "music_fov","audio_envelope","audio_beat"})f(name,0);
-        f("orbit_distance",3);f("shadow_softness",.1f);
+        f("orbit_distance",baseRadius);f("shadow_softness",.1f);
         for(const char*name:{"environment_mode","camera_mode","environment_alpha_mode","second_alpha_mode","third_alpha_mode","fourth_alpha_mode"})
           if(auto*a=p(name))gs_effect_set_int(a,0);
         for(const char*name:{"environment_transparent","second_enabled","third_enabled","fourth_enabled"})
@@ -58,11 +59,19 @@ int main(int argc,char**argv){
         gs_effect_set_texture(p("image"),input);
         gs_effect_set_texture(p("hs_sight_depth"),map);
         struct vec3 size;vec3_set(&size,W,H,float(W)/H);gs_effect_set_vec3(p("hs_resolution"),&size);
-        f("effect_mix",1);f("camera_fov",65);f("camera_x",camX);f("camera_yaw",yaw);
+        if(auto*a=p("camera_mode"))gs_effect_set_int(a,orbitMode?1:0);
+        f("effect_mix",1);f("camera_fov",baseFov);f("camera_x",camX);f("camera_yaw",yaw);
         f("panel_z",-3);f("panel_height",2.4);f("panel_opacity",1);f("panel_rounding",0);
         f("hs_sight_depth_present",present?1:0);f("depth_relight",relief);f("depth_parallax",parallax);
         f("light_x",lx);f("light_y",.25f);f("light_z",.5f);
         f("music_orbit",beat);f("audio_beat_confidence",confidence);f("audio_beat_phase",phase);
+        if(auto*a=p("path_enabled"))gs_effect_set_bool(a,pathOn);
+        if(auto*a=p("path_clock"))gs_effect_set_int(a,pathClock);
+        if(auto*a=p("path_easing"))gs_effect_set_int(a,pathEase);
+        f("path_progress",pathProgress);f("path_duration",4);f("path_phase",phaseOffset);
+        f("path_x",1.4f);f("path_y",0);f("path_z",0);
+        f("path_yaw",25);f("path_pitch",0);f("path_roll",0);f("path_fov",endFov);f("path_radius",endRadius);
+        f("hs_time",seconds);f("audio_bar_phase",bar);
         while(gs_effect_loop(e,"Draw"))gs_draw_sprite(input,0,W,H);
         gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(target);
         gs_stage_texture(stage,gs_texrender_get_texture(target));
@@ -97,8 +106,32 @@ int main(int argc,char**argv){
     }
     bounded&=edgeSamples>=2;
     bool phase=draw(true,0,0,1,0,0,30,0,.25f)==neutral&&draw(true,0,0,1,0,0,30,1,.25f)!=neutral&&draw(true,0,0,1,0,0,30,1,0)==neutral;
+    auto shot=[&](float confidence=0){return draw(true,0,0,1,0,0,0,confidence,0);};
+    pathOn=true;pathProgress=0;bool path=shot()==neutral;
+    pathProgress=1;path&=shot()==oblique;
+    pathProgress=.5f;auto half=shot();
+    // Disable for the independent reference (no path transform applied).
+    pathOn=false;auto manualHalf=draw(true,0,0,1,.7f,12.5f);
+    pathOn=true;path&=half==manualHalf;
+    pathEase=1;pathProgress=.25f;auto eased=shot();
+    pathOn=false;auto expected=draw(true,0,0,1,1.4f*.15625f,25*.15625f);
+    pathOn=true;bool ease=eased==expected&&eased!=half;
+    pathEase=0;pathClock=1;seconds=2;bool timed=shot()==half;
+    seconds=4;timed&=shot()==oblique;seconds=6;timed&=shot()==half;
+    seconds=8;timed&=shot()==neutral;seconds=2;timed&=shot()==half;
+    pathClock=2;pathProgress=.5f;bar=.25f;
+    bool musical=shot(1)==half&&shot(0)==half;
+    bar=.5f;musical&=shot(1)==oblique;bar=.75f;musical&=shot(1)==half;
+    bar=0;musical&=shot(1)==neutral;
+    phaseOffset=.25f;musical&=shot(1)==half;phaseOffset=0;
+    pathClock=0;pathProgress=1;orbitMode=true;endRadius=1;endFov=-10;
+    auto orbitEnd=shot();
+    pathOn=false;baseRadius=4;baseFov=55;
+    auto orbitReference=draw(true,0,0,1,0,25);
+    bool orbitPath=orbitEnd==orbitReference&&orbitEnd!=neutral;
+    printf("SPATIAL_PATH endpoints=%d easing=%d time=%d musical=%d orbit=%d\n",path,ease,timed,musical,orbitPath);
     gs_stagesurface_destroy(stage);gs_texrender_destroy(target);gs_texture_destroy(map);gs_texture_destroy(input);gs_effect_destroy(e);
     obs_leave_graphics();obs_shutdown();
     printf("SPATIAL_SIGHT relief=%d absent=%d parallax=%d exterior=%d bounded=%d phase=%d edge_samples=%u center=%d/%d\n",relief,absent,parallax,exterior,bounded,phase,edgeSamples,pix(oblique,80,48,0),pix(shifted,80,48,0));
-    return !(relief&&absent&&parallax&&exterior&&bounded&&phase);
+    return !(relief&&absent&&parallax&&exterior&&bounded&&phase&&path&&ease&&timed&&musical&&orbitPath);
 }
