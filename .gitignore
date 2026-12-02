@@ -19,6 +19,9 @@ __pycache__/
 !/data/shaders/root/transitionfx/
 /data/shaders/root/transitionfx/*
 !/data/shaders/root/transitionfx/transition.tfx_*.effect
+!/data/shaders/root/vfx-lab/
+/data/shaders/root/vfx-lab/*
+!/data/shaders/root/vfx-lab/transition.vfx_*.effect
 !/data/shaders/root/previews/
 /data/shaders/root/previews/*
 !/data/shaders/root/audio_demo.effect

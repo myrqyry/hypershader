@@ -34,15 +34,17 @@ int main(int argc,char**argv){
  obs_source_inc_showing(a);obs_source_inc_showing(b);
  Frame A=capture(a),B=capture(b),blend=A;for(size_t i=0;i<blend.size();i++)blend[i]=(int(A[i])+int(B[i]))/2;
  bool all=A.size()==W*H*4&&B.size()==A.size()&&delta(A,B)>W*H/2;std::vector<Frame> mids;
- for(const std::string name:{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"}){
+ const bool vfx=std::getenv("HS_VFX_LAB")!=nullptr;
+ const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","scan_reveal","fracture"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
+ for(const std::string &name:names){
   if(const char* only=std::getenv("HS_TFX_ONLY");only&&name!=only)continue;
-  std::string path="shaders/root/transitionfx/transition.tfx_"+name+".effect";
-  opts=obs_data_create();obs_data_set_int(opts,"preset",-1);obs_data_set_int(opts,"preset_schema",2);obs_data_set_string(opts,"shader_category","collection:transitionfx");obs_data_set_double(opts,"speed",0);obs_data_set_string(opts,"shader_file",path.c_str());
+  std::string path=vfx?"shaders/root/vfx-lab/transition.vfx_"+name+".effect":"shaders/root/transitionfx/transition.tfx_"+name+".effect";
+  opts=obs_data_create();obs_data_set_int(opts,"preset",-1);obs_data_set_int(opts,"preset_schema",2);obs_data_set_string(opts,"shader_category",vfx?"collection:vfx-lab":"collection:transitionfx");obs_data_set_double(opts,"speed",0);obs_data_set_string(opts,"shader_file","");
   auto*fx=obs_source_create("hypershader_transition",name.c_str(),opts,nullptr);obs_data_release(opts);if(!fx)return 5;
   obs_transition_set_size(fx,W,H);obs_transition_set(fx,a);obs_source_inc_showing(fx);obs_set_output_source(0,fx);
   auto*priv=obs_source_get_private_settings(fx);obs_data_set_string(priv,"hypershader_builder_compile_path",path.c_str());obs_data_set_string(priv,"hypershader_builder_compile_state","pending");obs_data_release(priv);
-  opts=obs_source_get_settings(fx);obs_source_update(fx,opts);obs_data_release(opts);
-  for(int i=0;i<80;i++){drainUI();capture(fx);std::this_thread::sleep_for(20ms);auto* p=obs_source_get_private_settings(fx);std::string status=obs_data_get_string(p,"hypershader_builder_compile_state");obs_data_release(p);if(status=="succeeded"||status=="failed")break;}
+  opts=obs_source_get_settings(fx);obs_data_set_string(opts,"shader_file",path.c_str());obs_source_update(fx,opts);obs_data_release(opts);
+  for(int i=0;i<150;i++){drainUI();capture(fx);std::this_thread::sleep_for(20ms);auto* p=obs_source_get_private_settings(fx);std::string status=obs_data_get_string(p,"hypershader_builder_compile_state");obs_data_release(p);if(status=="succeeded"||status=="failed")break;}
   bool started=obs_transition_start(fx,OBS_TRANSITION_MODE_MANUAL,5000,b);
   obs_transition_set_manual_torque(fx,0,0);
   bool clock=true;
@@ -56,9 +58,9 @@ int main(int argc,char**argv){
     auto* picker=obs_properties_get(props,"preset");unsigned count=0;
     if(picker)for(size_t i=0;i<obs_property_list_item_count(picker);i++){
       std::string label=obs_property_list_item_name(picker,i);
-      count+=label.find("TFX:")!=std::string::npos;
+      count+=label.find(vfx?"VFX:":"TFX:")!=std::string::npos;
     }
-    catalog=count==33;obs_properties_destroy(props);
+    catalog=count==(vfx?5:33);obs_properties_destroy(props);
   }
   opts=obs_source_get_settings(fx);double original=obs_data_get_double(opts,"param_strength");double curve=obs_data_get_double(opts,"param_curve");
   obs_data_set_double(opts,"param_strength",0.25);obs_source_update(fx,opts);obs_data_release(opts);
@@ -86,6 +88,67 @@ int main(int argc,char**argv){
     std::cout<<"TFX_MASK input_and_fallback PASS="<<maskOK<<std::endl;
    }
   }
+  bool behavior=true;
+  if(vfx){
+   // Repeat the midpoint after a non-monotonic seek; procedural effects
+   // must not depend on render history or advance with the wall clock.
+   Frame repeated=settle(.5,4);
+   behavior=delta(repeated,mid,1)==0;
+   auto equalPixel=[&](const Frame&f,const Frame&r,unsigned x,unsigned y){
+    if(f.size()!=r.size()||f.size()!=W*H*4)return false;
+    size_t i=4*(y*W+x);
+    return std::abs(int(f[i])-int(r[i]))<=2&&std::abs(int(f[i+1])-int(r[i+1]))<=2&&std::abs(int(f[i+2])-int(r[i+2]))<=2;
+   };
+   if(name=="portal"){
+    // With refraction and glow disabled: B at the opening, A in the corner.
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_swirl",0);
+    obs_data_set_double(opts,"param_ripple",0);obs_data_set_double(opts,"param_rim_gain",0);obs_data_set_double(opts,"param_fringe",0);
+    obs_data_set_double(opts,"param_debris",0);obs_source_update(fx,opts);obs_data_release(opts);
+    Frame open=settle(.35,4);
+    behavior&=equalPixel(open,B,W/2,H/2)&&equalPixel(open,A,2,2);
+    // Disable distortion and light to measure the aspect-correct circular
+    // aperture along both axes. Limit the radius to fit the shorter side.
+    Frame small=settle(.22,4);
+    int dx=0,dy=0;
+    for(unsigned x=W/2;x<W&&equalPixel(small,B,x,H/2);x++)dx++;
+    for(unsigned y=H/2;y<H&&equalPixel(small,B,W/2,y);y++)dy++;
+    behavior&=dx>0&&dy>0&&std::abs(dx-dy)<=5;
+    std::cout<<"VFX_PORTAL radii="<<dx<<","<<dy<<std::endl;
+   }else if(name=="ember_dissolve"){
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_edge_gain",0);obs_source_update(fx,opts);obs_data_release(opts);
+    Frame noGlow=settle(.5,4);
+    size_t changed=delta(mid,noGlow,8);behavior&=changed>50&&changed<W*H/2;
+    std::cout<<"VFX_EDGE pixels="<<changed<<std::endl;
+   }else if(name=="fracture"){
+    // Crack stage retains the outgoing frame away from thin boundaries;
+    // later a significant area has revealed exact incoming scene pixels.
+    Frame cracked=settle(.10,4),scattered=settle(.70,4);
+    size_t intact=0,revealed=0;
+    for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+     intact+=equalPixel(cracked,A,x,y);revealed+=equalPixel(scattered,B,x,y);
+    }
+    behavior&=intact>W*H/2&&revealed>W*H/8;
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_seed",29);obs_source_update(fx,opts);obs_data_release(opts);
+    Frame alternate=settle(.5,4);behavior&=delta(alternate,mid)>W*H/10;
+    std::cout<<"VFX_FRACTURE intact="<<intact<<" revealed="<<revealed<<" seed_delta="<<delta(alternate,mid)<<std::endl;
+   }else if(name=="hyperspace"){
+    // Cruise center should be a dark tunnel, not a simple crossfade.
+    auto i=4*((H/2)*W+W/2);
+    behavior&=mid[i]<100&&mid[i+1]<100&&mid[i+2]<100;
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_stretch",.06);obs_source_update(fx,opts);obs_data_release(opts);
+    Frame shortStars=settle(.5,4);
+    auto bright=[](const Frame&f){size_t n=0;for(size_t i=0;i<f.size();i+=4)n+=f[i+2]>145;return n;};
+    behavior&=bright(mid)>bright(shortStars)+30;
+    std::cout<<"VFX_STARS short="<<bright(shortStars)<<" long="<<bright(mid)<<std::endl;
+   }else if(name=="scan_reveal"){
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_scan_gain",0);obs_source_update(fx,opts);obs_data_release(opts);
+    Frame plain=settle(.5,4);behavior&=delta(plain,mid)>100;
+    behavior&=equalPixel(plain,B,W/8,H/2)&&equalPixel(plain,A,7*W/8,H/2);
+    opts=obs_source_get_settings(fx);obs_data_set_int(opts,"param_scan_mode",1);obs_source_update(fx,opts);obs_data_release(opts);
+    Frame radial=settle(.35,4);behavior&=equalPixel(radial,B,W/2,H/2)&&equalPixel(radial,A,1,1);
+   }
+   std::cout<<"VFX_BEHAVIOR "<<name<<" PASS="<<behavior<<std::endl;
+  }
   Frame last=settle(.999999f,4);
   size_t controlDelta=delta(low,high),curveDelta=delta(mid,curved);
   control=control&&original>0.9&&original<1.1&&std::abs(curve)<.001&&controlDelta>30&&curveDelta>100;
@@ -93,7 +156,7 @@ int main(int argc,char**argv){
   size_t da=delta(first,A,1),db=delta(last,B,1),ma=delta(mid,A),mb=delta(mid,B),dm=delta(mid,blend),movement=delta(early,late);
   size_t opaque=0;for(size_t i=3;i<mid.size();i+=4)opaque+=mid[i]==255;
   bool distinct=true;for(auto&prior:mids)distinct&=delta(prior,mid)>200;mids.push_back(mid);
-  bool ok=started&&clock&&state=="succeeded"&&first==A&&last==B&&ma>300&&mb>300&&(name=="fade"?dm<300:dm>300)&&control&&catalog&&maskOK&&movement>500&&opaque==W*H&&(distinct||name=="texture_mask");
+  bool ok=started&&clock&&state=="succeeded"&&first==A&&last==B&&ma>300&&mb>300&&(name=="fade"?dm<300:dm>300)&&control&&catalog&&maskOK&&behavior&&movement>500&&opaque==W*H&&(distinct||name=="texture_mask");
   std::cout<<"TFX_TRANSITION "<<name<<" state="<<state<<" start_delta="<<da<<" end_delta="<<db<<" mid_A="<<ma<<" mid_B="<<mb<<" mid_crossfade="<<dm<<" motion="<<movement<<" opaque="<<opaque<<" strength_delta="<<controlDelta<<" curve_delta="<<curveDelta<<" control="<<control<<" catalog="<<catalog<<" distinct="<<distinct<<" PASS="<<ok<<std::endl;
   all&=ok;obs_set_output_source(0,nullptr);obs_source_dec_showing(fx);obs_transition_clear(fx);obs_source_remove(fx);obs_source_release(fx);drainUI();obs_wait_for_destroy_queue();
  }

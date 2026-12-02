@@ -15,7 +15,11 @@
 #include "shader/shader_display_name.h"
 namespace fs=std::filesystem;
 using namespace std::chrono_literals;
-constexpr unsigned W=160,H=96;
+#ifndef HS_TEST_WIDTH
+#define HS_TEST_WIDTH 160
+#define HS_TEST_HEIGHT 96
+#endif
+constexpr unsigned W=HS_TEST_WIDTH,H=HS_TEST_HEIGHT;
 using Frame=std::vector<uint8_t>;
 static std::mutex uiMutex;
 static std::vector<std::pair<obs_task_t,void*>> uiTasks;

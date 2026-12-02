@@ -20,9 +20,12 @@ export HS_TFX_MASK="$work/mask.bmp"
 for n in fade iris flower_iris diamond diamond_band box linear_wipe sliding_doors corner_wipe split wavy_curtain radial_wipe fan ripple_rings orbit_rings tiles spiral_tiles box_roll polka_dots blinds slice stripe_cascade spiral random_tiles dissolve wind cross_wipe tv_switch_off hexagon triangle checkerboard pixelate texture_mask; do
  test -s "$data/shaders/root/transitionfx/transition.tfx_$n.effect" || { echo "MISSING $n"; exit 1; }
 done
-g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-transitionfx.cpp" -o "$work/probe" $(pkg-config --libs libobs)
+width="${HS_TFX_WIDTH:-160}"
+height="${HS_TFX_HEIGHT:-96}"
+[[ "$width" =~ ^[0-9]{2,3}$ && "$height" =~ ^[0-9]{2,3}$ ]] || exit 2
+g++ -std=c++17 -O2 -DHS_TEST_WIDTH="$width" -DHS_TEST_HEIGHT="$height" -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-transitionfx.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 status=0
 (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 200 "$work/probe" "$module" "$data") >"$work/log" 2>&1 || status=$?
-grep -E '^TFX_(TRANSITION |TRANSITION_TOTAL|MASK)' "$work/log" || tail -60 "$work/log"
+grep -E '^(TFX_(TRANSITION |TRANSITION_TOTAL|MASK)|VFX_(BEHAVIOR|EDGE|FRACTURE|PORTAL|STARS))' "$work/log" || tail -60 "$work/log"
 if [[ -n "${HS_TFX_LOG:-}" ]]; then cp "$work/log" "$HS_TFX_LOG"; fi
 exit "$status"
