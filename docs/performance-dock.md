@@ -17,7 +17,7 @@ the editor. The normal OBS property panel remains available.
   and cleared on target or compile revision changes. Morph commits on
   release (keyboard changes commit directly) rather than causing expensive
   source updates on every mouse event.
-- Modulation: one mapping per instance stored in scene settings and bound
+- Modulation: up to eight independent routes per instance stored in scene settings and bound
   to the exact shader path. Oscillator is bipolar; measured signals add a
   nonnegative excursion as a fraction of the declared range. All outputs
   clamp to the uniform's declared bounds. Inactive signal returns to
@@ -46,7 +46,7 @@ The optional provider ABI comes from the local URL/API Source fork
    renaming; a missing provider does not silently select another source.
 3. The selected result is applied directly (true/false become 1/0), clamped
    to the declared range. Depth and frequency are not used for this driver.
-   Only one modulation per instance is supported. Shader-owned audio
+   One driver per bounded float; up to eight routes per instance. Shader-owned audio
    mappings and host-owned uniforms are not targets for the new driver.
 
 A lazily started worker reads at up to 10 Hz, with a fixed 128-byte buffer
@@ -87,7 +87,7 @@ statically checked; the full OBS dock GUI and live Sight modulation
 producer have not been interactively exercised. Windows/macOS unqualified.
 
 Not implemented: authored look collections, persistent A/B snapshots,
-multiple simultaneous mappings, attack/release controls, animated library
+multiple drivers summed into one parameter, attack/release controls, animated library
 previews, favorites/recent history, MIDI/hotkey mappings or a live GPU
 preview surface. These are separate follow-up capabilities.
 

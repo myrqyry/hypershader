@@ -55,6 +55,7 @@ static inline int hs_access_exists(const char *path)
 #include "hypershader_data.h"
 #include "source-selection.h"
 #include "interop/sight_client.h"
+#include "interop/modulation_matrix.h"
 #include "interop/sight_subject_stats.h"
 #include "interop/sight_gpu.h"
 #include "interop/sight_flow_step.h"
@@ -2350,13 +2351,14 @@ static void filter_update(void *data, obs_data_t *settings)
 		return;
 
 	hyper_ui_migrate_legacy_preset(settings);
-    const char *data_uuid = "";
-    const int data_mode=(int)obs_data_get_int(settings,"perf_mod_source");
-    if (data_mode>=8 && data_mode<=10 &&
-        !strcmp(obs_data_get_string(settings,"perf_mod_shader"),obs_data_get_string(settings,"shader_file")))
-        data_uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
-    long long data_age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-    hs_data_driver_configure_channel(s->data_driver,data_uuid,data_mode==9||data_mode==10?250:data_age>0?(int)fmin(60000.,(double)data_age):5000,data_mode==9||data_mode==10?data_mode-8:0);
+    const hs_mod_matrix matrix=hs_mod_read(settings);
+    hs_data_request requests[HS_MOD_MAX_ROUTES];
+    size_t count=0;
+    for(size_t i=0;i<matrix.count;++i){
+        const hs_mod_route *r=&matrix.routes[i];
+        if(r->driver>=8)requests[count++]=(hs_data_request){r->uuid,r->age,r->driver-8};
+    }
+    hs_data_driver_configure_many(s->data_driver,requests,count);
     hs_transport_driver_configure(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"));
 	hs_source_audio_defaults(s, settings);
 	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
@@ -3608,9 +3610,8 @@ static void sight_tick(struct hypershader_data *s)
     if (enabled) {
         obs_data_t *cfg = obs_source_get_settings(s->context);
         if (cfg) {
-            const char *shader = obs_data_get_string(cfg, "perf_mod_shader");
-            mod_motion = obs_data_get_int(cfg, "perf_mod_source") == 6 && *shader &&
-                strcmp(shader, obs_data_get_string(cfg, "shader_file")) == 0;
+            const hs_mod_matrix matrix=hs_mod_read(cfg);
+            mod_motion=hs_mod_uses(&matrix,6,6);
             obs_data_release(cfg);
         }
     }
@@ -5057,6 +5058,13 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 		}
 	}
     pthread_mutex_unlock(&s->mutex);
+    // Render-owned modulation snapshot, reused by all techniques of this draw.
+    obs_data_t *mod_settings=obs_source_get_settings(s->context);
+    s->render_mod_matrix=hs_mod_read(mod_settings);
+    if(!mod_settings||!s->performance_compiled_path||strcmp(s->performance_compiled_path,obs_data_get_string(mod_settings,"shader_file")))s->render_mod_matrix.count=0;
+    if(mod_settings)obs_data_release(mod_settings);
+    s->render_mod_snapshot.count=0;
+    if(hs_mod_uses(&s->render_mod_matrix,8,10))hs_data_driver_snapshot(s->data_driver,&s->render_mod_snapshot);
     /* Reassert saved/default shader parameters before every native Draw,
      * including regular filters, feedback, sources and transitions. */
     graph_bind_controls(s);
@@ -5093,41 +5101,31 @@ static void update_performance_stats(struct hypershader_data *s, double render_t
  * the scene's numeric controls immediately before each graph pass, including
  * after any pass that used the same mutable gs_effect_t.
  * Audio-bound uniforms use the current smoothed value instead of saved sliders. */
-/* A live modulation is a bounded render-time override, not a settings
- * mutation. One mapping per instance; stored path binds it to its shader.
- * The same evaluated signal feeds regular Draw and every graph pass. */
-static float performance_modulated_value(struct hypershader_data *s, obs_data_t *settings,
-		const struct shader_param_meta *m, const char *prop, float base)
+/* Each bounded float has at most one route. All external values for
+ * this binding pass are copied together, without querying providers. */
+static float performance_modulated_value(struct hypershader_data *s,
+        const hs_mod_matrix *matrix,const hs_data_snapshot *snapshot,
+        const struct shader_param_meta *m,const char *prop,float base)
 {
-	int driver = (int)obs_data_get_int(settings, "perf_mod_source");
-	if (driver < 1 || driver > 10 || !m->has_min || !m->has_max ||
-	    !isfinite(m->min) || !isfinite(m->max) || m->min >= m->max ||
-	    strcmp(obs_data_get_string(settings, "perf_mod_param"), prop) != 0 ||
-	    !s->performance_compiled_path ||
-	    strcmp(s->performance_compiled_path, obs_data_get_string(settings, "shader_file")) != 0 ||
-	    strcmp(obs_data_get_string(settings, "perf_mod_shader"),
-		   obs_data_get_string(settings, "shader_file")) != 0)
-		return base;
-	/* An old effect may remain active during a pending replacement.
-	 * The published render identity gates the mapping in the UI; here
-	 * the current effect metadata must also match the stored target. */
+    const int index=hs_mod_find(matrix,prop);
+    if(index<0||!m->has_min||!m->has_max||!isfinite(m->min)||!isfinite(m->max)||m->min>=m->max)return base;
+    const hs_mod_route *route=&matrix->routes[index];
+    const int driver=route->driver;
     if(driver>=8){
         if(m->audio_tag)return base;
         for(int i=0;i<AUDIO_MAP_SLOTS;i++)
             if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name))return base;
         float value=0;
-        const long long age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-        if(!hs_data_driver_read_channel(s->data_driver,obs_data_get_string(settings,"perf_mod_data_uuid"),
-            driver==8?(age>0?(int)fmin(60000.,(double)age):5000):250,driver-8,&value))return base;
+        if(!hs_data_snapshot_read(snapshot,route->uuid,route->age,driver-8,&value))return base;
         if(driver!=8)value=m->min+value*(m->max-m->min);
         return fmaxf(m->min,fminf(m->max,value));
     }
 	float signal = 0.f;
-	const float depth = (float)obs_data_get_double(settings, "perf_mod_depth");
+	const float depth = (float)route->depth;
 	if (!isfinite(depth) || depth <= 0.f)
 		return base;
 	if (driver == 1) {
-		const float hz = (float)obs_data_get_double(settings, "perf_mod_hz");
+		const float hz = (float)route->hz;
 		signal = cosf(6.28318530718f * s->time_accumulator *
 			(isfinite(hz) ? fmaxf(.01f, fminf(hz, 10.f)) : 1.f));
 	} else if (driver <= 5) {
@@ -5182,7 +5180,7 @@ static void graph_bind_controls(struct hypershader_data *s)
 			float base = (float)(obs_data_has_user_value(settings, prop) ||
 				!m->has_default ? obs_data_get_double(settings, prop) : m->default_val);
 			gs_effect_set_float(m->cached_param,
-				performance_modulated_value(s, settings, m, prop, base));
+				performance_modulated_value(s, &s->render_mod_matrix, &s->render_mod_snapshot, m, prop, base));
 			break;
 		}
 		case GS_SHADER_PARAM_INT:

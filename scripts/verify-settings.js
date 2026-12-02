@@ -6,6 +6,7 @@ const path = require('path');
 const sourceFiles = [
   path.join(__dirname, '..', 'src', 'hyper_ui.c'),
   path.join(__dirname, '..', 'src', 'filter-hypershader.c'),
+  path.join(__dirname, '..', 'src', 'interop', 'modulation_matrix.h'),
 ];
 const uiSourceFile = sourceFiles[0];
 const sourceByFile = new Map(sourceFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));
@@ -152,11 +153,11 @@ for (const [key, expected] of Object.entries(spriteSettings)) {
 }
 // The Performance dock writes these persistent settings; they must
 // have exact typed native getter and Qt setter contracts.
-const performance = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'shader_performance_panel.hpp'), 'utf8');
+const performance = fs.readFileSync(path.join(__dirname, '..', 'src', 'interop', 'modulation_matrix.h'), 'utf8');
 for (const [key, kind] of Object.entries({
   perf_mod_shader: 'string', perf_mod_param: 'string',
   perf_mod_source: 'int', perf_mod_depth: 'double', perf_mod_hz: 'double',
-  perf_mod_data_uuid: 'string', perf_mod_data_age_ms: 'int',
+  perf_mod_data_uuid: 'string', perf_mod_data_age_ms: 'int', perf_mod_extra_shader: 'string',
 })) {
   const defs = sourceTruth.get(key) || [];
   const setter = new RegExp('obs_data_set_' + kind + '\\s*\\(\\s*cfg\\s*,\\s*"' + key + '"');
@@ -164,6 +165,10 @@ for (const [key, kind] of Object.entries({
     errors.push('Performance setting missing typed native/dock contract: ' + key);
   }
   uiMap.set(key, [{key, type: typeAliases[kind], origin: 'dock:' + kind}]);
+}
+if (!/obs_data_get_array\(settings,"perf_mod_extra_routes"\)/.test(performance) ||
+    !/obs_data_set_array\(cfg,"perf_mod_extra_routes",/.test(performance)) {
+  errors.push("Missing native modulation route array contract");
 }
 for (const [key, defs] of sourceTruth.entries()) {
   if (!uiMap.has(key) && !INTERNAL_KEYS_WITHOUT_UI.has(key) && !DOCK_ONLY_KEYS.has(key)) {

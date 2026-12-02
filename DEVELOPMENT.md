@@ -215,8 +215,10 @@ validates finite normalized values and publishes a cached scalar.
 Rendering uses the same nonblocking cached modulation path as other
 drivers; it does not query the producer on the render thread. Values
 map the 0..1 coordinate onto the declared shader parameter min..max;
-the base setting is never rewritten. This is one scalar mapping per
-instance, not a multi-parameter routing graph. The fixed 250 ms freshness
+the base setting is never rewritten. Up to eight routes per instance
+share one bounded worker, with duplicate requests deduplicated and both
+axes retrieved in the same source-local proc call. A render-owned cache
+snapshot is reused across graph passes. The fixed 250 ms freshness
 deadline bounds a missed/stalled poll; missing, recording, hidden,
 unshared or removed providers fall back to the ordinary saved parameter.
 Old JKPS builds without the procedure are harmless. No hard plugin
@@ -231,3 +233,21 @@ real OBS modules and GPU readback. The URL Source driver retains its
 own polling cadence, scalar semantics and freshness configuration.
 Physical tablet capture and live gameplay/frame-time performance are
 not established by the isolated test.
+
+
+## Modulation matrix regression
+
+Legacy single-route scene settings remain the primary row. Additional rows
+are stored in a bounded array with their own exact shader-path identity;
+switching shaders cannot activate an old extra row. Duplicate parameter
+routes update the existing row; a ninth distinct route is rejected.
+Removing the primary promotes the next row. Invalid/missing external
+samples fall back independently. A legacy client setting the primary
+driver Off disables all rows; an explicit UI clear removes the selected
+row, including obsolete uniform names. The matrix remains per instance
+and uses one driver per bounded float, not an additive multi-driver sum.
+
+The updated gesture binding probe checks three real pixel channels at
+once, same-axis fan-out, mixed oscillator/gesture routes, independent
+clearing, primary promotion, opt-out and recovery. The worker unit checks
+mixed URL/gesture requests, stale channels and configuration changes.

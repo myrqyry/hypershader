@@ -25,11 +25,11 @@ static void render(obs_source_t*s){
  if(gs_texrender_begin(t,128,128)){gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);obs_source_video_render(s);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);}
  gs_texrender_destroy(t);obs_leave_graphics();
 }
-static int red(obs_source_t*s){
+static int red(obs_source_t*s,int channel=0){
  int value=-1;obs_enter_graphics();auto*t=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(128,128,GS_RGBA);
  if(gs_texrender_begin(t,128,128)){struct vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);
  gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);obs_source_video_render(s);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);
- gs_stage_texture(stage,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;if(gs_stagesurface_map(stage,&p,&pitch)){value=p[64*pitch+64*4];gs_stagesurface_unmap(stage);}}
+ gs_stage_texture(stage,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;if(gs_stagesurface_map(stage,&p,&pitch)){value=p[64*pitch+64*4+channel];gs_stagesurface_unmap(stage);}}
  gs_stagesurface_destroy(stage);gs_texrender_destroy(t);obs_leave_graphics();return value;
 }
 static double get(obs_source_t*s,const char*k){auto*d=obs_source_get_settings(s);double v=obs_data_get_double(d,k);obs_data_release(d);return v;}
@@ -69,19 +69,53 @@ int main(int argc,char**argv){
  ShaderPerformancePanel panel([&]{return QString::fromUtf8(obs_source_get_uuid(shader));});panel.resize(420,750);panel.show();
  settle(65);panel.refresh(true);drain();
  int baseline=red(shader);check("baseline",std::abs(baseline-64)<=2);
- auto bindAxis=[&](int axis){
+ auto bindAxis=[&](int axis,const char*key="param_amount"){
   panel.refresh(true);drain();
   auto*param=panel.findChild<QComboBox*>("hsModParameter");auto*driver=panel.findChild<QComboBox*>("hsModDriver");
   auto*pick=panel.findChild<QComboBox*>("hsModGestureSource");auto*bind=panel.findChild<QPushButton*>("hsModBind");
   if(!param||!driver||!pick||!bind){check("ui",false);return;}
-  param->setCurrentIndex(param->findData("param_amount"));driver->setCurrentIndex(axis);
+  param->setCurrentIndex(param->findData(key));driver->setCurrentIndex(axis);
   pick->setCurrentIndex(pick->findData(QString::fromUtf8(obs_source_get_uuid(provider))));bind->click();drain();
-  check("ui_binding",get(shader,"perf_mod_source")==axis&&text(shader,"perf_mod_data_uuid")==QString::fromUtf8(obs_source_get_uuid(provider)));
+  auto*cfg=obs_source_get_settings(shader);auto matrix=hs_mod_read(cfg);obs_data_release(cfg);
+  int idx=hs_mod_find(&matrix,key);
+  check("ui_binding",idx>=0&&matrix.routes[idx].driver==axis&&!strcmp(matrix.routes[idx].uuid,obs_source_get_uuid(provider)));
  };
  bindAxis(9);record(.75,.2);check("unshared",std::abs(red(shader)-baseline)<=2);
  share(true);settle(20);int x=red(shader);check("x_pixel",std::abs(x-191)<=3);
  bindAxis(10);settle(20);int y=red(shader);check("y_pixel",std::abs(y-51)<=3);
  std::cout<<"GESTURE_PIXELS baseline="<<baseline<<" x="<<x<<" y="<<y<<std::endl;
+ // Three controls in the same instance: X fan-out and simultaneous Y.
+ bindAxis(9,"param_other");bindAxis(9,"param_third");settle(20);
+ int r=red(shader),g=red(shader,1),b=red(shader,2);
+ std::cout<<"MATRIX_PIXELS red="<<r<<" green="<<g<<" blue="<<b<<std::endl;
+ check("matrix_three_routes",std::abs(r-51)<=3&&std::abs(g-191)<=3&&std::abs(b-191)<=3);
+ share(false);settle(20);
+ check("matrix_fallback",std::abs(red(shader)-64)<=2&&std::abs(red(shader,1)-51)<=2&&std::abs(red(shader,2)-77)<=2);
+ share(true);settle(20);
+ check("matrix_recover",std::abs(red(shader)-51)<=3&&std::abs(red(shader,1)-191)<=3&&std::abs(red(shader,2)-191)<=3);
+ auto clearRoute=[&](const char*key){
+  panel.refresh(true);drain();auto*param=panel.findChild<QComboBox*>("hsModParameter");auto*clear=panel.findChild<QPushButton*>("hsModClear");
+  if(!param||!clear){check("clear_ui",false);return;}
+  param->setCurrentIndex(param->findData(key));clear->click();drain();
+ };
+ // Rebind one route to an oscillator while two gesture axes stay live.
+ panel.refresh(true);drain();
+ auto*mp=panel.findChild<QComboBox*>("hsModParameter");auto*md=panel.findChild<QComboBox*>("hsModDriver");
+ auto*mh=panel.findChild<QDoubleSpinBox*>("hsModDepth");auto*mb=panel.findChild<QPushButton*>("hsModBind");
+ if(!mp||!md||!mh||!mb)return 12;
+ mp->setCurrentIndex(mp->findData("param_third"));md->setCurrentIndex(1);mh->setValue(25);mb->click();drain();
+ int oscMin=255,oscMax=0;bool axesStable=true;
+ for(int i=0;i<40;++i){settle(3);int value=red(shader,2);oscMin=std::min(oscMin,value);oscMax=std::max(oscMax,value);axesStable&=std::abs(red(shader)-51)<=3&&std::abs(red(shader,1)-191)<=3;}
+ std::cout<<"MATRIX_OSCILLATOR min="<<oscMin<<" max="<<oscMax<<std::endl;
+ check("matrix_mixed_drivers",axesStable&&oscMax-oscMin>80);
+ clearRoute("param_third");settle(15);
+ check("matrix_independent_clear",std::abs(red(shader)-51)<=3&&std::abs(red(shader,1)-191)<=3&&std::abs(red(shader,2)-77)<=2);
+ clearRoute("param_amount");settle(15);
+ check("matrix_primary_promotion",std::abs(red(shader)-64)<=2&&std::abs(red(shader,1)-191)<=3&&text(shader,"perf_mod_param")=="param_other");
+ clearRoute("param_other");settle(15);
+ check("matrix_clear_all",std::abs(red(shader)-64)<=2&&std::abs(red(shader,1)-51)<=2&&get(shader,"perf_mod_source")==0);
+ bindAxis(10);settle(15);check("matrix_restore_primary",std::abs(red(shader)-51)<=3);
+
  obs_source_set_name(provider,"Renamed gesture");settle(15);check("rename",std::abs(red(shader)-y)<=2);
  share(false);settle(20);check("opt_out",std::abs(red(shader)-baseline)<=2);
  share(true);settle(20);check("recovery",std::abs(red(shader)-y)<=2);

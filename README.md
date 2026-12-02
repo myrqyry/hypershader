@@ -165,9 +165,12 @@ Capture **A** and **B** to interpolate shared float controls without changing
 routing, shader identity, or discrete modes. Undo restores the preceding
 variation/morph values. These working looks and locks are session-local.
 
-One optional live modulation per instance can drive a bounded float using
-an oscillator, audio level/bass/kick/beat, Sight motion, hand pinch, or an
-optional Data Source value.
+The **Modulation matrix** supports up to eight bounded float controls per
+instance, each with an oscillator, audio level/bass/kick/beat, Sight
+motion, hand pinch, optional Data Source value, or shared JKPS gesture
+X/Y driver. Select a parameter and Bind/Update route; Clear route affects
+only the selected parameter. The same gesture axis can drive several
+controls, and both axes can be mapped at once.
 The runtime evaluates the modulation at draw time, never overwriting the
 stored base value. Missing/stale signals return to the base value; mappings
 are tied to the exact shader selection. Audio/Sight capture remains opt-in.

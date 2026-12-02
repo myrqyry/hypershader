@@ -5,6 +5,15 @@
 extern "C" {
 #endif
 typedef struct hs_data_driver hs_data_driver;
+#define HS_DATA_MAX_REQUESTS 8
+typedef struct hs_data_request {const char *uuid;int age_ms,channel;} hs_data_request;
+typedef struct hs_data_sample {char uuid[37];int age_ms,channel;float value;} hs_data_sample;
+typedef struct hs_data_snapshot {size_t count;hs_data_sample items[HS_DATA_MAX_REQUESTS];} hs_data_snapshot;
+void hs_data_driver_configure_many(hs_data_driver *driver,const hs_data_request *requests,size_t count);
+// Copy all fresh samples under a single nonblocking lock.
+void hs_data_driver_snapshot(hs_data_driver *driver,hs_data_snapshot *snapshot);
+bool hs_data_snapshot_read(const hs_data_snapshot *snapshot,const char *uuid,int age_ms,int channel,float *value);
+
 hs_data_driver *hs_data_driver_create(void);
 void hs_data_driver_destroy(hs_data_driver *driver);
 void hs_data_driver_configure(hs_data_driver *driver,const char *uuid,int age_ms);

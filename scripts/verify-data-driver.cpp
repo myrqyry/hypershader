@@ -58,5 +58,21 @@ int main(){
  mode=0;settle();assert(hs_data_driver_read_channel(d,uuid,250,2,&value));
  hs_data_driver_configure(d,uuid,500);settle();assert(hs_data_driver_read(d,uuid,500,&value)&&value==.75f);
  hs_data_driver_destroy(d);
+ d=hs_data_driver_create_for_test(reader);
+ hs_data_driver_set_gesture_reader_for_test(d,gesture_reader);
+ hs_data_request requests[3]={{uuid,250,1},{uuid,250,2},{uuid,500,0}};
+ hs_data_driver_configure_many(d,requests,3);
+ settle();
+ hs_data_snapshot snapshot={};
+ hs_data_driver_snapshot(d,&snapshot);
+ assert(hs_data_snapshot_read(&snapshot,uuid,250,1,&value)&&value==.2f);
+ assert(hs_data_snapshot_read(&snapshot,uuid,250,2,&value)&&value==.8f);
+ assert(hs_data_snapshot_read(&snapshot,uuid,500,0,&value)&&value==.75f);
+ assert(!hs_data_snapshot_read(&snapshot,other,250,1,&value));
+ hs_data_driver_configure_many(d,requests+1,1);
+ assert(!hs_data_driver_read_channel(d,uuid,250,1,&value));
+ settle();assert(hs_data_driver_read_channel(d,uuid,250,2,&value)&&value==.8f);
+ assert(!hs_data_driver_read(d,uuid,500,&value));
+ hs_data_driver_destroy(d);
  std::cout<<"DATA_DRIVER_PASS=1\n";
 }

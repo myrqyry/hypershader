@@ -13,10 +13,12 @@ mkdir -p "$work/data/shaders/tests"
 cat > "$work/data/shaders/tests/gesture_binding_probe.effect" <<'SHADER'
 #include "../../stdlib/hypershader_standard.glsl"
 uniform float amount; // @min 0 @max 2 @step 0.01 @default 0.5
-void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount/2.,0,0,1);}
+uniform float other; // @min 0 @max 2 @step 0.01 @default 0.4
+uniform float third; // @min 0 @max 2 @step 0.01 @default 0.6
+void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount/2.,other/2.,third/2.,1);}
 HYPERSHADER_PIXEL_WRAPPER
 SHADER
 if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 45 "$work/probe" "$module" "$work/data" "$provider" "$providerData") >"$work/result.log" 2>&1; then
  tail -80 "$work/result.log";exit 1
 fi
-grep '^GESTURE_' "$work/result.log"
+grep -E '^(GESTURE_|MATRIX_)' "$work/result.log"
