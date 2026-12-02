@@ -57,6 +57,7 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
+The [TransitionFX-inspired collection](docs/transitionfx.md) adds 33 native A/B scene effects with adjustable strength and timing.
 
 ### Native MediaPipe face surface
 
