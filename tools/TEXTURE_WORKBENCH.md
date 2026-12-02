@@ -56,14 +56,14 @@ integer output rejects out-of-range samples rather than silently clipping.
 | --- | --- |
 | u8 | RGBA PNG or NPY |
 | u16 | uint16 NPY |
-| f32 | float32 NPY |
+| f32 | float32 NPY or optional EXR |
 
 Unpack outputs grayscale PNG8, grayscale PNG16, or float32 NPY as appropriate.
 NPY is row-major H×W×4 for packed data and H×W for unpacked data, not an
 OBS-ready image format. Input includes 8-bit ordinary image files, 16-bit
 grayscale PNG and supported single-channel TIFF, and uint8/uint16/float32 NPY.
-High-precision multichannel PNG/TIFF, EXR and compressed GPU formats are not
-supported directly; convert to NPY first. The limit is 16,384 per side and
+High-precision multichannel PNG/TIFF and compressed GPU formats are not
+supported directly; convert to NPY first. Optional flat EXR support is described below. The limit is 16,384 per side and
 16,777,216 pixels total. No existing output is replaced, including symlinks.
 Individual files are atomically published; multi-file unpack is not transactional.
 No remote requests, external model downloads or OBS frame-thread CPU work.
@@ -102,3 +102,50 @@ The native probe uses two real PNGs and an OBS video fixture with different
 input sizes and verifies GPU-rendered pixels, component selection, inversion,
 alpha preview and disconnection. It requires the normal isolated libobs test
 environment, Pillow, xvfb and software OpenGL.
+
+## HDR Color Lab and gradient editor
+
+The fourth Workbench tab edits independent linear RGB, intensity (up to
+65504) and alpha stops. Preview clamps only display values. Float32 NPY
+or EXR export retains signed/above-one values and independent alpha.
+EXR is optional: install OpenEXR >=3.5 in the same Python environment
+(verified 3.5.5). Only single-part, flat origin-aligned scanline Y/RGB/RGBA
+HALF/FLOAT input is accepted; output is finite float32 ZIP-compressed EXR.
+No implicit color transform, alpha association, ICC conversion or external
+asset download. Other EXR layouts must be explicitly converted first.
+
+```sh
+python3 tools/color_lab.py inspect image.exr --space scrgb --false-color scope.png
+python3 tools/color_lab.py compare reference.npy candidate.npy --space linear709 --white-nits 203 --peak-nits 1000 --max-error-nits 2 --min-ssim .99
+python3 tools/color_lab.py gradient stops.json gradient.exr --size 1024 32
+python3 tools/color_lab.py residual native.npy low-input.npy low-output.npy corrected.npy --strength .8 --max-delta .2
+python3 tools/color_lab.py cubemap panorama.exr cube --size 512 --format exr
+```
+
+Specify input encoding explicitly: srgb, linear709, scrgb (80 cd/m²
+per unit), pq2020 or linear2020. Inputs are straight RGB(A); reference
+white defaults to 203 nits, not display calibration. No inferred
+transfer function or clipping of signed linear values. Diagnostics
+report luminance distribution, negative RGB and reference-white exceedance
+separately. Compare requires aligned same-size frames, reports numeric
+error in nits, explicit-peak PSNR and Gaussian-window PQ-luma SSIM
+(a supplementary metric, not HDR VMAF); threshold failure exits 1.
+PQ metric clamps out-of-domain luminance and reports affected pixels.
+This is an offline quality gate, not a render-thread instrument.
+
+Gradient JSON is an array of strictly increasing stops spanning 0 to 1:
+`{"position":0,"rgb":[1,0,0],"intensity":2,"alpha":0}`.
+Each RGB component and alpha is 0–1; interpolate RGB and intensity
+independently, then multiply. Residual accepts float32 aligned linear
+RGB low-resolution input/output and RGB(A) native input. It adds the
+bilinearly upsampled difference to the native RGB and preserves alpha.
+No temporal alignment, depth guidance, automatic model selection or
+quality/performance guarantee. Cubemap conversion uses longitude zero
+at +X, increasing toward +Z, +Y up; top-origin px,nx,py,ny,pz,nz faces,
+bilinear longitude wrap and pole-aware sampling. Face sets are not
+transactional. No KTX2/DDS compression or OBS export/readback path yet.
+
+```sh
+python3 scripts/verify-color-lab.py -v
+QT_QPA_PLATFORM=offscreen python3 scripts/verify-texture-workbench.py
+```

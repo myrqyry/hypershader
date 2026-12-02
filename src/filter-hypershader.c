@@ -3955,6 +3955,12 @@ static void shader_load_complete_task(void *param)
 		s->ep_time = gs_effect_get_param_by_name(s->effect, "hs_time");
 		s->ep_scale = gs_effect_get_param_by_name(s->effect, "hs_scale");
 		s->ep_resolution = gs_effect_get_param_by_name(s->effect, "hs_resolution");
+        s->ep_color_info=gs_effect_get_param_by_name(s->effect,"hs_color_info");
+        if(s->ep_color_info) {
+            struct gs_effect_param_info info;
+            gs_effect_get_param_info(s->ep_color_info,&info);
+            if(info.type!=GS_SHADER_PARAM_VEC4) s->ep_color_info=NULL;
+        }
 		s->ep_delta_time = gs_effect_get_param_by_name(s->effect, "hs_delta_time");
 		s->ep_frame_index = gs_effect_get_param_by_name(s->effect, "hs_frame_index");
 		s->ep_date = gs_effect_get_param_by_name(s->effect, "hs_date");
@@ -4676,6 +4682,11 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	}
 
 	/* Set standard uniforms */
+    if(s->ep_color_info) {
+        struct vec4 unavailable;
+        vec4_zero(&unavailable);
+        gs_effect_set_vec4(s->ep_color_info,&unavailable);
+    }
 	if (s->ep_time)
 		gs_effect_set_float(s->ep_time, s->time_accumulator);
 	if (s->ep_scale)
@@ -6002,6 +6013,17 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 		return;
 	}
 
+    if(s->ep_color_info) {
+        struct vec4 info;
+        const float encoding=space==GS_CS_SRGB?1.f:
+            space==GS_CS_709_EXTENDED?2.f:space==GS_CS_709_SCRGB?3.f:0.f;
+        // Advertise only the matching native single-pass path, not the
+        // arbitrary graph/feedback/compositor or high-precision SDR paths.
+        vec4_set(&info,space==gs_get_color_space()?encoding:0.f,
+                 obs_get_video_sdr_white_level(),obs_get_video_hdr_nominal_peak_level(),
+                 gs_get_linear_srgb()?1.f:0.f);
+        gs_effect_set_vec4(s->ep_color_info,&info);
+    }
 	process_mediapipe_frame(s, NULL);
 
 	obs_source_process_filter_end(s->context, s->effect, width, height);

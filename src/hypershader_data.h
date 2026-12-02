@@ -276,6 +276,7 @@ struct hypershader_data {
 	gs_eparam_t *ep_time;
 	gs_eparam_t *ep_scale; /* RESTORED */
 	gs_eparam_t *ep_resolution;
+	gs_eparam_t *ep_color_info; /* native single-pass input color metadata */
 	gs_eparam_t *ep_screen_size; /* Helper for some shaders */
 	gs_eparam_t *ep_pointer;
 	/* gs_eparam_t *ep_iMouseClick; REMOVED */
@@ -707,7 +708,7 @@ static inline bool is_builtin_uniform(const char *name)
 		return true;
 	if (strcmp(name, "hs_sample_rate") == 0)
 		return true;
-	if (strcmp(name, "hs_resolution") == 0)
+	if (strcmp(name, "hs_resolution") == 0 || strcmp(name,"hs_color_info") == 0)
 		return true;
 	if (strcmp(name, "hs_transition_progress") == 0 || strcmp(name, "hs_scale") == 0)
 		return true; /* Engine-injected transition progress and source scale */

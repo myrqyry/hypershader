@@ -49,9 +49,61 @@ def _validate_array(a):
     return a
 
 
+def _exr_module():
+    try:
+        import OpenEXR
+    except ImportError as exc:
+        raise ValueError("EXR needs OpenEXR >=3.5 in the texture environment") from exc
+    if not hasattr(OpenEXR, "setMaxImageSize"):
+        raise ValueError("EXR needs OpenEXR >=3.5 for bounded image loading")
+    # The standalone workbench owns its EXR process. Cap individual sides
+    # before the native decoder allocates; total pixels checked from header.
+    OpenEXR.setMaxImageSize(MAX_DIM, MAX_DIM)
+    return OpenEXR
+
+
+def _load_exr(path):
+    exr = _exr_module()
+    with path.open("rb") as f:
+        prefix = f.read(8)
+    if len(prefix) != 8 or prefix[:4] != bytes((118,47,49,1)):
+        raise ValueError("Invalid OpenEXR header")
+    flags = int.from_bytes(prefix[4:], "little")
+    if flags & (0x200 | 0x800 | 0x1000):
+        raise ValueError("Only single-part flat scanline EXR is supported")
+    try:
+        with exr.File(str(path), header_only=True) as f:
+            if len(f.parts) != 1:
+                raise ValueError("Only a single EXR part is supported")
+            h = f.header()
+            if h["type"] != exr.scanlineimage:
+                raise ValueError("Only flat scanline EXR is supported")
+            lo, hi = h["dataWindow"]
+            dlo, dhi = h["displayWindow"]
+            if np.any(lo != 0) or np.any(dlo != lo) or np.any(dhi != hi):
+                raise ValueError("EXR data/display windows must coincide at origin")
+            size = check_size(tuple(int(x)+1 for x in hi))
+            channels = h["channels"]
+            names = {c.name for c in channels}
+            if names not in ({"Y"}, {"R","G","B"}, set("RGBA")) or any(c.xSampling != 1 or c.ySampling != 1 for c in channels):
+                raise ValueError("EXR requires full-resolution Y, RGB or RGBA channels")
+        with exr.File(str(path), separate_channels=True) as f:
+            if len(f.parts) != 1 or set(f.channels()) != names:
+                raise ValueError("EXR channels changed during read")
+            planes = [f.channels()[c].pixels for c in ("Y" if names == {"Y"} else "RGB" + ("A" if "A" in names else ""))]
+            if any(a.dtype not in (np.dtype("float16"), np.dtype("float32")) or a.shape != (size[1],size[0]) or not np.isfinite(a).all() for a in planes):
+                raise ValueError("EXR requires finite HALF/FLOAT samples")
+            result = planes[0] if len(planes)==1 else np.stack(planes,axis=2)
+            return _validate_array(result.astype(np.float32))
+    except RuntimeError as exc:
+        raise ValueError("Unable to decode EXR: " + str(exc)) from exc
+
+
 def load(path):
     """Read numeric samples without color conversion or alpha premultiplication."""
     path = Path(path)
+    if path.suffix.lower() == ".exr":
+        return _load_exr(path)
     if path.suffix.lower() == ".npy":
         return _validate_array(np.load(path, mmap_mode="r", allow_pickle=False))
     with path.open("rb") as stream:
@@ -159,8 +211,26 @@ def save(path, data):
     if path.suffix.lower() == ".png" and not (data.dtype == np.uint8 or
             (data.dtype == np.uint16 and data.ndim == 2)):
         raise ValueError("PNG supports uint8 or single-channel uint16 here; use .npy for high-precision RGBA")
+    if path.suffix.lower() == ".exr":
+        if data.dtype != np.float32 or not np.isfinite(data).all() or (data.ndim == 3 and data.shape[2] not in (3,4)):
+            raise ValueError("EXR output requires finite float32 Y/RGB/RGBA")
+        exr = _exr_module()
+        fd, temp = tempfile.mkstemp(prefix=".texture-",suffix=".exr",dir=path.parent)
+        os.close(fd)
+        try:
+            name = "Y" if data.ndim == 2 else "RGB" if data.shape[2] == 3 else "RGBA"
+            exr.File({"compression":exr.ZIP_COMPRESSION,"type":exr.scanlineimage},
+                     {name:np.ascontiguousarray(data)}).write(temp)
+            with open(temp,"rb") as stream:
+                os.fsync(stream.fileno())
+            os.link(temp,path)
+        except RuntimeError as exc:
+            raise ValueError("Unable to encode EXR: " + str(exc)) from exc
+        finally:
+            os.unlink(temp)
+        return
     if path.suffix.lower() not in (".png", ".npy"):
-        raise ValueError("Output must be .png or .npy")
+        raise ValueError("Output must be .png, .npy or .exr")
     fd, temp = tempfile.mkstemp(prefix=".texture-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:

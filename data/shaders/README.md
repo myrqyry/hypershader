@@ -10,6 +10,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.corner_pin.effect` — four-corner perspective projection with transparent exterior
 - `filter.despill.effect` — green/blue screen color suppression
 - `filter.face_mesh_wireframe.effect`
+- `filter.hdr_scope.effect` — native HDR false-color luminance and range warnings for opaque matching-space input
 - `filter.hue_correct.effect` — feathered hue-selective hue, saturation and brightness adjustment
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`

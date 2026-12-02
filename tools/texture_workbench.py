@@ -13,10 +13,11 @@ from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
     QTabWidget, QComboBox, QCheckBox, QLineEdit, QLabel, QPushButton, QFileDialog,
-    QSpinBox, QDoubleSpinBox,
+    QSpinBox, QDoubleSpinBox, QTableWidget, QHeaderView,
 )
 
 import texture_packing as tp
+import color_lab as cl
 
 
 class Signals(QObject):
@@ -70,8 +71,9 @@ class Workbench(QWidget):
         layout.addWidget(self.status)
         self.make_pack()
         self.make_unpack()
+        self.make_gradient()
 
-    def browse(self, field, save=False, filters="Textures (*.png *.npy *.tif *.tiff *.webp *.jpg);;All files (*)"):
+    def browse(self, field, save=False, filters="Textures (*.png *.npy *.exr *.tif *.tiff *.webp *.jpg);;All files (*)"):
         dialog = QFileDialog.getSaveFileName if save else QFileDialog.getOpenFileName
         file, _ = dialog(self, "Select file", field.text(), filters)
         if file:
@@ -130,7 +132,7 @@ class Workbench(QWidget):
             self.rows.append((label, path, source, invert, constant))
         layout.addLayout(grid)
         self.output = QLineEdit()
-        layout.addLayout(self.path_row(self.output, True, "PNG (*.png);;NumPy (*.npy)"))
+        layout.addLayout(self.path_row(self.output, True, "PNG (*.png);;NumPy (*.npy);;OpenEXR float32 (*.exr)"))
         actions = QHBoxLayout()
         for title, handler in (("Preview", self.preview), ("Pack / save", self.export), ("Save job…", self.save_job), ("Load job…", self.load_job)):
             button = QPushButton(title)
@@ -298,7 +300,7 @@ class Workbench(QWidget):
         form.addRow("Input texture", self.path_row(self.convert_input))
         form.addRow("Current layout", self.convert_source)
         form.addRow("Target layout", self.convert_target)
-        form.addRow("Output file", self.path_row(self.convert_output, True, "PNG (*.png);;NumPy (*.npy)"))
+        form.addRow("Output file", self.path_row(self.convert_output, True, "PNG (*.png);;NumPy (*.npy);;OpenEXR float32 (*.exr)"))
         layout.addLayout(form)
         notes = QLabel("Missing AO/detail defaults to 1. Unused channels default to 0 (alpha 1). "
                        "Converting to a layout without a map discards that map.")
@@ -321,6 +323,120 @@ class Workbench(QWidget):
             tp.save(output, data)
             return tp.inspect(data)
         self.start(work, lambda info: self.status.setText(f"Saved {output} · {info['dtype']}"))
+
+    def make_gradient(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        notes = QLabel("Linear RGB, intensity and alpha are independent. Preview clips display values; the saved float texture retains HDR and hidden RGB.")
+        notes.setWordWrap(True)
+        layout.addWidget(notes)
+        self.gradient_table = QTableWidget(0, 6)
+        self.gradient_table.setHorizontalHeaderLabels(["Position", "Red", "Green", "Blue", "Intensity", "Alpha"])
+        self.gradient_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.gradient_table, 1)
+        self.set_gradient_stops([
+            {"position": 0., "rgb": [0.1, 0.3, 1.], "intensity": 1., "alpha": 1.},
+            {"position": 1., "rgb": [1., 0.2, 0.1], "intensity": 4., "alpha": 1.},
+        ])
+        buttons = QHBoxLayout()
+        add = QPushButton("Add stop")
+        add.clicked.connect(self.add_gradient_stop)
+        remove = QPushButton("Remove selected stop")
+        remove.clicked.connect(self.remove_gradient_stop)
+        buttons.addWidget(add)
+        buttons.addWidget(remove)
+        layout.addLayout(buttons)
+        self.gradient_picture = QLabel("Preview")
+        self.gradient_picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.gradient_picture)
+        form = QFormLayout()
+        self.gradient_width, self.gradient_height = QSpinBox(), QSpinBox()
+        for field, value in ((self.gradient_width, 1024), (self.gradient_height, 32)):
+            field.setRange(1, tp.MAX_DIM)
+            field.setValue(value)
+        form.addRow("Width", self.gradient_width)
+        form.addRow("Height", self.gradient_height)
+        self.gradient_output = QLineEdit()
+        form.addRow("Float texture", self.path_row(self.gradient_output, True, "NumPy float32 (*.npy);;OpenEXR float32 (*.exr)"))
+        layout.addLayout(form)
+        actions = QHBoxLayout()
+        preview = QPushButton("Preview gradient")
+        preview.clicked.connect(self.preview_gradient)
+        export = QPushButton("Export gradient")
+        export.clicked.connect(self.export_gradient)
+        actions.addWidget(preview)
+        actions.addWidget(export)
+        layout.addLayout(actions)
+        self.tabs.addTab(page, "HDR Gradient")
+
+    def gradient_stops(self):
+        out = []
+        for row in range(self.gradient_table.rowCount()):
+            v = [self.gradient_table.cellWidget(row, col).value() for col in range(6)]
+            out.append({"position": v[0], "rgb": v[1:4], "intensity": v[4], "alpha": v[5]})
+        return out
+
+    def set_gradient_stops(self, stops):
+        self.gradient_table.setRowCount(0)
+        for row, stop in enumerate(stops):
+            self.gradient_table.insertRow(row)
+            values = [stop["position"], *stop["rgb"], stop["intensity"], stop["alpha"]]
+            for col, value in enumerate(values):
+                field = QDoubleSpinBox()
+                field.setDecimals(5)
+                field.setRange(0., 65504. if col == 4 else 1.)
+                field.setSingleStep(.05)
+                field.setValue(value)
+                field.setEnabled(not (col == 0 and row in (0, len(stops)-1)))
+                self.gradient_table.setCellWidget(row, col, field)
+
+    def add_gradient_stop(self):
+        stops = self.gradient_stops()
+        if len(stops) >= 256:
+            return
+        j = max(range(len(stops)-1), key=lambda i: stops[i+1]["position"]-stops[i]["position"])
+        a, b = stops[j:j+2]
+        pos = (a["position"]+b["position"])/2
+        if b["position"]-a["position"] < .00002:
+            self.status.setText("No room between stops")
+            return
+        stops.insert(j+1, {"position": pos, "rgb": [(x+y)/2 for x,y in zip(a["rgb"],b["rgb"])],
+                           "intensity": (a["intensity"]+b["intensity"])/2, "alpha": (a["alpha"]+b["alpha"])/2})
+        self.set_gradient_stops(stops)
+        self.gradient_table.selectRow(j+1)
+
+    def remove_gradient_stop(self):
+        row = self.gradient_table.currentRow()
+        stops = self.gradient_stops()
+        if 0 < row < len(stops)-1:
+            del stops[row]
+            self.set_gradient_stops(stops)
+        else:
+            self.status.setText("Endpoint stops cannot be removed")
+
+    def preview_gradient(self):
+        stops = self.gradient_stops()
+        size = (self.gradient_width.value(), self.gradient_height.value())
+        def done(data):
+            self.show_pixels(self.gradient_picture, display_pixels(data,"RGB"))
+            self.status.setText("Clipped numeric preview · HDR values retained on export")
+        self.start(lambda: cl.gradient(stops, preview_size(size)), done)
+
+    def export_gradient(self):
+        stops = self.gradient_stops()
+        size = (self.gradient_width.value(), self.gradient_height.value())
+        if not self.gradient_output.text():
+            self.status.setText("Select a float texture destination")
+            return
+        path = Path(self.gradient_output.text())
+        if path.suffix.lower() not in (".npy", ".exr"):
+            self.status.setText("HDR gradients require float32 NPY or EXR")
+            return
+        def work():
+            data = cl.gradient(stops,size)
+            tp.save(path,data)
+            return tp.inspect(data)
+        self.start(work, lambda info: self.status.setText(f"Saved {path} · {info['size']} · float32"))
 
     def scan(self):
         path = Path(self.split_input.text())
