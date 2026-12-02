@@ -26,6 +26,6 @@ height="${HS_TFX_HEIGHT:-96}"
 g++ -std=c++17 -O2 -DHS_TEST_WIDTH="$width" -DHS_TEST_HEIGHT="$height" -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-transitionfx.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 status=0
 (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 200 "$work/probe" "$module" "$data") >"$work/log" 2>&1 || status=$?
-grep -E '^(TFX_(TRANSITION |TRANSITION_TOTAL|MASK)|VFX_(BEHAVIOR|EDGE|FRACTURE|PORTAL|STARS))' "$work/log" || tail -60 "$work/log"
+grep -E '^(TFX_(TRANSITION |TRANSITION_TOTAL|MASK)|VFX_(BEHAVIOR|EDGE|FRACTURE|PORTAL|STARS|SPATIAL))' "$work/log" || tail -60 "$work/log"
 if [[ -n "${HS_TFX_LOG:-}" ]]; then cp "$work/log" "$HS_TFX_LOG"; fi
 exit "$status"

@@ -1,0 +1,97 @@
+// @label "VFX: Spatial Gallery"
+// @description "Dolly between two live scene panels in a virtual gallery with adjustable perspective, angled displays and floor reflections."
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float3 hs_resolution;
+uniform float strength; // @label "Effect Strength" @min 0.25 @max 1.75 @step 0.05 @default 1 @group "Motion"
+uniform float curve; // @label "Timing Bias" @min -1 @max 1 @step 0.05 @default 0 @group "Motion"
+uniform float retreat; // @label "Camera retreat" @min 0.4 @max 3 @step 0.01 @default 1.4 @group "Motion"
+uniform float panel_gap; // @label "Panel gap" @min 0.05 @max 1 @step 0.01 @default 0.2 @group "Geometry"
+uniform float panel_tilt; // @label "Inward panel tilt (degrees)" @min 0 @max 45 @step 0.1 @default 12 @group "Geometry"
+uniform float floor_reflection; // @label "Floor reflection" @min 0 @max 1 @step 0.01 @default 0.5 @group "Room"
+uniform float room_grid; // @label "Room grid" @min 0 @max 1 @step 0.01 @default 0.3 @group "Room"
+uniform float room_brightness; // @label "Room brightness" @min 0.25 @max 2 @step 0.01 @default 1 @group "Room"
+sampler_state sceneSampler {Filter=Linear; AddressU=Clamp; AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+struct GalleryData {
+ float4 pos:POSITION;float2 uv:TEXCOORD0;float3 ray:TEXCOORD1;
+ float3 camera:TEXCOORD2;float4 geometry:TEXCOORD3;float edgeFade:TEXCOORD4;
+};
+GalleryData VSDefault(VertData v){
+ GalleryData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ t=saturate(t+curve*t*(1-t));
+ float travel=t*t*(3-2*t),pulse=sin(travel*3.14159265359);
+ float aspect=clamp(hs_resolution.x/max(hs_resolution.y,1),0.05,20.0);
+ float spacing=(2+clamp(panel_gap,0.05,1.0))*aspect;
+ float z=1+clamp(retreat,0.4,3.0)*clamp(strength,0.25,1.75)*pulse;
+ // Very wide output still sees both panels at the midpoint.
+ z=max(z,1+0.65*panel_gap*pulse);
+ float tilt=clamp(panel_tilt,0.0,45.0)*0.01745329252*pulse;
+ o.camera=float3(spacing*travel,0,z);
+ o.ray=float3((v.uv.x*2-1)*aspect,1-v.uv.y*2,-1);
+ o.geometry=float4(aspect,spacing,sin(tilt),cos(tilt));
+ o.edgeFade=smoothstep(0,0.15,pulse);
+ return o;
+}
+float safe_div(float n){return n>=0?max(n,0.00001):min(n,-0.00001);}
+float4 card_hit(GalleryData v,float3 origin,float3 ray,float center,float signTilt,float limit){
+ float3 normal=float3(v.geometry.z*signTilt,0,v.geometry.w);
+ float3 right=float3(v.geometry.w,0,-v.geometry.z*signTilt);
+ float3 p=float3(center,0,0);
+ float denom=dot(normal,ray),d=dot(normal,p-origin)/safe_div(denom);
+ if(abs(denom)<0.0001||d<=0||d>=limit)return float4(0,0,0,limit);
+ float3 hit=origin+ray*d-p;
+ float2 local=float2(dot(hit,right)/v.geometry.x,hit.y);
+ float aa=max(0.00001,v.edgeFade*clamp(d*2/max(hs_resolution.y,1)/max(abs(denom),0.12),0.001,0.12));
+ float coverage=1-smoothstep(1-aa,1+aa,max(abs(local.x),abs(local.y)));
+ return float4(saturate(local*float2(0.5,-0.5)+0.5),coverage,d);
+}
+// OBS transition textures are premultiplied; never multiply source RGB by
+// its alpha a second time. Coverage attenuates all four components.
+float4 over_pm(float4 a,float4 b){return a+b*(1-a.a);}
+float4 panels(GalleryData v,float3 origin,float3 ray,float limit){
+ float4 ha=card_hit(v,origin,ray,0,1,limit);
+ float4 hb=card_hit(v,origin,ray,v.geometry.y,-1,limit);
+ float4 a=float4(0,0,0,0),b=float4(0,0,0,0);
+ if(ha.z>0)a=hs_input0.Sample(sceneSampler,ha.xy)*ha.z;
+ if(hb.z>0)b=hs_input1.Sample(sceneSampler,hb.xy)*hb.z;
+ if(ha.w<=hb.w)return over_pm(a,b);
+ return over_pm(b,a);
+}
+float grid_line(float2 p,float aa){
+ float2 q=abs(frac(p+0.5)-0.5);
+ return 1-smoothstep(0.012,0.012+max(aa,0.002),min(q.x,q.y));
+}
+float4 DrawScene(GalleryData v):TARGET{
+ float t=saturate(hs_transition_progress);
+ if(t<=0.00001)return hs_input0.Sample(sceneSampler,v.uv);
+ if(t>=0.99999)return hs_input1.Sample(sceneSampler,v.uv);
+ float progress=saturate(t+curve*t*(1-t));
+ float pulse=sin(progress*progress*(3-2*progress)*3.14159265359);
+ float3 ray=normalize(v.ray);
+ float floorT=-1.3/safe_div(ray.y);
+ float wallT=(-1.6-v.camera.z)/safe_div(ray.z);
+ bool floorVisible=ray.y<0&&floorT>0&&floorT<wallT;
+ float limit=floorVisible?floorT:wallT;
+ float3 p=v.camera+ray*limit;
+ float aa=clamp(limit*2/max(hs_resolution.y,1),0.002,0.3);
+ float2 tile=floorVisible?p.xz:p.xy;
+ float grid=grid_line(tile,aa)*(1-smoothstep(0.08,0.3,aa))*saturate(room_grid);
+ float3 base=floorVisible?float3(0.10,0.14,0.20):float3(0.13,0.18,0.25);
+ base=saturate((base+grid*0.06)*room_brightness);
+ if(floorVisible&&floor_reflection>0){
+   float3 rr=reflect(ray,float3(0,1,0));
+   float3 ro=p+float3(0,0.001,0);
+   float4 reflected=panels(v,ro,rr,max(0.0,(-1.6-ro.z)/safe_div(rr.z)));
+   float grazing=1-abs(ray.y);
+   base=lerp(base,over_pm(reflected,float4(base,1)).rgb,saturate(floor_reflection)*(0.25+0.5*grazing*grazing));
+ }
+ // Fade in the opaque room continuously when transitioning away from a
+ // potentially transparent source; the midpoint room is intentionally opaque.
+ float roomAlpha=saturate(pulse*4);
+ return over_pm(panels(v,v.camera,ray,limit),float4(base*roomAlpha,roomAlpha));
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}

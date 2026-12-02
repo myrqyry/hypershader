@@ -1,7 +1,7 @@
 # VFX Lab — independently authored scene transitions
 
 Open Scene Transitions > hypershader Transition > Category > Vfx Lab.
-The original five stateless effects consume the live A/B textures and OBS transition
+The six stateless effects consume the live A/B textures and OBS transition
 progress. They require neither Unreal Engine nor downloaded Fab assets.
 The references below document visual goals; algorithms are our own
 reconstructions, not claims about the publishers' source code.
@@ -14,9 +14,10 @@ reconstructions, not claims about the publishers' source code.
 | Contour Scanner | [Ultimate Scan Effects and Screen Effects](https://www.fab.com/listings/446dea06-546a-4ffc-8252-b709a623c1f5), publisher describes scanning and highlighting | Directional/radial sweep, localized bands, incoming-image luma gradient and fading technical grid; no semantic or depth detection |
 | Prism Fracture | [Random Screen Shatter](https://www.fab.com/listings/195ed931-4575-4933-8a82-8f155714da5e), [publisher's documentation](https://market.jinou.ovh/documentation/show?id=47): captured screen slices, delayed crack, shine, independent linear/angular impulses and damping | Sixteen deterministically jittered Voronoi sites; crack-distance band followed by independent analytic inverse rigid transforms, bounded membership testing, spin, gravity, damping, scaling and fading. Samples live A rather than capturing a frozen screen. |
 
+| Spatial Gallery | [Spatial Studio](spatial-studio.md) | Two live A/B panels, perspective camera dolly, independently angled displays, procedural gallery floor and depth-sorted reflections, deterministic progress. |
 | Ember Disintegration | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), detached material in gallery | Shared erosion field, persistent boundary-crossing birth records with sampled scene color, reduced-resolution debris rendering; see [transition graphs](TRANSITION-GRAPHS.md). |
 
-The five stateless presets use strength and timing bias plus effect-specific geometry,
+The six stateless presets use strength and timing bias plus effect-specific geometry,
 motion and color controls. Progress endpoints return the respective input
 directly. Aspect correction uses pixel-space metric. Effect light is
 weighted by coverage; input alpha is retained/interpolated, and shard
@@ -41,13 +42,13 @@ The real libobs probe checks byte-identical endpoints on two opaque
 patterned fixtures, interior frames, distinct midpoints, native controls
 and catalog discovery, repeatability after seeking, portal radii and
 scene reveal, star stretch, localized edge, both scan modes and rigid
-fracture's crack phase, revealed area and seed variation. Tests run
+fracture's crack phase, revealed area and seed variation. Spatial Gallery additionally checks projected source samples, the room gap, localized floor reflection, tilt, and near-endpoint color/alpha continuity. Tests run
 software OpenGL on Linux. Test dimensions include 160x96, 96x160,
 216x96 and 128x96. Physical GPU timing and other platforms are unmeasured. The dedicated stateful probes additionally verify birth-time color retention, exact endpoints, held-progress parity, seek/reset, reversed ownership, budget fallback/recovery and zero-debris parity.
 
 ## Continuation from the reference research
 
-The [persistent transition graph lane](TRANSITION-GRAPHS.md) now supports explicitly opted-in SDR named passes. The sixth VFX Lab effect, Ember Disintegration, captures source color at the shared erosion threshold and renders up to 64 persistent debris slots. Particle Studio’s general-purpose filter recipe is still filter-only.
+The [persistent transition graph lane](TRANSITION-GRAPHS.md) now supports explicitly opted-in SDR named passes. The stateful VFX Lab effect, Ember Disintegration, captures source color at the shared erosion threshold and renders up to 64 persistent debris slots. Particle Studio’s general-purpose filter recipe is still filter-only.
 
 - The shared erosion field, previous-progress contract, reset/seek behavior and detached source-colored particles are implemented in Ember Disintegration. Generalize the emission surface to additional portal/scan/subject masks next.
 - Qualify batched GPU sprites and shards (target 64+ shards and 1k+

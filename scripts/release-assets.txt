@@ -193,6 +193,7 @@ include 3ad0b6a56c4aec6db68ac103b025827d6c5a5336 data/shaders/root/vfx-lab/trans
 include 248d64b9e6b5d02b5f929c8bc8c1d7011ac42136 data/shaders/root/vfx-lab/transition.vfx_hyperspace.effect
 include fb487abc133f030f72838d5651524ca41c55085a data/shaders/root/vfx-lab/transition.vfx_portal.effect
 include 18dc6b73c6580a18857356a586236a993b890d55 data/shaders/root/vfx-lab/transition.vfx_scan_reveal.effect
+include 86129aa45e136bfb1d7e66559c46d16b0a80fefa data/shaders/root/vfx-lab/transition.vfx_spatial_gallery.effect
 include 36cf4a7f979dffa064235b650d4fb2fcaa370b3c data/shaders/root/filter.spatial_studio.effect
 include a891d745cc8f1a6028a608b539e6b43c70b6d811 data/shaders/root/filter.temporal_ghosts.effect
 include 3783b5e19469beac663cab410b456cab2feaa218 data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect

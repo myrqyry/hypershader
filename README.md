@@ -57,9 +57,9 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
-The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds six independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture and Ember Disintegration. The last uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
+The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds seven independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery and Ember Disintegration. Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
 
-**Current qualification:** 50 root shaders, 33 TransitionFX presets, five stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks passed on Linux software OpenGL. The transition graph probe also passed with the headless build. Physical GPU performance, HDR transition graphs and other platforms remain unqualified.
+**Current qualification:** 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks passed on Linux software OpenGL. The transition graph probe also passed with the headless build. Physical GPU performance, HDR transition graphs and other platforms remain unqualified.
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 

@@ -35,7 +35,7 @@ int main(int argc,char**argv){
  Frame A=capture(a),B=capture(b),blend=A;for(size_t i=0;i<blend.size();i++)blend[i]=(int(A[i])+int(B[i]))/2;
  bool all=A.size()==W*H*4&&B.size()==A.size()&&delta(A,B)>W*H/2;std::vector<Frame> mids;
  const bool vfx=std::getenv("HS_VFX_LAB")!=nullptr;
- const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","scan_reveal","fracture"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
+ const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","scan_reveal","fracture","spatial_gallery"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
  for(const std::string &name:names){
   if(const char* only=std::getenv("HS_TFX_ONLY");only&&name!=only)continue;
   std::string path=vfx?"shaders/root/vfx-lab/transition.vfx_"+name+".effect":"shaders/root/transitionfx/transition.tfx_"+name+".effect";
@@ -60,7 +60,7 @@ int main(int argc,char**argv){
       std::string label=obs_property_list_item_name(picker,i);
       count+=label.find(vfx?"VFX:":"TFX:")!=std::string::npos;
     }
-    catalog=count==(vfx?6:33);obs_properties_destroy(props);
+    catalog=count==(vfx?7:33);obs_properties_destroy(props);
   }
   opts=obs_source_get_settings(fx);double original=obs_data_get_double(opts,"param_strength");double curve=obs_data_get_double(opts,"param_curve");
   obs_data_set_double(opts,"param_strength",0.25);obs_source_update(fx,opts);obs_data_release(opts);
@@ -114,6 +114,51 @@ int main(int argc,char**argv){
     for(unsigned y=H/2;y<H&&equalPixel(small,B,W/2,y);y++)dy++;
     behavior&=dx>0&&dy>0&&std::abs(dx-dy)<=5;
     std::cout<<"VFX_PORTAL radii="<<dx<<","<<dy<<std::endl;
+   }else if(name=="spatial_gallery"){
+    Frame nearA=settle(.001f,4),nearB=settle(.999f,4);
+    auto nearEndpoint=[&](const Frame& f,const Frame& ref){
+      if(f.size()!=ref.size()||f.size()!=W*H*4)return false;
+      size_t alphaDiff=0;for(size_t i=3;i<f.size();i+=4)alphaDiff+=f[i]!=ref[i];
+      std::cout<<"VFX_SPATIAL endpoint_pixels="<<delta(f,ref,3)<<" alpha_diff="<<alphaDiff<<std::endl;
+      return delta(f,ref,3)<W*H/200&&alphaDiff<W*H/200;
+    };
+    bool continuity=nearEndpoint(nearA,A)&&nearEndpoint(nearB,B);
+    behavior&=continuity;
+    // Isolate the analytic projection. At midprogress the camera has
+    // travelled halfway between equally sized panels and dolly distance
+    // is 2.4; spacing is 2.2 panel half-widths.
+    opts=obs_source_get_settings(fx);
+    obs_data_set_double(opts,"param_panel_tilt",0);
+    obs_data_set_double(opts,"param_floor_reflection",0);
+    obs_source_update(fx,opts);obs_data_release(opts);
+    Frame planar=settle(.5,4);
+    auto check=[&](unsigned x,const Frame&source,float panelCenter){
+      const float u=(x+.5f)/W,world=1.1f+(u*2-1)*2.4f;
+      const float sourceU=(world-panelCenter+1)*.5f;
+      unsigned sx=std::min(W-1,unsigned(sourceU*W));
+      if(planar.size()!=source.size()||sourceU<0||sourceU>=1)return false;
+      size_t d=(H/2*W+x)*4,ref=(H/2*W+sx)*4;
+      return std::abs(int(planar[d])-int(source[ref]))<=4&&
+        std::abs(int(planar[d+1])-int(source[ref+1]))<=4;
+    };
+    bool projection=check(W/5,A,0)&&check(4*W/5,B,2.2f);
+    auto center=(H/2*W+W/2)*4;
+    bool gap=planar.size()==A.size()&&planar[center]<100&&planar[center+1]<100;
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_floor_reflection",1);
+    obs_source_update(fx,opts);obs_data_release(opts);
+    Frame mirror=settle(.5,4);
+    size_t reflected=0,upper=0;
+    if(mirror.size()==planar.size())for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+      size_t i=(y*W+x)*4;
+      bool changed=std::abs(int(mirror[i])-int(planar[i]))>4||std::abs(int(mirror[i+1])-int(planar[i+1]))>4;
+      if(y>H/2)reflected+=changed;else upper+=changed;
+    }
+    opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_panel_tilt",30);
+    obs_source_update(fx,opts);obs_data_release(opts);
+    Frame angled=settle(.5,4);
+    bool tilt=delta(angled,mirror)>100;
+    behavior&=projection&&gap&&reflected>20&&upper==0&&tilt;
+    std::cout<<"VFX_SPATIAL projection="<<projection<<" gap="<<gap<<" reflected="<<reflected<<" upper="<<upper<<" tilt="<<tilt<<std::endl;
    }else if(name=="ember_dissolve"){
     opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_edge_gain",0);obs_source_update(fx,opts);obs_data_release(opts);
     Frame noGlow=settle(.5,4);

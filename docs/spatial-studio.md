@@ -84,8 +84,8 @@ not HDR/PBR radiometry.
 
 Independently authored native effect inspired by the supplied skybox audit;
 no original shader source or assets were copied. SDR behavior is the
-qualification target. Remaining expansion: spatial A/B transitions,
-additional planes, deeper camera-path automation, physical GPU budgets,
+qualification target. Remaining expansion: additional planes, richer spatial A/B modes,
+deeper camera-path automation, physical GPU budgets,
 cross-platform and HDR qualification.
 
 ## Verification
@@ -122,3 +122,21 @@ test. The controlled phase fixture verifies shader response, not a new
 end-to-end Timeline integration. The isolated Linux software OpenGL render
 tests do not qualify physical GPU frame time, Windows/macOS, HDR or
 interactive OBS GUI.
+
+## Spatial Gallery transition
+
+In Scene Transitions, add a hypershader Transition and choose Vfx Lab >
+**VFX: Spatial Gallery**. It consumes the actual outgoing and incoming
+scene textures without requiring a Spatial Studio filter. The camera retreats
+and travels between two side-by-side displays, then returns to the incoming
+scene at full size. Control the retreat, spacing, panel tilt, strength, timing
+bias, gallery brightness, grid and floor reflection. The endpoint scenes
+are returned directly; near-endpoint edge coverage is tapered to avoid an
+opacity flash. The intermediate gallery intentionally becomes opaque. The
+stateless effect depends only on transition progress, so seeking does not
+accumulate render history. This is a two-panel spatial transition, not
+a dual-scene Sight reconstruction or a full virtual camera path editor.
+
+See [VFX Lab](VFX-LAB.md) for the native test harness. Partially transparent
+scene inputs, physical GPU performance, HDR and non-Linux backends remain
+unqualified.
