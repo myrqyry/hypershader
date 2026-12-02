@@ -1,11 +1,15 @@
 // @label "Spatial Studio"
-// @description "Place the filtered source in a procedural room or optional 360 panorama. Input 0: panorama or 3x2 cubemap. Input 1: optional second panel. Free or orbit camera with independent panel transforms."
+// @description "Place the filtered source in a procedural room or optional 360 panorama. Input 0: panorama or 3x2 cubemap. Inputs 1–3: optional additional panels. Free or orbit camera with independent panel transforms."
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform texture2d hs_input0;
 uniform float4 hs_input_resolution0;
 uniform texture2d hs_input1;
 uniform float4 hs_input_resolution1;
+uniform texture2d hs_input2;
+uniform float4 hs_input_resolution2;
+uniform texture2d hs_input3;
+uniform float4 hs_input_resolution3;
 uniform float3 hs_resolution;
 uniform float audio_envelope;
 uniform float audio_beat;
@@ -62,6 +66,30 @@ uniform float second_curve; // @label "Curved display arc (degrees)" @min 0 @max
 uniform float second_rounding; // @label "Corner radius" @min 0 @max 0.5 @step 0.01 @default 0.04 @group "Second Panel"
 uniform float second_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Second Panel"
 uniform int second_alpha_mode; // @label "Input alpha" @list "Premultiplied,Straight" @default 0 @group "Second Panel"
+uniform bool third_enabled; // @label "Enable third panel (Input 2)" @default false @group "Third Panel"
+uniform float third_x; // @label "Position X" @min -3.5 @max 3.5 @step 0.01 @default -1.5 @group "Third Panel"
+uniform float third_y; // @label "Position Y" @min -2 @max 2 @step 0.01 @default 0 @group "Third Panel"
+uniform float third_z; // @label "Position Z" @min -4.5 @max 4.5 @step 0.01 @default -2.5 @group "Third Panel"
+uniform float third_yaw; // @label "Yaw (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Third Panel"
+uniform float third_pitch; // @label "Pitch (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Third Panel"
+uniform float third_roll; // @label "Roll (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Third Panel"
+uniform float third_height; // @label "Height" @min 0.1 @max 4 @step 0.01 @default 1 @group "Third Panel"
+uniform float third_curve; // @label "Curved display arc (degrees)" @min 0 @max 150 @step 1 @default 0 @group "Third Panel"
+uniform float third_rounding; // @label "Corner radius" @min 0 @max 0.5 @step 0.01 @default 0.04 @group "Third Panel"
+uniform float third_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Third Panel"
+uniform int third_alpha_mode; // @label "Input alpha" @list "Premultiplied,Straight" @default 0 @group "Third Panel"
+uniform bool fourth_enabled; // @label "Enable fourth panel (Input 3)" @default false @group "Fourth Panel"
+uniform float fourth_x; // @label "Position X" @min -3.5 @max 3.5 @step 0.01 @default 0 @group "Fourth Panel"
+uniform float fourth_y; // @label "Position Y" @min -2 @max 2 @step 0.01 @default 0 @group "Fourth Panel"
+uniform float fourth_z; // @label "Position Z" @min -4.5 @max 4.5 @step 0.01 @default -4 @group "Fourth Panel"
+uniform float fourth_yaw; // @label "Yaw (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Fourth Panel"
+uniform float fourth_pitch; // @label "Pitch (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Fourth Panel"
+uniform float fourth_roll; // @label "Roll (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Fourth Panel"
+uniform float fourth_height; // @label "Height" @min 0.1 @max 4 @step 0.01 @default 1 @group "Fourth Panel"
+uniform float fourth_curve; // @label "Curved display arc (degrees)" @min 0 @max 150 @step 1 @default 0 @group "Fourth Panel"
+uniform float fourth_rounding; // @label "Corner radius" @min 0 @max 0.5 @step 0.01 @default 0.04 @group "Fourth Panel"
+uniform float fourth_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Fourth Panel"
+uniform int fourth_alpha_mode; // @label "Input alpha" @list "Premultiplied,Straight" @default 0 @group "Fourth Panel"
 uniform float floor_reflection; // @label "Floor reflection" @min 0 @max 1 @step 0.01 @default 0 @group "Environment"
 sampler_state clampSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 sampler_state panoramaSampler { Filter=Linear; AddressU=Wrap; AddressV=Clamp; };
@@ -71,6 +99,8 @@ struct SpatialData {
     float3 ray:TEXCOORD1; float3 panelRight:TEXCOORD2;
     float3 panelUp:TEXCOORD3; float3 origin:TEXCOORD4;
     float2 lens:TEXCOORD5; float3 secondRight:TEXCOORD6; float3 secondUp:TEXCOORD7;
+    float3 thirdRight:TEXCOORD8; float3 thirdUp:TEXCOORD9;
+    float3 fourthRight:TEXCOORD10; float3 fourthUp:TEXCOORD11;
 };
 float3 rotate_xyz(float3 p,float3 s,float3 c){
     p=float3(p.x*c.z-p.y*s.z,p.x*s.z+p.y*c.z,p.z);
@@ -108,6 +138,14 @@ SpatialData VSDefault(VertData v){
     s=sin(a);c=cos(a);
     o.secondRight=rotate_xyz(float3(1,0,0),s,c);
     o.secondUp=rotate_xyz(float3(0,1,0),s,c);
+    a=float3(third_pitch,third_yaw,third_roll)*0.01745329252;
+    s=sin(a);c=cos(a);
+    o.thirdRight=rotate_xyz(float3(1,0,0),s,c);
+    o.thirdUp=rotate_xyz(float3(0,1,0),s,c);
+    a=float3(fourth_pitch,fourth_yaw,fourth_roll)*0.01745329252;
+    s=sin(a);c=cos(a);
+    o.fourthRight=rotate_xyz(float3(1,0,0),s,c);
+    o.fourthUp=rotate_xyz(float3(0,1,0),s,c);
     o.lens=float2(lens,aspect);
     return o;
 }
@@ -272,11 +310,16 @@ float4 primary_sample(SpatialData v,float2 uv,float3 ray,float4 base){
 float4 over_pm(float4 top,float4 bottom){
     return top+bottom*(1.0-top.a);
 }
-// Back-to-front source-over on an opaque environment. Intersections are
-// ordered independently at every pixel, including in the reflected ray.
+// Adjacent exchanges preserve input order at equal depth, so the primary
+// wins a tie, followed by channels 1, 2 and 3.
+void sort_pair(inout float da,inout float4 a,inout float db,inout float4 b){
+    if(da>db){float t=da;da=db;db=t;float4 c=a;a=b;b=c;}
+}
+// Front-to-back depth order; composite from far to near. Shadows need
+// only combined alpha, which is independent of depth order.
 float4 panel_layers(SpatialData v,float3 origin,float3 ray,float limit,bool lighting,float3 ambient){
-    float4 a=float4(0,0,0,0),b=float4(0,0,0,0);
-    float4 h0=float4(0,0,0,limit),h1=float4(0,0,0,limit);
+    float4 a=float4(0,0,0,0),b=float4(0,0,0,0),c=float4(0,0,0,0),d=float4(0,0,0,0);
+    float4 h0=float4(0,0,0,limit),h1=float4(0,0,0,limit),h2=float4(0,0,0,limit),h3=float4(0,0,0,limit);
     if(panel_opacity>0.0){
         h0=panel_hit(v,origin,ray,limit,panel_origin(),v.panelRight,v.panelUp,panel_height,v.lens.y,panel_rounding,panel_curve);
         if(h0.z>0.0){
@@ -297,8 +340,39 @@ float4 panel_layers(SpatialData v,float3 origin,float3 ray,float limit,bool ligh
             b.rgb*=b.a;
         }
     }
-    if(h0.w<=h1.w)return over_pm(a,b);
-    return over_pm(b,a);
+    if(third_enabled&&third_opacity>0.0&&hs_input_resolution2.x>0.0&&hs_input_resolution2.y>0.0){
+        h2=panel_hit(v,origin,ray,limit,float3(third_x,third_y,third_z),v.thirdRight,v.thirdUp,third_height,hs_input_resolution2.x/hs_input_resolution2.y,third_rounding,third_curve);
+        if(h2.z>0.0){
+            c=hs_input2.Sample(clampSampler,h2.xy);
+            if(third_alpha_mode==0)c.rgb=c.rgb/max(c.a,0.00001);
+            if(lighting)c.rgb*=lerp(float3(1,1,1),0.6+ambient,saturate(environment_spill));
+            c.a=saturate(c.a)*h2.z*saturate(third_opacity);
+            c.rgb*=c.a;
+        }
+    }
+    if(fourth_enabled&&fourth_opacity>0.0&&hs_input_resolution3.x>0.0&&hs_input_resolution3.y>0.0){
+        h3=panel_hit(v,origin,ray,limit,float3(fourth_x,fourth_y,fourth_z),v.fourthRight,v.fourthUp,fourth_height,hs_input_resolution3.x/hs_input_resolution3.y,fourth_rounding,fourth_curve);
+        if(h3.z>0.0){
+            d=hs_input3.Sample(clampSampler,h3.xy);
+            if(fourth_alpha_mode==0)d.rgb=d.rgb/max(d.a,0.00001);
+            if(lighting)d.rgb*=lerp(float3(1,1,1),0.6+ambient,saturate(environment_spill));
+            d.a=saturate(d.a)*h3.z*saturate(fourth_opacity);
+            d.rgb*=d.a;
+        }
+    }
+    if(!lighting)return float4(0,0,0,1-(1-a.a)*(1-b.a)*(1-c.a)*(1-d.a));
+    if(c.a<=0&&d.a<=0){
+        if(h0.w<=h1.w)return over_pm(a,b);
+        return over_pm(b,a);
+    }
+    float da=h0.w,db=h1.w,dc=h2.w,dd=h3.w;
+    sort_pair(da,a,db,b);
+    sort_pair(db,b,dc,c);
+    sort_pair(da,a,db,b);
+    sort_pair(dc,c,dd,d);
+    sort_pair(db,b,dc,c);
+    sort_pair(da,a,db,b);
+    return over_pm(a,over_pm(b,over_pm(c,d)));
 }
 float shadow_ray(SpatialData v,float3 hit,float3 ray){
     float3 origin=hit+ray*0.002;

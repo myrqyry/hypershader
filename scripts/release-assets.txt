@@ -12,7 +12,7 @@ include b7c38fb7c19ab7389dc606b6bc5ef1e1291613aa data/locale/en-US.ini
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include 0e912aa1a67527127465a80e99363da5d8f1c8e0 data/shaders/PFRAME_DRIFT.md
-include 74b546e1d57ad6cdfa6e6548fe6f5bdb7f4cd9dd data/shaders/README.md
+include 75c9d2e2d262ce7cf7505bb1ab4be15739943aef data/shaders/README.md
 include 978d7480665a0f5994e67ad3fa7b2d950d0d32e7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
@@ -194,7 +194,7 @@ include 248d64b9e6b5d02b5f929c8bc8c1d7011ac42136 data/shaders/root/vfx-lab/trans
 include fb487abc133f030f72838d5651524ca41c55085a data/shaders/root/vfx-lab/transition.vfx_portal.effect
 include 18dc6b73c6580a18857356a586236a993b890d55 data/shaders/root/vfx-lab/transition.vfx_scan_reveal.effect
 include 86129aa45e136bfb1d7e66559c46d16b0a80fefa data/shaders/root/vfx-lab/transition.vfx_spatial_gallery.effect
-include 36cf4a7f979dffa064235b650d4fb2fcaa370b3c data/shaders/root/filter.spatial_studio.effect
+include d573f4d7f22ceb654f422f55789a18b5f3366bd6 data/shaders/root/filter.spatial_studio.effect
 include a891d745cc8f1a6028a608b539e6b43c70b6d811 data/shaders/root/filter.temporal_ghosts.effect
 include 3783b5e19469beac663cab410b456cab2feaa218 data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect
 include df4eab28321fd37c18fcf1cb46609d21b7664891 data/stdlib/transition_emission.glsl

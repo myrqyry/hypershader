@@ -43,17 +43,18 @@ int main(int argc,char**argv){
         for(const char*name:{"camera_x","camera_y","camera_z","camera_yaw","camera_pitch","camera_roll",
           "panel_x","panel_y","panel_yaw","panel_pitch","panel_roll","panel_curve","second_x","second_y","second_z",
           "second_yaw","second_pitch","second_roll","second_curve","second_height","second_rounding","second_opacity",
+          "third_x","third_y","third_z","third_yaw","third_pitch","third_roll","third_curve","third_height","third_rounding","third_opacity","fourth_x","fourth_y","fourth_z","fourth_yaw","fourth_pitch","fourth_roll","fourth_curve","fourth_height","fourth_rounding","fourth_opacity",
           "floor_reflection","room_ao","room_grid","environment_yaw","environment_spill","shadow_strength",
           "music_fov","audio_envelope","audio_beat"})f(name,0);
         f("orbit_distance",3);f("shadow_softness",.1f);
-        for(const char*name:{"environment_mode","camera_mode","environment_alpha_mode","second_alpha_mode"})
+        for(const char*name:{"environment_mode","camera_mode","environment_alpha_mode","second_alpha_mode","third_alpha_mode","fourth_alpha_mode"})
           if(auto*a=p(name))gs_effect_set_int(a,0);
-        for(const char*name:{"environment_transparent","second_enabled"})
+        for(const char*name:{"environment_transparent","second_enabled","third_enabled","fourth_enabled"})
           if(auto*a=p(name))gs_effect_set_bool(a,false);
         struct vec4 absentSize;vec4_set(&absentSize,0,0,1,0);
-        for(const char*name:{"hs_input_resolution0","hs_input_resolution1"})
+        for(const char*name:{"hs_input_resolution0","hs_input_resolution1","hs_input_resolution2","hs_input_resolution3"})
           if(auto*a=p(name))gs_effect_set_vec4(a,&absentSize);
-        gs_effect_set_texture(p("hs_input0"),input);gs_effect_set_texture(p("hs_input1"),input);
+        gs_effect_set_texture(p("hs_input0"),input);gs_effect_set_texture(p("hs_input1"),input);gs_effect_set_texture(p("hs_input2"),input);gs_effect_set_texture(p("hs_input3"),input);
         gs_effect_set_texture(p("image"),input);
         gs_effect_set_texture(p("hs_sight_depth"),map);
         struct vec3 size;vec3_set(&size,W,H,float(W)/H);gs_effect_set_vec3(p("hs_resolution"),&size);

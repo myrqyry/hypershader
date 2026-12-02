@@ -8,7 +8,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.channel_shuffle.effect` — independent RGB channel routing, constants and luminance; retains alpha
 - `filter.contact_filaments.effect`
 - `filter.corner_pin.effect` — four-corner perspective projection with transparent exterior
-- `filter.spatial_studio.effect` — free/orbit camera, two depth-sorted curved live panels, procedural room or Texture Input 0 panorama/cubemap atlas, rounded edges, lighting, shadows, Sight depth relief/parallax, transparent environments and audio motion; see [Spatial Studio](../../docs/spatial-studio.md)
+- `filter.spatial_studio.effect` — free/orbit camera, up to four depth-sorted curved live panels, procedural room or Texture Input 0 panorama/cubemap atlas, rounded edges, lighting, shadows, Sight depth relief/parallax, transparent environments and audio motion; see [Spatial Studio](../../docs/spatial-studio.md)
 - `filter.despill.effect` — green/blue screen color suppression
 - `filter.face_mesh_wireframe.effect`
 - `filter.hdr_scope.effect` — native HDR false-color luminance and range warnings for opaque matching-space input
