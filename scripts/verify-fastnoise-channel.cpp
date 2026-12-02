@@ -100,6 +100,43 @@ int main(int argc,char**argv){
  if(enabled){
    request(0,29,128);auto b=wait();
    request(0,17,128);auto repeat=wait();
+   // Independent source with the same recipe uses the shared CPU field;
+   // each retains its own graphics texture and survives peer destruction.
+   auto *copySettings=obs_data_create();
+   obs_data_set_int(copySettings,"preset",-1);obs_data_set_int(copySettings,"preset_schema",2);
+   obs_data_set_int(copySettings,"source_width",W);obs_data_set_int(copySettings,"source_height",H);
+   auto *peer=obs_source_create("hypershader_source","Noise cache peer",copySettings,nullptr);
+   obs_data_release(copySettings);
+   bool peerEqual=false,peerRetired=false;
+   if(peer){
+     obs_source_inc_showing(peer);
+     auto *peerPriv=obs_source_get_private_settings(peer);
+     obs_data_set_string(peerPriv,"hypershader_builder_compile_path",path);
+     obs_data_set_string(peerPriv,"hypershader_builder_compile_state","pending");
+     obs_data_release(peerPriv);
+     auto *peerSettings=obs_source_get_settings(peer);
+     obs_data_set_string(peerSettings,"shader_file",path);
+     if(atelier){obs_data_set_int(peerSettings,"param_noise_mode",4);obs_data_set_int(peerSettings,"param_palette_mode",0);}
+     obs_data_set_int(peerSettings,"channel0_type",4);
+     obs_data_set_int(peerSettings,"channel0_noise_mode",0);
+     obs_data_set_int(peerSettings,"channel0_noise_seed",17);
+     obs_data_set_int(peerSettings,"channel0_noise_size",128);
+     obs_data_set_int(peerSettings,"channel0_noise_octaves",3);
+     obs_data_set_int(peerSettings,"channel0_noise_scale",8);
+     obs_data_set_bool(peerSettings,"channel0_noise_tile",true);
+     obs_source_update(peer,peerSettings);obs_data_release(peerSettings);
+     for(int i=0;i<80;i++){
+       drainUI();auto frame=capture(peer);
+       if(frame==a&&varied(frame)){peerEqual=true;break;}
+       std::this_thread::sleep_for(25ms);
+     }
+     obs_source_dec_showing(peer);obs_source_remove(peer);obs_source_release(peer);
+     drainUI();obs_wait_for_destroy_queue();
+     peerRetired=wait()==a;
+   }
+   ok&=peerEqual&&peerRetired;
+   std::cout<<"FASTNOISE_PEER equal="<<peerEqual<<" independent="<<peerRetired<<std::endl;
+
    request(1,17,128);auto ridge=wait();
    request(2,17,128);auto cell=wait();
    request(3,17,128);auto warp=wait();

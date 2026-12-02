@@ -20,5 +20,10 @@ PNG
 status=0
 (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 45 "$work/probe" "$module" "$data" "$mode" "$work/fixture.png") >"$work/log" 2>&1 || status=$?
 grep '^FASTNOISE_' "$work/log" || tail -40 "$work/log"
+if [[ "$mode" != disabled && "$status" == 0 ]]; then
+    count=$(grep -Fc 'Generated procedural field mode=0 size=128 seed=17 octaves=3 scale=8 tile=1' "$work/log" || true)
+    echo "FASTNOISE_CACHE shared_recipe_generations=$count expected=1"
+    [[ "$count" == 1 ]] || status=1
+fi
 if [[ -n "${HS_AUDIT_LOG:-}" ]]; then cp "$work/log" "$HS_AUDIT_LOG"; fi
 exit "$status"

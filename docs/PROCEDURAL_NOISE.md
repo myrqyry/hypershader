@@ -58,7 +58,25 @@ one 1024² noise request; up to four results and four resident textures
 can coexist. This is not a total-process memory or render-frame-time
 guarantee. In-flight computation is not forcibly interrupted; the
 worker joins at destruction. Failed GPU publication retains the old
-texture. There is no global multi-source cache or LRU.
+texture.
+
+A process-wide CPU cache shares immutable RGBA8 fields across source
+workers using the complete six-setting recipe as the key. Concurrent
+identical requests coalesce; independent recipes generate independently.
+Successful results use a least-recently-used cache capped at 16 MiB and
+32 entries. Eviction does not invalidate in-flight or ready assets, so
+the cap covers cache residency only, not all outstanding shared owners,
+transient float buffers, or GPU textures. No disk cache or cross-source
+GPU ownership. Cache lookup, generation and coalescing occur solely on
+asset workers, never in the graphics callback. The existing latest-wins
+mailbox still controls publication, and each source uploads and retires
+its own texture. A generation failure wakes waiters and permits retry.
+
+The standalone `scripts/verify-noise-field-cache.sh` checks shared
+ownership, concurrent coalescing, LRU/byte/entry limits, oversize and
+failure recovery. The native texture probe checks two independent sources
+rendering the same cached recipe and surviving peer retirement, with
+one debug-recorded generation for the repeated recipe.
 
 ### Building
 
