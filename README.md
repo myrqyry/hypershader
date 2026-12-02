@@ -57,7 +57,9 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
-The [TransitionFX-inspired collection](docs/transitionfx.md) adds 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds five independently authored, reference-studied portal, hyperspace, erosion, scan and rigid fracture transitions. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages. [Persistent transition graphs](docs/TRANSITION-GRAPHS.md) now enable the additional Ember Disintegration preset with source-colored debris.
+The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds six independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture and Ember Disintegration. The last uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
+
+**Current qualification:** 50 root shaders, 33 TransitionFX presets, five stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks passed on Linux software OpenGL. The transition graph probe also passed with the headless build. Physical GPU performance, HDR transition graphs and other platforms remain unqualified.
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 
@@ -356,6 +358,8 @@ cmake -S . -B build \
 
 cmake --build build --parallel
 ```
+
+To include the optional native Graph and Particle Studio tabs, configure with Qt 6 development dependencies, `-DENABLE_QT=ON -DENABLE_FRONTEND_API=ON -DHYPERSHADER_NATIVE_GRAPH=ON`. This builds the pinned QtNodes dependency; the ordinary shader runtime does not require it. Node.js is needed for the existing shader graph compiler, not Particle Studio. See the [native editor build instructions](tools/native-graph/README.md).
 
 ### Install locally
 

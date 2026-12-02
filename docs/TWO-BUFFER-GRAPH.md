@@ -272,7 +272,7 @@ The runtime checks actual texture dimensions and format, not only
 the requested allocation. Graph mode remains intentionally opt-in.
 
 ## Current limits
-- Not wired to the standalone source or transition lanes.
+- Standalone sources are not supported. Explicitly opted-in SDR named transition graphs are supported with the separate [transition contract](TRANSITION-GRAPHS.md); legacy BufferA/BufferB graphs remain filter-only.
 - The single-output hs_history feedback path is separate; graph effects
   use explicit per-pass previous textures.
 - Real-time full-resolution performance, HDR correctness on other

@@ -14,14 +14,16 @@ reconstructions, not claims about the publishers' source code.
 | Contour Scanner | [Ultimate Scan Effects and Screen Effects](https://www.fab.com/listings/446dea06-546a-4ffc-8252-b709a623c1f5), publisher describes scanning and highlighting | Directional/radial sweep, localized bands, incoming-image luma gradient and fading technical grid; no semantic or depth detection |
 | Prism Fracture | [Random Screen Shatter](https://www.fab.com/listings/195ed931-4575-4933-8a82-8f155714da5e), [publisher's documentation](https://market.jinou.ovh/documentation/show?id=47): captured screen slices, delayed crack, shine, independent linear/angular impulses and damping | Sixteen deterministically jittered Voronoi sites; crack-distance band followed by independent analytic inverse rigid transforms, bounded membership testing, spin, gravity, damping, scaling and fading. Samples live A rather than capturing a frozen screen. |
 
-All five use strength and timing bias plus effect-specific geometry,
+| Ember Disintegration | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), detached material in gallery | Shared erosion field, persistent boundary-crossing birth records with sampled scene color, reduced-resolution debris rendering; see [transition graphs](TRANSITION-GRAPHS.md). |
+
+The five stateless presets use strength and timing bias plus effect-specific geometry,
 motion and color controls. Progress endpoints return the respective input
 directly. Aspect correction uses pixel-space metric. Effect light is
 weighted by coverage; input alpha is retained/interpolated, and shard
 compositing uses coverage. The current transition host is not qualified
-for HDR or partially transparent inputs by these tests. No wall-clock
-animation, CPU readback, new graphics backend, or frame history is needed
-in production. The fracture has a bounded but comparatively expensive
+for HDR or partially transparent inputs by these tests. The stateless presets need no wall-clock
+animation or frame history. Ember Disintegration retains bounded GPU
+birth records; neither path needs CPU readback or a new graphics backend. The fracture has a bounded but comparatively expensive
 per-fragment loop; its 16 cells are an interim design, not a substitute
 for a high-count batched geometry path.
 
@@ -31,6 +33,8 @@ for a high-count batched geometry path.
 scripts/verify-vfx-lab.sh /path/to/hypershader.so /path/to/data
 HS_TFX_WIDTH=96 HS_TFX_HEIGHT=160 scripts/verify-vfx-lab.sh /path/to/hypershader.so /path/to/data
 scripts/verify-transitionfx.sh /path/to/hypershader.so /path/to/data
+scripts/verify-transition-graph.sh /path/to/hypershader.so /path/to/data
+scripts/verify-transition-particles.sh /path/to/hypershader.so /path/to/data
 ```
 
 The real libobs probe checks byte-identical endpoints on two opaque
@@ -39,7 +43,7 @@ and catalog discovery, repeatability after seeking, portal radii and
 scene reveal, star stretch, localized edge, both scan modes and rigid
 fracture's crack phase, revealed area and seed variation. Tests run
 software OpenGL on Linux. Test dimensions include 160x96, 96x160,
-216x96 and 128x96. Physical GPU timing and other platforms are unmeasured.
+216x96 and 128x96. Physical GPU timing and other platforms are unmeasured. The dedicated stateful probes additionally verify birth-time color retention, exact endpoints, held-progress parity, seek/reset, reversed ownership, budget fallback/recovery and zero-debris parity.
 
 ## Continuation from the reference research
 
