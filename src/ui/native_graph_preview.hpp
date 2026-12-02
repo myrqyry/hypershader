@@ -142,7 +142,7 @@ public:
         retire();hide();
         if(wasActive)status->setText("Preview stopped");
     }
-    void submit(const QString &code,bool filterLane=false) {
+    void submit(const QString &code,bool filterLane=false,const QString &spriteFile={}) {
         stop();
 #if defined(__linux__)
         if(obs_get_nix_platform()!=OBS_NIX_PLATFORM_X11_EGL||QGuiApplication::platformName()!="xcb"){
@@ -194,6 +194,10 @@ public:
         obs_data_set_string(data,"hypershader_builder_compile_state","pending");
         obs_data_set_string(data,"hypershader_builder_compile_error","");
         obs_data_release(data);
+        if(filterLane&&!spriteFile.isEmpty()){
+            obs_data_set_int(settings,"channel0_type",1);
+            obs_data_set_string(settings,"channel0_file",spriteFile.toUtf8().constData());
+        }
         obs_data_set_int(settings,"preset",1);
         obs_data_set_int(settings,"preset_schema",2);
         obs_data_set_string(settings,"shader_file",logicalPath.toUtf8().constData());

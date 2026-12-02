@@ -22,6 +22,7 @@ class ParticlePanel final : public QWidget {
     QLineEdit *title;
     QWidget *toolbar;
     QLabel *status;
+    QString previewSprite;
     QJsonObject document(){
         auto doc=graph->exportGraph();
         doc["domain"]="hypershader-particles";
@@ -87,13 +88,18 @@ public:
         });
         connect(menu->addAction("Undo"),&QAction::triggered,this,[this]{sceneModel->undoStack().undo();});
         connect(menu->addAction("Redo"),&QAction::triggered,this,[this]{sceneModel->undoStack().redo();});
+        connect(menu->addAction("Preview sprite image…"),&QAction::triggered,this,[this]{
+            auto path=QFileDialog::getOpenFileName(this,"Select private preview sprite",{},"Images (*.png *.jpg *.jpeg *.bmp *.tga)");
+            if(!path.isEmpty())setPreviewSpriteFile(path);
+        });
+        connect(menu->addAction("Clear preview sprite"),&QAction::triggered,this,[this]{setPreviewSpriteFile({});});
         connect(menu->addAction("Stop preview"),&QAction::triggered,this,[this]{preview->stop();});
         auto *fit=new QPushButton("Fit",toolbar);actions->addWidget(fit);
         connect(fit,&QPushButton::clicked,this,[this]{view->zoomFitAll();});
         auto *render=new QPushButton("Preview",toolbar);render->setObjectName("hsParticlePreview");actions->addWidget(render);
         connect(render,&QPushButton::clicked,this,[this]{attempt([&]{
-            preview->submit(recipe->compile(document()),true);
-            status->setText("Preview uses a private black canvas; recipe values are baked into the snapshot.");
+            preview->submit(recipe->compile(document()),true,previewSprite);
+            status->setText(previewSprite.isEmpty()?"Private canvas · procedural sprite fallback":"Private canvas · sprite: "+QFileInfo(previewSprite).fileName());
         });});
         auto *build=new QPushButton("Build + validate",toolbar);build->setObjectName("hsParticleBuild");actions->addWidget(build,1);
         connect(build,&QPushButton::clicked,this,[this]{attempt([&]{
@@ -107,6 +113,19 @@ public:
         toolbar->setEnabled(false);title->setEnabled(false);
     }
     // Shared with the explicitly confirmed Open action; no dialog or IO in the draw callback.
+    // Texture selection is preview-only. It never changes a scene input
+    // or silently embeds a machine-specific file path in a recipe.
+    Q_INVOKABLE bool setPreviewSpriteFile(const QString &path){
+        if(!path.isEmpty()){
+            QFileInfo info(path);
+            if(!info.isFile()||!info.isReadable()||info.size()>64*1024*1024){
+                status->setText("Preview sprite is unavailable or exceeds 64 MiB");return false;
+            }
+        }
+        preview->stop();previewSprite=path;
+        status->setText(path.isEmpty()?"Preview sprite cleared":"Preview sprite selected; set Sprite mode to 1 and click Preview");
+        return true;
+    }
     Q_INVOKABLE bool importConfirmedParticleFile(const QString &path){
         if(!graph||path.isEmpty())return false;
         try{replaceDocument(object(read(path)));return true;}

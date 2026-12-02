@@ -70,7 +70,7 @@ static const Contract contracts[] = {
  {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
  {"filter.despill.effect",0,0,0,"0000",0,0},
  {"filter.corner_pin.effect",0,0,0,"0000",0,0},
- {"filter.particle_fountain.effect",0,0,0,"0000",0,0},
+ {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},

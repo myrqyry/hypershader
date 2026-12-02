@@ -212,7 +212,7 @@ See [`docs/shader-builder-webgl-preview.md`](docs/shader-builder-webgl-preview.m
 
 The optional [Native Graph Studio](tools/native-graph/README.md) uses pinned QtNodes and the same graph catalog, portable .hsgraph format, and shader compiler. Enable `HYPERSHADER_NATIVE_GRAPH=ON` for a native Graph tab inside the existing OBS dock, or build the standalone application. The Graph tab can render a private live preview of the current graph snapshot, then build and validate a draft before you explicitly Apply it to a selected instance.
 
-The same dock now includes [Particle Studio](docs/PARTICLE-STUDIO.md): a native emitter/forces/lifetime/renderer graph, private animated preview, editable particle recipes and export of persistent GPU filters. The bundled Particle Fountain (GPU) preset exposes live properties without requiring the graph editor.
+The same dock now includes [Particle Studio](docs/PARTICLE-STUDIO.md): a native dual-emitter/forces/lifetime/renderer graph with shape emitters, collisions, turbulence, editable curves, textured sprites and audio response, private animated preview, editable particle recipes and export of persistent GPU filters. The bundled Particle Fountain (GPU) preset exposes live properties without requiring the graph editor.
 
 ## Portable native effect bundles
 

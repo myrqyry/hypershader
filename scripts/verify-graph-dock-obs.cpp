@@ -200,7 +200,7 @@ static void run(){
  auto*particleBase=make("Particle target parent");
  auto*particleFilter=particleBase?obs_source_create("hypershader_filter","Particle target filter",nullptr,nullptr):nullptr;
  if(particleBase&&particleFilter)obs_source_filter_add(particleBase,particleFilter);
- bool particleControls=false,particlePreview=false,particleNoMutation=false,particleValidated=false,particleApplied=false,particlePixels=false,particleInvalid=false;
+ bool particleControls=false,particlePreview=false,particleNoMutation=false,particleValidated=false,particleApplied=false,particlePixels=false,particleInvalid=false,particleExtended=false,particleCurve=false,particleSpritePreview=false;
  if(particles&&particleBase&&particleFilter){
   auto beforeA2=shaderPath(a),beforeB2=shaderPath(b),beforeFilter=shaderPath(particleFilter);
   dock->show();tabs->setCurrentWidget(particles);
@@ -218,6 +218,21 @@ static void run(){
   auto*rate=value("emission_rate"),*gravity=value("gravity_y"),*life=value("lifetime"),*radius=value("particle_size");
   particleControls=rate&&gravity&&life&&radius&&rate->maximum()==120&&gravity->minimum()==-2&&life->minimum()==.1&&radius->maximum()==.08;
   if(particleControls&&build&&previewButton&&previewStatus&&previewSurface){
+   particleExtended=value("emitter2_rate")&&value("emitter2_shape")&&value("collision_mode")&&value("turbulence")&&value("audio_emit_gain")&&value("sprite_texture")&&value("alpha_curve_mid")&&value("size_curve_mid");
+   auto widget=[&](const char*key)->QWidget*{
+    if(canvas)for(auto*item:canvas->scene()->items())if(auto*proxy=qgraphicsitem_cast<QGraphicsProxyWidget*>(item)){
+     if(proxy->widget())if(auto*w=proxy->widget()->findChild<QWidget*>(key))return w;
+    }return nullptr;
+   };
+   auto *curve=widget("hsParticleCurve_alpha_curve");
+   auto *sizeCurve=widget("hsParticleCurve_size_curve");
+   if(curve&&sizeCurve&&value("alpha_curve_mid")&&value("size_curve_mid")){
+    QTest::mouseClick(curve,Qt::LeftButton,Qt::NoModifier,QPoint(curve->width()/2,curve->height()-19));
+    QTest::mouseClick(sizeCurve,Qt::LeftButton,Qt::NoModifier,QPoint(sizeCurve->width()/2,9));
+    particleCurve=value("alpha_curve_mid")->value()<.1&&value("size_curve_mid")->value()>1.9;
+    value("alpha_curve_mid")->setValue(1);value("size_curve_mid")->setValue(1);
+   }
+
    rate->setValue(90);gravity->setValue(0);life->setValue(2);radius->setValue(.04);
    for(auto key:{"color_r","color_b","end_r","end_b"})if(auto*s=value(key))s->setValue(0);else particleControls=false;
    for(auto key:{"color_g","end_g"})if(auto*s=value(key))s->setValue(1);else particleControls=false;
@@ -240,6 +255,27 @@ static void run(){
     return count>8;
    };
    particlePreview=until([&]{return previewStatus->text().startsWith("Preview running")&&greenWindow();},10000);
+   if(particlePreview&&value("sprite_texture")){
+    QTemporaryFile png(QDir::tempPath()+"/hs-preview-sprite-XXXXXX.png");
+    if(png.open()){
+     const QString path=png.fileName();png.close();
+     QImage transparent(16,16,QImage::Format_RGBA8888);transparent.fill(Qt::transparent);
+     bool accepted=false;
+     const bool invoked=transparent.save(path)&&QMetaObject::invokeMethod(particles,"setPreviewSpriteFile",Qt::DirectConnection,Q_RETURN_ARG(bool,accepted),Q_ARG(QString,path));
+     if(invoked&&accepted){
+      value("sprite_texture")->setValue(1);previewButton->click();
+      const bool ready=until([&]{return previewStatus->text().startsWith("Preview running");},10000);
+      QTest::qWait(1100);bool masked=ready&&!greenWindow();
+      bool cleared=false;
+      QMetaObject::invokeMethod(particles,"setPreviewSpriteFile",Qt::DirectConnection,Q_RETURN_ARG(bool,cleared),Q_ARG(QString,QString()));
+      previewButton->click();
+      bool restored=until([&]{return previewStatus->text().startsWith("Preview running")&&greenWindow();},10000);
+      particleSpritePreview=masked&&cleared&&restored;
+      value("sprite_texture")->setValue(0);
+     }
+    }
+   }
+
    particleNoMutation=shaderPath(a)==beforeA2&&shaderPath(b)==beforeB2&&shaderPath(particleFilter)==beforeFilter;
    auto*status=dock->findChild<QLabel*>("shaderBuilderCompileStatus");
    auto*editor=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
@@ -280,6 +316,9 @@ static void run(){
   }
  }
  check("particle_controls",particleControls);
+ check("particle_extended_controls",particleExtended);
+ check("particle_curve_handle_edit",particleCurve);
+ check("particle_sprite_preview",particleSpritePreview);
  check("particle_invalid_preserves_graph",particleInvalid);
  check("particle_native_preview",particlePreview);
  check("particle_no_live_mutation",particleNoMutation);

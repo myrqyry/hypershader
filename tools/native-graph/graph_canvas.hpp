@@ -36,6 +36,7 @@
 #include <QPainterPath>
 #include <QSignalBlocker>
 #include <cmath>
+#include <array>
 #include <tuple>
 #include <QMouseEvent>
 #include <QUndoStack>
@@ -58,6 +59,43 @@ static QByteArray read(const QString &path){
 static void write(const QString &path,const QByteArray &data){
  QSaveFile f(path);if(!f.open(QIODevice::WriteOnly)||f.write(data)!=data.size()||!f.commit())throw std::runtime_error("Cannot save output");
 }
+// Small editable piecewise-linear lifetime curve. The spin boxes remain
+// the authoritative values, so drag edits and document loads share one path.
+class ParticleCurveWidget final : public QWidget {
+ std::array<QPointer<QDoubleSpinBox>,3> knots;
+ int active=-1;
+ double topValue;
+ QRectF area()const{return QRectF(12,9,std::max(1,width()-24),std::max(1,height()-28));}
+ QPointF point(int i)const{
+  auto r=area();return {r.left()+r.width()*i*.5,r.bottom()-r.height()*knots[i]->value()/topValue};
+ }
+ void edit(const QPointF &p){
+  if(active<0||!knots[active])return;
+  knots[active]->setValue(std::clamp((area().bottom()-p.y())/area().height()*topValue,0.0,topValue));
+ }
+public:
+ ParticleCurveWidget(QWidget *parent,QDoubleSpinBox*a,QDoubleSpinBox*b,QDoubleSpinBox*c,double max)
+  :QWidget(parent),knots{a,b,c},topValue(max){
+  setMinimumSize(155,80);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+  setToolTip("Drag a knot vertically. X positions are 0%, 50%, and 100% of particle lifetime.");
+  for(auto &k:knots)connect(k,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this]{update();});
+ }
+protected:
+ void paintEvent(QPaintEvent*)override{
+  QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+  auto r=area();p.fillRect(r,palette().color(QPalette::Base));
+  p.setPen(palette().color(QPalette::Mid));p.drawRect(r);p.drawLine(QPointF(r.center().x(),r.top()),QPointF(r.center().x(),r.bottom()));
+  p.setPen(QPen(palette().color(QPalette::Highlight),2));p.drawLine(point(0),point(1));p.drawLine(point(1),point(2));
+  for(int i=0;i<3;i++){p.setBrush(palette().color(QPalette::Highlight));p.drawEllipse(point(i),4,4);}
+  p.setPen(palette().color(QPalette::Text));p.drawText(QRectF(r.left(),r.bottom()+2,r.width(),16),Qt::AlignCenter,"0%           50%           100%");
+ }
+ void mousePressEvent(QMouseEvent *e)override{
+  if(e->button()!=Qt::LeftButton)return;
+  active=std::clamp(qRound((e->position().x()-area().left())/area().width()*2),0,2);edit(e->position());e->accept();
+ }
+ void mouseMoveEvent(QMouseEvent *e)override{if(active>=0){edit(e->position());e->accept();}}
+ void mouseReleaseEvent(QMouseEvent *e)override{if(active>=0){edit(e->position());active=-1;e->accept();}}
+};
 class ShaderNode:public NodeDelegateModel{
  QJsonObject def,values;
  QPointer<QWidget> controls;
@@ -151,6 +189,16 @@ public:
     auto *check=new QCheckBox(panel);check->setChecked(fallback(key).toBool());checks[key]=check;
     form->addRow(a["label"].toString(key),check);
     QObject::connect(check,&QCheckBox::toggled,this,[this,key](bool v){values[key]=v;});
+   }
+  }
+  if(name()=="particle_lifetime"){
+   for(auto prefix:{QString("alpha_curve"),QString("size_curve")}){
+    auto *a=numbers.value(prefix+"_start"),*b=numbers.value(prefix+"_mid"),*c=numbers.value(prefix+"_end");
+    if(a&&b&&c){
+     auto *curve=new ParticleCurveWidget(panel,a,b,c,b->maximum());
+     curve->setObjectName("hsParticleCurve_"+prefix);
+     form->addRow(prefix=="alpha_curve"?"Opacity curve":"Size curve",curve);
+    }
    }
   }
   if(!form->rowCount()){delete panel;return nullptr;}

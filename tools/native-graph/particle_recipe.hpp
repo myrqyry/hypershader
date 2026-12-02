@@ -54,7 +54,7 @@ public:
                 "Invalid particle template metadata");
             keys.insert(p.key);params.append(p);
         }
-        require(params.size()==25&&keys.contains("particle_count")&&keys.contains("effect_mix"),
+        require(params.size()==52&&keys.contains("particle_count")&&keys.contains("effect_mix"),
             "Particle template parameter contract changed");
     }
 
@@ -138,7 +138,7 @@ public:
         auto values=validate(doc);QString out=effect;
         // Authored recipes are immutable snapshots, like ordinary generated
         // shader graphs. Old param_* overrides must not replace graph edits.
-        // The shipped preset retains all 25 live controls. Clear remains live.
+        // The shipped preset retains all numeric live controls. Clear remains live.
         // Remove trusted declarations in reverse order, then replace only
         // whole identifier tokens with bounded parenthesized numeric literals.
         // No function-like macros or arbitrary user strings reach the parser.

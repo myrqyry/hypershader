@@ -9,12 +9,20 @@ static bool rejects(const ParticleRecipe&r,const QJsonObject&doc){
 int main(int argc,char**argv){
  CHECK(argc==2);QFile file(QString::fromLocal8Bit(argv[1]));CHECK(file.open(QIODevice::ReadOnly));
  auto code=QString::fromUtf8(file.readAll());ParticleRecipe r(code);
- auto doc=r.starter();CHECK(r.validate(doc).size()==25);
+ auto doc=r.starter();auto defaults=r.validate(doc);
+ CHECK(defaults.contains("emitter2_rate")&&defaults["emitter2_rate"]==0);
+ CHECK(defaults.contains("emitter_shape")&&defaults.contains("collision_mode")&&defaults.contains("turbulence"));
+ CHECK(defaults.contains("sprite_texture")&&defaults.contains("alpha_curve_mid")&&defaults.contains("audio_emit_gain"));
+ // Old v1 documents with omitted optional controls remain valid.
+ auto legacy=doc;auto oldNodes=doc["nodes"].toArray();
+ for(int i=0;i<oldNodes.size();i++){auto n=oldNodes[i].toObject();n["values"]=QJsonObject{};oldNodes[i]=n;}
+ legacy["nodes"]=oldNodes;CHECK(r.validate(legacy)==defaults);
  auto nodes=doc["nodes"].toArray();auto n=nodes[0].toObject();auto v=n["values"].toObject();
- v["emission_rate"]=77.0;n["values"]=v;nodes[0]=n;doc["nodes"]=nodes;
+ v["emission_rate"]=77.0;v["emitter2_rate"]=45;v["emitter_shape"]=2;n["values"]=v;nodes[0]=n;doc["nodes"]=nodes;
  CHECK(r.compile(doc).contains("// @particle_value emission_rate 77.000000000"));
  CHECK(r.compile(doc).contains("hs_pass_particle_state_previous.Load"));
- CHECK(r.compile(doc).contains("max((77.000000000),0.0)")&&!r.compile(doc).contains("uniform float emission_rate;"));
+ CHECK(r.compile(doc).contains("// @particle_value emitter2_rate 45.000000000")&&r.compile(doc).contains("// @particle_value emitter_shape 2"));
+ CHECK(r.compile(doc).contains("(77.000000000)+audioBirths()")&&!r.compile(doc).contains("uniform float emission_rate;"));
  CHECK(r.catalog()["categories"].toArray()[0].toObject()["nodes"].toArray().size()==4);
  auto bad=doc;bad["domain"]="shader";CHECK(rejects(r,bad));
  auto broken=doc;auto edges=doc["edges"].toArray();edges.removeLast();broken["edges"]=edges;CHECK(rejects(r,broken));

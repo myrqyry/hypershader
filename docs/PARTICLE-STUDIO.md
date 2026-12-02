@@ -35,17 +35,49 @@ undo and arbitrary branching are not part of this first implementation.
 ## Live preset versus authored recipe
 
 **Particle Fountain (GPU)** is also a normal installed filter preset
-(`data/shaders/root/filter.particle_fountain.effect`). It exposes 25
+(`data/shaders/root/filter.particle_fountain.effect`). It exposes 52
 numeric controls and Clear / hold empty in the normal properties and
 existing compatible live-control lanes.
 
-Recipes instead compile these 25 values into literal shader expressions
+Recipes instead compile these 52 values into literal shader expressions
 after validation. This ensures that previous saved `param_*` values do
 not silently replace the author's settings when applying a new revision.
 Clear / hold empty remains a runtime control. Recipe parameters require
 rebuilding to change; dedicated live uniform binding/modulation of
 authored recipes is a follow-on, not currently implemented. Save the
 recipe document for editable authoring; generated effect text is a snapshot.
+
+## Expanded emitters, forces, curves and sprites
+
+Existing v1 recipes load unchanged; new controls are optional and have
+compatible defaults. There are still four typed stages and one shared
+simulation/rendering chain.
+
+- **Emitter:** A and optional B have independent birth origins, emission
+  attempts, direction, speed, spread, shape and radius. B is enabled when
+  its rate is positive; even and odd slots split the existing capacity.
+  Both can emit from a disk (0), point (1), ring (2), box (3) or horizontal
+  line (4). Shared lifetime and rendering settings apply to both.
+- **Forces:** gravity, exponential drag, swirl and a time/position-varying
+  turbulence vector field. Collision mode 1 confines particles to a
+  configurable rectangle, and mode 2 bounces off its bottom edge as a
+  floor. Center, half-extents and restitution define the boundary.
+  Particles collide with the boundary as points, not one another.
+- **Lifetime:** draggable opacity and size curves at normalized ages
+  0%, 50%, 100%. Numeric knot controls edit the same values. Color
+  interpolation has an adjustable midpoint. The curves are piecewise
+  linear multipliers layered on the existing birth/end size and fades.
+- **Renderer:** sprite mode 1 samples native channel 0 RGB and alpha.
+  With no texture, the renderer falls back to procedural soft circles.
+  Choose Recipe > Preview sprite image to test a local file on the
+  private canvas, then refresh Preview. The file is preview-session
+  state only: configure channel 0 on the actual filter after applying.
+  Texture content is not embedded in the recipe or exported effect.
+- **Audio emission:** choose mode 1 for level, 2 for beat or 3 for bass.
+  Gain controls additional primary-emitter attempts per second.
+  Configure the existing audio source and sound settings on the live
+  filter. No new capture or FFT path is introduced. Private preview
+  remains silent.
 
 ## Simulation contract
 
@@ -55,7 +87,7 @@ recipe document for editable authoring; generated effect text is a snapshot.
   deterministic spawn generation and quantized simulation clock.
 - Named pass particle_state (1/8 per dimension) reads the previous state
   and advances existing particles using gravity, exponential drag and a
-  tangential swirl field. Dead slots attempt to spawn with a per-step
+  tangential swirl field, optional turbulence and collision boundaries. Dead slots attempt to spawn with a per-step
   probability based on emission rate. The requested attempts/second
   is not a guaranteed count; occupied slots cannot emit.
 - The stored shader-clock tick prevents duplicate integration across
@@ -80,10 +112,10 @@ recipe document for editable authoring; generated effect text is a snapshot.
 
 Linux X11/EGL private display is qualified. Windows display code exists
 but is untested; Wayland/macOS preview is not enabled. The test preview
-does not consume live scene textures, audio or Sight. Multi-emitter
-graphs, additional shape emitters, collisions, sprite atlas renderers,
-user-authored interpolation curves, audio/Sight modulation and live
-recipe parameter binding are follow-on work.
+does not consume live scene textures, audio or Sight. Independent
+branching/more than two emitters, particle-particle collisions, sprite
+atlas animation, arbitrary curve knots, Sight integration and live
+recipe parameter binding remain follow-on work.
 
 The design was independently implemented from general emitter/modifier/
 interpolator/renderer concepts (Spkgen inspiration); no Spkgen, SPARK,
@@ -100,7 +132,10 @@ scripts/verify-shipped-shaders.sh /path/to/hypershader.so
 
 The runtime probe uses a real isolated libobs/OpenGL session, measures
 rendered sprites, continued life after emission stops, expiration,
-gravity, freeze and clear. The full OBS GUI probe exercises real particle
-node controls, rejection without replacing the current document, filtered
+gravity, freeze, clear, both origins, shape distributions, rectangular
+and floor collision, turbulence, lifetime opacity, texture RGB/alpha
+and actual PCM-level-driven births. The full OBS GUI probe exercises real particle
+node controls, curve-handle edits, private sprite selection and fallback,
+rejection without replacing the current document, filtered
 preview pixels, managed validation and explicit application to one
 selected filter, including a conflicting saved emission override.

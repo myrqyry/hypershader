@@ -1,5 +1,5 @@
 // @label "Particle Fountain (GPU)"
-// @description "Persistent independent particles with an emitter, gravity, drag, lifetime and fading colored sprites. Filter-only; bounded GPU simulation."
+// @description "Two optional emitters, shape zones, collision boundaries, turbulence, audio-reactive births and textured lifetime-curved sprites. Filter-only; bounded GPU simulation."
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float hs_time;
@@ -43,6 +43,38 @@ uniform float end_r; // @label "End red" @min 0 @max 1 @step 0.01 @default 1 @gr
 uniform float end_g; // @label "End green" @min 0 @max 1 @step 0.01 @default 0.3 @group "Renderer"
 uniform float end_b; // @label "End blue" @min 0 @max 1 @step 0.01 @default 0.65 @group "Renderer"
 uniform float effect_mix; // @label "Effect mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform int emitter_shape; // @label "Shape A (0 disk, 1 point, 2 ring, 3 box, 4 line)" @min 0 @max 4 @step 1 @default 0 @group "Emitter"
+uniform float emitter2_rate; // @label "B: attempts / second" @min 0 @max 120 @step 1 @default 0 @group "Emitter"
+uniform float emitter2_x; // @label "B: origin X" @min 0 @max 1 @step 0.01 @default 0.75 @group "Emitter"
+uniform float emitter2_y; // @label "B: origin Y" @min 0 @max 1 @step 0.01 @default 0.75 @group "Emitter"
+uniform float emitter2_radius; // @label "B: spawn radius" @min 0 @max 0.25 @step 0.005 @default 0.025 @group "Emitter"
+uniform float emitter2_speed; // @label "B: launch speed" @min 0 @max 2 @step 0.01 @default 0.5 @group "Emitter"
+uniform float emitter2_direction; // @label "B: direction (turns)" @min -0.5 @max 0.5 @step 0.01 @default 0 @group "Emitter"
+uniform float emitter2_spread; // @label "B: spread (turns)" @min 0 @max 1 @step 0.01 @default 0.2 @group "Emitter"
+uniform int emitter2_shape; // @label "Shape B (0 disk, 1 point, 2 ring, 3 box, 4 line)" @min 0 @max 4 @step 1 @default 0 @group "Emitter"
+uniform int audio_emit_mode; // @label "Audio (0 off, 1 level, 2 beat, 3 bass)" @min 0 @max 3 @step 1 @default 0 @group "Emitter"
+uniform float audio_emit_gain; // @label "Audio extra attempts / second" @min 0 @max 120 @step 1 @default 0 @group "Emitter"
+uniform int collision_mode; // @label "Collision (0 off, 1 box, 2 floor)" @min 0 @max 2 @step 1 @default 0 @group "Forces"
+uniform float collision_center_x; // @label "Boundary center X" @min 0 @max 1 @step 0.01 @default 0.5 @group "Forces"
+uniform float collision_center_y; // @label "Boundary center Y" @min 0 @max 1 @step 0.01 @default 0.5 @group "Forces"
+uniform float collision_half_x; // @label "Boundary half-width" @min 0.05 @max 0.5 @step 0.01 @default 0.45 @group "Forces"
+uniform float collision_half_y; // @label "Boundary half-height" @min 0.05 @max 0.5 @step 0.01 @default 0.45 @group "Forces"
+uniform float bounce; // @label "Restitution" @min 0 @max 1 @step 0.01 @default 0.8 @group "Forces"
+uniform float turbulence; // @label "Turbulence acceleration" @min 0 @max 2 @step 0.01 @default 0 @group "Forces"
+uniform float turbulence_scale; // @label "Turbulence scale" @min 0.1 @max 20 @step 0.1 @default 4 @group "Forces"
+uniform float alpha_curve_start; // @label "Opacity curve 0%" @min 0 @max 1 @step 0.01 @default 1 @group "Lifetime"
+uniform float alpha_curve_mid; // @label "Opacity curve 50%" @min 0 @max 1 @step 0.01 @default 1 @group "Lifetime"
+uniform float alpha_curve_end; // @label "Opacity curve 100%" @min 0 @max 1 @step 0.01 @default 1 @group "Lifetime"
+uniform float size_curve_start; // @label "Size curve 0%" @min 0 @max 2 @step 0.01 @default 1 @group "Lifetime"
+uniform float size_curve_mid; // @label "Size curve 50%" @min 0 @max 2 @step 0.01 @default 1 @group "Lifetime"
+uniform float size_curve_end; // @label "Size curve 100%" @min 0 @max 2 @step 0.01 @default 1 @group "Lifetime"
+uniform float color_curve_mid; // @label "Color interpolation 50%" @min 0 @max 1 @step 0.01 @default 0.5 @group "Lifetime"
+uniform int sprite_texture; // @label "Sprite (0 procedural, 1 channel 0)" @min 0 @max 1 @step 1 @default 0 @group "Renderer"
+uniform float audio_level;
+uniform float audio_beat;
+uniform float audio_band0;
+uniform texture2d hs_input0;
+uniform float4 hs_input_resolution0;
 uniform bool clear_particles; // @label "Clear / hold empty" @default false @group "Output"
 sampler_state linearSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
 struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
@@ -56,6 +88,25 @@ int2 stateCoord(int index){
     return int2(index%width,index/width);
 }
 float rnd(float n){return frac(sin(n*12.9898+78.233)*43758.5453);}
+float2 birthOffset(int shape,float radius,float key) {
+    float a=rnd(key+9.0)*6.2831853;
+    float2 u=float2(rnd(key+12.0),rnd(key+19.0))*2.0-1.0;
+    if(shape==1)return float2(0,0);
+    if(shape==2)return float2(cos(a),sin(a))*radius;
+    if(shape==3)return u*radius;
+    if(shape==4)return float2(u.x*radius,0);
+    return float2(cos(a),sin(a))*sqrt(rnd(key+12.0))*radius;
+}
+float audioBirths(){
+    float drive=0.0;
+    if(audio_emit_mode==1)drive=audio_level;
+    else if(audio_emit_mode==2)drive=audio_beat;
+    else if(audio_emit_mode==3)drive=audio_band0;
+    return saturate(drive)*audio_emit_gain;
+}
+float ageCurve(float age,float a,float b,float c){
+    return age<0.5?lerp(a,b,age*2.0):lerp(b,c,(age-0.5)*2.0);
+}
 float4 PSState(VertData v):TARGET {
     int2 dim=int2(hs_pass_particle_state_resolution.xy);
     int2 p=min(int2(v.uv*float2(dim)),dim-int2(1,1));
@@ -64,10 +115,13 @@ float4 PSState(VertData v):TARGET {
     if(id>=slots())return float4(0,0,0,0);
     // Pair of texels per particle: position & velocity, then age,
     // lifetime, generation and quantized clock. All are private float data.
+    bool dual=emitter2_rate>0.0&&slots()>1;
+    bool secondary=dual&&(id%2==1);
+    float2 origin=secondary?float2(emitter2_x,emitter2_y):float2(emitter_x,emitter_y);
     float tick=floor(frac(max(hs_time,0.0)/4.0)*2048.0);
     float4 motion=hs_pass_particle_state_previous.Load(int3(stateCoord(id*2),0));
     float4 life=hs_pass_particle_state_previous.Load(int3(stateCoord(id*2+1),0));
-    if(hs_graph_frame==0||clear_particles){
+    if(hs_graph_frame==0||clear_particles||life.y<=0.0&&life.x>=0.0){
         motion=float4(0,0,0,0);life=float4(-1,0,0,tick);
     }else{
         // Render may occur more than once in a video tick. Use the stored
@@ -78,21 +132,39 @@ float4 PSState(VertData v):TARGET {
         if(dt>0.0){
             if(life.x>=0.0){
                 life.x+=dt;
-                float2 rel=motion.xy-float2(emitter_x,emitter_y);
+                float2 rel=motion.xy-origin;
                 float2 accel=float2(gravity_x,gravity_y)+float2(-rel.y,rel.x)*swirl;
+                // Smooth time/position-varying vector field, distinct per particle.
+                float phase=hs_time*2.7+float(id)*1.71;
+                accel+=turbulence*float2(sin(motion.y*turbulence_scale*6.2831853+phase),cos(motion.x*turbulence_scale*6.2831853-phase));
                 motion.zw=(motion.zw+accel*dt)*exp(-max(drag,0.0)*dt);
                 motion.xy+=motion.zw*dt;
+                float2 lo=max(float2(0,0),float2(collision_center_x-collision_half_x,collision_center_y-collision_half_y));
+                float2 hi=min(float2(1,1),float2(collision_center_x+collision_half_x,collision_center_y+collision_half_y));
+                // Inward velocity only after crossing a wall, so a resting
+                // particle doesn't receive alternating impulses.
+                if(collision_mode==1){
+                    if(motion.x<lo.x){motion.x=lo.x;motion.z=abs(motion.z)*bounce;}
+                    if(motion.x>hi.x){motion.x=hi.x;motion.z=-abs(motion.z)*bounce;}
+                    if(motion.y<lo.y){motion.y=lo.y;motion.w=abs(motion.w)*bounce;}
+                }
+                if(collision_mode!=0&&motion.y>hi.y){motion.y=hi.y;motion.w=-abs(motion.w)*bounce;}
                 if(life.x>=life.y||abs(motion.x-0.5)>1.5||abs(motion.y-0.5)>1.5)life.x=-1.0;
             }
             if(life.x<0.0){
-                float chance=1.0-exp(-max(emission_rate,0.0)*dt/max(float(slots()),1.0));
+                float rate=secondary?emitter2_rate:emission_rate+audioBirths();
+                int capacity=dual?(secondary?slots()/2:(slots()+1)/2):slots();
+                float chance=1.0-exp(-max(rate,0.0)*dt/max(float(capacity),1.0));
                 float key=float(id)*17.0+life.z*39.0+tick*0.037;
                 if(rnd(key)<chance){
-                    float angle=(launch_direction+(rnd(key+3.0)-0.5)*spread)*6.2831853;
-                    float theta=rnd(key+9.0)*6.2831853;
-                    float radius=sqrt(rnd(key+12.0))*emitter_radius;
-                    float2 origin=float2(emitter_x,emitter_y)+float2(cos(theta),sin(theta))*radius;
-                    motion=float4(origin,float2(sin(angle),-cos(angle))*launch_speed*(0.8+0.4*rnd(key+15.0)));
+                    float direction=secondary?emitter2_direction:launch_direction;
+                    float width=secondary?emitter2_spread:spread;
+                    float speed=secondary?emitter2_speed:launch_speed;
+                    float radius=secondary?emitter2_radius:emitter_radius;
+                    int shape=secondary?emitter2_shape:emitter_shape;
+                    float angle=(direction+(rnd(key+3.0)-0.5)*width)*6.2831853;
+                    float2 birth=origin+birthOffset(shape,radius,key);
+                    motion=float4(birth,float2(sin(angle),-cos(angle))*speed*(0.8+0.4*rnd(key+15.0)));
                     life.x=0.0;
                     life.y=max(0.1,lifetime*(1.0+(rnd(key+17.0)*2.0-1.0)*life_jitter));
                     life.z=fmod(life.z+1.0,1024.0);
@@ -114,13 +186,25 @@ float4 PSSprites(VertData v):TARGET {
         float4 motion=hs_pass_particle_state.Load(int3(stateCoord(i*2),0));
         float age=saturate(life.x/life.y);
         float alpha=(fade_in>0.0?smoothstep(0.0,max(fade_in,0.001),age):1.0)*(1.0-smoothstep(1.0-max(fade_out,0.01),1.0,age));
-        float radius=max(0.001,particle_size*lerp(1.0,end_size,age));
+        alpha*=ageCurve(age,alpha_curve_start,alpha_curve_mid,alpha_curve_end);
+        float radius=particle_size*lerp(1.0,end_size,age)*ageCurve(age,size_curve_start,size_curve_mid,size_curve_end);
+        if(radius<=0.0001||alpha<=0.0001)continue;
         // At quarter resolution maintain an antialiased footprint even
         // when the requested sprite is smaller than one intermediate pixel.
         float soft=1.0/max(hs_resolution.y,1.0);
-        float distance=length((v.uv-motion.xy)*metric);
+        float2 offset=(v.uv-motion.xy)*metric;
+        float distance=length(offset);
         float weight=alpha*(1.0-smoothstep(max(0.0,radius-soft),radius+soft,distance));
-        sum+=lerp(float3(color_r,color_g,color_b),float3(end_r,end_g,end_b),age)*weight;
+        float3 tint=lerp(float3(color_r,color_g,color_b),float3(end_r,end_g,end_b),ageCurve(age,0.0,color_curve_mid,1.0));
+        if(sprite_texture==1&&hs_input_resolution0.x>0.0&&hs_input_resolution0.y>0.0){
+            float2 uv=offset/(2.0*radius)+0.5;
+            if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0)continue;
+            float4 sprite=hs_input0.Sample(linearSampler,uv);
+            weight=alpha*saturate(sprite.a);
+            // Native channel image is sampled as straight RGB here.
+            tint*=saturate(sprite.rgb);
+        }
+        sum+=tint*weight;
         coverage+=weight;
     }
     return float4(saturate(sum),saturate(coverage));
