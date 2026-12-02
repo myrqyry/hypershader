@@ -38,6 +38,24 @@ revision/rollback and feedback mechanism is reused. Use Save graph for
 persistent editable graph documents; the recovered code draft is not a
 replacement for the graph document.
 
+### Native live preview
+
+Click **Preview** to compile the current graph into a private 320 × 180
+HyperShader source and display it in the Graph tab. Time-based shader
+animations render continuously through the actual OBS display pipeline.
+Click Preview again after editing to refresh the compiled snapshot;
+there is no compile-per-keystroke or auto-apply. Preview uses a private
+procedural source, not the selected scene source's inputs or transition
+A/B textures, so effects requiring those inputs may differ from live output.
+The render callback draws directly to an OBS display (no production pixel
+readback or browser rendering). Leaving the tab, closing the dock, or choosing
+Graph > Stop preview retires the display callback and source and removes
+its temporary managed revision. A late compiler result cannot reopen a
+hidden preview. Linux X11/EGL is qualified; Windows has a native-window
+path but is untested, and Wayland/macOS report unavailable. Preview output
+is SDR, not an HDR reference monitor.
+
+
 Test on Linux with the actual OBS GUI and module:
 
 ```sh
@@ -47,7 +65,7 @@ scripts/verify-graph-dock-obs.sh /path/to/built/hypershader.so
 This probe uses a separate temporary OBS configuration and a test-only
 module to exercise lazy initialization, native graph controls, asynchronous
 generation, recovery, real validation, explicit Apply to one of two
-sources, pixel output and dock hide/reopen. No user OBS profile is modified.
+sources, pixel output, preview window pixel refresh, continuous time-driven animation, revision cleanup, pending cancellation and dock hide/reopen. No user OBS profile is modified.
 
 ## Standalone build and run
 
@@ -96,7 +114,7 @@ part of painting or OBS rendering. The embedded version instead uses asynchronou
 The test script runs malformed-document checks, a real QtNodes scene import,
 parameter edit, duplicate/undo/redo, shared-format export and native libobs
 effect compilation. Linux Qt 6.4.2 tested; Windows/macOS builds, physical GPU
-performance and non-Linux dock embedding are not yet qualified. The Linux OBS 32.2 dock probe verifies the real native apply/render path; a dedicated interactive preview surface is still outstanding.
+performance and non-Linux dock embedding are not yet qualified. The Linux OBS 32.2 dock probe verifies the real native apply/render path and native display preview with actual captured window pixels. Physical GPU performance, preview input binding, automatic graph recompilation and other platform backends remain unqualified.
 
 Next: a typed particle-specific graph schema (emission zones, rate/bursts,
 velocity, forces, lifetime curves, renderer and audio/vision bindings), compiled

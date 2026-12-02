@@ -19,6 +19,10 @@
 #include <QDir>
 #include <QFile>
 #include <QElapsedTimer>
+#include <QScreen>
+#include <QPixmap>
+#include <QImage>
+#include <QTemporaryFile>
 #include <functional>
 #include <array>
 #include <cmath>
@@ -80,6 +84,36 @@ static void run(){
   auto*r=findValue("r"),*g=findValue("g"),*blue=findValue("b"),*alpha=findValue("a");
   bool edits=r&&g&&blue&&alpha;check("native_controls",edits);
   if(edits){r->setValue(.625);g->setValue(.25);blue->setValue(.125);alpha->setValue(1);}
+  auto*previewButton=panel->findChild<QPushButton*>("hsNativeGraphPreview");
+  auto*previewStatus=panel->findChild<QLabel*>("hsGraphPreviewStatus");
+  bool previewReady=false,previewPixel=false,secondPixel=false,previewStopped=false;
+  if(previewButton&&previewStatus){
+   dock->setFloating(true);dock->resize(650,800);QTest::qWait(150);
+   previewButton->click();
+   previewReady=until([&]{return previewStatus->text().startsWith("Preview running");},12000);
+   auto sample=[&](int red,int green,int blue){
+    auto*surface=panel->findChild<QWidget*>("hsGraphPreviewSurface");
+    if(!surface||!surface->isVisible()||!surface->screen())return false;
+    auto img=surface->screen()->grabWindow(surface->winId()).toImage();
+    if(img.isNull())return false;
+    auto c=img.pixelColor(img.width()/2,img.height()/2);
+    return std::abs(c.red()-red)<=6&&std::abs(c.green()-green)<=6&&std::abs(c.blue()-blue)<=6;
+   };
+   previewPixel=previewReady&&until([&]{return sample(159,64,32);},3000);
+   if(edits&&previewReady){r->setValue(.125);g->setValue(.75);blue->setValue(.5);
+    previewButton->click();
+    secondPixel=until([&]{return previewStatus->text().startsWith("Preview running")&&sample(32,191,128);},12000);
+    r->setValue(.625);g->setValue(.25);blue->setValue(.125);
+   }
+   dock->hide();QTest::qWait(150);dock->show();QTest::qWait(100);
+   auto*surface=panel->findChild<QWidget*>("hsGraphPreviewSurface");
+   previewStopped=surface&&!surface->isVisible()&&previewStatus->text().contains("stopped",Qt::CaseInsensitive);
+  }
+  check("preview_ready",previewReady);
+  check("preview_window_pixels",previewPixel);
+  check("preview_refresh_pixels",secondPixel);
+  check("preview_released_on_hide",previewStopped);
+  check("preview_no_live_mutation",shaderPath(a)==beforeA&&shaderPath(b)==beforeB);
   refresh->click();
   for(int i=0;i<list->count();++i)if(list->item(i)->data(Qt::UserRole).toString()==QString::fromUtf8(obs_source_get_uuid(a)))list->setCurrentRow(i);
   bool selected=list->currentItem()&&list->currentItem()->data(Qt::UserRole).toString()==QString::fromUtf8(obs_source_get_uuid(a));
@@ -109,6 +143,53 @@ static void run(){
   tabs->setCurrentWidget(panel);QTest::qWait(150);dock->hide();QTest::qWait(100);
   check("optional_dock",!dock->isVisible());dock->show();
   check("reopen_graph",panel->findChild<QGraphicsView*>("hsNativeGraphCanvas")==view);
+  // A second fixture drives time through a shader graph; check actual
+  // changing display pixels without clicking Preview again.
+  auto *module=obs_get_module("hypershader");
+  auto countRevisions=[&](){
+   char *p=module?obs_module_get_config_path(module,"builder-applied"):nullptr;
+   int n=-1;if(p){n=QDir(QString::fromUtf8(p)).entryList({"*.effect"},QDir::Files).size();bfree(p);}return n;
+  };
+  const int revisionCount=countRevisions();
+  QTemporaryFile animated(QDir::tempPath()+"/hs-animated-XXXXXX.hsgraph");
+  bool loaded=false;
+  if(animated.open()){
+   animated.write(R"JSON({"version":1,"name":"Time preview","nodes":[{"id":"node_1","type":"input_time","position":{"x":0,"y":0},"values":{}},{"id":"node_2","type":"math_cos","position":{"x":220,"y":0},"values":{}},{"id":"node_3","type":"output_color","position":{"x":460,"y":0},"values":{}}],"edges":[{"from":{"nodeId":"node_1","port":"output"},"to":{"nodeId":"node_2","port":"x"}},{"from":{"nodeId":"node_2","port":"result"},"to":{"nodeId":"node_3","port":"color"}}]})JSON");
+   animated.flush();
+   bool requested=false;
+   auto *graphStatus=panel->findChild<QLabel*>("hsNativeGraphStatus");
+   const bool invoked=QMetaObject::invokeMethod(panel,"importConfirmedGraphFile",Qt::DirectConnection,
+       Q_RETURN_ARG(bool,requested),Q_ARG(QString,animated.fileName()));
+   loaded=invoked&&requested&&graphStatus&&until([&]{return graphStatus->text()=="Graph loaded";});
+
+  }
+  int lo=255,hi=0;
+  if(loaded&&previewButton&&previewStatus){
+   previewButton->click();
+   if(until([&]{return previewStatus->text().startsWith("Preview running");},12000)){
+    auto *surface=panel->findChild<QWidget*>("hsGraphPreviewSurface");
+    for(int i=0;i<30;i++){
+     if(surface&&surface->isVisible()&&surface->screen()){
+      auto img=surface->screen()->grabWindow(surface->winId()).toImage();
+      if(!img.isNull()){
+       int r=img.pixelColor(img.width()/2,img.height()/2).red();
+       lo=std::min(lo,r);hi=std::max(hi,r);
+      }
+     }
+     QTest::qWait(90);
+    }
+   }
+  }
+  blog(LOG_INFO,"GRAPH_DOCK_ANIMATION_RANGE %d..%d",lo,hi);
+  check("preview_time_animation",loaded&&hi-lo>30);
+  tabs->setCurrentIndex(0);QTest::qWait(150);
+  check("preview_revision_cleanup",revisionCount>=0&&countRevisions()==revisionCount);
+  tabs->setCurrentWidget(panel);QTest::qWait(50);
+  if(previewButton)previewButton->click();
+  dock->hide();QTest::qWait(500);
+  dock->show();QTest::qWait(150);
+  auto *surface=panel->findChild<QWidget*>("hsGraphPreviewSurface");
+  check("preview_cancel_pending",surface&&!surface->isVisible()&&countRevisions()==revisionCount);
   dock->hide();
  }
  obs_source_dec_showing(a);obs_source_remove(a);obs_source_release(a);

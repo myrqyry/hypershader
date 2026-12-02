@@ -210,7 +210,7 @@ This is intended as a practical creative authoring surface, not a separate shade
 
 See [`docs/shader-builder-webgl-preview.md`](docs/shader-builder-webgl-preview.md) and [`tools/shader-builder/COLORMAPS.md`](tools/shader-builder/COLORMAPS.md).
 
-The optional [Native Graph Studio](tools/native-graph/README.md) uses pinned QtNodes and the same graph catalog, portable .hsgraph format, and shader compiler. Enable `HYPERSHADER_NATIVE_GRAPH=ON` for a native Graph tab inside the existing OBS dock, or build the standalone application. The Graph tab builds and validates a draft before you explicitly Apply it to a selected instance.
+The optional [Native Graph Studio](tools/native-graph/README.md) uses pinned QtNodes and the same graph catalog, portable .hsgraph format, and shader compiler. Enable `HYPERSHADER_NATIVE_GRAPH=ON` for a native Graph tab inside the existing OBS dock, or build the standalone application. The Graph tab can render a private live preview of the current graph snapshot, then build and validate a draft before you explicitly Apply it to a selected instance.
 
 ## Portable native effect bundles
 

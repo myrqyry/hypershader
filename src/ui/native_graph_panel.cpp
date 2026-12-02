@@ -1,4 +1,5 @@
 #include "native_graph_panel.hpp"
+#include "native_graph_preview.hpp"
 #include "../../tools/native-graph/graph_canvas.hpp"
 #include <QPushButton>
 #include <QTimer>
@@ -11,6 +12,7 @@
 
 namespace {
 class GraphPanel final : public QWidget {
+    Q_OBJECT
     std::function<void(const QString &, const QString &)> generated;
     std::shared_ptr<NodeDelegateModelRegistry> catalog;
     std::unique_ptr<Graph> graph;
@@ -25,6 +27,8 @@ class GraphPanel final : public QWidget {
     QTimer deadline;
     QByteArray output, errors;
     bool loaded = false;
+    NativeGraphPreview *preview = nullptr;
+    quint64 previewEpoch = 0;
     using Result = std::function<void(const QByteArray &)>;
     Result completion;
 
@@ -126,6 +130,12 @@ class GraphPanel final : public QWidget {
     }
 
 public:
+    // Called after the host has obtained explicit consent to replace the graph.
+    Q_INVOKABLE bool importConfirmedGraphFile(const QString &path) {
+        if(!graph||process||path.isEmpty())return false;
+        try{run("validate",read(path),[this](const QByteArray &b){importDocument(b);});return true;}
+        catch(const std::exception &e){status->setText(QString::fromUtf8(e.what()));return false;}
+    }
     GraphPanel(QWidget *parent,std::function<void(const QString &,const QString &)> callback)
         : QWidget(parent),generated(std::move(callback)) {
         setObjectName("hsNativeGraphPanel");
@@ -141,8 +151,7 @@ public:
             auto path=QFileDialog::getOpenFileName(this,"Open graph",{},"Shader graphs (*.hsgraph *.json)");
             if(path.isEmpty())return;
             if(QMessageBox::question(this,"Replace graph","Replace current graph? Save it first if needed.")!=QMessageBox::Yes)return;
-            try{run("validate",read(path),[this](const QByteArray &b){importDocument(b);});}
-            catch(const std::exception &e){status->setText(QString::fromUtf8(e.what()));}
+            importConfirmedGraphFile(path);
         });
         auto *save=menu->addAction("Save graph…");
         connect(save,&QAction::triggered,this,[this]{
@@ -158,6 +167,20 @@ public:
         connect(menu->addAction("Redo"),&QAction::triggered,this,[this]{if(sceneModel)sceneModel->undoStack().redo();});
         auto *lighting=menu->addAction("Cursor light");lighting->setCheckable(true);lighting->setChecked(true);
         connect(lighting,&QAction::toggled,this,[this](bool on){if(painter){painter->enabled=on;view->viewport()->update();}});
+        connect(menu->addAction("Stop preview"),&QAction::triggered,this,[this]{++previewEpoch;preview->stop();});
+        auto *previewButton=new QPushButton("Preview",toolbar);previewButton->setObjectName("hsNativeGraphPreview");
+        previewButton->setToolTip("Render the current graph in an isolated private OBS source. Click again to refresh edits.");
+        actions->addWidget(previewButton);
+        connect(previewButton,&QPushButton::clicked,this,[this]{
+            auto snapshot=graph->exportGraph();
+            bool finalOutput=false;for(auto n:snapshot["nodes"].toArray())finalOutput|=n.toObject()["type"]=="output_color";
+            if(!finalOutput){status->setText("Add a Final Output node before previewing.");return;}
+            const auto epoch=++previewEpoch;
+            run("compile",bytes(snapshot),[this,epoch](const QByteArray &code){
+                if(epoch==previewEpoch&&isVisible())preview->submit(QString::fromUtf8(code));
+                status->setText("Preview snapshot generated; live sources are unchanged.");
+            });
+        });
         auto *fit=new QPushButton("Fit",toolbar);actions->addWidget(fit);connect(fit,&QPushButton::clicked,this,[this]{if(view)view->zoomFitAll();});
         auto *build=new QPushButton("Build + validate",toolbar);build->setObjectName("hsNativeGraphBuild");actions->addWidget(build,1);
         connect(build,&QPushButton::clicked,this,[this]{
@@ -168,6 +191,10 @@ public:
             run("compile",bytes(snapshot),[this,name](const QByteArray &code){status->setText("Generated code; review native validation in Builder.");generated(QString::fromUtf8(code),name);});
         });
         status=new QLabel("Graph initializes when this tab is opened.",this);status->setObjectName("hsNativeGraphStatus");status->setWordWrap(true);layout->addWidget(status);
+        auto *previewStatus=new QLabel("Preview off · click Preview to render a snapshot",this);
+        previewStatus->setObjectName("hsGraphPreviewStatus");previewStatus->setWordWrap(true);
+        layout->addWidget(previewStatus);
+        preview=new NativeGraphPreview(previewStatus,this);layout->addWidget(preview);
         auto *retry=new QPushButton("Initialize / retry",this);layout->addWidget(retry);
         connect(retry,&QPushButton::clicked,this,[this]{requestCatalog();});
         connect(&deadline,&QTimer::timeout,this,[this]{finish("Graph compiler timed out");});
@@ -177,11 +204,17 @@ public:
     }
     ~GraphPanel() override {
         deadline.stop();
+        if(preview){preview->stop();delete preview;preview=nullptr;}
         if(process){process->disconnect(this);process->kill();}
         // The view references both scene and graph; retire it first.
         delete view;view=nullptr;sceneModel.reset();graph.reset();
     }
     void showEvent(QShowEvent *e) override {QWidget::showEvent(e);requestCatalog();}
+    void hideEvent(QHideEvent *e) override {
+        ++previewEpoch;
+        if(preview)preview->stop();
+        QWidget::hideEvent(e);
+    }
     void changeEvent(QEvent *e) override {
         QWidget::changeEvent(e);
         if(graph&&(e->type()==QEvent::PaletteChange||e->type()==QEvent::ApplicationPaletteChange)){
@@ -194,3 +227,5 @@ public:
 QWidget *createNativeGraphPanel(QWidget *parent,std::function<void(const QString &,const QString &)> generated) {
     return new GraphPanel(parent,std::move(generated));
 }
+
+#include "native_graph_panel.moc"
