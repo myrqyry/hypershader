@@ -202,3 +202,32 @@ command for a local bundled runtime, then inspect the installed module's
 `RUNPATH`/`RPATH` and dependencies (for example, `readelf -d` and `ldd` on
 Linux). Build-time success alone does not establish deploy-time loading.
 See README.md for the local install steps.
+
+
+## JKPS gesture modulation
+
+The Shader Performance panel's Gesture · X and Gesture · Y drivers use
+a regular JKPS Overlay selected by UUID. Enable that source's gesture
+panel and explicitly share playback, then record and complete a loop.
+The existing data worker polls the optional source-local
+`jkps_gesture_read_v1` procedure at a 16 ms interval (plus query time),
+validates finite normalized values and publishes a cached scalar.
+Rendering uses the same nonblocking cached modulation path as other
+drivers; it does not query the producer on the render thread. Values
+map the 0..1 coordinate onto the declared shader parameter min..max;
+the base setting is never rewritten. This is one scalar mapping per
+instance, not a multi-parameter routing graph. The fixed 250 ms freshness
+deadline bounds a missed/stalled poll; missing, recording, hidden,
+unshared or removed providers fall back to the ordinary saved parameter.
+Old JKPS builds without the procedure are harmless. No hard plugin
+dependency, live capture sharing, or persistent motion data.
+
+```sh
+scripts/verify-gesture-binding.sh /path/to/hypershader.so /path/to/data /path/to/jkps-overlay.so /path/to/jkps/data
+```
+
+The native test uses the actual Qt controls, isolated X11 input, both
+real OBS modules and GPU readback. The URL Source driver retains its
+own polling cadence, scalar semantics and freshness configuration.
+Physical tablet capture and live gameplay/frame-time performance are
+not established by the isolated test.

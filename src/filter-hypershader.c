@@ -2351,11 +2351,12 @@ static void filter_update(void *data, obs_data_t *settings)
 
 	hyper_ui_migrate_legacy_preset(settings);
     const char *data_uuid = "";
-    if (obs_data_get_int(settings,"perf_mod_source")==8 &&
+    const int data_mode=(int)obs_data_get_int(settings,"perf_mod_source");
+    if (data_mode>=8 && data_mode<=10 &&
         !strcmp(obs_data_get_string(settings,"perf_mod_shader"),obs_data_get_string(settings,"shader_file")))
         data_uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
     long long data_age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-    hs_data_driver_configure(s->data_driver,data_uuid,data_age>0?(int)fmin(60000.,(double)data_age):5000);
+    hs_data_driver_configure_channel(s->data_driver,data_uuid,data_mode==9||data_mode==10?250:data_age>0?(int)fmin(60000.,(double)data_age):5000,data_mode==9||data_mode==10?data_mode-8:0);
     hs_transport_driver_configure(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"));
 	hs_source_audio_defaults(s, settings);
 	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
@@ -5099,7 +5100,7 @@ static float performance_modulated_value(struct hypershader_data *s, obs_data_t 
 		const struct shader_param_meta *m, const char *prop, float base)
 {
 	int driver = (int)obs_data_get_int(settings, "perf_mod_source");
-	if (driver < 1 || driver > 8 || !m->has_min || !m->has_max ||
+	if (driver < 1 || driver > 10 || !m->has_min || !m->has_max ||
 	    !isfinite(m->min) || !isfinite(m->max) || m->min >= m->max ||
 	    strcmp(obs_data_get_string(settings, "perf_mod_param"), prop) != 0 ||
 	    !s->performance_compiled_path ||
@@ -5110,14 +5111,15 @@ static float performance_modulated_value(struct hypershader_data *s, obs_data_t 
 	/* An old effect may remain active during a pending replacement.
 	 * The published render identity gates the mapping in the UI; here
 	 * the current effect metadata must also match the stored target. */
-    if(driver==8){
+    if(driver>=8){
         if(m->audio_tag)return base;
         for(int i=0;i<AUDIO_MAP_SLOTS;i++)
             if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name))return base;
         float value=0;
         const long long age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-        if(!hs_data_driver_read(s->data_driver,obs_data_get_string(settings,"perf_mod_data_uuid"),
-            age>0?(int)fmin(60000.,(double)age):5000,&value))return base;
+        if(!hs_data_driver_read_channel(s->data_driver,obs_data_get_string(settings,"perf_mod_data_uuid"),
+            driver==8?(age>0?(int)fmin(60000.,(double)age):5000):250,driver-8,&value))return base;
+        if(driver!=8)value=m->min+value*(m->max-m->min);
         return fmaxf(m->min,fminf(m->max,value));
     }
 	float signal = 0.f;
