@@ -1,0 +1,43 @@
+// @label "Corner Pin"
+// @description "Project a source into four normalized destination corners; invalid quads bypass."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1
+sampler_state sourceSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float tl_x; // @label "Top Left X" @group "Top Left" @min -1 @max 2 @step 0.005 @default 0
+uniform float tl_y; // @label "Top Left Y" @group "Top Left" @min -1 @max 2 @step 0.005 @default 0
+uniform float tr_x; // @label "Top Right X" @group "Top Right" @min -1 @max 2 @step 0.005 @default 1
+uniform float tr_y; // @label "Top Right Y" @group "Top Right" @min -1 @max 2 @step 0.005 @default 0
+uniform float bl_x; // @label "Bottom Left X" @group "Bottom Left" @min -1 @max 2 @step 0.005 @default 0
+uniform float bl_y; // @label "Bottom Left Y" @group "Bottom Left" @min -1 @max 2 @step 0.005 @default 1
+uniform float br_x; // @label "Bottom Right X" @group "Bottom Right" @min -1 @max 2 @step 0.005 @default 1
+uniform float br_y; // @label "Bottom Right Y" @group "Bottom Right" @min -1 @max 2 @step 0.005 @default 1
+float cross2(float2 a,float2 b){return a.x*b.y-a.y*b.x;}
+float4 PSMain(VertData v):TARGET{
+    float4 original=image.Sample(sourceSampler,v.uv);
+    if(effect_mix<=0.0)return original;
+    float2 p0=float2(tl_x,tl_y),p1=float2(tr_x,tr_y),p2=float2(br_x,br_y),p3=float2(bl_x,bl_y);
+    if(tl_x==0.0&&tl_y==0.0&&tr_x==1.0&&tr_y==0.0&&bl_x==0.0&&bl_y==1.0&&br_x==1.0&&br_y==1.0)return original;
+    float2 e0=p1-p0,e1=p2-p1,e2=p3-p2,e3=p0-p3;
+    float c0=cross2(e0,e1),c1=cross2(e1,e2),c2=cross2(e2,e3),c3=cross2(e3,e0);
+    if(min(min(c0,c1),min(c2,c3))<=0.00001)return original;
+    float2 d1=p1-p2,d2=p3-p2,d3=p0-p1+p2-p3;
+    float det=cross2(d1,d2);
+    if(abs(det)<0.00001)return original;
+    float g=cross2(d3,d2)/det,h=cross2(d1,d3)/det;
+    if(min(min(1.0+g,1.0+h),1.0+g+h)<=0.00001)return original;
+    float2 a=p1-p0+g*p1-g*v.uv,b=p3-p0+h*p3-h*v.uv,q=v.uv-p0;
+    float den=cross2(a,b);
+    float4 warped=float4(0,0,0,0);
+    if(abs(den)>0.00001){
+      float2 uv=float2(cross2(q,b),cross2(a,q))/den;
+      if(uv.x>=0.0&&uv.x<=1.0&&uv.y>=0.0&&uv.y<=1.0)warped=image.Sample(sourceSampler,uv);
+    }
+    float mixAmount=saturate(effect_mix);
+    float alpha=lerp(original.a,warped.a,mixAmount);
+    float3 rgb=lerp(original.rgb*original.a,warped.rgb*warped.a,mixAmount)/max(alpha,0.00001);
+    return float4(rgb,alpha);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

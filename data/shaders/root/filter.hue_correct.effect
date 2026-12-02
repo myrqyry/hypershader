@@ -1,0 +1,33 @@
+// @label "Hue Correct"
+// @description "Adjust hue, saturation and brightness within a feathered circular hue range."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1
+sampler_state sourceSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float hue_center; // @label "Hue Center (degrees)" @min 0 @max 360 @step 1 @default 120
+uniform float hue_width; // @label "Full Strength Half-Width" @min 0 @max 180 @step 1 @default 30
+uniform float hue_feather; // @label "Feather (degrees)" @min 0 @max 180 @step 1 @default 15
+uniform float hue_shift; // @label "Hue Shift (degrees)" @min -180 @max 180 @step 1 @default 0
+uniform float saturation; // @label "Saturation" @min 0 @max 2 @step 0.01 @default 1
+uniform float value_gain; // @label "Brightness" @min 0 @max 2 @step 0.01 @default 1
+float4 PSMain(VertData v):TARGET{
+    float4 c=image.Sample(sourceSampler,v.uv);
+    if(effect_mix<=0.0||(hue_shift==0.0&&saturation==1.0&&value_gain==1.0))return c;
+    float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b)),chroma=hi-lo;
+    if(chroma<=0.00001||hi<=0.00001)return c;
+    float h=0.0;
+    if(hi==c.r)h=(c.g-c.b)/chroma;
+    else if(hi==c.g)h=2.0+(c.b-c.r)/chroma;
+    else h=4.0+(c.r-c.g)/chroma;
+    h=frac(h/6.0);
+    float distance=abs(frac(h-hue_center/360.0+0.5)-0.5)*360.0;
+    float weight=1.0-smoothstep(hue_width,hue_width+max(hue_feather,0.001),distance);
+    if(weight<=0.0)return c;
+    float3 rgbHue=saturate(abs(frac(h+hue_shift/360.0+float3(0.0,0.6666667,0.3333333))*6.0-3.0)-1.0);
+    float sat=saturate(chroma/hi*saturation);
+    float3 corrected=saturate(hi*value_gain*lerp(float3(1,1,1),rgbHue,sat));
+    return float4(lerp(c.rgb,corrected,saturate(effect_mix)*weight),c.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

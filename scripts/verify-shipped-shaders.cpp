@@ -30,11 +30,14 @@ static void drainUI(){
 struct Fixture{gs_texture_t* texture=nullptr;};
 static const char* fixtureName(void*){return "Audit video";}
 static unsigned width(void*){return W;}static unsigned height(void*){return H;}
-static void* create(obs_data_t*,obs_source_t*){
+static void* create(obs_data_t*settings,obs_source_t*){
  auto*f=new Fixture;
  Frame frame(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
  auto i=(y*W+x)*4;frame[i]=uint8_t(x*255/(W-1));frame[i+1]=uint8_t(y*255/(H-1));frame[i+2]=((x/13+y/11)%2)*200+20;frame[i+3]=255;}
+ if(obs_data_get_bool(settings,"alpha_fixture")){
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){auto i=(y*W+x)*4;frame[i]=frame[i+1]=frame[i+2]=0;frame[i+3]=x<W/3?0:x<2*W/3?128:255;}
+ }
  const uint8_t*p=frame.data();obs_enter_graphics();f->texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return f;
 }
 static void destroy(void*p){auto*f=static_cast<Fixture*>(p);obs_enter_graphics();gs_texture_destroy(f->texture);obs_leave_graphics();delete f;}
@@ -61,6 +64,9 @@ static const Contract contracts[] = {
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
+ {"filter.hue_correct.effect",0,0,0,"0000",0,0},
+ {"filter.despill.effect",0,0,0,"0000",0,0},
+ {"filter.corner_pin.effect",0,0,0,"0000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
@@ -236,6 +242,110 @@ int main(int argc,char**argv){
    }
    behavior=bypass==reference&&pixelsCorrect&&active!=reference;
    std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.matte_monitor.effect"&&state=="succeeded"){
+   obs_source_filter_remove(base,effect);
+   auto*cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*alpha=obs_source_create("hs_audit_input","Audit alpha",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(alpha);obs_set_output_source(0,alpha);
+   auto alphaRef=capture(alpha);
+   obs_source_filter_add(alpha,effect);
+   auto apply=[&](int mode,double mix){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_int(cfg,"param_view_channel",3);obs_data_set_int(cfg,"param_output_mode",mode);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(alpha);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto preserved=apply(0,1), diagnostic=apply(1,1), bypass=apply(1,0);
+   bool pixels=diagnostic.size()==alphaRef.size()&&preserved.size()==alphaRef.size()&&alphaRef.size()==W*H*4;
+   if(pixels){
+     for(unsigned x:{W/6,W/2,5*W/6}){
+       size_t i=(H/2*W+x)*4;
+       const int a=alphaRef[i+3];
+       pixels&=preserved[i+3]==a&&diagnostic[i+3]==255;
+       for(int c=0;c<3;c++)pixels&=abs(int(diagnostic[i+c])-a)<=3;
+       std::cout<<"MATTE_ALPHA x="<<x<<" ref="<<a<<" diag="<<int(diagnostic[i])<<","<<int(diagnostic[i+3])<<std::endl;
+     }
+     pixels&=alphaRef[(H/2*W+W/6)*4+3]==0&&alphaRef[(H/2*W+W/2)*4+3]>0&&alphaRef[(H/2*W+W/2)*4+3]<255;
+   }
+   behavior&=pixels&&bypass==alphaRef;
+   std::cout<<"MATTE_ALPHA bypass="<<(bypass==alphaRef)<<" pixels="<<pixels<<" PASS="<<behavior<<std::endl;
+   obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
+   obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);
+   obs_source_filter_add(base,effect);
+ }
+ if((file.filename()=="filter.hue_correct.effect"||file.filename()=="filter.despill.effect"||file.filename()=="filter.corner_pin.effect")&&state=="succeeded"){
+   const auto name=file.filename().string();
+   auto apply=[&](double mix,int mode){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     if(name=="filter.hue_correct.effect"){
+       obs_data_set_double(cfg,"param_hue_center",120);
+       obs_data_set_double(cfg,"param_hue_width",30);
+       obs_data_set_double(cfg,"param_hue_feather",10);
+       obs_data_set_double(cfg,"param_saturation",mode==1?0:1);
+       obs_data_set_double(cfg,"param_hue_shift",mode==2?120:0);
+     }else if(name=="filter.despill.effect"){
+       obs_data_set_int(cfg,"param_screen_color",mode==2?1:0);
+       obs_data_set_double(cfg,"param_strength",mode==0?0:1);
+     }else{
+       obs_data_set_double(cfg,"param_tl_x",mode==0?0:0.25);
+       obs_data_set_double(cfg,"param_tr_x",mode==0?1:mode==2?0.25:0.75);
+       obs_data_set_double(cfg,"param_bl_x",mode==0||mode==3?0:0.25);
+       obs_data_set_double(cfg,"param_br_x",mode==0||mode==3?1:mode==2?0.25:0.75);
+     }
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto neutral=apply(1,0),bypass=apply(0,1),active=apply(1,1);
+   bool pixels=active.size()==reference.size()&&reference.size()==W*H*4;
+   size_t selected=0,untouched=0;
+   if(pixels&&name=="filter.corner_pin.effect"){
+     auto outside=(H/2*W+W/8)*4,inside=(H/2*W+3*W/8)*4,src=(H/2*W+W/4)*4;
+     pixels=active[outside+3]==0&&active[inside+3]==255&&abs(int(active[inside])-int(reference[src]))<=4&&apply(1,2)==reference;
+     auto perspective=apply(1,3);
+     // For this trapezoid, (u,v)=(.25,.5) maps to (1/3,1/3), not the affine midpoint.
+     size_t dst=(H/3*W+W/3)*4, expected=(H/2*W+W/4)*4;
+     pixels&=perspective.size()==reference.size();
+     if(perspective.size()==reference.size())
+       pixels&=perspective[dst+3]==255&&abs(int(perspective[dst])-int(reference[expected]))<=5&&abs(int(perspective[dst+1])-int(reference[expected+1]))<=5;
+     std::cout<<"CORNER_PERSPECTIVE PASS="<<pixels<<std::endl;
+   }else if(pixels){
+     for(size_t i=0;i+3<reference.size();i+=4){
+       int r=reference[i],g=reference[i+1],b=reference[i+2];
+       pixels&=active[i+3]==reference[i+3];
+       if(name=="filter.despill.effect"){
+         pixels&=abs(int(active[i+1])-std::min(g,std::max(r,b)))<=3&&abs(int(active[i])-r)<=3&&abs(int(active[i+2])-b)<=3;
+       }else if(g>r+100&&g>b+100&&abs(r-b)<12){
+         selected++;pixels&=abs(int(active[i])-int(active[i+1]))<=3&&abs(int(active[i+2])-int(active[i+1]))<=3;
+       }else if(r>g+100&&r>b+100){
+         untouched++;for(int c=0;c<3;c++)pixels&=abs(int(active[i+c])-int(reference[i+c]))<=3;
+       }
+     }
+     if(name=="filter.hue_correct.effect"){
+       pixels&=selected>10&&untouched>10;
+       auto rotated=apply(1,2);pixels&=rotated.size()==reference.size();
+       if(rotated.size()==reference.size()){
+         for(size_t i=0;i+3<reference.size();i+=4){
+           int r=reference[i],g=reference[i+1],b=reference[i+2];
+           if(g>r+100&&g>b+100&&abs(r-b)<12){
+             pixels&=abs(int(rotated[i])-b)<=3&&abs(int(rotated[i+1])-r)<=3&&abs(int(rotated[i+2])-g)<=3;
+           }
+         }
+       }
+     }else{
+       auto blue=apply(1,2);pixels&=blue.size()==reference.size();
+       if(blue.size()==reference.size()){
+         for(size_t i=0;i+3<reference.size();i+=4){
+           int r=reference[i],g=reference[i+1],b=reference[i+2];
+           pixels&=abs(int(blue[i+2])-std::min(b,std::max(r,g)))<=3&&abs(int(blue[i])-r)<=3&&abs(int(blue[i+1])-g)<=3&&blue[i+3]==reference[i+3];
+         }
+       }
+     }
+   }
+   behavior=neutral==reference&&bypass==reference&&pixels&&active!=reference;
+   std::cout<<"COMPOSITE_NEXT "<<name<<" neutral="<<(neutral==reference)<<" bypass="<<(bypass==reference)<<" pixels="<<pixels<<" selected="<<selected<<" untouched="<<untouched<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

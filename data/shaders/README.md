@@ -6,10 +6,13 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.afterimage_press.effect`
 - `filter.channel_shuffle.effect` — independent RGB channel routing, constants and luminance; retains alpha
 - `filter.contact_filaments.effect`
+- `filter.corner_pin.effect` — four-corner perspective projection with transparent exterior
+- `filter.despill.effect` — green/blue screen color suppression
 - `filter.face_mesh_wireframe.effect`
+- `filter.hue_correct.effect` — feathered hue-selective hue, saturation and brightness adjustment
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`
-- `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; retains alpha (transparent regions remain transparent)
+- `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode
 - `filter.reactive_sprite.effect`
 - `filter.ripple_glass.effect`
 - `filter.sight_depth_glass.effect`
