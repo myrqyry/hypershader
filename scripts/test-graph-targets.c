@@ -1,0 +1,71 @@
+/* Exercise production target ownership with deterministic allocation failure. */
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "shader/graph-budget.h"
+
+enum gs_color_format { GS_RGBA, GS_RGBA16F };
+enum { GS_ZS_NONE };
+typedef struct { enum gs_color_format format; } gs_texrender_t;
+static unsigned calls, live, fail_at;
+static gs_texrender_t *gs_texrender_create(enum gs_color_format f, int z)
+{
+    (void)z;
+    if (++calls == fail_at) return NULL;
+    gs_texrender_t *p = malloc(sizeof(*p));
+    assert(p); p->format = f; ++live; return p;
+}
+static void gs_texrender_destroy(gs_texrender_t *p)
+{
+    assert(p && live); --live; free(p);
+}
+struct hypershader_data {
+    gs_texrender_t *graph_history[HS_GRAPH_MAX_PASSES][2];
+    gs_texrender_t *feedback_input, *output_composite_fx, *output_composite_base;
+    unsigned graph_baked_slots[2], graph_write_idx, graph_frame;
+    uint64_t graph_flow_sequence;
+    bool graph_flow_announced, graph_valid, graph_transition_has_progress;
+    float graph_transition_last_progress;
+    uint32_t graph_width, graph_height;
+    enum gs_color_format graph_format;
+    struct { unsigned count; bool float16[HS_GRAPH_MAX_PASSES]; } graph;
+};
+#include "shader/graph-targets.h"
+
+static void empty(const struct hypershader_data *s)
+{
+    assert(live == 0 && !s->feedback_input && !s->output_composite_fx && !s->output_composite_base);
+    assert(!s->graph_width && !s->graph_height && !s->graph_valid && !s->graph_frame);
+    assert(!s->graph_transition_has_progress && s->graph_transition_last_progress == 0.0f);
+    for (unsigned i=0; i<HS_GRAPH_MAX_PASSES; ++i)
+        assert(!s->graph_history[i][0] && !s->graph_history[i][1]);
+}
+
+int main(void)
+{
+    for (unsigned capture=0; capture<=1; ++capture) {
+        unsigned total=6+capture;
+        for (unsigned failure=1; failure<=total; ++failure) {
+            struct hypershader_data s={0}; s.graph.count=3; s.graph.float16[1]=true;
+            calls=0; fail_at=failure;
+            assert(!graph_prepare(&s,160,96,GS_RGBA,capture));
+            empty(&s);
+            assert(calls==failure);
+            calls=0; fail_at=0;
+            assert(graph_prepare(&s,160,96,GS_RGBA,capture));
+            assert(live==total && calls==total);
+            assert(s.graph_history[1][0]->format==GS_RGBA16F);
+            assert(s.graph_history[0][0]->format==GS_RGBA);
+            s.graph_valid=true; s.graph_frame=7; s.graph_transition_has_progress=true; s.graph_transition_last_progress=.5f;
+            assert(graph_prepare(&s,160,96,GS_RGBA,capture));
+            assert(calls==total && s.graph_frame==7);
+            calls=0; fail_at=total;
+            assert(!graph_prepare(&s,320,192,GS_RGBA,capture));
+            empty(&s);
+            graph_release_targets(&s); empty(&s);
+        }
+    }
+    puts("GRAPH_TARGET_ROLLBACK_PASS");
+}

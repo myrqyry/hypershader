@@ -62,43 +62,7 @@ static inline int hs_access_exists(const char *path)
 #include "shader/graph-budget.h"
 #include <inttypes.h>
 
-/* Clear all graph histories after resize, shader switch or teardown.
- * Caller must be inside the OBS graphics context. */
-static void graph_reset(struct hypershader_data *s)
-{
-	for (int buffer = 0; buffer < HS_GRAPH_MAX_PASSES; buffer++) {
-		for (int frame = 0; frame < 2; frame++) {
-			if (s->graph_history[buffer][frame]) {
-				gs_texrender_destroy(s->graph_history[buffer][frame]);
-				s->graph_history[buffer][frame] = NULL;
-			}
-		}
-	}
-	s->graph_baked_slots[0] = s->graph_baked_slots[1] = 0;
-	s->graph_write_idx = 0;
-	s->graph_frame = 0;
-	s->graph_flow_sequence = 0;
-	s->graph_flow_announced = false;
-	s->graph_width = s->graph_height = 0;
-	s->graph_valid = false;
-	s->graph_transition_has_progress = false;
-	s->graph_transition_last_progress = 0.0f;
-}
-
-/* Release only the graph's render targets. Shared effect, channels and
- * non-graph assets have independent lifetimes. */
-static void graph_release_targets(struct hypershader_data *s)
-{
-	graph_reset(s);
-	gs_texrender_t **targets[] = {&s->feedback_input, &s->output_composite_fx,
-				       &s->output_composite_base};
-	for (unsigned i = 0; i < 3; i++) {
-		if (*targets[i]) {
-			gs_texrender_destroy(*targets[i]);
-			*targets[i] = NULL;
-		}
-	}
-}
+#include "shader/graph-targets.h"
 
 /* Read immutable resource descriptors once, on successful shader replacement.
  * Never use mutable controls to allocate resources on the render path. */
@@ -5631,36 +5595,9 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
 	return true;
 }
 
-static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t height,
-                          enum gs_color_format format, bool capture_filter)
-{
-	if (s->graph_width != width || s->graph_height != height ||
-	    s->graph_format != format) {
-		graph_release_targets(s);
-		s->graph_width = width;
-		s->graph_height = height;
-		s->graph_format = format;
-	}
-
-	if (capture_filter && !s->feedback_input)
-		s->feedback_input = gs_texrender_create(format, GS_ZS_NONE);
-	for (int buffer = 0; buffer < (int)s->graph.count; buffer++)
-		for (int frame = 0; frame < 2; frame++)
-			if (!s->graph_history[buffer][frame])
-				s->graph_history[buffer][frame] =
-					gs_texrender_create(s->graph.float16[buffer] ? GS_RGBA16F : format, GS_ZS_NONE);
-
-	if (capture_filter && !s->feedback_input)
-		return false;
-	for (int buffer = 0; buffer < (int)s->graph.count; buffer++)
-		for (int frame = 0; frame < 2; frame++)
-			if (!s->graph_history[buffer][frame])
-				return false;
-
-	return true;
-}
-
-/* Borrowed scene textures, valid only during libobs's mix callback. */
+/* Borrowed scene textures, valid only during libobs's mix callback.
+ * A transition graph requires both non-null inputs. A NULL descriptor
+ * selects the filter lane; graph_execute checks this contract before binding. */
 struct graph_transition_inputs {
 	gs_texture_t *a, *b;
 	float progress, previous, delta;
@@ -5694,6 +5631,8 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
                           uint32_t width, uint32_t height, enum gs_color_format format,
                           const struct graph_transition_inputs *tr)
 {
+    if (tr && (!tr->a || !tr->b))
+        return false;
     pthread_mutex_lock(&s->mutex);
     const bool flow_selected=!tr && s->sight_use_tracking;
     pthread_mutex_unlock(&s->mutex);
@@ -5984,6 +5923,8 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 			return;
 		}
 		if (!graph_render_filter(s, target, width, height, format)) {
+			/* A failed capture or pass may have partially written history. */
+			graph_release_targets(s);
 			blog(LOG_WARNING, "[hypershader] Graph render failed; passing upstream source");
 			obs_source_skip_video_filter(s->context);
 		}
@@ -6604,7 +6545,10 @@ static void transition_graph_render(struct hypershader_data *s, gs_texture_t *a,
 		fallback = a ? a : b;
 	/* Bypass the graph at endpoints; exact endpoint pixels are qualified for
 	 * SDR GS_RGBA. Unsupported formats or missing scenes use a direct cut. */
-	if (!isfinite(t) || t <= .00001f || t >= .99999f || !a || !b || !width || !height ||
+	/* Ignore only the near-endpoint floating-point tolerance (1e-5 of
+	 * normalized progress), not an entire frame or a time interval. */
+	const float endpoint_epsilon = 0.00001f;
+	if (!isfinite(t) || t <= endpoint_epsilon || t >= 1.0f - endpoint_epsilon || !a || !b || !width || !height ||
 	    gs_texture_get_color_format(a) != GS_RGBA || gs_texture_get_color_format(b) != GS_RGBA ||
 	    gs_get_color_space() != GS_CS_SRGB) {
 		if (s->graph_valid || s->graph_width)

@@ -1,0 +1,78 @@
+#ifndef HS_GRAPH_TARGETS_H
+#define HS_GRAPH_TARGETS_H
+
+/* Private graph target ownership; caller supplies the instance and graphics context. */
+/* Clear all graph histories after resize, shader switch or teardown.
+ * Caller must be inside the OBS graphics context. */
+static void graph_reset(struct hypershader_data *s)
+{
+	for (int buffer = 0; buffer < HS_GRAPH_MAX_PASSES; buffer++) {
+		for (int frame = 0; frame < 2; frame++) {
+			if (s->graph_history[buffer][frame]) {
+				gs_texrender_destroy(s->graph_history[buffer][frame]);
+				s->graph_history[buffer][frame] = NULL;
+			}
+		}
+	}
+	s->graph_baked_slots[0] = s->graph_baked_slots[1] = 0;
+	s->graph_write_idx = 0;
+	s->graph_frame = 0;
+	s->graph_flow_sequence = 0;
+	s->graph_flow_announced = false;
+	s->graph_width = s->graph_height = 0;
+	s->graph_valid = false;
+	s->graph_transition_has_progress = false;
+	s->graph_transition_last_progress = 0.0f;
+}
+
+/* Release only the graph's render targets. Shared effect, channels and
+ * non-graph assets have independent lifetimes. */
+static void graph_release_targets(struct hypershader_data *s)
+{
+	graph_reset(s);
+	gs_texrender_t **targets[] = {&s->feedback_input, &s->output_composite_fx,
+				       &s->output_composite_base};
+	for (unsigned i = 0; i < 3; i++) {
+		if (*targets[i]) {
+			gs_texrender_destroy(*targets[i]);
+			*targets[i] = NULL;
+		}
+	}
+}
+
+static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t height,
+                          enum gs_color_format format, bool capture_filter)
+{
+	if (s->graph_width != width || s->graph_height != height ||
+	    s->graph_format != format) {
+		graph_release_targets(s);
+		s->graph_width = width;
+		s->graph_height = height;
+		s->graph_format = format;
+	}
+
+	if (capture_filter && !s->feedback_input) {
+		s->feedback_input = gs_texrender_create(format, GS_ZS_NONE);
+		if (!s->feedback_input)
+			goto failed;
+	}
+	for (int buffer = 0; buffer < (int)s->graph.count; buffer++) {
+		for (int frame = 0; frame < 2; frame++) {
+			if (!s->graph_history[buffer][frame]) {
+				s->graph_history[buffer][frame] =
+					gs_texrender_create(s->graph.float16[buffer] ? GS_RGBA16F : format, GS_ZS_NONE);
+				if (!s->graph_history[buffer][frame])
+					goto failed;
+			}
+		}
+	}
+
+	return true;
+
+failed:
+	/* No partially initialized graph may survive a failed allocation. */
+	graph_release_targets(s);
+	return false;
+}
+
+#endif
