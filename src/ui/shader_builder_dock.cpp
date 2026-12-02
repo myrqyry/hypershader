@@ -4,6 +4,9 @@
  */
 
 #include "shader_builder_dock.hpp"
+#ifdef HS_NATIVE_GRAPH
+#include "native_graph_panel.hpp"
+#endif
 #include "shader_reload_request.hpp"
 #include "shader_catalog.hpp"
 #include "shader_catalog_watch.hpp"
@@ -328,7 +331,7 @@ bool ShaderBuilderDock::saveDraftSnapshot(const ShaderDraft &draft)
 		return false;
 	}
 
-	QFile file(filePath);
+	QSaveFile file(filePath);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
 		blog(LOG_WARNING, "[hypershader] Failed to open recovery draft for writing: %s",
 		     filePath.toUtf8().constData());
@@ -336,10 +339,8 @@ bool ShaderBuilderDock::saveDraftSnapshot(const ShaderDraft &draft)
 	}
 
 	const QJsonDocument document(draftToJson(draft));
-	file.write(document.toJson(QJsonDocument::Indented));
-	file.close();
-
-	return true;
+	const QByteArray bytes = document.toJson(QJsonDocument::Indented);
+	return file.write(bytes) == bytes.size() && file.commit();
 }
 
 bool ShaderBuilderDock::removeDraftSnapshot(const QString &draftId)
@@ -422,6 +423,7 @@ void ShaderBuilderDock::setupUI()
 	setupManagerUI();
 
 	QWidget *builderWidget = new QWidget(m_tabs);
+	m_builderWidget = builderWidget;
 	QVBoxLayout *builderLayout = new QVBoxLayout(builderWidget);
 	builderLayout->setContentsMargins(4, 4, 4, 4);
 	builderLayout->setSpacing(4);
@@ -536,6 +538,7 @@ void ShaderBuilderDock::setupUI()
 	builderLayout->addWidget(aiGroup);
 
 	m_codeEditor = new QPlainTextEdit(builderWidget);
+	m_codeEditor->setObjectName("shaderBuilderCodeEditor");
 	QFont editorFont("monospace", 10);
 	editorFont.setStyleHint(QFont::Monospace);
 	m_codeEditor->setFont(editorFont);
@@ -566,6 +569,7 @@ void ShaderBuilderDock::setupUI()
 	targetRow->addWidget(new QLabel("Target instance", mainWidget));
 	targetRow->addStretch();
 	auto *targetRefresh = new QPushButton(style()->standardIcon(QStyle::SP_BrowserReload), QString(), mainWidget);
+	targetRefresh->setObjectName("shaderBuilderTargetRefresh");
 	targetRefresh->setToolTip("Refresh available hypershader instances and library");
 	connect(targetRefresh, &QPushButton::clicked, this, &ShaderBuilderDock::refreshManagerLists);
 	targetRow->addWidget(targetRefresh);
@@ -582,6 +586,37 @@ void ShaderBuilderDock::setupUI()
 	m_tabs->addTab(performance, "Play");
 	m_tabs->addTab(m_managerWidget, "Library");
 	m_tabs->addTab(builderWidget, "Builder");
+#ifdef HS_NATIVE_GRAPH
+	auto *graphPanel = createNativeGraphPanel(m_tabs, [this](const QString &code, const QString &name) {
+		if (m_closing.load() || !m_codeEditor || code.trimmed().isEmpty())
+			return;
+		// Do not supersede a pending managed validation or live revision.
+		if (!m_pendingRevisionPath.isEmpty() || m_llmGenerating.load()) {
+			QMessageBox::information(this, "Build in progress", "Wait for the current shader revision to finish; build the graph again.");
+			return;
+		}
+		const QString previous = m_codeEditor->toPlainText();
+		if (!previous.trimmed().isEmpty() && previous != m_loadedEditorText) {
+			m_activeDraft.text = previous;
+			m_activeDraft.dirty = true;
+			if (!saveDraftSnapshot(m_activeDraft)) {
+				QMessageBox::warning(this, "Draft recovery unavailable", "Save the current Builder draft before building a graph.");
+				return;
+			}
+		}
+		auto draft = createDraft(QString(), name, code, true, false);
+		if (!saveDraftSnapshot(draft)) {
+			QMessageBox::warning(this, "Graph draft recovery unavailable", "Could not save the generated draft; existing editor was not replaced.");
+			return;
+		}
+		m_activeDraft = draft;
+		m_codeEditor->setPlainText(code);
+		m_tabs->setCurrentWidget(m_builderWidget);
+		onValidateClicked();
+	});
+	m_tabs->addTab(graphPanel, "Graph");
+#endif
+
 	mainLayout->addWidget(m_tabs);
 	setWidget(mainWidget);
 
@@ -997,7 +1032,7 @@ void ShaderBuilderDock::openSelectedShaderFile(const QString &path)
 		}
 		m_codeEditor->setPlainText(code);
 		m_loadedEditorText = code;
-		m_tabs->setCurrentIndex(m_tabs->count() - 1);
+		m_tabs->setCurrentWidget(m_builderWidget);
 	}
 
 	m_lastShader = path;
@@ -1665,7 +1700,7 @@ void ShaderBuilderDock::finishAiGeneration(const QString &generatedCode, const Q
 	}
 
 	if (m_tabs)
-		m_tabs->setCurrentIndex(m_tabs->count() - 1);
+		m_tabs->setCurrentWidget(m_builderWidget);
 	if (m_aiStatusLabel)
 		m_aiStatusLabel->setText("Generated draft - review it, then Save As");
 
@@ -1784,7 +1819,7 @@ void ShaderBuilderDock::onFrontendEvent(obs_frontend_event event)
 void ShaderBuilderDock::onHotkeyTriggered(bool pressed)
 {
 	if (pressed && m_tabs) {
-		m_tabs->setCurrentIndex(m_tabs->count() - 1);
+		m_tabs->setCurrentWidget(m_builderWidget);
 		show();
 		raise();
 		activateWindow();

@@ -6,6 +6,7 @@ project(${_name} VERSION ${_version})
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
+option(HYPERSHADER_NATIVE_GRAPH "Build optional native QtNodes graph authoring (pinned dependency)" OFF)
 option(HYPERSHADER_EXTERNAL_SDK "Use an explicitly provisioned OBS SDK" OFF)
 if(HYPERSHADER_EXTERNAL_SDK AND NOT EXISTS "${libobs_DIR}/libobsConfig.cmake")
   message(FATAL_ERROR "External SDK requires an explicit libobs_DIR")
@@ -197,6 +198,25 @@ if(ENABLE_QT)
 
   set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HAVE_SHADER_BUILDER_DOCK)
+  if(HYPERSHADER_NATIVE_GRAPH)
+    include(FetchContent)
+    # This optional dependency is isolated from the render-only build.
+    set(BUILD_TESTING OFF)
+    set(BUILD_EXAMPLES OFF)
+    set(BUILD_DOCS OFF)
+    set(BUILD_SHARED_LIBS OFF)
+    set(USE_QT6 ON)
+    FetchContent_Declare(qtnodes
+      GIT_REPOSITORY https://github.com/paceholder/nodeeditor.git
+      GIT_TAG d76d1ba072b06ff6170a0764fea64739dabe0df8
+      EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(qtnodes)
+    set_target_properties(QtNodes PROPERTIES POSITION_INDEPENDENT_CODE ON COMPILE_WARNING_AS_ERROR OFF)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/ui/native_graph_panel.cpp src/ui/native_graph_panel.hpp src/ui/native_graph_resources.qrc)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE QtNodes::QtNodes)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HS_NATIVE_GRAPH=1)
+  endif()
+
 endif()
 
 set(ONNXRUNTIME_FOUND FALSE)

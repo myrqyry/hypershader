@@ -1,0 +1,120 @@
+// Test-only OBS module. Exercise the actual loaded dock and actual runtime.
+#include <obs-module.h>
+#include <obs-frontend-api.h>
+#include <graphics/graphics.h>
+#include <graphics/vec4.h>
+#include <QApplication>
+#include <QMainWindow>
+#include <QDockWidget>
+#include <QTabWidget>
+#include <QLabel>
+#include <QListWidget>
+#include <QPushButton>
+#include <QPlainTextEdit>
+#include <QGraphicsView>
+#include <QGraphicsProxyWidget>
+#include <QDoubleSpinBox>
+#include <QTimer>
+#include <QTest>
+#include <QDir>
+#include <QFile>
+#include <QElapsedTimer>
+#include <functional>
+#include <array>
+#include <cmath>
+OBS_DECLARE_MODULE()
+static void check(const char *name,bool ok){blog(ok?LOG_INFO:LOG_ERROR,"GRAPH_DOCK_CHECK %s=%d",name,ok);}
+static bool until(const std::function<bool()> &ready,int ms=8000){
+ QElapsedTimer time;time.start();
+ while(time.elapsed()<ms){if(ready())return true;QTest::qWait(25);}
+ return ready();
+}
+static QString shaderPath(obs_source_t *source){auto*d=obs_source_get_settings(source);QString v=QString::fromUtf8(obs_data_get_string(d,"shader_file"));obs_data_release(d);return v;}
+static std::array<int,4> pixel(obs_source_t *source){
+ std::array<int,4> result{-1,-1,-1,-1};
+ obs_enter_graphics();
+ auto*t=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*st=gs_stagesurface_create(128,128,GS_RGBA);
+ if(t&&st&&gs_texrender_begin(t,128,128)){
+  vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);
+  gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);
+  obs_source_video_render(source);gs_matrix_pop();gs_projection_pop();gs_texrender_end(t);
+  gs_stage_texture(st,gs_texrender_get_texture(t));uint8_t*p=nullptr;uint32_t pitch=0;
+  if(gs_stagesurface_map(st,&p,&pitch)){auto*q=p+64*pitch+64*4;result={q[0],q[1],q[2],q[3]};gs_stagesurface_unmap(st);}
+ }
+ if(st)gs_stagesurface_destroy(st);if(t)gs_texrender_destroy(t);obs_leave_graphics();return result;
+}
+static void run(){
+ auto*main=static_cast<QMainWindow*>(obs_frontend_get_main_window());
+ auto*dock=main->findChild<QDockWidget*>("ShaderBuilderDock");
+ auto*tabs=dock?dock->findChild<QTabWidget*>("shaderBuilderTabs"):nullptr;
+ auto*panel=dock?dock->findChild<QWidget*>("hsNativeGraphPanel"):nullptr;
+ check("registered",dock&&tabs&&panel);
+ if(!dock||!tabs||!panel){main->close();return;}
+ check("lazy_no_canvas",!panel->findChild<QGraphicsView*>("hsNativeGraphCanvas"));
+ auto make=[](const char*name){
+  auto*d=obs_data_create();obs_data_set_string(d,"shader_file","shaders/root/source.texture_channel_pack.effect");
+  obs_data_set_int(d,"source_width",128);obs_data_set_int(d,"source_height",128);
+  auto*s=obs_source_create("hypershader_source",name,d,nullptr);obs_data_release(d);
+  if(s)obs_source_inc_showing(s);return s;
+ };
+ auto*a=make("Graph target A"),*b=make("Graph untouched B");
+ if(!a||!b){check("fixture_sources",false);if(a)obs_source_release(a);if(b)obs_source_release(b);main->close();return;}
+ check("fixture_sources",true);
+ auto beforeA=shaderPath(a),beforeB=shaderPath(b);
+ dock->show();tabs->setCurrentWidget(panel);
+ auto*build=panel->findChild<QPushButton*>("hsNativeGraphBuild");
+ auto*status=dock->findChild<QLabel*>("shaderBuilderCompileStatus");
+ auto*editor=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
+ auto*apply=dock->findChild<QPushButton*>("shaderBuilderApplyButton");
+ auto*refresh=dock->findChild<QPushButton*>("shaderBuilderTargetRefresh");
+ auto*list=dock->findChild<QListWidget*>("activeShaderInstances");
+ bool ready=build&&status&&editor&&apply&&refresh&&list&&until([&]{return build->isEnabled()&&panel->findChild<QGraphicsView*>("hsNativeGraphCanvas");});
+ check("catalog",ready);
+ if(ready){
+  auto*view=panel->findChild<QGraphicsView*>("hsNativeGraphCanvas");
+  auto findValue=[&](const char*key)->QDoubleSpinBox*{
+   for(auto*item:view->scene()->items())if(auto*proxy=qgraphicsitem_cast<QGraphicsProxyWidget*>(item)){
+    if(proxy->widget())if(auto*s=proxy->widget()->findChild<QDoubleSpinBox*>(QString("hsGraphValue_")+key))return s;
+   }return nullptr;
+  };
+  auto*r=findValue("r"),*g=findValue("g"),*blue=findValue("b"),*alpha=findValue("a");
+  bool edits=r&&g&&blue&&alpha;check("native_controls",edits);
+  if(edits){r->setValue(.625);g->setValue(.25);blue->setValue(.125);alpha->setValue(1);}
+  refresh->click();
+  for(int i=0;i<list->count();++i)if(list->item(i)->data(Qt::UserRole).toString()==QString::fromUtf8(obs_source_get_uuid(a)))list->setCurrentRow(i);
+  bool selected=list->currentItem()&&list->currentItem()->data(Qt::UserRole).toString()==QString::fromUtf8(obs_source_get_uuid(a));
+  check("target_selected",selected);
+  editor->setPlainText("// preexisting unsaved draft");
+  int ticks=0;QTimer heartbeat;heartbeat.setInterval(1);QObject::connect(&heartbeat,&QTimer::timeout,[&]{++ticks;});heartbeat.start();
+  QElapsedTimer click;click.start();build->click();bool returnsFast=click.elapsed()<100&&ticks==0&&!build->isEnabled();
+  bool validated=until([&]{return status->text().startsWith("Native validation passed");},12000);
+  heartbeat.stop();
+  check("async_ui",returnsFast&&ticks>0);
+  check("native_validation",validated&&tabs->tabText(tabs->currentIndex())=="Builder"&&editor->toPlainText().contains("0.625"));
+  check("preflight_unchanged",shaderPath(a)==beforeA&&shaderPath(b)==beforeB);
+  auto*m=obs_get_module("hypershader");char*path=m?obs_module_get_config_path(m,"shader-drafts"):nullptr;
+  bool oldDraft=false,newDraft=false;
+  if(path){QDir dir(QString::fromUtf8(path));bfree(path);for(auto f:dir.entryList({"*.json"},QDir::Files)){
+   QFile file(dir.filePath(f));if(file.open(QIODevice::ReadOnly)){auto data=file.readAll();oldDraft|=data.contains("preexisting unsaved draft");newDraft|=data.contains("0.625");}
+  }}
+  check("draft_recovery",oldDraft&&newDraft);
+  if(validated&&selected){
+   apply->click();
+   bool applied=until([&]{return status->text().startsWith("Submitted revision compiled successfully");},12000);
+   check("explicit_apply",applied&&shaderPath(a).startsWith("managed/builder-applied/")&&shaderPath(b)==beforeB);
+   std::array<int,4> p{};
+   bool rendered=until([&]{p=pixel(a);return std::abs(p[0]-159)<=3&&std::abs(p[1]-64)<=3&&std::abs(p[2]-32)<=3&&p[3]>=250;},3000);
+   blog(LOG_INFO,"GRAPH_DOCK_PIXEL %d,%d,%d,%d",p[0],p[1],p[2],p[3]);check("actual_pixels",rendered);
+  }else{check("explicit_apply",false);check("actual_pixels",false);}
+  tabs->setCurrentWidget(panel);QTest::qWait(150);dock->hide();QTest::qWait(100);
+  check("optional_dock",!dock->isVisible());dock->show();
+  check("reopen_graph",panel->findChild<QGraphicsView*>("hsNativeGraphCanvas")==view);
+  dock->hide();
+ }
+ obs_source_dec_showing(a);obs_source_remove(a);obs_source_release(a);
+ obs_source_dec_showing(b);obs_source_remove(b);obs_source_release(b);
+ QTest::qWait(200);main->close();
+}
+static void event(obs_frontend_event e,void*){if(e==OBS_FRONTEND_EVENT_FINISHED_LOADING)QTimer::singleShot(2200,qApp,run);}
+bool obs_module_load(){obs_frontend_add_event_callback(event,nullptr);return true;}
+void obs_module_unload(){obs_frontend_remove_event_callback(event,nullptr);}

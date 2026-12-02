@@ -1,7 +1,6 @@
 # HyperShader Native Graph Studio
 
-Optional, standalone Qt6 shader graph authoring. No change to OBS's native plugin,
-render thread, existing web builder, or runtime dependency list.
+Optional Qt6 shader graph authoring, available as a standalone application and as a native tab inside the existing HyperShader OBS dock. The renderer and web builder remain independent.
 
 - [QtNodes](https://github.com/paceholder/nodeeditor) 3.2.2, BSD-3-Clause,
   pinned at d76d1ba072b06ff6170a0764fea64739dabe0df8. Linked statically in
@@ -11,7 +10,46 @@ render thread, existing web builder, or runtime dependency list.
 - Spkgen provides the design reference for a future typed particle authoring
   domain; no Spkgen code, SPARK, or Urho3D is included.
 
-## Build and run
+## Native OBS integration
+
+Build the existing plugin with `ENABLE_QT=ON`, `ENABLE_FRONTEND_API=ON`
+and `HYPERSHADER_NATIVE_GRAPH=ON`. The last option is opt-in to keep ordinary
+and headless builds independent of QtNodes. The build fetches the pinned
+dependency; `FETCHCONTENT_SOURCE_DIR_QTNODES` may point to a verified local
+checkout. The compiler/catalog sources are embedded in the module as Qt
+resources; the full QtNodes notice ships in data/licenses/QtNodes.txt.
+
+Open the usual hypershader dock from OBS's Docks menu, then select **Graph**.
+The catalog loads lazily. The local Node.js 20+ executable must be available
+on the OBS process PATH; the editor reports a missing compiler and supports
+retry. No subprocess runs when the graph tab is unused. Build/validate and
+document validation run through a bounded asynchronous QProcess, with trusted
+bundled source and separate JSON graph input. Neither the OBS render thread
+nor the UI waits for that process. The canvas inherits the host palette,
+with event-driven cursor lighting and no continuously running timer.
+
+Use Graph > Open/Save/Export, edit node values, or select **Build + validate**.
+The generated code is preserved in draft recovery, then transferred to the
+existing Builder tab for private-source native validation. Unsaved previous
+code is preserved atomically before replacement. A pending native revision
+or AI generation is not superseded. No live shader instance is changed
+until the user selects a target and presses Apply. The existing native
+revision/rollback and feedback mechanism is reused. Use Save graph for
+persistent editable graph documents; the recovered code draft is not a
+replacement for the graph document.
+
+Test on Linux with the actual OBS GUI and module:
+
+```sh
+scripts/verify-graph-dock-obs.sh /path/to/built/hypershader.so
+```
+
+This probe uses a separate temporary OBS configuration and a test-only
+module to exercise lazy initialization, native graph controls, asynchronous
+generation, recovery, real validation, explicit Apply to one of two
+sources, pixel output and dock hide/reopen. No user OBS profile is modified.
+
+## Standalone build and run
 
 Requires Qt6 Widgets/OpenGL development files, CMake, a C++17 compiler,
 Git, and Node.js (modern JavaScript support; tested with Node 24). CMake
@@ -51,15 +89,14 @@ Qt 6.4's QJSEngine does not parse the existing object-spread syntax; the editor
 therefore invokes the same trusted local JavaScript sources through a bounded
 Node subprocess (no shell, no network, no user code evaluation). Compilation
 and validation are explicit, synchronously bounded editor operations, not
-part of painting or OBS rendering. A future embedded version must dispatch
-these operations to workers instead of waiting on the OBS UI thread.
+part of painting or OBS rendering. The embedded version instead uses asynchronous QProcess signals (see above).
 
 ## Verification and follow-on
 
 The test script runs malformed-document checks, a real QtNodes scene import,
 parameter edit, duplicate/undo/redo, shared-format export and native libobs
 effect compilation. Linux Qt 6.4.2 tested; Windows/macOS builds, physical GPU
-performance and an OBS dock embedding are not yet qualified.
+performance and non-Linux dock embedding are not yet qualified. The Linux OBS 32.2 dock probe verifies the real native apply/render path; a dedicated interactive preview surface is still outstanding.
 
 Next: a typed particle-specific graph schema (emission zones, rate/bursts,
 velocity, forces, lifetime curves, renderer and audio/vision bindings), compiled

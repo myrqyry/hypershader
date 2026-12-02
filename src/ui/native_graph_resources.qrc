@@ -1,0 +1,10 @@
+<RCC>
+  <qresource prefix="/hypershader/native-graph">
+    <file alias="engine/graph.js">../../tools/shader-builder/engine/graph.js</file>
+    <file alias="engine/codegen.js">../../tools/shader-builder/engine/codegen.js</file>
+    <file alias="nodes/catalog.js">../../tools/shader-builder/nodes/catalog.js</file>
+    <file alias="nodes/catalog_extended.js">../../tools/shader-builder/nodes/catalog_extended.js</file>
+    <file alias="nodes/colormap-kernels.js">../../tools/shader-builder/nodes/colormap-kernels.js</file>
+    <file alias="native_bridge.js">../../tools/shader-builder/native_bridge.js</file>
+  </qresource>
+</RCC>
