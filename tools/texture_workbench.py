@@ -57,7 +57,7 @@ def display_pixels(data, channel):
 class Workbench(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("HyperShader · Texture Workbench")
+        self.setWindowTitle("hypershader · Texture Workbench")
         self.resize(760, 680)
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)

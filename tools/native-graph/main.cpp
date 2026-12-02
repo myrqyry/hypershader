@@ -36,7 +36,7 @@ int main(int argc,char **argv){
   DataFlowGraphicsScene scene(graph);
   auto painter=std::make_unique<CrystalPainter>();auto *crystal=painter.get();scene.setNodePainter(std::move(painter));
   QMainWindow win;auto *view=new CrystalView(&scene,crystal,&graph);win.setCentralWidget(view);
-  win.setWindowTitle("HyperShader · Native Graph Studio");win.resize(1120,720);
+  win.setWindowTitle("hypershader · Native Graph Studio");win.resize(1120,720);
   auto validatedImport=[&](const QByteArray &b){
    const auto validated=object(compiler.run("validate",b));
    // Verify the exact adapter on a detached graph before replacing the visible model.

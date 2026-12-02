@@ -1,9 +1,9 @@
 ---
 name: hypershader-reactive-parameters
-description: Use for HyperShaderFX native parameter automation, shader preset changes, audio/data-driven uniforms, optional Sight inputs or GPU texture lease consumers. Not for training inference models, native audio DSP, or general OBS dock styling.
+description: Use for hypershader native parameter automation, shader preset changes, audio/data-driven uniforms, optional Sight inputs or GPU texture lease consumers. Not for training inference models, native audio DSP, or general OBS dock styling.
 ---
 
-# HyperShader reactive parameters and inputs
+# hypershader reactive parameters and inputs
 
 1. Read DEVELOPMENT.md, docs/NATIVE-SHADER-API.md and the relevant native shader contract. Keep shader settings, declared controls, uniforms, defaults, presets and runtime binding consistent. Run the actual settings verifier; preserve native OBS effect syntax. Reuse existing native properties as automation targets rather than creating another control transport.
 2. Respect the render path: no synchronous network, model inference, blocking worker refresh or routine allocation churn. In src/interop/data_driver.cpp, retain generation fences across UUID/source changes and copy bounded published state. Keep provider missing, disabled, stale, wrong version or mismatched geometry explicit; use deterministic fallback instead of requiring neural plugins.

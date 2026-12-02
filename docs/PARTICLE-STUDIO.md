@@ -1,4 +1,4 @@
-# Particle Studio — native HyperShader filter authoring
+# Particle Studio — native hypershader filter authoring
 
 ## Getting started
 

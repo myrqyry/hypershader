@@ -6,7 +6,7 @@
 #include <vector>
 #include <cstring>
 // Caller owns the producer reference. A real native consumer (the fixture's
-// HyperShader render) samples while a diagnostic reader holds another view.
+// hypershader render) samples while a diagnostic reader holds another view.
 template<class Stat,class Draw,class DrawCount>
 bool verify_shared_leases(obs_source_t* producer,const char* proc,uint32_t age,
                           Stat stat,Draw draw,DrawCount count){
@@ -41,7 +41,7 @@ bool verify_shared_leases(obs_source_t* producer,const char* proc,uint32_t age,
         if(p.acquire(p.context,age,&first)==1){
             const auto before=count(),uploads=stat("uploads");
             auto original=readback(first);
-            // Actual HyperShader rendering under our independently pinned map.
+            // Actual hypershader rendering under our independently pinned map.
             draw();
             overlap |= count()>before&&stat("active")==1;
             pixels |= !original.empty()&&readback(first)==original;

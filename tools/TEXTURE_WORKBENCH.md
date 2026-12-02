@@ -1,6 +1,6 @@
 # Texture Workbench
 
-Engine-independent, local texture authoring for HyperShader and other renderers.
+Engine-independent, local texture authoring for hypershader and other renderers.
 Inspired by [EmbarrassingMoment/RGBPackingTool](https://github.com/EmbarrassingMoment/RGBPackingTool)
 (MIT). This implementation is independent; no Unreal Engine code, assets or dependencies
 were imported.

@@ -51,7 +51,7 @@ direct A/B cut without using stale state. The initial supported path is
 SDR GS_RGBA. Arbitrary reverse replay, reconstruction of missed births,
 HDR color handling, and dual-scene Sight inputs are not implemented.
 The Builder's generic private filter validation is still filter-oriented;
-use the installed Transition preset or a custom file on a HyperShader
+use the installed Transition preset or a custom file on a hypershader
 transition to load these graphs.
 
 ## Ember Disintegration

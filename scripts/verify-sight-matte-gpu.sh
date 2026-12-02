@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Actual CUDA U2Net + HyperShader smoke. No downloads, no installation.
+# Actual CUDA U2Net + hypershader smoke. No downloads, no installation.
 set -euo pipefail
 if [[ $# != 5 ]]; then
     echo "Usage: $0 SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA U2NET_MODEL" >&2

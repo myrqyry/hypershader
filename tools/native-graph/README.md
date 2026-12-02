@@ -1,6 +1,6 @@
-# HyperShader Native Graph Studio
+# hypershader Native Graph Studio
 
-Optional Qt6 shader graph authoring, available as a standalone application and as a native tab inside the existing HyperShader OBS dock. The renderer and web builder remain independent.
+Optional Qt6 shader graph authoring, available as a standalone application and as a native tab inside the existing hypershader OBS dock. The renderer and web builder remain independent.
 
 - [QtNodes](https://github.com/paceholder/nodeeditor) 3.2.2, BSD-3-Clause,
   pinned at d76d1ba072b06ff6170a0764fea64739dabe0df8. Linked statically in
@@ -40,7 +40,7 @@ replacement for the graph document.
 ### Native live preview
 
 Click **Preview** to compile the current graph into a private 320 × 180
-HyperShader source and display it in the Graph tab. Time-based shader
+hypershader source and display it in the Graph tab. Time-based shader
 animations render continuously through the actual OBS display pipeline.
 Click Preview again after editing to refresh the compiled snapshot;
 there is no compile-per-keystroke or auto-apply. Preview uses a private

@@ -5,7 +5,7 @@ Public gallery material shows progressively fading copies behind a moving manneq
 
 ## Use
 
-Add a HyperShader filter to a video source and select Temporal Ghosts.
+Add a hypershader filter to a video source and select Temporal Ghosts.
 Choose one to four ghosts, capture spacing, per-age decay, tint and mix.
 The default luma key isolates bright moving content. Optional Sight
 subject matte mode stores the capture-time mask, rather than applying

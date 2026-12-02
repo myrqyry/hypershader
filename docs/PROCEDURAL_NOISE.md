@@ -118,7 +118,7 @@ scripts/provision-fastnoise2-linux.sh /path/to/FastNoise2 /path/to/FastSIMD /pat
 ```
 
 Linux qualification: seven dispatch compile entries have the strong
-stack-protector flag; rebuilt HyperShader passes the real Noise Atelier
+stack-protector flag; rebuilt hypershader passes the real Noise Atelier
 texture-channel/image-switch probe and all 45 shipped shader cases.
 Colorway's three offline procedural SVG recipes generate byte-identical
 output with the hardened and original strict-FP libraries on this host.

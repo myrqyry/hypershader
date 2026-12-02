@@ -1306,7 +1306,7 @@ void ShaderBuilderDock::onApplyClicked()
 	    obs_source_get_type(target) != OBS_SOURCE_TYPE_FILTER) {
 		obs_source_release(target);
 		QMessageBox::warning(this, "Particle graph needs a filter",
-				     "Select a HyperShader filter attached to an OBS source. No source was changed.");
+				     "Select a hypershader filter attached to an OBS source. No source was changed.");
 		return;
 	}
 

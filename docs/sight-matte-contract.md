@@ -29,7 +29,7 @@ distribution. See the README verification section for scope and caveats.
 For a direct stateless U2Net analysis producer and a shader that consumes
 only the matte texture/presence, the new optional sight_matte_gpu_provider_v1
 prepares R8 maps on the producer tick, driven by render requests.
-HyperShader holds a producer reference and borrows the prepared texture
+hypershader holds a producer reference and borrows the prepared texture
 only within the render; release and shader unbinding happen on every
 return. No acquisition-time copy/upload. Cold or stale data is absent.
 CPU geometry uniforms (bounds, center, coverage, presence), unsupported
@@ -65,28 +65,28 @@ unknown image transforms.
 
 SIGHT_TEST_SHARED_READERS=1 on the real model acceptance scripts
 requires v2 and exercises a separate native diagnostic reader holding
-a map while HyperShader renders, eight admissions/ninth refusal,
+a map while hypershader renders, eight admissions/ninth refusal,
 same texture/sequence, duplicate release and final zero active count.
 See Sight docs/shared-gpu-map-v2.md for qualification and limitations.
 
 ## Multiple actual effect consumers (v2)
 
 Enable **Allow downstream Sight maps (coordinates preserved)** on an
-intervening HyperShader filter only when its shader really preserves
+intervening hypershader filter only when its shader really preserves
 the original image coordinates. Default off. This is the user's
 explicit assertion, not shader-language analysis or an automatic proof;
 never enable it for warps, flip, crop, displacement, scaling or other
 coordinate-changing effects. Selecting another shader clears the
 assertion; debug hot reload also clears it. Re-evaluate if editing a
 shader externally at the same path. A bounded walk of actual enabled
-render edges allows an asserted HyperShader intermediary for GPU v2
+render edges allows an asserted hypershader intermediary for GPU v2
 only; the producer must still directly target the same parent. Unknown
 links, revoked assertions, detached/reordered nodes fail closed.
 The chain is rechecked at render time; original CPU semantics and
 exclusive v1 direct-reader fallback remain unchanged.
 
 SIGHT_TEST_EFFECT_CHAIN=1 on native matte/depth acceptance probes
-exercises two actual HyperShader instances on the same source with the
+exercises two actual hypershader instances on the same source with the
 actual local model. RED old module could not borrow through first effect.
 GREEN on NVIDIA OpenGL + CUDA: both actual consumers borrow, zero
 private uploads on either, revocation stops downstream borrow while
@@ -101,7 +101,7 @@ benchmarks/sight-u2net.6KD3EL/.
 
 SIGHT_TEST_RENDER_BENCH=1 measures 100 captures of a private OBS scene
 containing the fixture and one matte shader after 20 warmup captures.
-Same 320x192 fixture, U2Net weights and HyperShader build; alternate
+Same 320x192 fixture, U2Net weights and hypershader build; alternate
 pre-matte-lease Sight (CPU snapshot fallback) and current Sight (v2)
 for three independent runs per mode. Capture elapsed time includes
 graphics acquisition, draw, texture/staging allocation and synchronous

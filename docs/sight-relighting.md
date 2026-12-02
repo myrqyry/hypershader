@@ -107,10 +107,10 @@ No separate OBS 33 or interactive live-camera verification is claimed.
 
 When the Depth Camera analysis filter is immediately upstream, itself
 directly targeting the parent, and the selected shader needs depth but
-not CPU surface coordinates, HyperShader discovers the optional
+not CPU surface coordinates, hypershader discovers the optional
 sight_depth_gpu_provider_v1 interface on tick. The producer owns the
 R8 map and prepares a requested completed sequence on its video tick.
-Each HyperShader render holds the producer reference and a scoped lease;
+Each hypershader render holds the producer reference and a scoped lease;
 it clears the shader binding and releases the lease on return, including
 early exits. No persistent borrowed handle, no consumer-side texture
 upload, no worker lock or upload at acquisition. Unavailable maps are

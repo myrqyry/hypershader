@@ -1,4 +1,4 @@
-// Original HyperShader multidimensional value-noise helpers.
+// Original hypershader multidimensional value-noise helpers.
 // FastNoise2-inspired composition; no upstream implementation copied.
 // Legacy noise.glsl remains unchanged.
 #ifndef HS_PROCEDURAL_NOISE
