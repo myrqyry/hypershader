@@ -75,6 +75,7 @@ static const Contract contracts[] = {
  {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
  {"filter.despill.effect",0,0,0,"0000",0,0},
  {"filter.corner_pin.effect",0,0,0,"0000",0,0},
+ {"filter.spatial_studio.effect",0,0,0,"1000",0,0},
  {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
@@ -278,6 +279,80 @@ int main(int argc,char**argv){
    }
    behavior=bypass==reference&&pixelsCorrect&&active!=reference;
    std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.spatial_studio.effect"&&state=="succeeded"){
+   auto apply=[&](double mix,double opacity,double yaw,double x,int mode){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_double(cfg,"param_effect_mix",mix);
+     obs_data_set_double(cfg,"param_panel_opacity",opacity);
+     obs_data_set_double(cfg,"param_camera_yaw",yaw);
+     obs_data_set_double(cfg,"param_camera_x",x);
+     obs_data_set_int(cfg,"param_environment_mode",mode);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(base);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto dry=apply(0,1,0,0,0), room=apply(1,0,0,0,0), full=apply(1,1,0,0,0);
+   auto half=apply(1,.5,0,0,0), shifted=apply(1,1,0,.6,0), turned=apply(1,1,25,0,0);
+   auto fallback=apply(1,1,0,0,1);
+   bool pixels=room.size()==W*H*4&&full.size()==room.size()&&half.size()==room.size();
+   if(pixels){
+     size_t center=(H/2*W+W/2)*4, corner=(H/10*W+W/10)*4;
+     bool intermediate=false;
+     for(int c=0;c<3;c++){
+       int lo=std::min(room[center+c],full[center+c]),hi=std::max(room[center+c],full[center+c]);
+       pixels&=half[center+c]>=lo&&half[center+c]<=hi;
+       intermediate|=hi-lo>12&&half[center+c]>lo&&half[center+c]<hi;
+       pixels&=room[corner+c]==full[corner+c];
+     }
+     pixels&=intermediate&&room[center+3]==255&&half[center+3]==255&&full[center+3]==255;
+   }
+   // Real live texture routing, independent of the filtered source.
+   auto*env=obs_source_create("hs_audit_input","Spatial panorama fixture",nullptr,nullptr);
+   obs_source_inc_showing(env);
+   auto*cfg=obs_source_get_settings(effect);
+   obs_data_set_int(cfg,"channel0_type",2);
+   obs_data_set_string(cfg,"channel0_source",obs_source_get_name(env));
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto pano=apply(1,0,0,0,1),panoTurn=apply(1,0,45,0,1);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_int(cfg,"channel0_type",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto disconnected=apply(1,0,0,0,1);
+   obs_source_dec_showing(env);obs_source_remove(env);obs_source_release(env);
+   bool panorama=pano.size()==room.size()&&pano!=room&&panoTurn!=pano&&disconnected==room;
+   // Reflection reuses the panel intersection. Look toward the reflected panel.
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_double(cfg,"param_camera_pitch",-50);
+   obs_data_set_double(cfg,"param_floor_reflection",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto matteFloor=apply(1,1,0,0,0);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_double(cfg,"param_floor_reflection",1);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto reflectiveFloor=apply(1,1,0,0,0);
+   bool reflection=matteFloor.size()==room.size()&&reflectiveFloor!=matteFloor;
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_double(cfg,"param_camera_pitch",0);
+   obs_data_set_double(cfg,"param_floor_reflection",0);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   apply(1,1,0,0,0);
+   // Transparent, half-alpha, opaque black bands in a real filtered source.
+   obs_source_filter_remove(base,effect);
+   cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*alpha=obs_source_create("hs_audit_input","Spatial alpha",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(alpha);obs_set_output_source(0,alpha);obs_source_filter_add(alpha,effect);
+   Frame alphaFrame;for(int i=0;i<20;i++){drainUI();alphaFrame=capture(alpha);std::this_thread::sleep_for(25ms);}
+   bool transparent=alphaFrame.size()==room.size();
+   if(transparent){
+     auto l=(H/2*W+W*36/100)*4,m=(H/2*W+W/2)*4,r=(H/2*W+W*64/100)*4;
+     for(int c=0;c<3;c++)transparent&=abs(int(alphaFrame[l+c])-int(room[l+c]))<=2&&alphaFrame[m+c]<room[m+c]&&alphaFrame[r+c]<=2;
+     transparent&=alphaFrame[l+3]==255&&alphaFrame[m+3]==255&&alphaFrame[r+3]==255;
+   }
+   obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
+   obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
+   behavior=pixels&&dry==reference&&room!=full&&shifted!=full&&turned!=full&&fallback==full&&panorama&&reflection&&transparent;
+   std::cout<<"SPATIAL_STUDIO panorama="<<panorama<<" reflection="<<reflection<<" source_alpha="<<transparent<<std::endl;
+   std::cout<<"SPATIAL_STUDIO dry="<<(dry==reference)<<" alpha="<<pixels<<" translation="<<(shifted!=full)<<" yaw="<<(turned!=full)<<" fallback="<<(fallback==full)<<" PASS="<<behavior<<std::endl;
  }
  if(file.filename()=="filter.matte_monitor.effect"&&state=="succeeded"){
    obs_source_filter_remove(base,effect);

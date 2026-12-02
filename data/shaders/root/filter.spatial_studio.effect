@@ -1,0 +1,143 @@
+// @label "Spatial Studio"
+// @description "Place the filtered source in a procedural room or optional 360 panorama. Input 0: equirectangular environment. Camera and panel transforms are independent."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_input0;
+uniform float4 hs_input_resolution0;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform int environment_mode; // @label "Environment" @list "Procedural room,360 panorama" @default 0 @group "Environment"
+uniform float room_ao; // @label "Corner shading" @min 0 @max 1 @step 0.01 @default 0.5 @group "Environment"
+uniform float room_grid; // @label "Grid strength" @min 0 @max 1 @step 0.01 @default 0.3 @group "Environment"
+uniform float environment_yaw; // @label "Panorama yaw (degrees)" @min -360 @max 360 @step 0.1 @default 0 @group "Environment"
+uniform float camera_yaw; // @label "Yaw (degrees)" @min -720 @max 720 @step 0.01 @default 0 @group "Camera"
+uniform float camera_pitch; // @label "Pitch (degrees)" @min -89 @max 89 @step 0.01 @default 0 @group "Camera"
+uniform float camera_roll; // @label "Roll (degrees)" @min -180 @max 180 @step 0.01 @default 0 @group "Camera"
+uniform float camera_fov; // @label "Vertical FOV (degrees)" @min 25 @max 120 @step 0.1 @default 65 @group "Camera"
+uniform float camera_x; // @label "Position X" @min -3.5 @max 3.5 @step 0.01 @default 0 @group "Camera"
+uniform float camera_y; // @label "Position Y" @min -2 @max 2 @step 0.01 @default 0 @group "Camera"
+uniform float camera_z; // @label "Position Z" @min -4.5 @max 4.5 @step 0.01 @default 0 @group "Camera"
+uniform float panel_x; // @label "Position X" @min -3.5 @max 3.5 @step 0.01 @default 0 @group "Panel"
+uniform float panel_y; // @label "Position Y" @min -2 @max 2 @step 0.01 @default 0 @group "Panel"
+uniform float panel_z; // @label "Position Z" @min -4.5 @max 4.5 @step 0.01 @default -3 @group "Panel"
+uniform float panel_yaw; // @label "Yaw (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Panel"
+uniform float panel_pitch; // @label "Pitch (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Panel"
+uniform float panel_roll; // @label "Roll (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Panel"
+uniform float panel_height; // @label "Height" @min 0.1 @max 4 @step 0.01 @default 1.6 @group "Panel"
+uniform float panel_rounding; // @label "Corner radius" @min 0 @max 0.5 @step 0.01 @default 0.04 @group "Panel"
+uniform float panel_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Panel"
+uniform float floor_reflection; // @label "Floor reflection" @min 0 @max 1 @step 0.01 @default 0 @group "Environment"
+sampler_state clampSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+sampler_state panoramaSampler { Filter=Linear; AddressU=Wrap; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+struct SpatialData {
+    float4 pos:POSITION; float2 uv:TEXCOORD0;
+    float3 ray:TEXCOORD1; float3 panelRight:TEXCOORD2;
+    float3 panelUp:TEXCOORD3; float3 panelNormal:TEXCOORD4;
+    float2 lens:TEXCOORD5;
+};
+float3 rotate_xyz(float3 p,float3 s,float3 c){
+    p=float3(p.x*c.z-p.y*s.z,p.x*s.z+p.y*c.z,p.z);
+    p=float3(p.x,p.y*c.x-p.z*s.x,p.y*s.x+p.z*c.x);
+    return float3(p.x*c.y+p.z*s.y,p.y,-p.x*s.y+p.z*c.y);
+}
+SpatialData VSDefault(VertData v){
+    SpatialData o;
+    o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;
+    float3 a=float3(camera_pitch,camera_yaw,camera_roll)*0.01745329252;
+    float3 s=sin(a),c=cos(a);
+    float aspect=clamp(hs_resolution.x/max(hs_resolution.y,1.0),0.05,20.0);
+    float lens=tan(clamp(camera_fov,25.0,120.0)*0.00872664626);
+    float2 p=(v.uv*2.0-1.0)*float2(aspect,-1.0)*lens;
+    o.ray=rotate_xyz(float3(p,-1.0),s,c);
+    a=float3(panel_pitch,panel_yaw,panel_roll)*0.01745329252;
+    s=sin(a);c=cos(a);
+    o.panelRight=rotate_xyz(float3(1,0,0),s,c);
+    o.panelUp=rotate_xyz(float3(0,1,0),s,c);
+    o.panelNormal=rotate_xyz(float3(0,0,1),s,c);
+    o.lens=float2(lens,aspect);
+    return o;
+}
+float safe_divisor(float x){return x>=0.0?max(x,0.00001):min(x,-0.00001);}
+float3 camera_origin(){return clamp(float3(camera_x,camera_y,camera_z),float3(-3.5,-2,-4.5),float3(3.5,2,4.5));}
+float3 panel_origin(){return float3(panel_x,panel_y,panel_z);}
+// Origin is constrained to the interior. Each forward slab exit is positive.
+float room_exit(float3 origin,float3 ray){
+    float3 extent=float3(4,2.5,5);
+    float3 side=step(float3(0,0,0),ray)*2.0-1.0;
+    float3 denom=float3(safe_divisor(ray.x),safe_divisor(ray.y),safe_divisor(ray.z));
+    float3 exits=(side*extent-origin)/denom;
+    return min(exits.x,min(exits.y,exits.z));
+}
+float room_grid_line(float2 p,float aa){
+    float2 q=abs(frac(p+0.5)-0.5);
+    return 1.0-smoothstep(0.012,0.012+max(aa,0.001),min(q.x,q.y));
+}
+float3 room_color(float3 hit,float t,float lens){
+    float3 n=abs(hit/float3(4,2.5,5));
+    float2 edge;float2 tile;float3 base;
+    if(n.y>=n.x&&n.y>=n.z){
+        edge=n.xz;tile=hit.xz;
+        base=hit.y<0.0?float3(0.18,0.23,0.30):float3(0.29,0.34,0.43);
+    }else if(n.x>=n.z){
+        edge=n.yz;tile=hit.zy;
+        base=float3(0.23,0.31,0.40);
+    }else{
+        edge=n.xy;tile=hit.xy;
+        base=float3(0.30,0.38,0.50);
+    }
+    float2 d=smoothstep(float2(0.62,0.62),float2(1,1),edge);
+    float shade=1.0-(1.0-d.x)*(1.0-d.y);
+    float aa=clamp(t*lens*2.0/max(hs_resolution.y,1.0),0.001,0.3);
+    float grid=room_grid_line(tile,aa)*(1.0-smoothstep(0.08,0.3,aa));
+    return base*(1.0-shade*saturate(room_ao)*0.65)+grid*saturate(room_grid)*0.15;
+}
+float4 panel_sample(SpatialData v,float3 origin,float3 ray,float limit){
+    float denom=dot(ray,v.panelNormal);
+    float t=dot(panel_origin()-origin,v.panelNormal)/safe_divisor(denom);
+    if(abs(denom)<0.0001||t<=0.0001||t>=limit||panel_opacity<=0.0)return float4(0,0,0,0);
+    float3 delta=origin+ray*t-panel_origin();
+    float2 local=float2(dot(delta,v.panelRight),dot(delta,v.panelUp));
+    float2 halfSize=max(panel_height,0.1)*0.5*float2(v.lens.y,1.0);
+    float radius=clamp(panel_rounding,0.0,min(halfSize.x,halfSize.y));
+    float2 q=abs(local)-halfSize+radius;
+    float sd=length(max(q,float2(0,0)))+min(max(q.x,q.y),0.0)-radius;
+    // Conservative screen-pixel footprint, widened at grazing incidence.
+    float aa=clamp(t*v.lens.x/max(hs_resolution.y,1.0)/max(abs(denom),0.08),0.0001,0.15);
+    float coverage=1.0-smoothstep(-aa,aa,sd);
+    if(coverage<=0.0)return float4(0,0,0,0);
+    float2 uv=saturate(local/halfSize*float2(0.5,-0.5)+0.5);
+    float4 pixel=image.Sample(clampSampler,uv);
+    pixel.a=saturate(pixel.a)*coverage*saturate(panel_opacity);
+    return pixel;
+}
+float4 PSMain(SpatialData v):TARGET{
+    if(effect_mix<=0.0)return image.Sample(clampSampler,v.uv);
+    float3 origin=camera_origin(),ray=normalize(v.ray);
+    float t=room_exit(origin,ray);
+    float3 hit=origin+ray*t;
+    bool panorama=environment_mode==1&&hs_input_resolution0.x>1.0&&hs_input_resolution0.y>1.0;
+    float3 background;
+    if(panorama){
+        float2 uv=float2(atan2(ray.x,-ray.z)*0.1591549431+0.5+environment_yaw/360.0,
+            acos(clamp(ray.y,-1.0,1.0))*0.3183098862);
+        background=hs_input0.Sample(panoramaSampler,uv).rgb;
+    }else{
+        background=room_color(hit,t,v.lens.x);
+        if(floor_reflection>0.0&&hit.y<-2.499&&ray.y<0.0){
+            float3 rr=reflect(ray,float3(0,1,0));
+            float3 ro=hit+float3(0,0.001,0);
+            float4 reflected=panel_sample(v,ro,rr,room_exit(ro,rr));
+            float grazing=1.0-abs(ray.y);
+            float weight=saturate(floor_reflection)*reflected.a*(0.2+0.6*grazing*grazing);
+            background=lerp(background,reflected.rgb,weight);
+        }
+    }
+    float4 panel=panel_sample(v,origin,ray,panorama?10000.0:t);
+    float3 rgb=lerp(background,panel.rgb,panel.a);
+    if(effect_mix>=1.0)return float4(rgb,1.0);
+    float4 original=image.Sample(clampSampler,v.uv);
+    float m=saturate(effect_mix),a=lerp(original.a,1.0,m);
+    return float4(lerp(original.rgb*original.a,rgb,m)/max(a,0.00001),a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
