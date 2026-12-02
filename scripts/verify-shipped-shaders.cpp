@@ -66,6 +66,7 @@ struct Contract {const char* file; bool source,audio,sight; const char* slots; b
 static const Contract contracts[] = {
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
+ {"filter.temporal_ghosts.effect",0,0,1,"0000",0,0},
  {"filter.baked_etched_glass.effect",0,0,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},

@@ -58,9 +58,11 @@ usable inside transitions.
   goals, not measurements: simple effects under 0.5 ms, batched fracture
   under 1 ms, 4k particles under 2 ms at 1080p60.
 - [Ultra Afterimage VFX](https://www.fab.com/listings/7ebf6b8b-d0a0-4da0-b95d-3b9411101e46):
-  gallery shows spaced decaying silhouettes; independent implementation
-  should use bounded history with optional Sight masks/flow, not fake
-  copies from one frame. Verify decay and stale-history retirement.
+  gallery shows spaced decaying silhouettes. The native [Temporal Ghosts
+  filter](TEMPORAL-GHOSTS.md) now supplies four spaced captures, decay,
+  tint and optional capture-time Sight matte. Luma-key and missing-matte
+  fallback are qualified. Flow advection, positive Sight integration
+  and stateful A/B transitions remain follow-ons.
 - [Niagara Morphing Examples](https://www.fab.com/listings/b0b70eba-c8a8-4acd-b5d0-34a9d5b99658):
   gallery shows dense particle shape with streaks. Explore two-mask
   stratified sampling and space-filling-curve correspondence, with
