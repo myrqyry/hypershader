@@ -80,6 +80,9 @@ state_header = (root / "src/hypershader_data.h").read_text()
 # (C7707); use the existing portable integer atomic representation.
 for flag in ("sight_preserve_coordinates", "sight_prefer_gpu_maps"):
     assert f"atomic_uint {flag};" in state_header, f"{flag} must use integer atomics"
+    assert f"atomic_load(&s->{flag})" not in filter_source, "avoid nested implicit atomic loads on legacy MSVC"
+assert "atomic_load_explicit(flag, memory_order_seq_cst)" in filter_source
+
 
 assert "gs_get_adapter_name" not in filter_source, "do not call a nonexistent OBS graphics API"
 assert "gs_stage_texture(s->audio_staging_surf" not in filter_source, "staging is GPU-to-CPU readback, not upload"

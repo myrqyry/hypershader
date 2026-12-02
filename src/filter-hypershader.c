@@ -82,6 +82,7 @@ static void graph_reset(struct hypershader_data *s)
 	s->graph_width = s->graph_height = 0;
 	s->graph_valid = false;
 	s->graph_transition_has_progress = false;
+	s->graph_transition_last_progress = 0.0f;
 }
 
 /* Release only the graph's render targets. Shared effect, channels and
@@ -2684,8 +2685,8 @@ static void filter_update(void *data, obs_data_t *settings)
 	}
 	if(s->shader_path && strcmp(s->shader_path,new_path)!=0)
         obs_data_set_bool(settings,"sight_preserve_coordinates",false);
-    atomic_store(&s->sight_preserve_coordinates,obs_data_get_bool(settings,"sight_preserve_coordinates"));
-    atomic_store(&s->sight_prefer_gpu_maps,obs_data_get_bool(settings,"sight_prefer_gpu_maps"));
+    atomic_store_explicit(&s->sight_preserve_coordinates,obs_data_get_bool(settings,"sight_preserve_coordinates") ? 1u : 0u, memory_order_seq_cst);
+    atomic_store_explicit(&s->sight_prefer_gpu_maps,obs_data_get_bool(settings,"sight_prefer_gpu_maps") ? 1u : 0u, memory_order_seq_cst);
     if (!s->shader_path || strcmp(s->shader_path, new_path) != 0) {
 		/* Disable stale dock schema immediately during async replacement. */
 		obs_data_t *live_status = obs_source_get_private_settings(s->context);
@@ -2856,11 +2857,20 @@ extern void *mp_worker_thread(void *data);
 /* Replaces filter_create to fix initialization bug */
 /* Read-only live status. No source settings writes, GPU calls or inference
  * on the dock thread; render publishes a compact atomic snapshot. */
+/* Keep the C11 intrinsic in its own typed assignment. Legacy MSVC
+ * rejects nested atomic_load expressions on these flags (C7707).
+ * Retain sequential consistency and explicit boolean conversion. */
+static inline bool hs_sight_flag_load(atomic_uint *flag)
+{
+    const unsigned value = atomic_load_explicit(flag, memory_order_seq_cst);
+    return value != 0u;
+}
+
 // Explicit user assertion for this filter instance, not automatic shader analysis.
 static void hs_sight_coordinate_assertion(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
-    calldata_set_bool(out,"preserves_coordinates",atomic_load(&s->sight_preserve_coordinates));
+    calldata_set_bool(out,"preserves_coordinates",hs_sight_flag_load(&s->sight_preserve_coordinates));
 }
 
 static void hs_graph_bake_stats(void *data,calldata_t *out)
@@ -3075,8 +3085,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		s->ep_audio_band[i] = NULL;
 	}
 
-    atomic_init(&s->sight_preserve_coordinates,false);
-    atomic_init(&s->sight_prefer_gpu_maps,true);
+    atomic_init(&s->sight_preserve_coordinates,0u);
+    atomic_init(&s->sight_prefer_gpu_maps,1u);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
     atomic_init(&s->graph_baked_draws,0);
@@ -3342,7 +3352,7 @@ static void sight_depth_tick(struct hypershader_data *s,bool enabled)
     const bool demand=enabled&&(s->ep_sight_depth||s->ep_sight_depth_present||surface);
     // CPU consumers (persistent surface coordinates) and non-adjacent or
     // older producers retain the existing snapshot/upload path.
-    if(sight_depth_gpu_bind(s,demand&&!surface&&atomic_load(&s->sight_prefer_gpu_maps))){
+    if(sight_depth_gpu_bind(s,demand&&!surface&&hs_sight_flag_load(&s->sight_prefer_gpu_maps))){
         s->sight_surface_depth.sequence=0;return;
     }
     if(!demand){s->sight_surface_depth.sequence=0;return;}
@@ -3447,7 +3457,7 @@ static void sight_matte_tick(struct hypershader_data *s, bool enabled)
     s->sight_matte_present = false;
     const bool cpu=sight_matte_needs_cpu(s);
     const bool demand=enabled&&(s->ep_segmentation||s->ep_sight_matte_present||cpu);
-    if(sight_matte_gpu_bind(s,demand&&!cpu&&atomic_load(&s->sight_prefer_gpu_maps)))return;
+    if(sight_matte_gpu_bind(s,demand&&!cpu&&hs_sight_flag_load(&s->sight_prefer_gpu_maps)))return;
     if(!demand)return;
     sight_matte_v1 snapshot;
     obs_weak_source_t *cpu_owner=NULL;
@@ -5883,7 +5893,7 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	    check_shader_modified((struct shader_watcher *)s->watcher)) {
 		/* Rate limit reload attempts to prevent spam */
 		if (now - s->hot_reload_state.last_reload_attempt > 1000000000ULL) {
-            atomic_store(&s->sight_preserve_coordinates,false);
+            atomic_store_explicit(&s->sight_preserve_coordinates,0u,memory_order_seq_cst);
             obs_data_t *coordinate_settings=obs_source_get_settings(s->context);
             if(coordinate_settings){
                 obs_data_set_bool(coordinate_settings,"sight_preserve_coordinates",false);
@@ -6131,7 +6141,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
     bool leased=false;
     uint64_t token=0;
     sight_gpu_map_provider_v2 provider_v2={0};
-    if(atomic_load(&s->sight_prefer_gpu_maps)&&s->sight_depth_gpu_owner&&(s->sight_depth_gpu_v2.acquire||s->sight_depth_gpu.acquire)&&s->sight_use_tracking&&
+    if(hs_sight_flag_load(&s->sight_prefer_gpu_maps)&&s->sight_depth_gpu_owner&&(s->sight_depth_gpu_v2.acquire||s->sight_depth_gpu.acquire)&&s->sight_use_tracking&&
        (s->ep_sight_depth||s->ep_sight_depth_present)&&
        !s->ep_sight_surface_uv&&!s->ep_sight_surface_present){
         producer=obs_weak_source_get_source(s->sight_depth_gpu_owner);
@@ -6166,7 +6176,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
     bool matte_leased=false;
     uint64_t matte_token=0;
     sight_gpu_map_provider_v2 matte_provider_v2={0};
-    if(atomic_load(&s->sight_prefer_gpu_maps)&&s->sight_matte_gpu_owner&&(s->sight_matte_gpu_v2.acquire||s->sight_matte_gpu.acquire)&&s->sight_use_tracking&&
+    if(hs_sight_flag_load(&s->sight_prefer_gpu_maps)&&s->sight_matte_gpu_owner&&(s->sight_matte_gpu_v2.acquire||s->sight_matte_gpu.acquire)&&s->sight_use_tracking&&
        (s->ep_segmentation||s->ep_sight_matte_present)&&
        !sight_matte_needs_cpu(s)){
         matte_producer=obs_weak_source_get_source(s->sight_matte_gpu_owner);
@@ -6592,8 +6602,8 @@ static void transition_graph_render(struct hypershader_data *s, gs_texture_t *a,
 	gs_texture_t *fallback = (t < .5f || !b) ? a : b;
 	if (!fallback)
 		fallback = a ? a : b;
-	/* Endpoints must be exact, even if the effect is mis-authored.
-	 * An unsupported format or missing scene is a clean cut, not stale state. */
+	/* Bypass the graph at endpoints; exact endpoint pixels are qualified for
+	 * SDR GS_RGBA. Unsupported formats or missing scenes use a direct cut. */
 	if (!isfinite(t) || t <= .00001f || t >= .99999f || !a || !b || !width || !height ||
 	    gs_texture_get_color_format(a) != GS_RGBA || gs_texture_get_color_format(b) != GS_RGBA ||
 	    gs_get_color_space() != GS_CS_SRGB) {
@@ -6602,9 +6612,12 @@ static void transition_graph_render(struct hypershader_data *s, gs_texture_t *a,
 		transition_graph_draw_scene(fallback, width, height);
 		return;
 	}
+	/* Intentionally reset on large forward jumps instead of reconstructing
+	 * unobserved emissions; this is a progress fraction, not a time step. */
+	const float max_progress_jump = 0.125f;
 	if (s->graph_transition_has_progress &&
 	    (t < s->graph_transition_last_progress ||
-	     t - s->graph_transition_last_progress > .125f))
+	     t - s->graph_transition_last_progress > max_progress_jump))
 		graph_release_targets(s);
 	if (!s->graph.valid || !graph_budget_allows(s, width, height, GS_RGBA) ||
 	    !graph_prepare(s, width, height, GS_RGBA, false)) {
@@ -6715,6 +6728,9 @@ static void transition_video_render(void *data, gs_effect_t *effect)
 	/* Unified UI refresh - queues update to UI thread if dirty flag is set */
 	check_and_refresh_ui(s);
 
+	/* libobs may render a single child without calling mix_render_callback,
+	 * and may publish a stop epoch during video_render. Keep both outer
+	 * checks as well as the check before accessing graph state in the mix. */
 	transition_graph_sync(s);
 	obs_transition_video_render(s->context, mix_render_callback);
 	transition_graph_sync(s);
