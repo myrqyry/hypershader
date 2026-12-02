@@ -11,9 +11,6 @@ struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
 float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
 float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
-float hash2(float2 p){return frac(sin(dot(p,float2(41.73,289.21)))*43758.5453);}
-float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash2(i),hash2(i+float2(1,0)),f.x),lerp(hash2(i+float2(0,1)),hash2(i+1),f.x),f.y);}
-float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
 float2 metric(){return float2(max(hs_resolution.x/max(hs_resolution.y,1),.001),1);}
 float farthest(float2 center,float2 m){return length(max(center,1-center)*m);}
 uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength" @group "Effect"
@@ -27,22 +24,17 @@ uniform float edge_r; // @min 0 @max 1 @step 0.01 @default 1 @label "Edge red" @
 uniform float edge_g; // @min 0 @max 1 @step 0.01 @default 0.42 @label "Edge green" @group "Color"
 uniform float edge_b; // @min 0 @max 1 @step 0.01 @default 0.08 @label "Edge blue" @group "Color"
 
-float field(float2 uv,float2 m){
- float2 q=uv*m*noise_scale*strength;
- float n=noise2(q)*.57+noise2(q*2.1+17.3)*.29+noise2(q*4.3-9.2)*.14;
- return saturate(n+(uv.x-.5)*bias_x*.45+(uv.y-.5)*bias_y*.45);
-}
+#include "../../../stdlib/transition_emission.glsl"
 
 float4 DrawScene(VertData v):TARGET{
  float2 uv=v.uv;
  float t=saturate(hs_transition_progress);
  if(t<=0.00001)return A(uv);
  if(t>=0.99999)return B(uv);
- t=saturate(t+curve*t*(1-t));
  float2 m=metric();
 
- float n=field(uv,m),w=max(.001,edge_width);
- float threshold=lerp(-2*w,1+2*w,t);
+ float n=hs_emission_field(uv,m,noise_scale*strength,bias_x,bias_y),w=max(.001,edge_width);
+ float threshold=hs_emission_threshold(t,curve,w);
  float coverage=smoothstep(n-w,n+w,threshold);
  float edge=1-smoothstep(w*.25,w*1.5,abs(n-threshold));
  float4 col=lerp(A(uv),B(uv),coverage);

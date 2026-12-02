@@ -55,7 +55,7 @@ The loader rejects noncontiguous or duplicate orders, out-of-range
 orders, unknown reserved resource names, missing techniques, incorrect
 resource types and invalid allocation descriptors. A rejected named
 schedule leaves the previous working effect in place. Do not mix the
-named form with BufferA/BufferB. Named schedules are filter-only.
+named form with BufferA/BufferB. Named schedules default to filters; explicitly opted-in SDR A/B transitions are described in [TRANSITION-GRAPHS.md](TRANSITION-GRAPHS.md).
 The existing A/B contract remains supported, not a second renderer.
 
 The native fixture

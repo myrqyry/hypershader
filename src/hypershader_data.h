@@ -51,7 +51,7 @@
  * Effect pointers belong to the compiled candidate and swap with it. */
 struct hs_graph_plan {
     unsigned count;
-    bool enabled, named, valid;
+    bool enabled, named, valid, transition;
     uint32_t budget_mib;
     char technique[HS_GRAPH_MAX_PASSES][48];
     char resource[HS_GRAPH_MAX_PASSES][48];
@@ -62,6 +62,7 @@ struct hs_graph_plan {
     gs_eparam_t *previous[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *resolution[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *output_resolution;
+    gs_eparam_t *transition_progress, *transition_previous, *transition_delta;
 };
 
 /* Instance kind: filter, source, or transition */
@@ -342,6 +343,12 @@ struct hypershader_data {
 	uint64_t graph_flow_sequence; /* last successfully rendered Sight flow snapshot */
 	bool graph_flow_announced;
 	bool graph_valid;
+	/* Transition notifications publish epochs only, never manipulate GPU
+	 * resources while libobs owns its transition lifecycle locks. */
+	atomic_uint_fast64_t graph_transition_epoch;
+	uint64_t graph_transition_seen_epoch;
+	float graph_transition_last_progress;
+	bool graph_transition_has_progress;
 	gs_eparam_t *ep_graph_frame;
 	/* Note: Removed duplicate 'inputs' array - channels ARE the shader inputs (hs_input0-3) */
 
@@ -713,7 +720,8 @@ static inline bool is_builtin_uniform(const char *name)
 		return true;
 	if (strcmp(name, "hs_resolution") == 0 || strcmp(name,"hs_color_info") == 0)
 		return true;
-	if (strcmp(name, "hs_transition_progress") == 0 || strcmp(name, "hs_scale") == 0)
+	if (strcmp(name, "hs_transition_progress") == 0 || strcmp(name, "hs_transition_previous_progress") == 0 ||
+	    strcmp(name, "hs_transition_delta_progress") == 0 || strcmp(name, "hs_scale") == 0)
 		return true; /* Engine-injected transition progress and source scale */
 	if (strcmp(name, "hs_pointer") == 0)
 		return true;
@@ -736,7 +744,7 @@ static inline bool is_builtin_uniform(const char *name)
 	if (strcmp(name, "hs_history") == 0)
 		return true;
 	if (strncmp(name, "hs_pass_", 8) == 0 || strcmp(name, "hs_graph_frame") == 0 || strcmp(name, "hs_graph_output_resolution") == 0 ||
-	    strcmp(name, "hs_graph_budget_mib") == 0 ||
+	    strcmp(name, "hs_graph_budget_mib") == 0 || strcmp(name, "hs_graph_transition") == 0 ||
 	    strncmp(name, "hs_buffer_a", 11) == 0 ||
 	    strncmp(name, "hs_buffer_b", 11) == 0)
 		return true;

@@ -1,7 +1,7 @@
 # VFX Lab — independently authored scene transitions
 
 Open Scene Transitions > hypershader Transition > Category > Vfx Lab.
-These five effects consume the live A/B textures and OBS transition
+The original five stateless effects consume the live A/B textures and OBS transition
 progress. They require neither Unreal Engine nor downloaded Fab assets.
 The references below document visual goals; algorithms are our own
 reconstructions, not claims about the publishers' source code.
@@ -43,15 +43,9 @@ software OpenGL on Linux. Test dimensions include 160x96, 96x160,
 
 ## Continuation from the reference research
 
-The existing transition callback binds A/B and draws one effect;
-persistent named passes and the 64-slot Particle Studio simulation
-currently run through the filter path. Do not advertise them as already
-usable inside transitions.
+The [persistent transition graph lane](TRANSITION-GRAPHS.md) now supports explicitly opted-in SDR named passes. The sixth VFX Lab effect, Ember Disintegration, captures source color at the shared erosion threshold and renders up to 64 persistent debris slots. Particle Studio’s general-purpose filter recipe is still filter-only.
 
-- Introduce a shared transition emission-front contract with previous
-  progress, reset/seek behavior, source UV and color sampling. Extend
-  Ember Erosion with actual detached particles after qualifying that host
-  path.
+- The shared erosion field, previous-progress contract, reset/seek behavior and detached source-colored particles are implemented in Ember Disintegration. Generalize the emission surface to additional portal/scan/subject masks next.
 - Qualify batched GPU sprites and shards (target 64+ shards and 1k+
   particles), then improve fracture count, frozen-frame ownership and
   source-color disintegration. Target budgets from the research are

@@ -81,6 +81,7 @@ static void graph_reset(struct hypershader_data *s)
 	s->graph_flow_announced = false;
 	s->graph_width = s->graph_height = 0;
 	s->graph_valid = false;
+	s->graph_transition_has_progress = false;
 }
 
 /* Release only the graph's render targets. Shared effect, channels and
@@ -186,8 +187,18 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 		snprintf(plan->technique[order], sizeof(plan->technique[order]), "Pass_%.*s", (int)id_len, info.name + 8);
 		++plan->count;
 	}
+	/* A transition descriptor without a named pass is a malformed opt-in,
+	 * not a silently ignored ordinary effect. */
+	if (gs_effect_get_param_by_name(effect, "hs_graph_transition"))
+		plan->named = plan->enabled = true;
 	if (plan->named) {
-		if (kind != HYPER_KIND_FILTER || !plan->count ||
+		int transition_opt_in = 0;
+		if (!graph_read_descriptor(effect, "hs_graph_transition", 0, &transition_opt_in) ||
+		    (transition_opt_in != 0 && transition_opt_in != 1))
+			return false;
+		plan->transition = kind == HYPER_KIND_TRANSITION && transition_opt_in == 1;
+		if ((kind != HYPER_KIND_FILTER && !plan->transition) ||
+		    (transition_opt_in && !plan->transition) || !plan->count ||
 		    occupied != (1U << plan->count) - 1 ||
 		    gs_effect_get_technique(effect, "BufferA") ||
 		    gs_effect_get_technique(effect, "BufferB"))
@@ -267,6 +278,17 @@ bad_descriptor:
 		if (!plan->named)
 			blog(LOG_ERROR, "[hypershader] Invalid graph buffer %c descriptor", 'A' + i);
 		return false;
+	}
+	if (plan->transition) {
+		plan->transition_progress = gs_effect_get_param_by_name(effect, "hs_transition_progress");
+		plan->transition_previous = gs_effect_get_param_by_name(effect, "hs_transition_previous_progress");
+		plan->transition_delta = gs_effect_get_param_by_name(effect, "hs_transition_delta_progress");
+		if (!graph_param_type(plan->transition_progress, GS_SHADER_PARAM_FLOAT, true) ||
+		    !graph_param_type(plan->transition_previous, GS_SHADER_PARAM_FLOAT, false) ||
+		    !graph_param_type(plan->transition_delta, GS_SHADER_PARAM_FLOAT, false) ||
+		    !graph_param_type(gs_effect_get_param_by_name(effect, "hs_input0"), GS_SHADER_PARAM_TEXTURE, false) ||
+		    !graph_param_type(gs_effect_get_param_by_name(effect, "hs_input1"), GS_SHADER_PARAM_TEXTURE, false))
+			return false;
 	}
 	plan->output_resolution = gs_effect_get_param_by_name(effect, "hs_graph_output_resolution");
 	return graph_param_type(plan->output_resolution, GS_SHADER_PARAM_VEC3, false);
@@ -2218,7 +2240,7 @@ static shader_resource_t *load_shader_resource(struct hypershader_data *s, const
 
 	res->graph.valid = graph_configure(res->effect, &res->graph, s->kind);
 	if (!res->graph.valid && res->graph.named) {
-		res->error = bstrdup("Invalid named pass graph: require contiguous unique orders 0..7, matching Pass_name techniques and typed current/previous resources; filter lane only");
+		res->error = bstrdup("Invalid named pass graph: require contiguous unique orders 0..7, matching Pass_name techniques and typed current/previous resources; filter or explicitly opted-in transition lane");
 		goto cleanup_error;
 	}
 
@@ -3060,6 +3082,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->graph_baked_draws,0);
     atomic_init(&s->graph_baked_hits,0);
     atomic_init(&s->graph_live_draws,0);
+    atomic_init(&s->graph_transition_epoch,0);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_graph_bake_stats_v1(out int baked_draws, out int baked_hits, out int live_draws)",
         hs_graph_bake_stats,s);
@@ -5598,8 +5621,8 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
 	return true;
 }
 
-static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target,
-				uint32_t width, uint32_t height, enum gs_color_format format)
+static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t height,
+                          enum gs_color_format format, bool capture_filter)
 {
 	if (s->graph_width != width || s->graph_height != height ||
 	    s->graph_format != format) {
@@ -5609,7 +5632,7 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 		s->graph_format = format;
 	}
 
-	if (!s->feedback_input)
+	if (capture_filter && !s->feedback_input)
 		s->feedback_input = gs_texrender_create(format, GS_ZS_NONE);
 	for (int buffer = 0; buffer < (int)s->graph.count; buffer++)
 		for (int frame = 0; frame < 2; frame++)
@@ -5617,45 +5640,52 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 				s->graph_history[buffer][frame] =
 					gs_texrender_create(s->graph.float16[buffer] ? GS_RGBA16F : format, GS_ZS_NONE);
 
-	if (!s->feedback_input)
+	if (capture_filter && !s->feedback_input)
 		return false;
 	for (int buffer = 0; buffer < (int)s->graph.count; buffer++)
 		for (int frame = 0; frame < 2; frame++)
 			if (!s->graph_history[buffer][frame])
 				return false;
 
-	/* Capture the upstream source independently of the filter-end helper. */
-	gs_texrender_reset(s->feedback_input);
-	if (!gs_texrender_begin(s->feedback_input, width, height))
-		return false;
-	gs_projection_push();
-	gs_matrix_push();
-	gs_matrix_identity();
-	gs_ortho(0, (float)width, 0, (float)height, -100, 100);
-    /* A nested filter (e.g. Sight) owns its capture/draw effect; entering
-     * a default-effect loop here can suppress its nested capture.
-     * Ordinary non-custom input sources still need an active Draw effect
-     * for obs_source_draw(). Preserve that established path. */
-    struct vec4 clear;
-    vec4_zero(&clear);
-    gs_clear(GS_CLEAR_COLOR,&clear,0,0);
-    if (obs_source_get_type(target) == OBS_SOURCE_TYPE_FILTER ||
-        (obs_source_get_output_flags(target) & OBS_SOURCE_CUSTOM_DRAW)) {
-        obs_source_video_render(target);
-    } else {
-        gs_effect_t *base=obs_get_base_effect(OBS_EFFECT_DEFAULT);
-        while (gs_effect_loop(base,"Draw"))
-            obs_source_video_render(target);
-    }
-	gs_matrix_pop();
-	gs_projection_pop();
-	gs_texrender_end(s->feedback_input);
-	gs_texture_t *input = gs_texrender_get_texture(s->feedback_input);
-	if (!input)
-		return false;
+	return true;
+}
 
+/* Borrowed scene textures, valid only during libobs's mix callback. */
+struct graph_transition_inputs {
+	gs_texture_t *a, *b;
+	float progress, previous, delta;
+};
+
+static void graph_bind_transition(struct hypershader_data *s,
+                                  const struct graph_transition_inputs *tr)
+{
+	if (!tr)
+		return;
+	gs_effect_set_float(s->graph.transition_progress, tr->progress);
+	if (s->graph.transition_previous)
+		gs_effect_set_float(s->graph.transition_previous, tr->previous);
+	if (s->graph.transition_delta)
+		gs_effect_set_float(s->graph.transition_delta, tr->delta);
+	for (unsigned i = 0; i < 2; ++i) {
+		gs_texture_t *tex = i ? tr->b : tr->a;
+		if (s->ep_input[i])
+			gs_effect_set_texture(s->ep_input[i], tex);
+		if (s->ep_input_resolution[i]) {
+			float w = (float)gs_texture_get_width(tex);
+			float h = (float)gs_texture_get_height(tex);
+			struct vec4 res;
+			vec4_set(&res, w, h, h > 0 ? w / h : 1.0f, 0.0f);
+			gs_effect_set_vec4(s->ep_input_resolution[i], &res);
+		}
+	}
+}
+
+static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
+                          uint32_t width, uint32_t height, enum gs_color_format format,
+                          const struct graph_transition_inputs *tr)
+{
     pthread_mutex_lock(&s->mutex);
-    const bool flow_selected=s->sight_use_tracking;
+    const bool flow_selected=!tr && s->sight_use_tracking;
     pthread_mutex_unlock(&s->mutex);
     const bool flow=flow_selected&&s->sight_flow_present&&s->sight_flow_texture;
     const uint64_t flow_sequence=flow?s->sight_flow_sequence:0;
@@ -5734,6 +5764,7 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 		graph_bind_controls(s);
 		graph_bind_builtins(s, pass_width, pass_height, flow, flow_step, flow_selected);
 		graph_bind_resolutions(s, width, height);
+		graph_bind_transition(s, tr);
         /* Graph buffers store simulation data, not premultiplied output.
          * Alpha blending destroyed private alpha state (e.g. Datamosh's
          * temporal accumulator) when the first frame started at alpha=0.
@@ -5769,6 +5800,7 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 	graph_bind_controls(s);
     graph_bind_builtins(s, width, height, flow, flow_step, flow_selected);
     graph_bind_resolutions(s, width, height);
+    graph_bind_transition(s, tr);
     if (output_composition_enabled(s)) {
         gs_texture_t *fx = output_render_effect(s, input, width, height, format);
         if (!fx || !output_draw_composited(s, input, fx, width, height, format))
@@ -5788,6 +5820,45 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 	s->graph_frame++;
 	s->graph_valid = true;
 	return true;
+}
+
+static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target,
+                                uint32_t width, uint32_t height, enum gs_color_format format)
+{
+	if (!graph_prepare(s, width, height, format, true))
+		return false;
+
+	/* Capture the upstream source independently of the filter-end helper. */
+	gs_texrender_reset(s->feedback_input);
+	if (!gs_texrender_begin(s->feedback_input, width, height))
+		return false;
+	gs_projection_push();
+	gs_matrix_push();
+	gs_matrix_identity();
+	gs_ortho(0, (float)width, 0, (float)height, -100, 100);
+    /* A nested filter (e.g. Sight) owns its capture/draw effect; entering
+     * a default-effect loop here can suppress its nested capture.
+     * Ordinary non-custom input sources still need an active Draw effect
+     * for obs_source_draw(). Preserve that established path. */
+    struct vec4 clear;
+    vec4_zero(&clear);
+    gs_clear(GS_CLEAR_COLOR,&clear,0,0);
+    if (obs_source_get_type(target) == OBS_SOURCE_TYPE_FILTER ||
+        (obs_source_get_output_flags(target) & OBS_SOURCE_CUSTOM_DRAW)) {
+        obs_source_video_render(target);
+    } else {
+        gs_effect_t *base=obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        while (gs_effect_loop(base,"Draw"))
+            obs_source_video_render(target);
+    }
+	gs_matrix_pop();
+	gs_projection_pop();
+	gs_texrender_end(s->feedback_input);
+	gs_texture_t *input = gs_texrender_get_texture(s->feedback_input);
+	if (!input)
+		return false;
+
+	return graph_execute(s, input, width, height, format, NULL);
 }
 
 static void filter_video_render_inner(void *data, gs_effect_t *effect)
@@ -6482,9 +6553,85 @@ struct obs_source_info hypershader_source_info = {
  * hypershader TRANSITION IMPLEMENTATION
  * ============================================================================ */
 
+/* Lifecycle notifications may run under libobs's transition locks. Publish
+ * only an epoch here; render-side synchronization owns destruction. */
+static void transition_graph_event(void *data)
+{
+	struct hypershader_data *s = data;
+	if (s)
+		atomic_fetch_add_explicit(&s->graph_transition_epoch, 1, memory_order_release);
+}
+
+static void transition_graph_sync(struct hypershader_data *s)
+{
+	const uint64_t epoch = atomic_load_explicit(&s->graph_transition_epoch, memory_order_acquire);
+	if (epoch != s->graph_transition_seen_epoch) {
+		if (s->graph.transition)
+			graph_release_targets(s);
+		s->graph_transition_seen_epoch = epoch;
+	}
+}
+
+static void transition_graph_draw_scene(gs_texture_t *tex, uint32_t width, uint32_t height)
+{
+	if (!tex)
+		return;
+	gs_effect_t *base = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+	gs_eparam_t *image = base ? gs_effect_get_param_by_name(base, "image") : NULL;
+	if (!image)
+		return;
+	gs_effect_set_texture(image, tex);
+	while (gs_effect_loop(base, "Draw"))
+		gs_draw_sprite(tex, 0, width, height);
+}
+
+static void transition_graph_render(struct hypershader_data *s, gs_texture_t *a, gs_texture_t *b,
+                                    float t, uint32_t width, uint32_t height)
+{
+	transition_graph_sync(s);
+	gs_texture_t *fallback = (t < .5f || !b) ? a : b;
+	if (!fallback)
+		fallback = a ? a : b;
+	/* Endpoints must be exact, even if the effect is mis-authored.
+	 * An unsupported format or missing scene is a clean cut, not stale state. */
+	if (!isfinite(t) || t <= .00001f || t >= .99999f || !a || !b || !width || !height ||
+	    gs_texture_get_color_format(a) != GS_RGBA || gs_texture_get_color_format(b) != GS_RGBA ||
+	    gs_get_color_space() != GS_CS_SRGB) {
+		if (s->graph_valid || s->graph_width)
+			graph_release_targets(s);
+		transition_graph_draw_scene(fallback, width, height);
+		return;
+	}
+	if (s->graph_transition_has_progress &&
+	    (t < s->graph_transition_last_progress ||
+	     t - s->graph_transition_last_progress > .125f))
+		graph_release_targets(s);
+	if (!s->graph.valid || !graph_budget_allows(s, width, height, GS_RGBA) ||
+	    !graph_prepare(s, width, height, GS_RGBA, false)) {
+		if (s->graph_width)
+			graph_release_targets(s);
+		transition_graph_draw_scene(fallback, width, height);
+		return;
+	}
+	const float prev = s->graph_transition_has_progress ? s->graph_transition_last_progress : t;
+	const struct graph_transition_inputs tr = {a, b, t, prev, fmaxf(0.f, t - prev)};
+	update_shader_uniforms(s, width, height);
+	if (!graph_execute(s, a, width, height, GS_RGBA, &tr)) {
+		graph_release_targets(s);
+		transition_graph_draw_scene(fallback, width, height);
+		return;
+	}
+	s->graph_transition_last_progress = t;
+	s->graph_transition_has_progress = true;
+}
+
 static void mix_render_callback(void *data, gs_texture_t *a, gs_texture_t *b, float t, uint32_t width, uint32_t height)
 {
 	struct hypershader_data *s = data;
+	if (s && s->effect && s->graph.transition) {
+		transition_graph_render(s, a, b, t, width, height);
+		return;
+	}
 	if (!s || !s->effect) {
 		gs_texture_t *fallback = (t < 0.5f || !b) ? a : b;
 		if (fallback) {
@@ -6568,7 +6715,9 @@ static void transition_video_render(void *data, gs_effect_t *effect)
 	/* Unified UI refresh - queues update to UI thread if dirty flag is set */
 	check_and_refresh_ui(s);
 
+	transition_graph_sync(s);
 	obs_transition_video_render(s->context, mix_render_callback);
+	transition_graph_sync(s);
 
 	/* Update Performance Stats */
 	uint64_t end_time = os_gettime_ns();
@@ -6612,6 +6761,8 @@ struct obs_source_info hypershader_transition_info = {
 	.video_tick = filter_tick,
 	.video_render = transition_video_render,
 	.audio_render = transition_audio_render,
+	.transition_start = transition_graph_event,
+	.transition_stop = transition_graph_event,
 	.get_properties = hyper_ui_get_transition_properties,
 	.get_defaults = hyper_ui_get_transition_defaults,
 	.video_get_color_space = transition_get_color_space,

@@ -188,9 +188,12 @@ include 49f169dce753925bf7553cf4dbd27e71ea7ed404 data/shaders/root/transitionfx/
 include 2841acdd9983493818cd5020e5b20a391c1009e9 data/shaders/root/source.texture_channel_pack.effect
 include acb5a9a1ed3719af63a06d1c0e8017803caf562b data/licenses/QtNodes.txt
 include 520d2f7c52eb81642530822ec74057270688dabe data/shaders/root/filter.particle_fountain.effect
-include 3957d53715c968cf93472bc030bfd59b0ade2017 data/shaders/root/vfx-lab/transition.vfx_ember_dissolve.effect
+include 636cdccb777ee955719a0c0cc376229ea3074df9 data/shaders/root/vfx-lab/transition.vfx_ember_dissolve.effect
 include 3ad0b6a56c4aec6db68ac103b025827d6c5a5336 data/shaders/root/vfx-lab/transition.vfx_fracture.effect
 include 248d64b9e6b5d02b5f929c8bc8c1d7011ac42136 data/shaders/root/vfx-lab/transition.vfx_hyperspace.effect
 include fb487abc133f030f72838d5651524ca41c55085a data/shaders/root/vfx-lab/transition.vfx_portal.effect
 include 18dc6b73c6580a18857356a586236a993b890d55 data/shaders/root/vfx-lab/transition.vfx_scan_reveal.effect
 include a891d745cc8f1a6028a608b539e6b43c70b6d811 data/shaders/root/filter.temporal_ghosts.effect
+include 3783b5e19469beac663cab410b456cab2feaa218 data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect
+include df4eab28321fd37c18fcf1cb46609d21b7664891 data/stdlib/transition_emission.glsl
+include 451a52d7570cfb9829aa8c0945d8d2b61cf50a25 data/shaders/tests/transition_state_graph.effect

@@ -57,7 +57,7 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
-The [TransitionFX-inspired collection](docs/transitionfx.md) adds 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds five independently authored, reference-studied portal, hyperspace, erosion, scan and rigid fracture transitions. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
+The [TransitionFX-inspired collection](docs/transitionfx.md) adds 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds five independently authored, reference-studied portal, hyperspace, erosion, scan and rigid fracture transitions. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages. [Persistent transition graphs](docs/TRANSITION-GRAPHS.md) now enable the additional Ember Disintegration preset with source-colored debris.
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 
