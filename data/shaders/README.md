@@ -37,6 +37,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `shaderfilter_demo.effect`
 - `source.audio_spectrum_orbit.effect`
 - `source.brass_register.effect`
+- `source.noise_atelier.effect` — 3D/4D fractal, ridged and cellular fields with domain warping, seed offset and editable palette
 - `source.paper_tide.effect`
 - `source.phosphor_scope.effect`
 - `source.reactive_sprite.effect`

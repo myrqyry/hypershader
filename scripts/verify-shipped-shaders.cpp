@@ -96,6 +96,7 @@ static const Contract contracts[] = {
  {"shaderfilter_demo.effect",0,0,0,"0000",0,0},
  {"source.audio_spectrum_orbit.effect",1,1,0,"0000",0,0},
  {"source.brass_register.effect",1,1,0,"0000",0,0},
+ {"source.noise_atelier.effect",1,0,0,"0000",0,0},
  {"source.paper_tide.effect",1,1,0,"0000",0,0},
  {"source.phosphor_scope.effect",1,1,0,"1000",0,0},
  {"source.reactive_sprite.effect",1,1,0,"1111",0,1},
@@ -365,6 +366,40 @@ int main(int argc,char**argv){
    }
    behavior=neutral==reference&&bypass==reference&&pixels&&active!=reference;
    std::cout<<"COMPOSITE_NEXT "<<name<<" neutral="<<(neutral==reference)<<" bypass="<<(bypass==reference)<<" pixels="<<pixels<<" selected="<<selected<<" untouched="<<untouched<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="source.noise_atelier.effect"&&state=="succeeded"){
+   auto apply=[&](int mode,double z,double w,double warp,int octaves,double seed=7.0){
+     auto*cfg=obs_source_get_settings(effect);
+     obs_data_set_int(cfg,"param_noise_mode",mode);
+     obs_data_set_double(cfg,"param_slice_z",z);
+     obs_data_set_double(cfg,"param_slice_w",w);
+     obs_data_set_double(cfg,"param_warp",warp);
+     obs_data_set_double(cfg,"param_speed",0);
+     obs_data_set_int(cfg,"param_octaves",octaves);
+     obs_data_set_double(cfg,"param_seed_offset",seed);
+     obs_data_set_int(cfg,"param_palette_mode",0);
+     obs_source_update(effect,cfg);obs_data_release(cfg);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(effect);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto a=apply(0,.25,.25,0,3),z=apply(0,1.25,.25,0,3),w=apply(0,.25,1.25,0,3);
+   auto ridged=apply(1,.25,.25,0,3),cell=apply(2,.25,.25,0,3),warped=apply(0,.25,.25,.8,3);
+   auto detail=apply(0,.25,.25,0,1),again=apply(0,.25,.25,0,3);
+   auto d3=apply(3,.25,.25,0,3),d3z=apply(3,1.25,.25,0,3),d3w=apply(3,.25,1.25,0,3);
+   auto seed=apply(0,.25,.25,0,3,13),left=apply(0,.999,.25,0,3),right=apply(0,1.001,.25,0,3);
+   double seam=0;
+   if(left.size()==right.size()&&!left.empty()){
+     for(size_t i=0;i<left.size();i+=4)seam+=abs(int(left[i])-int(right[i]));
+     seam/=left.size()/4;
+   }else seam=255;
+   auto good=[](const Frame& f){
+     if(f.size()!=W*H*4)return false;
+     unsigned lo=255,hi=0;for(size_t i=0;i<f.size();i+=4){
+       if(f[i+3]!=255||abs(int(f[i])-int(f[i+1]))>1||abs(int(f[i])-int(f[i+2]))>1)return false;
+       lo=std::min(lo,unsigned(f[i]));hi=std::max(hi,unsigned(f[i]));
+     }return hi-lo>25;
+   };
+   behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
+   std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

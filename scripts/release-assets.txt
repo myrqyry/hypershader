@@ -10,7 +10,7 @@ include b7c38fb7c19ab7389dc606b6bc5ef1e1291613aa data/locale/en-US.ini
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include 0e912aa1a67527127465a80e99363da5d8f1c8e0 data/shaders/PFRAME_DRIFT.md
-include 6b2ddf9fcb490ed232f80a84eda06cad05a0ad74 data/shaders/README.md
+include d763b5ac3f36be8517e72fb10dba4f14513aa23a data/shaders/README.md
 include 978d7480665a0f5994e67ad3fa7b2d950d0d32e7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
@@ -52,6 +52,7 @@ include 7079f520c99b1bac982059aac4de4242f193653f data/shaders/root/previews/sour
 include ad66fe09e3fb472ba3bd9ac115ac332c01e3ee32 data/shaders/root/shaderfilter_demo.effect
 include fa05ab191854f0390caa1f7845438edb734bbce5 data/shaders/root/source.audio_spectrum_orbit.effect
 include 1bf13776698979a221330fe25f2e2414b1d4d6e0 data/shaders/root/source.brass_register.effect
+include d280b42c5769ac86f52bb3447807c6f48959d6a6 data/shaders/root/source.noise_atelier.effect
 include 17b3f7b7d48811b63cc8f0362db4b194e497542a data/shaders/root/source.paper_tide.effect
 include 158b15ec8ff4304a47f4b439372bd38b9a00392e data/shaders/root/source.phosphor_scope.effect
 include ebef67255d608dc9dc59c8034562648f6f7f977f data/shaders/root/source.reactive_sprite.effect
@@ -117,6 +118,7 @@ include 9a9ca4f9d7ee6511fe4eca1579dc8311dac34bca data/stdlib/oscillators.glsl
 include c44a12f9eb6778a5afb4f46d5d84d28e5317ca0e data/stdlib/particles_3d.glsl
 include 064173f13f8ce0da1814821c20155a5eda8719c0 data/stdlib/pathing.glsl
 include a2a0ed4c348b09c28c405277137a716a939f3fe9 data/stdlib/postprocess_3d.glsl
+include 37f1912b200e4b708d06da6898d0623f523fb7e3 data/stdlib/procedural_noise.glsl
 include 3d468ec4f7015d10b83eb754ff926f36a805ec6c data/stdlib/retro.glsl
 include 57662571625138d3c9280bad966973cfe87aa3eb data/stdlib/sampling.glsl
 include 024c99ef63164fd1b834f6caa018084b40b65faf data/stdlib/screenspace.glsl
