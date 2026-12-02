@@ -64,9 +64,10 @@ class ShaderNode:public NodeDelegateModel{
  QHash<QString,QDoubleSpinBox*> numbers;
  QHash<QString,QCheckBox*> checks;
  QHash<QString,QList<QDoubleSpinBox*>> vectors;
+ QJsonArray controlDefs()const{return def.contains("controls")?def["controls"].toArray():def["inputs"].toArray();}
  QJsonValue fallback(const QString &key)const{
   if(values.contains(key))return values.value(key);
-  for(auto p:def["inputs"].toArray()){
+  for(auto p:controlDefs()){
    auto a=p.toObject();if(a["name"].toString()==key)return a.contains("default")?a["default"]:QJsonValue(0);
   }
   return 0;
@@ -79,7 +80,7 @@ class ShaderNode:public NodeDelegateModel{
 public:
  explicit ShaderNode(QJsonObject d):def(std::move(d)){
   adaptPalette(QApplication::palette());
-  for(auto p:def["inputs"].toArray()){auto a=p.toObject();if(a.contains("default"))values[a["name"].toString()]=a["default"];}
+  for(auto p:controlDefs()){auto a=p.toObject();if(a.contains("default"))values[a["name"].toString()]=a["default"];}
  }
  void adaptPalette(const QPalette &pal){
   auto st=nodeStyle();
@@ -123,11 +124,15 @@ public:
  QWidget *embeddedWidget() override{
   if(controls)return controls;
   auto *panel=new QWidget;auto *form=new QFormLayout(panel);form->setContentsMargins(4,2,4,2);
-  for(auto p:def["inputs"].toArray()){
+  for(auto p:controlDefs()){
    auto a=p.toObject();auto key=a["name"].toString(), type=a["type"].toString();
    if(type=="float"||type=="int"){
     auto *spin=new QDoubleSpinBox(panel);spin->setDecimals(type=="int"?0:5);
-    spin->setRange(-1e9,1e9);spin->setSingleStep(type=="int"?1:0.01);spin->setValue(fallback(key).toDouble());
+    if(def.contains("controls")){
+     spin->setRange(a["min"].toDouble(),a["max"].toDouble());
+     spin->setSingleStep(a["step"].toDouble());
+    }else{spin->setRange(-1e9,1e9);spin->setSingleStep(type=="int"?1:0.01);}
+    spin->setValue(fallback(key).toDouble());
     spin->setObjectName("hsGraphValue_"+key);numbers[key]=spin;form->addRow(a["label"].toString(key),spin);
     QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this,key](double v){values[key]=v;});
    }else if(type=="float2"||type=="float3"||type=="float4"){

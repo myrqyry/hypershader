@@ -246,6 +246,10 @@ separate persistent phosphor trail in BufferB, composited with input
 image using tunable defaults. It is a visual effect, not a
 scientifically validated physical simulation.
 
+## Persistent particle simulation
+
+The installed Particle Fountain filter and [Particle Studio](PARTICLE-STUDIO.md) authoring tab reuse the named-pass scheduler: two floating-point texels per particle in a persistent state pass, a reduced-resolution sprite pass, and full-resolution composition. The particle recipe is a separate typed authoring document; the GPU pass schedule is still the existing ordered filter graph.
+
 ## Native verification
 Run from repository root:
 

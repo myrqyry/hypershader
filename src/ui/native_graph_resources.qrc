@@ -6,5 +6,6 @@
     <file alias="nodes/catalog_extended.js">../../tools/shader-builder/nodes/catalog_extended.js</file>
     <file alias="nodes/colormap-kernels.js">../../tools/shader-builder/nodes/colormap-kernels.js</file>
     <file alias="native_bridge.js">../../tools/shader-builder/native_bridge.js</file>
+    <file alias="particle_fountain.effect">../../data/shaders/root/filter.particle_fountain.effect</file>
   </qresource>
 </RCC>

@@ -28,6 +28,7 @@ class NativeGraphPreview final : public QWidget {
     QTimer poll;
     QElapsedTimer elapsed;
     obs_source_t *source = nullptr;
+    obs_source_t *previewFilter = nullptr;
     obs_display_t *display = nullptr;
     QString filePath, logicalPath;
     bool showing = false;
@@ -89,6 +90,10 @@ class NativeGraphPreview final : public QWidget {
         if(source){
             if(showing)obs_source_dec_showing(source);
             showing=false;
+            if(previewFilter){
+                obs_source_filter_remove(source,previewFilter);
+                obs_source_release(previewFilter);previewFilter=nullptr;
+            }
             obs_source_release(source);source=nullptr;
         }
         if(!filePath.isEmpty())QFile::remove(filePath);
@@ -101,7 +106,7 @@ class NativeGraphPreview final : public QWidget {
     }
     void checkCompile() {
         if(!source){poll.stop();return;}
-        auto *data=obs_source_get_private_settings(source);
+        auto *data=obs_source_get_private_settings(previewFilter?previewFilter:source);
         if(!data){fail("Preview compiler status unavailable");return;}
         const QString path=QString::fromUtf8(obs_data_get_string(data,"hypershader_builder_compile_path"));
         const QString state=QString::fromUtf8(obs_data_get_string(data,"hypershader_builder_compile_state"));
@@ -137,7 +142,7 @@ public:
         retire();hide();
         if(wasActive)status->setText("Preview stopped");
     }
-    void submit(const QString &code) {
+    void submit(const QString &code,bool filterLane=false) {
         stop();
 #if defined(__linux__)
         if(obs_get_nix_platform()!=OBS_NIX_PLATFORM_X11_EGL||QGuiApplication::platformName()!="xcb"){
@@ -162,11 +167,24 @@ public:
         obs_data_set_int(initial,"source_width",320);
         obs_data_set_int(initial,"source_height",180);
         obs_data_set_bool(initial,"enable_sound",false);
-        source=obs_source_create_private("hypershader_source","Graph private preview",initial);
+        if(filterLane){
+            // Native built-in Color Source supplies a private opaque canvas.
+            // The production filter graph runs on it; no live scene is captured.
+            obs_data_set_int(initial,"width",320);
+            obs_data_set_int(initial,"height",180);
+            obs_data_set_int(initial,"color",0xff000000);
+            source=obs_source_create_private("color_source_v3","Particle private canvas",initial);
+        }else source=obs_source_create_private("hypershader_source","Graph private preview",initial);
         obs_data_release(initial);
         if(!source){fail("Cannot create private preview source");return;}
-        auto *settings=obs_source_get_settings(source);
-        auto *data=obs_source_get_private_settings(source);
+        if(filterLane){
+            previewFilter=obs_source_create_private("hypershader_filter","Particle private preview",nullptr);
+            if(!previewFilter){fail("Cannot create private particle filter");return;}
+            obs_source_filter_add(source,previewFilter);
+        }
+        auto *target=previewFilter?previewFilter:source;
+        auto *settings=obs_source_get_settings(target);
+        auto *data=obs_source_get_private_settings(target);
         if(!settings||!data){
             if(settings)obs_data_release(settings);
             if(data)obs_data_release(data);
@@ -179,7 +197,7 @@ public:
         obs_data_set_int(settings,"preset",1);
         obs_data_set_int(settings,"preset_schema",2);
         obs_data_set_string(settings,"shader_file",logicalPath.toUtf8().constData());
-        obs_source_update(source,settings);
+        obs_source_update(target,settings);
         obs_data_release(settings);
         status->setText("Compiling private preview…");
         elapsed.start();poll.start();

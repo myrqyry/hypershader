@@ -6,6 +6,7 @@
 #include "shader_builder_dock.hpp"
 #ifdef HS_NATIVE_GRAPH
 #include "native_graph_panel.hpp"
+#include "native_particle_panel.hpp"
 #endif
 #include "shader_reload_request.hpp"
 #include "shader_catalog.hpp"
@@ -587,7 +588,7 @@ void ShaderBuilderDock::setupUI()
 	m_tabs->addTab(m_managerWidget, "Library");
 	m_tabs->addTab(builderWidget, "Builder");
 #ifdef HS_NATIVE_GRAPH
-	auto *graphPanel = createNativeGraphPanel(m_tabs, [this](const QString &code, const QString &name) {
+	auto generatedGraph = [this](const QString &code, const QString &name) {
 		if (m_closing.load() || !m_codeEditor || code.trimmed().isEmpty())
 			return;
 		// Do not supersede a pending managed validation or live revision.
@@ -613,8 +614,9 @@ void ShaderBuilderDock::setupUI()
 		m_codeEditor->setPlainText(code);
 		m_tabs->setCurrentWidget(m_builderWidget);
 		onValidateClicked();
-	});
-	m_tabs->addTab(graphPanel, "Graph");
+	};
+	m_tabs->addTab(createNativeGraphPanel(m_tabs, generatedGraph), "Graph");
+	m_tabs->addTab(createNativeParticlePanel(m_tabs, generatedGraph), "Particles");
 #endif
 
 	mainLayout->addWidget(m_tabs);
@@ -1297,6 +1299,14 @@ void ShaderBuilderDock::onApplyClicked()
 	if (!isShaderBuilderTargetSourceId(sourceId)) {
 		obs_source_release(target);
 		QMessageBox::warning(this, "Wrong Apply Target", "The selection is not a hypershader instance.");
+		return;
+	}
+
+	if (code.contains("hs_pass_particle_state_order") &&
+	    obs_source_get_type(target) != OBS_SOURCE_TYPE_FILTER) {
+		obs_source_release(target);
+		QMessageBox::warning(this, "Particle graph needs a filter",
+				     "Select a HyperShader filter attached to an OBS source. No source was changed.");
 		return;
 	}
 

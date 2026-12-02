@@ -7,8 +7,7 @@ Optional Qt6 shader graph authoring, available as a standalone application and a
   the standalone tool; its full notice accompanies installation.
 - The CrystalNodes-inspired pointer lighting and dotted background are original
   Qt painting code. No Unreal code or materials were imported.
-- Spkgen provides the design reference for a future typed particle authoring
-  domain; no Spkgen code, SPARK, or Urho3D is included.
+- Spkgen provides the design inspiration for the separate native [Particle Studio](../../docs/PARTICLE-STUDIO.md) tab. No Spkgen code, SPARK, or Urho3D is included.
 
 ## Native OBS integration
 

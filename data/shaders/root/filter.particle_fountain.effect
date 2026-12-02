@@ -1,0 +1,136 @@
+// @label "Particle Fountain (GPU)"
+// @description "Persistent independent particles with an emitter, gravity, drag, lifetime and fading colored sprites. Filter-only; bounded GPU simulation."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float hs_time;
+uniform float hs_delta_time;
+uniform int hs_graph_frame;
+uniform float3 hs_resolution;
+uniform float3 hs_graph_output_resolution;
+uniform int hs_pass_particle_state_order = 0;
+uniform int hs_pass_particle_state_divisor = 8;
+uniform int hs_pass_particle_state_format = 1;
+uniform texture2d hs_pass_particle_state;
+uniform texture2d hs_pass_particle_state_previous;
+uniform float3 hs_pass_particle_state_resolution;
+uniform int hs_pass_particle_sprites_order = 1;
+uniform int hs_pass_particle_sprites_divisor = 4;
+uniform int hs_pass_particle_sprites_format = 1;
+uniform texture2d hs_pass_particle_sprites;
+uniform texture2d hs_pass_particle_sprites_previous;
+uniform int particle_count; // @label "Particle slots" @min 1 @max 64 @step 1 @default 48 @group "Emitter"
+uniform float emission_rate; // @label "Emission attempts / second" @min 0 @max 120 @step 1 @default 48 @group "Emitter"
+uniform float emitter_x; // @label "Origin X" @min 0 @max 1 @step 0.01 @default 0.5 @group "Emitter"
+uniform float emitter_y; // @label "Origin Y" @min 0 @max 1 @step 0.01 @default 0.75 @group "Emitter"
+uniform float emitter_radius; // @label "Spawn radius" @min 0 @max 0.25 @step 0.005 @default 0.025 @group "Emitter"
+uniform float launch_speed; // @label "Launch speed" @min 0 @max 2 @step 0.01 @default 0.5 @group "Emitter"
+uniform float spread; // @label "Spread (turns)" @min 0 @max 1 @step 0.01 @default 0.2 @group "Emitter"
+uniform float launch_direction; // @label "Direction (turns, 0 up)" @min -0.5 @max 0.5 @step 0.01 @default 0 @group "Emitter"
+uniform float gravity_x; // @label "Gravity X" @min -2 @max 2 @step 0.01 @default 0 @group "Forces"
+uniform float gravity_y; // @label "Gravity Y" @min -2 @max 2 @step 0.01 @default 0.35 @group "Forces"
+uniform float drag; // @label "Drag / second" @min 0 @max 8 @step 0.01 @default 0.15 @group "Forces"
+uniform float swirl; // @label "Swirl acceleration" @min -2 @max 2 @step 0.01 @default 0 @group "Forces"
+uniform float lifetime; // @label "Lifetime (seconds)" @min 0.1 @max 5 @step 0.05 @default 1.8 @group "Lifetime"
+uniform float life_jitter; // @label "Lifetime variation" @min 0 @max 0.9 @step 0.01 @default 0.25 @group "Lifetime"
+uniform float fade_in; // @label "Fade-in fraction" @min 0 @max 0.5 @step 0.01 @default 0.05 @group "Lifetime"
+uniform float fade_out; // @label "Fade-out fraction" @min 0.01 @max 1 @step 0.01 @default 0.45 @group "Lifetime"
+uniform float particle_size; // @label "Radius / canvas height" @min 0.005 @max 0.08 @step 0.001 @default 0.02 @group "Renderer"
+uniform float end_size; // @label "End size multiplier" @min 0.1 @max 3 @step 0.05 @default 0.4 @group "Renderer"
+uniform float color_r; // @label "Birth red" @min 0 @max 1 @step 0.01 @default 0.25 @group "Renderer"
+uniform float color_g; // @label "Birth green" @min 0 @max 1 @step 0.01 @default 0.9 @group "Renderer"
+uniform float color_b; // @label "Birth blue" @min 0 @max 1 @step 0.01 @default 1 @group "Renderer"
+uniform float end_r; // @label "End red" @min 0 @max 1 @step 0.01 @default 1 @group "Renderer"
+uniform float end_g; // @label "End green" @min 0 @max 1 @step 0.01 @default 0.3 @group "Renderer"
+uniform float end_b; // @label "End blue" @min 0 @max 1 @step 0.01 @default 0.65 @group "Renderer"
+uniform float effect_mix; // @label "Effect mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform bool clear_particles; // @label "Clear / hold empty" @default false @group "Output"
+sampler_state linearSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v) {v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+int slots(){
+    int2 dim=int2(hs_pass_particle_state_resolution.xy);
+    return min(clamp(particle_count,1,64),(dim.x*dim.y)/2);
+}
+int2 stateCoord(int index){
+    int width=max(1,int(hs_pass_particle_state_resolution.x));
+    return int2(index%width,index/width);
+}
+float rnd(float n){return frac(sin(n*12.9898+78.233)*43758.5453);}
+float4 PSState(VertData v):TARGET {
+    int2 dim=int2(hs_pass_particle_state_resolution.xy);
+    int2 p=min(int2(v.uv*float2(dim)),dim-int2(1,1));
+    int index=p.y*dim.x+p.x;
+    int id=index/2;
+    if(id>=slots())return float4(0,0,0,0);
+    // Pair of texels per particle: position & velocity, then age,
+    // lifetime, generation and quantized clock. All are private float data.
+    float tick=floor(frac(max(hs_time,0.0)/4.0)*2048.0);
+    float4 motion=hs_pass_particle_state_previous.Load(int3(stateCoord(id*2),0));
+    float4 life=hs_pass_particle_state_previous.Load(int3(stateCoord(id*2+1),0));
+    if(hs_graph_frame==0||clear_particles){
+        motion=float4(0,0,0,0);life=float4(-1,0,0,tick);
+    }else{
+        // Render may occur more than once in a video tick. Use the stored
+        // clock rather than integrating last_tick_delta on every draw.
+        float dt=min(frac((tick-life.w+2048.0)/2048.0)*4.0,0.05);
+        if(hs_delta_time<=0.0)dt=0.0;
+        life.w=tick;
+        if(dt>0.0){
+            if(life.x>=0.0){
+                life.x+=dt;
+                float2 rel=motion.xy-float2(emitter_x,emitter_y);
+                float2 accel=float2(gravity_x,gravity_y)+float2(-rel.y,rel.x)*swirl;
+                motion.zw=(motion.zw+accel*dt)*exp(-max(drag,0.0)*dt);
+                motion.xy+=motion.zw*dt;
+                if(life.x>=life.y||abs(motion.x-0.5)>1.5||abs(motion.y-0.5)>1.5)life.x=-1.0;
+            }
+            if(life.x<0.0){
+                float chance=1.0-exp(-max(emission_rate,0.0)*dt/max(float(slots()),1.0));
+                float key=float(id)*17.0+life.z*39.0+tick*0.037;
+                if(rnd(key)<chance){
+                    float angle=(launch_direction+(rnd(key+3.0)-0.5)*spread)*6.2831853;
+                    float theta=rnd(key+9.0)*6.2831853;
+                    float radius=sqrt(rnd(key+12.0))*emitter_radius;
+                    float2 origin=float2(emitter_x,emitter_y)+float2(cos(theta),sin(theta))*radius;
+                    motion=float4(origin,float2(sin(angle),-cos(angle))*launch_speed*(0.8+0.4*rnd(key+15.0)));
+                    life.x=0.0;
+                    life.y=max(0.1,lifetime*(1.0+(rnd(key+17.0)*2.0-1.0)*life_jitter));
+                    life.z=fmod(life.z+1.0,1024.0);
+                }
+            }
+        }
+    }
+    return index%2==0?motion:life;
+}
+float4 PSSprites(VertData v):TARGET {
+    if(clear_particles)return float4(0,0,0,0);
+    float2 metric=float2(hs_graph_output_resolution.z,1);
+    float3 sum=float3(0,0,0);
+    float coverage=0;
+    for(int i=0;i<64;i++){
+        if(i>=slots())break;
+        float4 life=hs_pass_particle_state.Load(int3(stateCoord(i*2+1),0));
+        if(life.x<0.0||life.y<=0.0)continue;
+        float4 motion=hs_pass_particle_state.Load(int3(stateCoord(i*2),0));
+        float age=saturate(life.x/life.y);
+        float alpha=(fade_in>0.0?smoothstep(0.0,max(fade_in,0.001),age):1.0)*(1.0-smoothstep(1.0-max(fade_out,0.01),1.0,age));
+        float radius=max(0.001,particle_size*lerp(1.0,end_size,age));
+        // At quarter resolution maintain an antialiased footprint even
+        // when the requested sprite is smaller than one intermediate pixel.
+        float soft=1.0/max(hs_resolution.y,1.0);
+        float distance=length((v.uv-motion.xy)*metric);
+        float weight=alpha*(1.0-smoothstep(max(0.0,radius-soft),radius+soft,distance));
+        sum+=lerp(float3(color_r,color_g,color_b),float3(end_r,end_g,end_b),age)*weight;
+        coverage+=weight;
+    }
+    return float4(saturate(sum),saturate(coverage));
+}
+float4 PSFinal(VertData v):TARGET {
+    float4 base=image.Sample(linearSampler,v.uv);
+    float4 particles=hs_pass_particle_sprites.Sample(linearSampler,v.uv)*saturate(effect_mix);
+    // Premultiplied contribution, including on a transparent input.
+    return float4(particles.rgb+base.rgb*(1.0-particles.a),particles.a+base.a*(1.0-particles.a));
+}
+technique Pass_particle_state {pass {vertex_shader=VSDefault(v);pixel_shader=PSState(v);}}
+technique Pass_particle_sprites {pass {vertex_shader=VSDefault(v);pixel_shader=PSSprites(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}

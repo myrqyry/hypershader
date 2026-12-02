@@ -192,6 +192,104 @@ static void run(){
   check("preview_cancel_pending",surface&&!surface->isVisible()&&countRevisions()==revisionCount);
   dock->hide();
  }
+ // Native particle authoring: real QtNodes controls, native filtered preview,
+ // managed revision validation and explicit application to an attached filter.
+ auto*particles=dock->findChild<QWidget*>("hsNativeParticlePanel");
+ check("particle_tab_registered",particles!=nullptr);
+ check("particle_lazy",particles&&!particles->findChild<QGraphicsView*>("hsParticleGraphCanvas"));
+ auto*particleBase=make("Particle target parent");
+ auto*particleFilter=particleBase?obs_source_create("hypershader_filter","Particle target filter",nullptr,nullptr):nullptr;
+ if(particleBase&&particleFilter)obs_source_filter_add(particleBase,particleFilter);
+ bool particleControls=false,particlePreview=false,particleNoMutation=false,particleValidated=false,particleApplied=false,particlePixels=false,particleInvalid=false;
+ if(particles&&particleBase&&particleFilter){
+  auto beforeA2=shaderPath(a),beforeB2=shaderPath(b),beforeFilter=shaderPath(particleFilter);
+  dock->show();tabs->setCurrentWidget(particles);
+  auto*canvas=particles->findChild<QGraphicsView*>("hsParticleGraphCanvas");
+  auto*build=particles->findChild<QPushButton*>("hsParticleBuild");
+  auto*previewButton=particles->findChild<QPushButton*>("hsParticlePreview");
+  auto*previewStatus=particles->findChild<QLabel*>("hsParticlePreviewStatus");
+  auto*previewSurface=particles->findChild<QWidget*>("hsGraphPreviewSurface");
+  auto value=[&](const char*key)->QDoubleSpinBox*{
+   if(canvas)for(auto*item:canvas->scene()->items())if(auto*proxy=qgraphicsitem_cast<QGraphicsProxyWidget*>(item)){
+    if(proxy->widget())if(auto*s=proxy->widget()->findChild<QDoubleSpinBox*>(QString("hsGraphValue_")+key))return s;
+   }
+   return nullptr;
+  };
+  auto*rate=value("emission_rate"),*gravity=value("gravity_y"),*life=value("lifetime"),*radius=value("particle_size");
+  particleControls=rate&&gravity&&life&&radius&&rate->maximum()==120&&gravity->minimum()==-2&&life->minimum()==.1&&radius->maximum()==.08;
+  if(particleControls&&build&&previewButton&&previewStatus&&previewSurface){
+   rate->setValue(90);gravity->setValue(0);life->setValue(2);radius->setValue(.04);
+   for(auto key:{"color_r","color_b","end_r","end_b"})if(auto*s=value(key))s->setValue(0);else particleControls=false;
+   for(auto key:{"color_g","end_g"})if(auto*s=value(key))s->setValue(1);else particleControls=false;
+   QTemporaryFile invalid(QDir::tempPath()+"/hs-invalid-XXXXXX.hsparticles");
+   if(invalid.open()){
+    invalid.write(R"JSON({"domain":"hypershader-particles","version":1,"name":"Broken","nodes":[],"edges":[]})JSON");invalid.flush();
+    bool accepted=true;
+    bool invoked=QMetaObject::invokeMethod(particles,"importConfirmedParticleFile",Qt::DirectConnection,Q_RETURN_ARG(bool,accepted),Q_ARG(QString,invalid.fileName()));
+    particleInvalid=invoked&&!accepted&&value("emission_rate")==rate&&rate->value()==90;
+   }
+   previewButton->click();
+   auto greenWindow=[&]{
+    if(!previewSurface->isVisible()||!previewSurface->screen())return false;
+    auto img=previewSurface->screen()->grabWindow(previewSurface->winId()).toImage();
+    if(img.isNull())return false;
+    int count=0;
+    for(int y=0;y<img.height();y+=2)for(int x=0;x<img.width();x+=2){
+     auto c=img.pixelColor(x,y);count+=c.green()>60&&c.green()>c.red()+40&&c.green()>c.blue()+40;
+    }
+    return count>8;
+   };
+   particlePreview=until([&]{return previewStatus->text().startsWith("Preview running")&&greenWindow();},10000);
+   particleNoMutation=shaderPath(a)==beforeA2&&shaderPath(b)==beforeB2&&shaderPath(particleFilter)==beforeFilter;
+   auto*status=dock->findChild<QLabel*>("shaderBuilderCompileStatus");
+   auto*editor=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
+   auto*apply=dock->findChild<QPushButton*>("shaderBuilderApplyButton");
+   auto*refresh=dock->findChild<QPushButton*>("shaderBuilderTargetRefresh");
+   auto*list=dock->findChild<QListWidget*>("activeShaderInstances");
+   if(status&&editor&&apply&&refresh&&list){
+    refresh->click();
+    for(int i=0;i<list->count();i++)if(list->item(i)->data(Qt::UserRole).toString()==QString::fromUtf8(obs_source_get_uuid(particleFilter)))list->setCurrentRow(i);
+    const bool selected=list->currentItem()&&list->currentItem()->data(Qt::UserRole).toString()==QString::fromUtf8(obs_source_get_uuid(particleFilter));
+    // A conflicting saved value must not override the baked recipe.
+    auto*settings=obs_source_get_settings(particleFilter);obs_data_set_double(settings,"param_emission_rate",0);obs_source_update(particleFilter,settings);obs_data_release(settings);
+    build->click();
+    particleValidated=until([&]{return status->text().startsWith("Native validation passed");},12000)&&
+      editor->toPlainText().contains("// @particle_value emission_rate 90.000000000")&&tabs->tabText(tabs->currentIndex())=="Builder";
+    particleNoMutation=particleNoMutation&&shaderPath(particleFilter)==beforeFilter;
+    if(particleValidated&&selected){
+     apply->click();
+     particleApplied=until([&]{return status->text().startsWith("Submitted revision compiled successfully");},12000)&&shaderPath(particleFilter).startsWith("managed/builder-applied/")&&shaderPath(a)==beforeA2&&shaderPath(b)==beforeB2;
+     // Render actual filtered source into a stage surface. Scan all pixels
+     // (the emitter moves, so a single center pixel is not an oracle).
+     auto hasGreen=[&]{
+      bool green=false;obs_enter_graphics();
+      auto *target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto *stage=gs_stagesurface_create(128,128,GS_RGBA);
+      if(target&&stage&&gs_texrender_begin(target,128,128)){
+       vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,128,0,128,-100,100);
+       obs_source_video_render(particleBase);gs_matrix_pop();gs_projection_pop();gs_texrender_end(target);
+       gs_stage_texture(stage,gs_texrender_get_texture(target));uint8_t*p=nullptr;uint32_t pitch=0;
+       if(gs_stagesurface_map(stage,&p,&pitch)){int count=0;for(int y=0;y<128;y++)for(int x=0;x<128;x++){
+        auto*q=p+y*pitch+4*x;count+=q[1]>60&&q[1]>q[0]+40&&q[1]>q[2]+40;
+       }green=count>10;gs_stagesurface_unmap(stage);}
+      }
+      if(stage)gs_stagesurface_destroy(stage);if(target)gs_texrender_destroy(target);obs_leave_graphics();return green;
+     };
+     particlePixels=particleApplied&&until(hasGreen,5000);
+    }
+   }
+  }
+ }
+ check("particle_controls",particleControls);
+ check("particle_invalid_preserves_graph",particleInvalid);
+ check("particle_native_preview",particlePreview);
+ check("particle_no_live_mutation",particleNoMutation);
+ check("particle_recipe_validation",particleValidated);
+ check("particle_explicit_filter_apply",particleApplied);
+ check("particle_applied_pixels",particlePixels);
+ dock->hide();
+ if(particleBase&&particleFilter)obs_source_filter_remove(particleBase,particleFilter);
+ if(particleFilter)obs_source_release(particleFilter);
+ if(particleBase){obs_source_dec_showing(particleBase);obs_source_remove(particleBase);obs_source_release(particleBase);}
  obs_source_dec_showing(a);obs_source_remove(a);obs_source_release(a);
  obs_source_dec_showing(b);obs_source_remove(b);obs_source_release(b);
  QTest::qWait(200);main->close();
