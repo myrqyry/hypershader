@@ -1,4 +1,6 @@
 #include <array>
+#include <cmath>
+#include <util/platform.h>
 // Audit every shipped effect through the real loader and its advertised OBS lane.
 #include <obs.h>
 #include <obs-module.h>
@@ -32,6 +34,9 @@ static void drainUI(){
  {std::lock_guard<std::mutex> lock(uiMutex);tasks.swap(uiTasks);}
  for(auto&t:tasks)t.first(t.second);
 }
+static const char* pcmName(void*){return "Spatial PCM";}
+static void* pcmCreate(obs_data_t*,obs_source_t*){return new int(1);}
+static void pcmDestroy(void*p){delete static_cast<int*>(p);}
 struct Fixture{gs_texture_t* texture=nullptr;};
 static const char* fixtureName(void*){return "Audit video";}
 static unsigned width(void*){return W;}static unsigned height(void*){return H;}
@@ -77,7 +82,7 @@ static const Contract contracts[] = {
  {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
  {"filter.despill.effect",0,0,0,"0000",0,0},
  {"filter.corner_pin.effect",0,0,0,"0000",0,0},
- {"filter.spatial_studio.effect",0,0,0,"1100",0,0},
+ {"filter.spatial_studio.effect",0,1,1,"1100",0,0},
  {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
@@ -121,12 +126,17 @@ static const Contract contracts[] = {
 int main(int argc,char**argv){
  if((argc!=3&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queueUI);
+ obs_audio_info audio{};audio.samples_per_sec=48000;audio.speakers=SPEAKERS_STEREO;
+ if(!obs_reset_audio(&audio))return 3;
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
  v.base_width=v.output_width=W;v.base_height=v.output_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
  if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS)return 3;
  obs_source_info fixture{};fixture.id="hs_audit_input";fixture.type=OBS_SOURCE_TYPE_INPUT;fixture.output_flags=OBS_SOURCE_VIDEO;
  fixture.get_name=fixtureName;fixture.create=create;fixture.destroy=destroy;fixture.get_width=width;fixture.get_height=height;fixture.video_render=render;
  obs_register_source(&fixture);
+ obs_source_info pcmFixture{};pcmFixture.id="hs_audit_pcm";pcmFixture.type=OBS_SOURCE_TYPE_INPUT;
+ pcmFixture.output_flags=OBS_SOURCE_AUDIO;pcmFixture.get_name=pcmName;pcmFixture.create=pcmCreate;pcmFixture.destroy=pcmDestroy;
+ obs_register_source(&pcmFixture);
  obs_module_t*mod=nullptr;if(obs_open_module(&mod,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(mod))return 4;
  auto*base=obs_source_create("hs_audit_input","Audit base",nullptr,nullptr);obs_source_inc_showing(base);
  auto reference=capture(base);std::vector<fs::path> files;
@@ -444,7 +454,74 @@ int main(int argc,char**argv){
    bool curve=flat==full&&restored==flat&&curved.size()==full.size()&&curved!=flat&&curvedSide!=curved;
    if(curve)for(int c=0;c<2;c++)curve&=abs(int(curved[center+c])-int(full[center+c]))<=4;
    std::cout<<"SPATIAL_STUDIO atlas="<<atlas<<" curve="<<curve<<" crossing="<<crossOrder<<" second_alpha="<<alphaConvention<<std::endl;
-   behavior=pixels&&dry==reference&&room!=full&&shifted!=full&&turned!=full&&fallback==full&&panorama&&reflection&&transparent&&order&&off==full&&noLayer==full&&orbit&&atlas&&curve&&crossOrder&&alphaConvention;
+   auto setFloat=[&](const char*key,double value){
+     auto*opts=obs_source_get_settings(effect);obs_data_set_double(opts,key,value);
+     obs_source_update(effect,opts);obs_data_release(opts);
+   };
+   setFloat("param_shadow_strength",1);
+   auto shadow=apply(1,1,0,0,0),noCaster=apply(1,0,0,0,0);
+   bool shadows=shadow.size()==full.size()&&noCaster==room;
+   size_t darkened=0;
+   if(shadows)for(size_t i=0;i<full.size();i+=4)
+     if(full[i]==room[i]&&full[i+1]==room[i+1]&&full[i+2]==room[i+2]&&shadow[i]+5<full[i])darkened++;
+   shadows&=darkened>20;
+   setFloat("param_shadow_strength",0);
+   setFloat("param_environment_spill",1);
+   auto spill=apply(1,1,0,0,0);
+   bool lighting=spill.size()==full.size()&&spill!=full&&apply(1,0,0,0,0)==room;
+   setFloat("param_environment_spill",0);
+   setFloat("param_depth_relight",1);
+   bool noDepth=apply(1,1,0,0,0)==full;
+   setFloat("param_depth_relight",0);
+   // Use a genuine partially transparent black input, not synthetic shader uniforms.
+   cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*window=obs_source_create("hs_audit_input","Spatial window",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(window);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",2);
+   obs_data_set_string(cfg,"channel0_source",obs_source_get_name(window));
+   obs_data_set_bool(cfg,"param_environment_transparent",true);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto windowOnly=apply(1,0,0,0,1),windowPanel=apply(1,1,0,0,1);
+   bool windows=windowOnly.size()==full.size()&&windowPanel.size()==full.size();
+   if(windows)windows&=windowOnly[center+3]>100&&windowOnly[center+3]<155&&windowPanel[center+3]==255;
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",0);
+   obs_data_set_bool(cfg,"param_environment_transparent",false);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   obs_source_dec_showing(window);obs_source_remove(window);obs_source_release(window);
+   auto*pcm=obs_source_create("hs_audit_pcm","Spatial test tone",nullptr,nullptr);
+   obs_source_inc_showing(pcm);obs_set_output_source(1,pcm);
+   cfg=obs_source_get_settings(effect);
+   obs_data_set_string(cfg,"audio_source",obs_source_get_name(pcm));
+   obs_data_set_bool(cfg,"enable_sound",true);
+   obs_data_set_int(cfg,"input_mode",0);
+   obs_data_set_double(cfg,"param_music_fov",30);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   apply(1,1,0,0,0);
+   double phase=0;
+   auto pcmFrame=[&](bool tone,int frames){
+     Frame out;
+     for(int k=0;k<frames;k++){
+       std::array<float,1024> l{},r{};
+       for(size_t j=0;j<l.size();j++){
+         l[j]=r[j]=tone?0.8f*std::sin(phase):0.0f;phase+=6.283185307179586*94.0/48000.0;
+         if(phase>6.283185307179586)phase-=6.283185307179586;
+       }
+       obs_source_audio data{};data.frames=l.size();data.samples_per_sec=48000;data.speakers=SPEAKERS_STEREO;
+       data.format=AUDIO_FORMAT_FLOAT_PLANAR;data.timestamp=os_gettime_ns();
+       data.data[0]=(const uint8_t*)l.data();data.data[1]=(const uint8_t*)r.data();
+       obs_source_output_audio(pcm,&data);drainUI();out=capture(base);std::this_thread::sleep_for(24ms);
+     }
+     return out;
+   };
+   auto silent=pcmFrame(false,25),loud=pcmFrame(true,65);
+   setFloat("param_music_fov",0);
+   auto disabled=pcmFrame(true,20);
+   bool music=silent==full&&loud.size()==full.size()&&loud!=silent&&disabled==full;
+   cfg=obs_source_get_settings(effect);obs_data_set_string(cfg,"audio_source","");
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   obs_set_output_source(1,nullptr);obs_source_dec_showing(pcm);obs_source_remove(pcm);obs_source_release(pcm);
+   std::cout<<"SPATIAL_STUDIO shadows="<<shadows<<" darkened="<<darkened<<" spill="<<lighting<<" no_depth="<<noDepth<<" windows="<<windows<<" music="<<music<<std::endl;
+   behavior=pixels&&dry==reference&&room!=full&&shifted!=full&&turned!=full&&fallback==full&&panorama&&reflection&&transparent&&order&&off==full&&noLayer==full&&orbit&&atlas&&curve&&crossOrder&&alphaConvention&&shadows&&lighting&&noDepth&&windows&&music;
    std::cout<<"SPATIAL_STUDIO layer_order="<<order<<" missing_layer="<<(noLayer==full)<<" orbit="<<orbit<<std::endl;
    std::cout<<"SPATIAL_STUDIO panorama="<<panorama<<" reflection="<<reflection<<" source_alpha="<<transparent<<std::endl;
    std::cout<<"SPATIAL_STUDIO dry="<<(dry==reference)<<" alpha="<<pixels<<" translation="<<(shifted!=full)<<" yaw="<<(turned!=full)<<" fallback="<<(fallback==full)<<" PASS="<<behavior<<std::endl;

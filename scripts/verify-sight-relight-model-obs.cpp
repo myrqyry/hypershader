@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <mutex>
+#include <string>
 #include "interop/sight_depth_v1.h"
 #include "interop/sight_depth_gpu_v1.h"
 using namespace std::chrono_literals;
@@ -124,6 +125,14 @@ int main(int argc,char**argv){
  obs_data_set_double(settings,"param_fill_strength",0);
  obs_data_set_int(settings,"param_light_mode",0);
  obs_data_set_double(settings,"param_light_x",1);
+ const bool spatial=std::string(argv[6]).find("filter.spatial_studio.effect")!=std::string::npos;
+ if(spatial){
+    obs_data_set_double(settings,"param_depth_relight",0);
+    obs_data_set_double(settings,"param_depth_parallax",0);
+    obs_data_set_double(settings,"param_camera_x",1.4);
+    obs_data_set_double(settings,"param_camera_yaw",25);
+    obs_data_set_double(settings,"param_panel_height",2.4);
+ }
  auto* relight=obs_source_create("hypershader_filter","Relight",settings,nullptr);
  obs_data_release(settings);
  if(!relight)return 8;
@@ -143,6 +152,39 @@ int main(int argc,char**argv){
     calldata_get_bool(&args,"available",&available);calldata_free(&args);
     return available&&snap.sequence&&snap.width&&snap.height;
  };
+ if(spatial){
+    auto change=[&](const char*key,double value){
+        auto* cfg=obs_source_get_settings(relight);
+        obs_data_set_double(cfg,key,value);obs_source_update(relight,cfg);obs_data_release(cfg);
+    };
+    auto borrowed=[&](){
+        calldata_t args{};bool ok=proc_handler_call(obs_source_get_proc_handler(relight),"hypershader_depth_gpu_stats_v1",&args);
+        int64_t n=ok?calldata_int(&args,"borrowed_draws"):-1;calldata_free(&args);return n;
+    };
+    bool ready=wait([&](){return fresh()&&borrowed()>5&&delta(current,baseline)>1000;},250);
+    auto neutral=current;
+    change("param_depth_relight",1);
+    bool lit=ready&&wait([&](){return fresh()&&delta(current,neutral)>500;});
+    change("param_depth_relight",0);
+    bool reset=wait([&](){return delta(current,neutral)<2;});
+    change("param_depth_parallax",1);
+    bool warped=reset&&wait([&](){return fresh()&&delta(current,neutral)>50;});
+    obs_source_set_enabled(depth,false);
+    bool lost=wait([&](){return current==neutral;});
+    obs_source_set_enabled(depth,true);
+    bool recovered=wait([&](){return fresh()&&delta(current,neutral)>50;},250);
+    change("param_effect_mix",0);
+    bool dry=wait([&](){return current==baseline;});
+    bool pass=ready&&lit&&reset&&warped&&lost&&recovered&&dry;
+    printf("SPATIAL_REAL_SIGHT ready=%d lighting=%d reset=%d parallax=%d lost=%d recovered=%d dry=%d borrowed=%lld PASS=%d\n",
+      ready,lit,reset,warped,lost,recovered,dry,(long long)borrowed(),pass);
+    fflush(stdout);
+    obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();
+    obs_source_filter_remove(src,relight);obs_source_release(relight);drain_ui();
+    obs_source_filter_remove(src,depth);obs_source_release(depth);obs_source_release(src);
+    drain_ui();obs_wait_for_destroy_queue();drain_ui();obs_shutdown();
+    return pass?0:1;
+ }
  bool lit=wait([&](){return fresh()&&delta(current,baseline)>1000;},250);
  const bool expect_lease=std::getenv("SIGHT_TEST_DEPTH_LEASE")!=nullptr;
  auto stat=[](obs_source_t* source,const char* proc,const char* key){

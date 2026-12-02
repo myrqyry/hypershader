@@ -29,7 +29,26 @@ filtered image becomes a double-sided, aspect-matched panel inside a procedural
   remains visible. Environment rotation is independent of camera rotation.
   Translation affects the panels but not an infinitely distant environment.
 - **Output:** Mix 0 bypasses exactly. At full mix the environment is intentionally
-  opaque, including behind transparent panel pixels.
+  opaque by default, including behind transparent panel pixels. In panorama
+  and cubemap modes, enable **Preserve environment alpha** for transparent
+  windows or cutouts that reveal OBS sources underneath. Match the input
+  alpha mode to the actual source (premultiplied or straight).
+- **Lighting:** environment color spill uses three directional samples from
+  the connected environment (or the procedural room color). This is an
+  inexpensive artistic tint, not physically integrated irradiance. The
+  directional light controls also drive optional five-ray feathered panel
+  shadows on room surfaces; both panels' coverage and opacity affect them.
+- **Sight:** when the upstream Sight depth filter is available, the primary
+  flat panel can use edge-aware relative-depth normals for lighting and
+  bounded UV parallax. Missing depth restores the ordinary panel. No
+  depth model is bundled or separately invoked. The secondary and curved
+  panels do not use the primary source's depth map.
+- **Motion:** Audio FOV punch responds to the existing audio envelope/beat;
+  Beat phase yaw sway follows the existing beat phase and confidence. Both
+  are off by default. The existing **Follow Timeline musical clock** option
+  can provide the phase when Timeline is installed and fresh; ordinary
+  audio still uses the selected OBS audio source. See [audio visualizer
+  clock contract](audio-visualizer.md#optional-timeline-clock).
 
 ### 3×2 cubemap atlas layout
 
@@ -54,13 +73,20 @@ Camera and panel trigonometry and lens setup run in the vertex stage; the
 pixel stage performs ray intersections, sampling and compositing. Curved
 panels retain the nearest valid intersection per panel, not two independently
 composited surfaces. Edge coverage uses a bounded approximation of the
-projected pixel footprint, not multisampling.
+projected pixel footprint, not multisampling. Compositing now uses
+premultiplied intermediates for depth-sorted source-over and returns straight
+RGB/alpha to the filter host. The existing source-alpha convention is
+unchanged. Depth parallax is an approximate visible height-field warp, limited
+to ±0.08 UV per axis with four discontinuity checks and alpha-surface
+protection. It does not reconstruct hidden surfaces, change silhouette/depth
+ordering, or provide metric 3D geometry. Lighting is SDR artistic shading;
+not HDR/PBR radiometry.
 
 Independently authored native effect inspired by the supplied skybox audit;
 no original shader source or assets were copied. SDR behavior is the
-qualification target. Remaining expansion: Sight depth reprojection and
-relighting, audio/Timeline camera automation, contact shadows, transparent
-environments, additional layers and HDR.
+qualification target. Remaining expansion: spatial A/B transitions,
+additional planes, deeper camera-path automation, physical GPU budgets,
+cross-platform and HDR qualification.
 
 ## Verification
 
@@ -73,5 +99,26 @@ and transparent/partial/opaque source pixels, independent camera translation
 and yaw, live panorama and six-face atlas sampling, disconnect fallback,
 floor reflection response, second-panel front/back and crossing-plane
 ordering, second-input alpha interpretation, centered orbit and curved
-display response. The isolated Linux software OpenGL test does not qualify
-physical GPU frame time, Windows/macOS, HDR or interactive OBS GUI.
+display response. It additionally checks shadows, environment tint,
+transparent environment alpha, missing Sight depth and a real PCM-driven
+FOV change. For controlled depth and beat-phase GPU checks:
+
+```sh
+scripts/verify-spatial-sight.sh
+```
+
+A separate opt-in local model integration probe reuses the existing Sight
+model harness (no network downloads):
+
+```sh
+scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL /absolute/path/to/filter.spatial_studio.effect
+```
+
+Supply the module's normal runtime library search path if its ONNX runtime
+is not discoverable. This path exercises actual relative-depth inference,
+borrowed GPU texture consumption, lighting, parallax, disable/recover and
+zero mix on a synthetic video source. It is not a live camera or normal GUI
+test. The controlled phase fixture verifies shader response, not a new
+end-to-end Timeline integration. The isolated Linux software OpenGL render
+tests do not qualify physical GPU frame time, Windows/macOS, HDR or
+interactive OBS GUI.
