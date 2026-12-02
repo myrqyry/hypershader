@@ -97,6 +97,7 @@ static const Contract contracts[] = {
  {"source.audio_spectrum_orbit.effect",1,1,0,"0000",0,0},
  {"source.brass_register.effect",1,1,0,"0000",0,0},
  {"source.noise_atelier.effect",1,0,0,"1000",0,0},
+ {"source.texture_channel_pack.effect",1,0,0,"1111",0,0},
  {"source.paper_tide.effect",1,1,0,"0000",0,0},
  {"source.phosphor_scope.effect",1,1,0,"1000",0,0},
  {"source.reactive_sprite.effect",1,1,0,"1111",0,1},

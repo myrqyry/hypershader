@@ -12,7 +12,7 @@ include b7c38fb7c19ab7389dc606b6bc5ef1e1291613aa data/locale/en-US.ini
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include 0e912aa1a67527127465a80e99363da5d8f1c8e0 data/shaders/PFRAME_DRIFT.md
-include b4a93e24c7ee4fd65b8d03f6bbcaf082b9e330a1 data/shaders/README.md
+include 241d5bfe602d3e65bbf932bf5958fe60e62da50a data/shaders/README.md
 include 978d7480665a0f5994e67ad3fa7b2d950d0d32e7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
@@ -182,3 +182,4 @@ include 8369d07f971e44c07052124a5f95b44e519bcc58 data/shaders/root/transitionfx/
 include 6ababac9e527f2dd4139317110eac770d24e6276 data/shaders/root/transitionfx/transition.tfx_tv_switch_off.effect
 include 50d7dbb042de041c747620b75a86633ffd3ad7ca data/shaders/root/transitionfx/transition.tfx_wavy_curtain.effect
 include 49f169dce753925bf7553cf4dbd27e71ea7ed404 data/shaders/root/transitionfx/transition.tfx_wind.effect
+include 2841acdd9983493818cd5020e5b20a391c1009e9 data/shaders/root/source.texture_channel_pack.effect

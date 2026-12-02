@@ -52,6 +52,7 @@ __pycache__/
 !/data/shaders/root/source.brass_register.effect
 !/data/shaders/root/source.paper_tide.effect
 !/data/shaders/root/source.phosphor_scope.effect
+!/data/shaders/root/source.texture_channel_pack.effect
 !/data/shaders/root/source.reactive_sprite.effect
 !/data/shaders/root/source.spectral_garden.effect
 !/data/shaders/root/source.spectral_strata.effect

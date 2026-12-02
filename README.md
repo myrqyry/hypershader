@@ -59,6 +59,8 @@ hypershader registers three OBS-facing effect types:
 The same authoring model and most host controls are shared across those lanes.
 The [TransitionFX-inspired collection](docs/transitionfx.md) adds 33 native A/B scene effects with adjustable strength and timing.
 
+[Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
+
 ### Native MediaPipe face surface
 
 When the ONNX **Face Mesh** graph is enabled for a filter, hypershader

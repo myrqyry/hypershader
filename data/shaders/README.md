@@ -49,3 +49,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 ## TransitionFX collection
 
 33 independently authored A/B scene transitions inspired by [TransitionFX](https://github.com/EmbarrassingMoment/TransitionFX_Dev), including geometric wipes, animated grids, rings, stochastic masks, CRT collapse, pixelation and a custom grayscale texture mask. Select **hypershader Transition** in OBS, then the **Transitionfx** category and a **TFX:** preset. The [collection guide](../../docs/transitionfx.md) lists every effect and controls.
+
+## Texture Channel Pack
+
+Native four-input shader source with per-channel routing, inversion, constants and opaque channel previews. See the [Texture Workbench guide](../../tools/TEXTURE_WORKBENCH.md) for offline linear data packing and live source limitations.
