@@ -32,6 +32,7 @@
 /* Include MediaPipe Wrapper */
 #include "mediapipe/mp_wrapper.h"
 #include "mediapipe/face_surface.h"
+#include "scene/entity_texture.h"
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
 #include "interop/sight_depth_gpu_v1.h"
@@ -663,7 +664,7 @@ struct hypershader_data {
 	gs_eparam_t *ep_entities;    /* uniform float4 entities[100]; */
 	gs_eparam_t *ep_entityCount; /* uniform int entityCount; */
     gs_eparam_t *ep_entityTexture; /* typed RGBA32F 100x1 entity data sampler */
-    gs_texture_t *entity_texture;
+    struct hs_entity_texture entity_texture;
 
 	gs_texture_t *dummy_texture;
 

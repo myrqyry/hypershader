@@ -1600,10 +1600,7 @@ static void filter_destroy(void *data)
 		gs_texture_destroy(s->mp_mask_tex);
 		s->mp_mask_tex = NULL;
 	}
-    if (s->entity_texture) {
-        gs_texture_destroy(s->entity_texture);
-        s->entity_texture = NULL;
-    }
+    hs_entity_texture_destroy(&s->entity_texture);
 	if (s->mp_landmarks_tex) {
 		gs_texture_destroy(s->mp_landmarks_tex);
 		s->mp_landmarks_tex = NULL;
@@ -3011,7 +3008,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 
 	/* Initialize EnTT Scene */
 	s->scene = scene_create();
-	s->entity_count_max = 100;
+	s->entity_count_max = HS_ENTITY_CAPACITY;
 	s->entity_data = (float *)bzalloc(s->entity_count_max * 4 * sizeof(float));
 	if (!s->entity_data) {
 		blog(LOG_ERROR, "[hypershader] Failed to allocate entity data");
@@ -4960,14 +4957,13 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
         int count = scene_get_entities(s->scene, s->entity_data, s->entity_count_max);
         gs_effect_set_int(s->ep_entityCount, count);
         if (s->ep_entityTexture) {
-            if (!s->entity_texture)
-                s->entity_texture = gs_texture_create(s->entity_count_max, 1,
-                    GS_RGBA32F, 1, NULL, GS_DYNAMIC);
-            if (s->entity_texture) {
-                gs_texture_set_image(s->entity_texture,
-                    (const uint8_t *)s->entity_data,
-                    (uint32_t)(s->entity_count_max * 4 * sizeof(float)), false);
-                gs_effect_set_texture(s->ep_entityTexture, s->entity_texture);
+            if (hs_entity_texture_update(&s->entity_texture, s->entity_data)) {
+                /* Always bind the current effect, including after shader reload. */
+                gs_effect_set_texture(s->ep_entityTexture, s->entity_texture.texture);
+            } else {
+                /* Do not advertise active entities backed by stale pixels. */
+                gs_effect_set_int(s->ep_entityCount, 0);
+                gs_effect_set_texture(s->ep_entityTexture, s->dummy_texture);
             }
         } else if (s->ep_entities) {
             gs_effect_set_val(s->ep_entities, s->entity_data,

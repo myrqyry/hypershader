@@ -107,6 +107,8 @@ photographs are committed to this repository.
 
 ### Shader runtime
 
+[Native entity texture reuse](docs/entity-texture.md) avoids redundant RGBA32F scene uploads while retaining exact records, hidden slots and shader-reload binding.
+
 - **Metadata-driven controls** from comments beside shader uniforms.
 - **Conditional controls** with native `@show_if` expressions tied to other shader uniforms.
 - **Global animation speed**, timer reset, opacity and blend controls.
