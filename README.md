@@ -81,7 +81,25 @@ rasterization code is independent and native to hypershader. This is
 **face geometry**, not true selfie/person segmentation, and does not make
 hand, pose, or depth graphs operational.
 
+Face-surface geometry is cached per filter instance. Exact normalized
+X/Y coordinates and validity determine whether the existing raster is
+reusable; Z and changes between finite positive visibility values do
+not affect this map. A changed valid geometry redraws normally. Face
+loss clears once, and repeated empty results reuse that clear surface.
+Nonfinite visibility is invalid. This optimization does not skip
+inference, change tracking precision, or introduce a second GPU
+backend.
+
 Standalone real-OpenGL verification: bash scripts/verify-face-surface-obs.sh.
+The December 3 allocation/state-reuse probe verifies 121 equivalent
+updates without additional vertex flushes or raster passes, byte-exact
+full-surface reuse and restoration, actual movement, loss, invalid
+visibility and reacquisition. Face-region native pixel and native
+boundary checks also passed. These are deterministic work-reduction
+checks on Linux software OpenGL, not physical GPU timing benchmarks.
+The separate historical Fun Face fixture currently cannot load its
+missing data/shaders/root/fun_face.effect asset; no pass is claimed
+for that test or for a new whole-module build.
 The end-to-end ONNX → OBS → surface shader check uses a separate public
 256×256 RGBA face fixture with scripts/verify-mediapipe-filter-obs.sh
 and data/shaders/tests/mediapipe_face_surface_probe.effect. No face
