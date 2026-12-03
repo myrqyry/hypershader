@@ -5,6 +5,11 @@ uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float3 hs_resolution;
 uniform float hs_time;
+uniform float audio_beat_phase;
+uniform float audio_bar_phase;
+uniform float audio_beat_confidence;
+uniform int motion_clock; // @label "Motion clock" @list "Elapsed time,Manual time,Musical beat,Musical bar" @default 0 @group "Motion"
+uniform float manual_time; // @label "Manual time / clock fallback (seconds)" @min 0 @max 120 @step 0.001 @default 0 @group "Motion" @show_if "motion_clock != 0"
 uniform float effect_mix; // @label "Master mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
 uniform int key_space; // @label "Key space" @list "RGB,YCbCr chroma,HSV" @default 0 @group "Keying"
 uniform int debug_view; // @label "Preview" @list "Output,Pattern A matte,Pattern B matte,Pattern C matte,Combined matte" @default 0 @group "Output"
@@ -31,10 +36,22 @@ uniform int a_blend; // @label "Blend" @list "Replace,Multiply,Screen,Overlay,Ad
 uniform int a_fit; // @label "Texture addressing" @list "Tile,Mirror,Clamp,Point tile" @default 0 @group "Pattern A"
 uniform int a_alpha; // @label "Texture alpha" @list "Premultiplied,Straight" @default 0 @group "Pattern A"
 uniform float a_scale; // @label "Tiles per source height" @min 0.1 @max 40 @step 0.1 @default 6 @group "Pattern A"
-uniform float a_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern A"
-uniform float a_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern A"
-uniform float a_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern A"
-uniform float a_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern A"
+uniform float a_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern A Motion"
+uniform float a_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_offset_x; // @label "Offset X (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_offset_y; // @label "Offset Y (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_travel_x; // @label "Ping-pong travel X (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_travel_y; // @label "Ping-pong travel Y (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_travel_rate; // @label "Ping-pong frequency (Hz)" @min 0 @max 5 @step 0.01 @default 0.5 @group "Pattern A Motion"
+uniform float a_orbit_radius; // @label "Orbit radius (tiles)" @min 0 @max 4 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_orbit_rate; // @label "Orbit frequency (Hz)" @min -5 @max 5 @step 0.01 @default 0.5 @group "Pattern A Motion"
+uniform float a_zoom_amount; // @label "Zoom increase (×)" @min 0 @max 4 @step 0.01 @default 0 @group "Pattern A Motion"
+uniform float a_zoom_rate; // @label "Zoom frequency (Hz)" @min 0 @max 5 @step 0.01 @default 0.5 @group "Pattern A Motion"
+uniform float a_phase; // @label "Cycle phase offset" @min 0 @max 1 @step 0.001 @default 0 @group "Pattern A Motion"
+uniform int a_music_cycles; // @label "Cycles per beat / bar" @min 1 @max 8 @step 1 @default 1 @group "Pattern A Motion" @show_if "motion_clock >= 2"
+uniform int a_easing; // @label "Ping-pong and zoom easing" @list "Linear,Smooth,Sine,Quadratic" @group "Pattern A Motion" @default 1
 uniform texture2d hs_input1;
 uniform float4 hs_input_resolution1;
 uniform bool b_enabled; // @label "Enable" @default false @group "Pattern B"
@@ -50,10 +67,22 @@ uniform int b_blend; // @label "Blend" @list "Replace,Multiply,Screen,Overlay,Ad
 uniform int b_fit; // @label "Texture addressing" @list "Tile,Mirror,Clamp,Point tile" @default 0 @group "Pattern B"
 uniform int b_alpha; // @label "Texture alpha" @list "Premultiplied,Straight" @default 0 @group "Pattern B"
 uniform float b_scale; // @label "Tiles per source height" @min 0.1 @max 40 @step 0.1 @default 6 @group "Pattern B"
-uniform float b_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern B"
-uniform float b_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern B"
-uniform float b_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern B"
-uniform float b_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern B"
+uniform float b_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern B Motion"
+uniform float b_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_offset_x; // @label "Offset X (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_offset_y; // @label "Offset Y (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_travel_x; // @label "Ping-pong travel X (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_travel_y; // @label "Ping-pong travel Y (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_travel_rate; // @label "Ping-pong frequency (Hz)" @min 0 @max 5 @step 0.01 @default 0.5 @group "Pattern B Motion"
+uniform float b_orbit_radius; // @label "Orbit radius (tiles)" @min 0 @max 4 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_orbit_rate; // @label "Orbit frequency (Hz)" @min -5 @max 5 @step 0.01 @default 0.5 @group "Pattern B Motion"
+uniform float b_zoom_amount; // @label "Zoom increase (×)" @min 0 @max 4 @step 0.01 @default 0 @group "Pattern B Motion"
+uniform float b_zoom_rate; // @label "Zoom frequency (Hz)" @min 0 @max 5 @step 0.01 @default 0.5 @group "Pattern B Motion"
+uniform float b_phase; // @label "Cycle phase offset" @min 0 @max 1 @step 0.001 @default 0 @group "Pattern B Motion"
+uniform int b_music_cycles; // @label "Cycles per beat / bar" @min 1 @max 8 @step 1 @default 1 @group "Pattern B Motion" @show_if "motion_clock >= 2"
+uniform int b_easing; // @label "Ping-pong and zoom easing" @list "Linear,Smooth,Sine,Quadratic" @group "Pattern B Motion" @default 1
 uniform texture2d hs_input2;
 uniform float4 hs_input_resolution2;
 uniform bool c_enabled; // @label "Enable" @default false @group "Pattern C"
@@ -69,10 +98,22 @@ uniform int c_blend; // @label "Blend" @list "Replace,Multiply,Screen,Overlay,Ad
 uniform int c_fit; // @label "Texture addressing" @list "Tile,Mirror,Clamp,Point tile" @default 0 @group "Pattern C"
 uniform int c_alpha; // @label "Texture alpha" @list "Premultiplied,Straight" @default 0 @group "Pattern C"
 uniform float c_scale; // @label "Tiles per source height" @min 0.1 @max 40 @step 0.1 @default 6 @group "Pattern C"
-uniform float c_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern C"
-uniform float c_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern C"
-uniform float c_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern C"
-uniform float c_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern C"
+uniform float c_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern C Motion"
+uniform float c_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_offset_x; // @label "Offset X (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_offset_y; // @label "Offset Y (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_travel_x; // @label "Ping-pong travel X (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_travel_y; // @label "Ping-pong travel Y (tiles)" @min -4 @max 4 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_travel_rate; // @label "Ping-pong frequency (Hz)" @min 0 @max 5 @step 0.01 @default 0.5 @group "Pattern C Motion"
+uniform float c_orbit_radius; // @label "Orbit radius (tiles)" @min 0 @max 4 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_orbit_rate; // @label "Orbit frequency (Hz)" @min -5 @max 5 @step 0.01 @default 0.5 @group "Pattern C Motion"
+uniform float c_zoom_amount; // @label "Zoom increase (×)" @min 0 @max 4 @step 0.01 @default 0 @group "Pattern C Motion"
+uniform float c_zoom_rate; // @label "Zoom frequency (Hz)" @min 0 @max 5 @step 0.01 @default 0.5 @group "Pattern C Motion"
+uniform float c_phase; // @label "Cycle phase offset" @min 0 @max 1 @step 0.001 @default 0 @group "Pattern C Motion"
+uniform int c_music_cycles; // @label "Cycles per beat / bar" @min 1 @max 8 @step 1 @default 1 @group "Pattern C Motion" @show_if "motion_clock >= 2"
+uniform int c_easing; // @label "Ping-pong and zoom easing" @list "Linear,Smooth,Sine,Quadratic" @group "Pattern C Motion" @default 1
 
 float luma(float3 rgb){return dot(rgb,float3(0.2126,0.7152,0.0722));}
 float3 hsv(float3 c){
@@ -105,17 +146,44 @@ float matte(float3 src,float3 target,float threshold,float feather){
     if(feather<=0.0)return d<=t?1.0:0.0;
     return 1.0-smoothstep(t,t+feather,d);
 }
-float2 pattern_uv(float2 uv,float2 dims,float scale,float sx,float sy,float rot,float spin,int addressMode){
+float eased_triangle(float cycle,int easing){
+    float t=1.0-abs(2.0*frac(cycle)-1.0);
+    if(easing==1)return t*t*(3.0-2.0*t);
+    if(easing==2)return 0.5-0.5*cos(3.14159265359*t);
+    if(easing==3){
+        float u=1.0-t;
+        return t<0.5?2.0*t*t:1.0-2.0*u*u;
+    }
+    return t;
+}
+float2 pattern_uv(float2 uv,float2 dims,float scale,float sx,float sy,float rot,float spin,
+                  int addressMode,int patternMode,float2 offset,float2 travel,float travelRate,
+                  float orbitRadius,float orbitRate,float zoomAmount,float zoomRate,float phase,int easing,int musicCycles){
+    float t=motion_clock==0?hs_time:manual_time;
+    bool musical=motion_clock>=2&&audio_beat_confidence>0.0;
+    // Integer cycles preserve continuity at the producer's phase wrap.
+    float musicPhase=(motion_clock==3?audio_bar_phase:audio_beat_phase)*
+        clamp(float(musicCycles),1.0,8.0);
+    float travelCycle=(musical?musicPhase:t*travelRate)+phase;
+    float orbitCycle=(musical?musicPhase*(orbitRate<0.0?-1.0:1.0):t*orbitRate)+phase;
+    float zoomCycle=(musical?musicPhase:t*zoomRate)+phase;
     float2 q=uv-0.5;
     q.x*=hs_resolution.x/max(hs_resolution.y,1.0);
-    float angle=rot*0.01745329252+frac(hs_time*spin)*6.28318530718;
+    float angle=rot*0.01745329252+frac(t*spin)*6.28318530718;
     float co=cos(angle),si=sin(angle);
     q=float2(co*q.x-si*q.y,si*q.x+co*q.y);
-    q*=max(scale,0.001);
+    float zoom=1.0+max(zoomAmount,0.0)*eased_triangle(zoomCycle,easing);
+    q*=max(scale,0.001)/zoom;
+    float orbitAngle=frac(orbitCycle)*6.28318530718;
+    float2 displacement=travel*eased_triangle(travelCycle,easing)+
+        max(orbitRadius,0.0)*float2(cos(orbitAngle),sin(orbitAngle));
+    // Orbit/travel are square tile units even for non-square input textures.
+    q+=displacement;
     q.x*=max(dims.y,1.0)/max(dims.x,1.0);
-    float2 shift=hs_time*float2(sx,sy);
-    // Mirror repeats every two tiles; clamped images must not jump back.
-    if(addressMode==1)shift=2.0*frac(shift*0.5);
+    float2 shift=t*float2(sx,sy)+offset;
+    // Checkerboard and mirror have a two-tile repeat. Clamp is nonperiodic.
+    // Wrap only the uniform translation; preserve continuous spatial derivatives.
+    if(addressMode==1||patternMode==1)shift=2.0*frac(shift*0.5);
     else if(addressMode!=2)shift=frac(shift);
     return q+0.5+shift;
 }
@@ -142,7 +210,9 @@ float3 composite(float3 src,float4 pattern,float3 key,float shade,float opacity,
 float4 pattern_a(float2 uv){
     float2 dims=hs_input_resolution0.xy;
     bool live=a_source==4;
-    float2 q=pattern_uv(uv,live?dims:float2(1,1),a_scale,a_scroll_x,a_scroll_y,a_rotation,a_spin,live?a_fit:0);
+    float2 q=pattern_uv(uv,live?dims:float2(1,1),a_scale,a_scroll_x,a_scroll_y,a_rotation,a_spin,live?a_fit:0,a_source,
+        float2(a_offset_x,a_offset_y),float2(a_travel_x,a_travel_y),a_travel_rate,
+        a_orbit_radius,a_orbit_rate,a_zoom_amount,a_zoom_rate,a_phase,a_easing,a_music_cycles);
     if(!live)return procedural(a_source,q,a_tint,a_accent);
     if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
     float4 p;
@@ -156,7 +226,9 @@ float4 pattern_a(float2 uv){
 float4 pattern_b(float2 uv){
     float2 dims=hs_input_resolution1.xy;
     bool live=b_source==4;
-    float2 q=pattern_uv(uv,live?dims:float2(1,1),b_scale,b_scroll_x,b_scroll_y,b_rotation,b_spin,live?b_fit:0);
+    float2 q=pattern_uv(uv,live?dims:float2(1,1),b_scale,b_scroll_x,b_scroll_y,b_rotation,b_spin,live?b_fit:0,b_source,
+        float2(b_offset_x,b_offset_y),float2(b_travel_x,b_travel_y),b_travel_rate,
+        b_orbit_radius,b_orbit_rate,b_zoom_amount,b_zoom_rate,b_phase,b_easing,b_music_cycles);
     if(!live)return procedural(b_source,q,b_tint,b_accent);
     if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
     float4 p;
@@ -170,7 +242,9 @@ float4 pattern_b(float2 uv){
 float4 pattern_c(float2 uv){
     float2 dims=hs_input_resolution2.xy;
     bool live=c_source==4;
-    float2 q=pattern_uv(uv,live?dims:float2(1,1),c_scale,c_scroll_x,c_scroll_y,c_rotation,c_spin,live?c_fit:0);
+    float2 q=pattern_uv(uv,live?dims:float2(1,1),c_scale,c_scroll_x,c_scroll_y,c_rotation,c_spin,live?c_fit:0,c_source,
+        float2(c_offset_x,c_offset_y),float2(c_travel_x,c_travel_y),c_travel_rate,
+        c_orbit_radius,c_orbit_rate,c_zoom_amount,c_zoom_rate,c_phase,c_easing,c_music_cycles);
     if(!live)return procedural(c_source,q,c_tint,c_accent);
     if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
     float4 p;

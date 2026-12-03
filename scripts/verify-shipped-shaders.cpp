@@ -99,7 +99,7 @@ static const Contract contracts[] = {
  {"filter.spatial_studio.effect",0,1,1,"1111",0,0},
  {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
- {"filter.pattern_studio.effect",0,0,0,"1110",0,0},
+ {"filter.pattern_studio.effect",0,1,0,"1110",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
@@ -376,7 +376,38 @@ int main(int argc,char**argv){
    if(alpha)for(size_t i=3;i<ref.size();i+=4)alpha&=texture[i]==ref[i];
    cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",0);obs_source_update(effect,cfg);obs_data_release(cfg);
    obs_source_dec_showing(tex);obs_source_remove(tex);obs_source_release(tex);
-   behavior=good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha;
+   // Exercise deterministic manual-time control through actual native properties.
+   auto motionFrame=[&](double time,double orbit,double travel,double zoom,double spin,double scroll){
+     auto*opts=obs_source_get_settings(effect);
+     obs_data_set_int(opts,"param_motion_clock",1);
+     obs_data_set_double(opts,"param_manual_time",time);
+     obs_data_set_double(opts,"param_a_scale",6);
+     obs_data_set_double(opts,"param_a_rotation",0);
+     obs_data_set_double(opts,"param_a_orbit_radius",orbit);
+     obs_data_set_double(opts,"param_a_orbit_rate",1);
+     obs_data_set_double(opts,"param_a_travel_x",travel);
+     obs_data_set_double(opts,"param_a_travel_rate",1);
+     obs_data_set_double(opts,"param_a_zoom_amount",zoom);
+     obs_data_set_double(opts,"param_a_zoom_rate",1);
+     obs_data_set_double(opts,"param_a_spin",spin);
+     obs_data_set_double(opts,"param_a_scroll_x",scroll);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     return apply(1,false,1,0);
+   };
+   auto still=motionFrame(0,0,0,0,0,0), stillLater=motionFrame(.25,0,0,0,0,0);
+   auto orbit=motionFrame(.25,.3,0,0,0,0), travel=motionFrame(.25,0,.8,0,0,0);
+   auto zoom=motionFrame(.25,0,0,.5,0,0), spin=motionFrame(.25,0,0,0,.5,0);
+   auto combined=motionFrame(.25,.3,.8,.5,.5,.5), repeat=motionFrame(.25,.3,.8,.5,.5,.5);
+   auto scroll0=motionFrame(0,0,0,0,0,1), scroll1=motionFrame(1,0,0,0,0,1), scroll2=motionFrame(2,0,0,0,0,1);
+   bool motion=still.size()==ref.size()&&still==stillLater&&orbit!=still&&travel!=still&&zoom!=still&&spin!=still&&combined!=orbit&&combined!=travel&&combined==repeat;
+   bool parity=scroll0!=scroll1&&scroll0==scroll2;
+   bool unchanged=true;
+   for(size_t i=0;i<ref.size();i+=4){
+     if(i/4%W>=W/3)for(int c=0;c<4;c++)unchanged&=combined[i+c]==ref[i+c];
+     unchanged&=combined[i+3]==ref[i+3];
+   }
+   behavior=good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha&&motion&&parity&&unchanged;
+   std::cout<<"PATTERN_STUDIO motion="<<motion<<" checker_period="<<parity<<" untouched="<<unchanged<<std::endl;
    std::cout<<"PATTERN_STUDIO selected="<<good<<" dry="<<(dry==ref)<<" absent="<<(absent==ref)<<" texture_alpha="<<alpha<<" third="<<third<<" feather="<<soft<<" hue="<<hue<<" live="<<live<<" PASS="<<behavior<<std::endl;
    obs_source_filter_remove(subject,effect);obs_set_output_source(0,base);
    obs_source_dec_showing(subject);obs_source_remove(subject);obs_source_release(subject);obs_source_filter_add(base,effect);

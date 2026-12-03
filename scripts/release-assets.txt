@@ -199,4 +199,4 @@ include a891d745cc8f1a6028a608b539e6b43c70b6d811 data/shaders/root/filter.tempor
 include 3783b5e19469beac663cab410b456cab2feaa218 data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect
 include df4eab28321fd37c18fcf1cb46609d21b7664891 data/stdlib/transition_emission.glsl
 include 451a52d7570cfb9829aa8c0945d8d2b61cf50a25 data/shaders/tests/transition_state_graph.effect
-include a4576f63796111aa520b6c79c95a1aa0a4979bfc data/shaders/root/filter.pattern_studio.effect
+include 31a44088fce0cc79232ed5c964d71c45a0e53a10 data/shaders/root/filter.pattern_studio.effect

@@ -133,6 +133,53 @@ static void run(){
  }
  if(pathFilter)obs_source_release(pathFilter);
  if(base)obs_source_release(base);
+ // Actual Pattern Studio: deterministic periodic motion from the native
+ // beat/bar clock, with the manual time retained as the missing-clock fallback.
+ auto*patternBaseCfg=obs_data_create();
+ obs_data_set_int(patternBaseCfg,"width",128);obs_data_set_int(patternBaseCfg,"height",128);
+ obs_data_set_int(patternBaseCfg,"color",0xff0000ff);
+ auto*patternBase=obs_source_create("color_source_v3","Pattern clock base",patternBaseCfg,nullptr);
+ obs_data_release(patternBaseCfg);
+ auto*patternCfg=obs_data_create();
+ obs_data_set_int(patternCfg,"preset",-1);obs_data_set_int(patternCfg,"preset_schema",2);
+ obs_data_set_string(patternCfg,"shader_file","shaders/root/filter.pattern_studio.effect");
+ obs_data_set_bool(patternCfg,"timeline_music_clock",true);
+ obs_data_set_int(patternCfg,"param_motion_clock",1);
+ obs_data_set_int(patternCfg,"param_a_source",2);
+ obs_data_set_double(patternCfg,"param_a_scale",1);
+ obs_data_set_double(patternCfg,"param_a_shading",0);
+ obs_data_set_double(patternCfg,"param_a_travel_x",.5);
+ obs_data_set_double(patternCfg,"param_a_travel_rate",1);
+ obs_data_set_int(patternCfg,"param_a_easing",0);
+ auto*patternFilter=obs_source_create("hypershader_filter","Pattern musical motion",patternCfg,nullptr);
+ obs_data_release(patternCfg);
+ bool patternReady=patternBase&&patternFilter;
+ check("pattern_modules",patternReady);
+ if(patternReady){
+   obs_source_filter_add(patternBase,patternFilter);obs_source_inc_showing(patternBase);
+   seek(0);QTest::qWait(1600);
+   for(int i=0;i<8;i++){pixel(patternBase);QTest::qWait(35);}
+   auto patternClock=[&](int mode,double time){
+     auto*d=obs_source_get_settings(patternFilter);
+     obs_data_set_int(d,"param_motion_clock",mode);obs_data_set_double(d,"param_manual_time",time);
+     obs_source_update(patternFilter,d);obs_data_release(d);settle();return pixel(patternBase);
+   };
+   auto a=patternClock(1,0),b=patternClock(1,.5);
+   check("pattern_manual_distinct",a!=b&&a[0]>=0&&b[0]>=0);
+   patternClock(3,0);seek(0);settle();check("pattern_bar_start",pixel(patternBase)==a);
+   seek(1000);settle();check("pattern_bar_half",pixel(patternBase)==b);
+   settle();check("pattern_pause",pixel(patternBase)==b);
+   seek(2000);settle();check("pattern_bar_wrap",pixel(patternBase)==a);
+   seek(1000);settle();os_sleep_ms(160);check("pattern_stale_fallback",pixel(patternBase)==a);
+   settle();check("pattern_recover",pixel(patternBase)==b);
+   patternClock(2,0);seek(250);settle();check("pattern_beat_half",pixel(patternBase)==b);
+   seek(500);settle();check("pattern_beat_wrap",pixel(patternBase)==a);
+   obs_source_dec_showing(patternBase);obs_source_filter_remove(patternBase,patternFilter);
+ }else{
+   for(const char*key:{"pattern_manual_distinct","pattern_bar_start","pattern_bar_half","pattern_pause","pattern_bar_wrap","pattern_stale_fallback","pattern_recover","pattern_beat_half","pattern_beat_wrap"})check(key,false);
+ }
+ if(patternFilter)obs_source_release(patternFilter);
+ if(patternBase)obs_source_release(patternBase);
  obs_source_dec_showing(source);obs_source_remove(source);obs_source_release(source);
  QTest::qWait(300);main->close();
 }
