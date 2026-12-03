@@ -1,0 +1,215 @@
+// @label "Pattern Studio"
+// @description "Three color-keyed animated materials with soft mattes, procedural or live textures, and source-alpha preservation."
+// Independently authored against the native hypershader runtime.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform float effect_mix; // @label "Master mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform int key_space; // @label "Key space" @list "RGB,YCbCr chroma,HSV" @default 0 @group "Keying"
+uniform int debug_view; // @label "Preview" @list "Output,Pattern A matte,Pattern B matte,Pattern C matte,Combined matte" @default 0 @group "Output"
+uniform bool protect_dark; // @label "Protect dark lineart" @default false @group "Keying"
+uniform float dark_cutoff; // @label "Dark cutoff" @min 0 @max 0.5 @step 0.01 @default 0.08 @group "Keying" @show_if "protect_dark"
+sampler_state baseSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+sampler_state wrapSampler { Filter=Linear; AddressU=Wrap; AddressV=Wrap; };
+sampler_state mirrorSampler { Filter=Linear; AddressU=Mirror; AddressV=Mirror; };
+sampler_state pointSampler { Filter=Point; AddressU=Wrap; AddressV=Wrap; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform texture2d hs_input0;
+uniform float4 hs_input_resolution0;
+uniform bool a_enabled; // @label "Enable" @default true @group "Pattern A"
+uniform float4 a_key; // @label "Target color" @default "1,0,0,1" @group "Pattern A"
+uniform float a_threshold; // @label "Threshold" @min 0 @max 1 @step 0.005 @default 0.1 @group "Pattern A"
+uniform float a_feather; // @label "Feather" @min 0 @max 0.5 @step 0.005 @default 0.05 @group "Pattern A"
+uniform int a_source; // @label "Pattern source" @list "Solid,Checkerboard,Stripes,Polka dots,Live texture" @default 1 @group "Pattern A"
+uniform float4 a_tint; // @label "Tint / light color" @default "1,1,1,1" @group "Pattern A"
+uniform float4 a_accent; // @label "Dark color" @default "0.1,0.1,0.1,1" @group "Pattern A"
+uniform float a_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Pattern A"
+uniform float a_shading; // @label "Preserve shading" @min 0 @max 1 @step 0.01 @default 0.5 @group "Pattern A"
+uniform int a_blend; // @label "Blend" @list "Replace,Multiply,Screen,Overlay,Add,Difference" @default 0 @group "Pattern A"
+uniform int a_fit; // @label "Texture addressing" @list "Tile,Mirror,Clamp,Point tile" @default 0 @group "Pattern A"
+uniform int a_alpha; // @label "Texture alpha" @list "Premultiplied,Straight" @default 0 @group "Pattern A"
+uniform float a_scale; // @label "Tiles per source height" @min 0.1 @max 40 @step 0.1 @default 6 @group "Pattern A"
+uniform float a_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern A"
+uniform float a_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern A"
+uniform float a_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern A"
+uniform float a_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern A"
+uniform texture2d hs_input1;
+uniform float4 hs_input_resolution1;
+uniform bool b_enabled; // @label "Enable" @default false @group "Pattern B"
+uniform float4 b_key; // @label "Target color" @default "0,1,0,1" @group "Pattern B"
+uniform float b_threshold; // @label "Threshold" @min 0 @max 1 @step 0.005 @default 0.1 @group "Pattern B"
+uniform float b_feather; // @label "Feather" @min 0 @max 0.5 @step 0.005 @default 0.05 @group "Pattern B"
+uniform int b_source; // @label "Pattern source" @list "Solid,Checkerboard,Stripes,Polka dots,Live texture" @default 1 @group "Pattern B"
+uniform float4 b_tint; // @label "Tint / light color" @default "1,1,1,1" @group "Pattern B"
+uniform float4 b_accent; // @label "Dark color" @default "0.1,0.1,0.1,1" @group "Pattern B"
+uniform float b_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Pattern B"
+uniform float b_shading; // @label "Preserve shading" @min 0 @max 1 @step 0.01 @default 0.5 @group "Pattern B"
+uniform int b_blend; // @label "Blend" @list "Replace,Multiply,Screen,Overlay,Add,Difference" @default 0 @group "Pattern B"
+uniform int b_fit; // @label "Texture addressing" @list "Tile,Mirror,Clamp,Point tile" @default 0 @group "Pattern B"
+uniform int b_alpha; // @label "Texture alpha" @list "Premultiplied,Straight" @default 0 @group "Pattern B"
+uniform float b_scale; // @label "Tiles per source height" @min 0.1 @max 40 @step 0.1 @default 6 @group "Pattern B"
+uniform float b_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern B"
+uniform float b_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern B"
+uniform float b_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern B"
+uniform float b_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern B"
+uniform texture2d hs_input2;
+uniform float4 hs_input_resolution2;
+uniform bool c_enabled; // @label "Enable" @default false @group "Pattern C"
+uniform float4 c_key; // @label "Target color" @default "0,0,1,1" @group "Pattern C"
+uniform float c_threshold; // @label "Threshold" @min 0 @max 1 @step 0.005 @default 0.1 @group "Pattern C"
+uniform float c_feather; // @label "Feather" @min 0 @max 0.5 @step 0.005 @default 0.05 @group "Pattern C"
+uniform int c_source; // @label "Pattern source" @list "Solid,Checkerboard,Stripes,Polka dots,Live texture" @default 1 @group "Pattern C"
+uniform float4 c_tint; // @label "Tint / light color" @default "1,1,1,1" @group "Pattern C"
+uniform float4 c_accent; // @label "Dark color" @default "0.1,0.1,0.1,1" @group "Pattern C"
+uniform float c_opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Pattern C"
+uniform float c_shading; // @label "Preserve shading" @min 0 @max 1 @step 0.01 @default 0.5 @group "Pattern C"
+uniform int c_blend; // @label "Blend" @list "Replace,Multiply,Screen,Overlay,Add,Difference" @default 0 @group "Pattern C"
+uniform int c_fit; // @label "Texture addressing" @list "Tile,Mirror,Clamp,Point tile" @default 0 @group "Pattern C"
+uniform int c_alpha; // @label "Texture alpha" @list "Premultiplied,Straight" @default 0 @group "Pattern C"
+uniform float c_scale; // @label "Tiles per source height" @min 0.1 @max 40 @step 0.1 @default 6 @group "Pattern C"
+uniform float c_scroll_x; // @label "Scroll X (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern C"
+uniform float c_scroll_y; // @label "Scroll Y (tiles/s)" @min -2 @max 2 @step 0.01 @default 0 @group "Pattern C"
+uniform float c_rotation; // @label "Rotation (degrees)" @min -180 @max 180 @step 0.1 @default 0 @group "Pattern C"
+uniform float c_spin; // @label "Spin (turns/s)" @min -1 @max 1 @step 0.01 @default 0 @group "Pattern C"
+
+float luma(float3 rgb){return dot(rgb,float3(0.2126,0.7152,0.0722));}
+float3 hsv(float3 c){
+    float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b)),d=hi-lo;
+    float h=0.0;
+    if(d>0.00001){
+        if(hi==c.r)h=(c.g-c.b)/d;
+        else if(hi==c.g)h=2.0+(c.b-c.r)/d;
+        else h=4.0+(c.r-c.g)/d;
+    }
+    return float3(frac(h/6.0),d/max(hi,0.00001),hi);
+}
+float3 key_coord(float3 c){
+    if(key_space==1){
+        float y=luma(c);
+        return float3((c.b-y)/1.8556,(c.r-y)/1.5748,0);
+    }
+    if(key_space==2)return hsv(c);
+    return c;
+}
+float matte(float3 src,float3 target,float threshold,float feather){
+    float3 key=key_coord(target);
+    float3 delta=abs(src-key);
+    if(key_space==2){
+        delta.x=min(delta.x,1.0-delta.x)*2.0*min(src.y,key.y);
+        delta.z*=0.25;
+    }
+    float d=length(delta);
+    float t=max(threshold,0.0);
+    if(feather<=0.0)return d<=t?1.0:0.0;
+    return 1.0-smoothstep(t,t+feather,d);
+}
+float2 pattern_uv(float2 uv,float2 dims,float scale,float sx,float sy,float rot,float spin,int addressMode){
+    float2 q=uv-0.5;
+    q.x*=hs_resolution.x/max(hs_resolution.y,1.0);
+    float angle=rot*0.01745329252+frac(hs_time*spin)*6.28318530718;
+    float co=cos(angle),si=sin(angle);
+    q=float2(co*q.x-si*q.y,si*q.x+co*q.y);
+    q*=max(scale,0.001);
+    q.x*=max(dims.y,1.0)/max(dims.x,1.0);
+    float2 shift=hs_time*float2(sx,sy);
+    // Mirror repeats every two tiles; clamped images must not jump back.
+    if(addressMode==1)shift=2.0*frac(shift*0.5);
+    else if(addressMode!=2)shift=frac(shift);
+    return q+0.5+shift;
+}
+float4 procedural(int mode,float2 uv,float4 tint,float4 accent){
+    float2 cell=frac(uv)-0.5;
+    float pattern=1.0;
+    if(mode==1)pattern=step(0.5,frac((floor(uv.x)+floor(uv.y))*0.5));
+    else if(mode==2)pattern=step(0.5,frac(uv.x));
+    else if(mode==3)pattern=1.0-smoothstep(0.28,0.32,length(cell));
+    return lerp(accent,tint,pattern);
+}
+float3 blend_rgb(float3 src,float3 p,int mode){
+    if(mode==1)return src*p;
+    if(mode==2)return 1.0-(1.0-src)*(1.0-p);
+    if(mode==3)return lerp(2.0*src*p,1.0-2.0*(1.0-src)*(1.0-p),step(0.5,src));
+    if(mode==4)return saturate(src+p);
+    if(mode==5)return abs(src-p);
+    return p;
+}
+float3 composite(float3 src,float4 pattern,float3 key,float shade,float opacity,float weight,int mode){
+    float gain=lerp(1.0,clamp(luma(src)/max(luma(key),0.05),0.0,2.0),saturate(shade));
+    return lerp(src,blend_rgb(src,saturate(pattern.rgb*gain),mode),saturate(pattern.a*opacity*weight));
+}
+float4 pattern_a(float2 uv){
+    float2 dims=hs_input_resolution0.xy;
+    bool live=a_source==4;
+    float2 q=pattern_uv(uv,live?dims:float2(1,1),a_scale,a_scroll_x,a_scroll_y,a_rotation,a_spin,live?a_fit:0);
+    if(!live)return procedural(a_source,q,a_tint,a_accent);
+    if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
+    float4 p;
+    if(a_fit==1)p=hs_input0.Sample(mirrorSampler,q);
+    else if(a_fit==2)p=hs_input0.Sample(baseSampler,q);
+    else if(a_fit==3)p=hs_input0.Sample(pointSampler,q);
+    else p=hs_input0.Sample(wrapSampler,q);
+    if(a_alpha==0)p.rgb=p.rgb/max(p.a,0.00001);
+    return p*a_tint;
+}
+float4 pattern_b(float2 uv){
+    float2 dims=hs_input_resolution1.xy;
+    bool live=b_source==4;
+    float2 q=pattern_uv(uv,live?dims:float2(1,1),b_scale,b_scroll_x,b_scroll_y,b_rotation,b_spin,live?b_fit:0);
+    if(!live)return procedural(b_source,q,b_tint,b_accent);
+    if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
+    float4 p;
+    if(b_fit==1)p=hs_input1.Sample(mirrorSampler,q);
+    else if(b_fit==2)p=hs_input1.Sample(baseSampler,q);
+    else if(b_fit==3)p=hs_input1.Sample(pointSampler,q);
+    else p=hs_input1.Sample(wrapSampler,q);
+    if(b_alpha==0)p.rgb=p.rgb/max(p.a,0.00001);
+    return p*b_tint;
+}
+float4 pattern_c(float2 uv){
+    float2 dims=hs_input_resolution2.xy;
+    bool live=c_source==4;
+    float2 q=pattern_uv(uv,live?dims:float2(1,1),c_scale,c_scroll_x,c_scroll_y,c_rotation,c_spin,live?c_fit:0);
+    if(!live)return procedural(c_source,q,c_tint,c_accent);
+    if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
+    float4 p;
+    if(c_fit==1)p=hs_input2.Sample(mirrorSampler,q);
+    else if(c_fit==2)p=hs_input2.Sample(baseSampler,q);
+    else if(c_fit==3)p=hs_input2.Sample(pointSampler,q);
+    else p=hs_input2.Sample(wrapSampler,q);
+    if(c_alpha==0)p.rgb=p.rgb/max(p.a,0.00001);
+    return p*c_tint;
+}
+float4 PSMain(VertData v):TARGET{
+    float4 original=image.Sample(baseSampler,v.uv);
+    // The native filter captures premultiplied input; libobs blends the
+    // returned straight RGB. Unpremultiply once, including the dry path.
+    float3 src=original.rgb/max(original.a,0.00001);
+    float4 dry=float4(src,original.a);
+    if(effect_mix<=0.0||!(a_enabled||b_enabled||c_enabled))return dry;
+    float3 coords=key_coord(src);
+    float guard=protect_dark?smoothstep(dark_cutoff,dark_cutoff+0.02,luma(src)):1.0;
+    float wa=a_enabled?matte(coords,a_key.rgb,a_threshold,a_feather)*guard:0.0;
+    float wb=b_enabled?matte(coords,b_key.rgb,b_threshold,b_feather)*guard:0.0;
+    float wc=c_enabled?matte(coords,c_key.rgb,c_threshold,c_feather)*guard:0.0;
+    if(debug_view!=0){
+        if(original.a<=0.00001)return float4(0,0,0,0);
+        float m=debug_view==1?wa:debug_view==2?wb:debug_view==3?wc:max(wa,max(wb,wc));
+        return float4(m,m,m,1.0);
+    }
+    // Sample using uniform slot decisions, not pixel-dependent branches.
+    float4 pa=float4(0,0,0,0),pb=pa,pc=pa;
+    if(a_enabled)pa=pattern_a(v.uv);
+    if(b_enabled)pb=pattern_b(v.uv);
+    if(c_enabled)pc=pattern_c(v.uv);
+    // Stable A/B/C tie priority; absent or fully transparent slots cannot occlude another.
+    float ea=wa*saturate(pa.a*a_opacity),eb=wb*saturate(pb.a*b_opacity),ec=wc*saturate(pc.a*c_opacity);
+    if(original.a<=0.00001||max(ea,max(eb,ec))<=0.0)return dry;
+    float3 result=src;
+    if(ea>=eb&&ea>=ec)result=composite(src,pa,a_key.rgb,a_shading,a_opacity,wa,a_blend);
+    else if(eb>=ec)result=composite(src,pb,b_key.rgb,b_shading,b_opacity,wb,b_blend);
+    else result=composite(src,pc,c_key.rgb,c_shading,c_opacity,wc,c_blend);
+    return float4(lerp(src,result,saturate(effect_mix)),original.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

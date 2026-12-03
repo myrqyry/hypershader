@@ -49,6 +49,15 @@ static void* create(obs_data_t*settings,obs_source_t*){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){auto i=(y*W+x)*4;frame[i]=frame[i+1]=frame[i+2]=0;frame[i+3]=x<W/3?0:x<2*W/3?128:255;}
  }
  if(obs_data_get_bool(settings,"solid_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=230;frame[i+1]=20;frame[i+2]=90;frame[i+3]=255;}}
+ if(obs_data_get_bool(settings,"pattern_fixture")){
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+   size_t i=(y*W+x)*4; unsigned zone=x*4/W; unsigned a=y<H/2?255:128;
+   for(unsigned c=0;c<3;c++)frame[i+c]=zone==3?127:zone==c?255:0;
+   if(zone==0&&y<H/8)frame[i]=224;
+   if(zone==0&&y>=H/8&&y<H/4)frame[i]=128;
+   frame[i+3]=a;
+  }
+ }
  int spatialColor=obs_data_get_int(settings,"spatial_color");
  if(spatialColor>=1&&spatialColor<=3){
   const int colors[3][3]={{230,20,90},{20,220,70},{50,70,240}};
@@ -90,6 +99,7 @@ static const Contract contracts[] = {
  {"filter.spatial_studio.effect",0,1,1,"1111",0,0},
  {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
+ {"filter.pattern_studio.effect",0,0,0,"1110",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
@@ -296,6 +306,80 @@ int main(int argc,char**argv){
    }
    behavior=bypass==reference&&pixelsCorrect&&active!=reference;
    std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.pattern_studio.effect"&&state=="succeeded"){
+   auto*cfg=obs_data_create();obs_data_set_bool(cfg,"pattern_fixture",true);
+   auto*subject=obs_source_create("hs_audit_input","Pattern subject",cfg,nullptr);obs_data_release(cfg);
+   obs_source_inc_showing(subject);
+   obs_source_filter_remove(base,effect);obs_set_output_source(0,subject);
+   auto ref=capture(subject);obs_source_filter_add(subject,effect);
+   auto apply=[&](double mix,bool b,int sourceMode,int debug){
+     auto*opts=obs_source_get_settings(effect);
+     obs_data_set_double(opts,"param_effect_mix",mix);
+     obs_data_set_bool(opts,"param_b_enabled",b);
+     obs_data_set_int(opts,"param_a_source",sourceMode);
+     obs_data_set_int(opts,"param_b_source",0);
+     obs_data_set_int(opts,"param_debug_view",debug);
+     obs_data_set_double(opts,"param_a_shading",0);
+     obs_data_set_double(opts,"param_b_shading",0);
+     obs_data_set_int(opts,"param_a_tint",0xffffffff);
+     obs_data_set_int(opts,"param_b_tint",0xffffffff);
+     obs_data_set_int(opts,"param_a_blend",0);
+     obs_data_set_int(opts,"param_b_blend",0);
+     obs_source_update(effect,opts);obs_data_release(opts);
+     Frame out;for(int i=0;i<12;i++){drainUI();out=capture(subject);std::this_thread::sleep_for(25ms);}return out;
+   };
+   auto dry=apply(0,false,0,0), active=apply(1,false,0,0), both=apply(1,true,0,0);
+   cfg=obs_source_get_settings(effect);obs_data_set_bool(cfg,"param_c_enabled",true);
+   obs_data_set_int(cfg,"param_c_source",0);obs_data_set_int(cfg,"param_c_tint",0xffffffff);
+   obs_data_set_double(cfg,"param_c_shading",0);obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto three=apply(1,true,0,0);
+   cfg=obs_source_get_settings(effect);obs_data_set_bool(cfg,"param_c_enabled",false);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto absent=apply(1,false,4,0), debug=apply(1,false,0,1);
+   size_t red=(H/4*W+W/8)*4, green=(H/4*W+3*W/8)*4, gray=(H/4*W+7*W/8)*4;
+   size_t partial=(3*H/4*W+W/8)*4;
+   bool good=ref.size()==W*H*4&&active.size()==ref.size()&&both.size()==ref.size()&&debug.size()==ref.size();
+   if(good){
+     good&=active[red+1]>245&&active[red+2]>245&&active[green]==ref[green]&&active[gray]==ref[gray];
+     good&=both[green]>245&&both[green+2]>245&&active[partial+1]>=124&&active[partial+1]<=132;
+     good&=debug[red]>245&&debug[green]<5&&debug[gray]<5;
+     for(size_t i=3;i<ref.size();i+=4)good&=active[i]==ref[i]&&both[i]==ref[i];
+   }
+   auto blue=(H/4*W+5*W/8)*4, feather=(H/16*W+W/8)*4, shaded=(3*H/16*W+W/8)*4;
+   bool third=three.size()==ref.size()&&three[blue]>245&&three[blue+1]>245;
+   bool soft=debug.size()==ref.size()&&debug[feather]>10&&debug[feather]<245&&debug[shaded]<5;
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_key_space",2);
+   obs_data_set_double(cfg,"param_a_threshold",.2);obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto hsv=apply(1,false,0,1);
+   bool hue=hsv.size()==ref.size()&&hsv[shaded]>245&&hsv[gray]<5;
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"param_key_space",0);
+   obs_data_set_double(cfg,"param_a_threshold",.1);obs_source_update(effect,cfg);obs_data_release(cfg);
+   cfg=obs_data_create();obs_data_set_bool(cfg,"alpha_fixture",true);
+   auto*tex=obs_source_create("hs_audit_input","Pattern transparent texture",cfg,nullptr);obs_data_release(cfg);obs_source_inc_showing(tex);
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",2);
+   obs_data_set_string(cfg,"channel0_source",obs_source_get_name(tex));
+   obs_data_set_int(cfg,"param_a_fit",2);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto texture=apply(1,false,4,0);
+   cfg=obs_source_get_settings(effect);obs_data_set_double(cfg,"param_a_scale",.1);
+   obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto halfTexture=apply(1,false,4,0);
+   cfg=obs_source_get_settings(effect);obs_data_set_double(cfg,"param_a_scale",1);
+   obs_data_set_double(cfg,"param_a_rotation",180);obs_source_update(effect,cfg);obs_data_release(cfg);
+   auto opaqueTexture=apply(1,false,4,0);
+   bool live=halfTexture.size()==ref.size()&&opaqueTexture.size()==ref.size()&&
+     halfTexture[red]>=124&&halfTexture[red]<=132&&opaqueTexture[red]<5&&
+     halfTexture[red+3]==255&&opaqueTexture[red+3]==255;
+   // A transparent live texture must not erase source alpha.
+   bool alpha=texture.size()==ref.size()&&texture[red]==ref[red]&&texture[red+3]==ref[red+3];
+   if(alpha)for(size_t i=3;i<ref.size();i+=4)alpha&=texture[i]==ref[i];
+   cfg=obs_source_get_settings(effect);obs_data_set_int(cfg,"channel0_type",0);obs_source_update(effect,cfg);obs_data_release(cfg);
+   obs_source_dec_showing(tex);obs_source_remove(tex);obs_source_release(tex);
+   behavior=good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha;
+   std::cout<<"PATTERN_STUDIO selected="<<good<<" dry="<<(dry==ref)<<" absent="<<(absent==ref)<<" texture_alpha="<<alpha<<" third="<<third<<" feather="<<soft<<" hue="<<hue<<" live="<<live<<" PASS="<<behavior<<std::endl;
+   obs_source_filter_remove(subject,effect);obs_set_output_source(0,base);
+   obs_source_dec_showing(subject);obs_source_remove(subject);obs_source_release(subject);obs_source_filter_add(base,effect);
  }
  if(file.filename()=="filter.spatial_studio.effect"&&state=="succeeded"){
    auto apply=[&](double mix,double opacity,double yaw,double x,int mode){

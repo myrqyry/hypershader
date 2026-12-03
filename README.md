@@ -140,6 +140,12 @@ The audio, depth, pinch and temporal controls drive real shader uniforms.
 See [Original Instruments](docs/original-instruments.md) for setup,
 captured previews and verification boundaries.
 
+### Pattern Studio
+
+Three independent color-keyed material slots with soft mattes, RGB/YCbCr/HSV
+matching, procedural or live patterns, alpha-preserving blending, shading and
+aspect-aware animation. See [Pattern Studio](docs/pattern-studio.md).
+
 ### Shader library and standard library
 
 The standard library in `data/stdlib/`, native runtime effects, test fixtures,
