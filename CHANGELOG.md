@@ -3,7 +3,25 @@
 Changes listed here describe the current development branch, not a
 published binary release or a promise of platform parity.
 
-## Unreleased — Sight relighting and reflection qualification
+## Unreleased — native resource reuse and Sight relighting qualification
+
+### Native resource reuse
+
+- Preserve exact native face-surface geometry and empty maps; skip
+  redundant vertex flushes and raster passes on unchanged coordinates.
+- Reuse identical entity texture snapshots, retry failed transfers,
+  and preserve shader reload and count binding behavior.
+- Check the native inference slot before scaling, staging or mapping
+  input. The final ONNX face regression skipped 194 of 491 capture
+  requests while busy; all 297 staged frames were submitted.
+- Repair the ONNX-only build without requiring LiteRT. Expose
+  `hypershader_mp_capture_stats_v1` to optional diagnostics consumers;
+  Aftermarket's native multi-module probe read real counters.
+- These work-reduction checks are distinct from the reflection GPU
+  measurements below; they do not establish a whole-frame speedup.
+  LiteRT and cross-platform parity remain unqualified.
+
+## Sight relighting and reflection qualification
 
 ### Added
 

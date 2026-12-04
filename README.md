@@ -106,6 +106,29 @@ The end-to-end ONNX → OBS → surface shader check uses a separate public
 and data/shaders/tests/mediapipe_face_surface_probe.effect. No face
 photographs are committed to this repository.
 
+### Native tracking capture backpressure
+
+The native MediaPipe path now checks its single inference slot before
+GPU scaling, staging or mapping. A busy or contended worker skips that
+capture entirely; it does not enqueue additional frames or wait for
+the worker. Submission rechecks the slot and mapped row pitch. The
+read-only OBS procedure `hypershader_mp_capture_stats_v1` exposes
+`busy_skips`, `staged` and `submitted` counters.
+
+December 3 Linux native ONNX/OBS qualification used existing local
+face models and a public face fixture: 194 busy skips, 297 staging
+requests and 297 submitted frames in the final burst regression. The face landmark probe read
+0.4980 and returned to zero on blank input. Native boundary and face
+surface regressions passed. The ONNX-only build guard was repaired
+separately (ba29dde); LiteRT was not enabled or tested. These counters
+measure avoided GPU work, not frame-time or throughput gains. The
+native test accepts an isolated module data directory via
+`HS_MP_TEST_DATA` with the shader inside that directory. No new model assets or mandatory runtime dependencies are included.
+Aftermarket reads these optional counters in its Plugin diagnostics
+dashboard; the combined production OBS test verified actual ONNX
+submissions and counter changes. Owned texture memory accounting for
+HyperShaderFX is not implemented by this checkpoint.
+
 ### Shader runtime
 
 [Native entity texture reuse](docs/entity-texture.md) avoids redundant RGBA32F scene uploads while retaining exact records, hidden slots and shader-reload binding.
@@ -629,23 +652,3 @@ The repository includes the GNU General Public License version 2 text in [`LICEN
 **Sight: Baked PBR** adds local HypBR surface maps to semantic regions
 using a repeat-safe packed atlas and the native depth/matte/persistent-UV
 bridge. See [setup and atlas packing](docs/sight-baked-pbr.md).
-
-#### Native tracking capture backpressure
-
-The native MediaPipe path now checks its single inference slot before
-GPU scaling, staging or mapping. A busy or contended worker skips that
-capture entirely; it does not enqueue additional frames or wait for
-the worker. Submission rechecks the slot and mapped row pitch. The
-read-only OBS procedure `hypershader_mp_capture_stats_v1` exposes
-`busy_skips`, `staged` and `submitted` counters.
-
-December 3 Linux native ONNX/OBS qualification used existing local
-face models and a public face fixture: 199 busy skips, 293 staging
-requests and 293 submitted frames. The face landmark probe read
-0.4980 and returned to zero on blank input. Native boundary and face
-surface regressions passed. The ONNX-only build guard was repaired
-separately (ba29dde); LiteRT was not enabled or tested. These counters
-measure avoided GPU work, not frame-time or throughput gains. The
-native test accepts an isolated module data directory via
-`HS_MP_TEST_DATA` with the shader inside that directory. No new model
-assets, dependencies, installation or publication are included.
