@@ -371,7 +371,7 @@ int main(int argc,char**argv){
     return prop&&obs_property_visible(prop)==expected;
  };
  bool ui=props&&obs_properties_get(props,"param_light_mode")&&obs_properties_get(props,"param_key_color")&&
-    obs_properties_get(props,"param_debug_view")&&visible(props,"param_shadow_radius",false)&&visible(props,"param_ao_radius",false);
+    obs_properties_get(props,"param_debug_view")&&visible(props,"param_shadow_radius",false)&&visible(props,"param_ao_radius",true)&&obs_properties_get(props,"param_bounce_strength")&&visible(props,"param_ao_bias",true);
  if(props)obs_properties_destroy(props);
  auto unoccluded=current;
  update("param_shadow_radius",96);
@@ -382,10 +382,18 @@ int main(int argc,char**argv){
  update("param_ao_radius",60);
  update("param_ao_strength",1);
  bool ao=wait([&](){return fresh()&&delta(current,unoccluded)>30;});
+ update("param_ao_strength",0);
+ bool ao_off=wait([&](){return fresh()&&delta(current,unoccluded)<20;});
+ update("param_bounce_strength",1);
+ bool bounce=wait([&](){return fresh()&&delta(current,unoccluded)>10;});
+ update("param_bounce_strength",0);
+ bool bounce_off=wait([&](){return fresh()&&delta(current,unoccluded)<20;});
+ update("param_ao_strength",1);
  update("param_shadow_strength",1);
  props=obs_source_properties(relight);
  ui=ui&&visible(props,"param_shadow_radius",true)&&visible(props,"param_ao_radius",true);
  if(props)obs_properties_destroy(props);
+ printf("SIGHT_RELIGHT_REAL_BOUNCE bounce=%d bounce_off=%d ao_off=%d\n",bounce,bounce_off,ao_off);
  printf("SIGHT_RELIGHT_REAL_OCCLUSION shadow=%d shadow_off=%d ao=%d ui=%d\n",shadow,shadow_off,ao,ui);
  obs_source_set_enabled(depth,false);
  bool lost=wait([&](){return current.size()==baseline.size()&&delta(current,baseline)<2;});
@@ -429,7 +437,7 @@ int main(int argc,char**argv){
     printf("DEPTH_MATCHED_SWITCH cpu=%d blocked=%d gpu=%d\n",cpu,blocked,gpu);
     lease_ok &= cpu&&blocked&&gpu;
  }
- bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao&&lease_ok;
+ bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao&&ao_off&&bounce&&bounce_off&&lease_ok;
  printf("SIGHT_RELIGHT_REAL_MODEL lit=%d moved=%d ui=%d lost=%d restored=%d dry=%d PASS=%d\n",lit,moved,ui,lost,restored,dry,pass);
  fflush(stdout);
  obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();

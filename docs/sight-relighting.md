@@ -54,6 +54,35 @@ with both enabled the shader uses at most 28 additional depth taps per
 pixel, in the same rendering pass. Actual frame-rate cost depends on
 hardware and source resolution; no throughput benchmark is claimed.
 
+## Local colour bounce
+
+**Colour Bounce Strength** (default 0) adds an artistic indirect-colour
+gain to nearby receivers. The same 16 depth taps used by ambient
+occlusion find surfaces above the receiver's tangent plane. The strongest
+near/far contributor in each direction supplies bounded source RGB;
+transparent donor pixels contribute no colour. The donor lookup is snapped
+to a source texel centre to avoid interpolating hidden RGB at transparent
+boundaries. The **Occlusion / Bounce Radius** and **Occlusion / Bounce Bias**
+are shared, always visible controls. Bounce works independently of ambient
+occlusion, with at most eight additional colour fetches when enabled.
+The **Colour bounce** preview displays the estimated contribution.
+
+Start with strength 0.3–0.6 on a portrait with a nearby coloured object.
+This uses already-lit display RGB, not recovered albedo, linear radiance
+or a physically correct multi-bounce solution. It cannot recover hidden
+surfaces; depth discontinuities and sampled donor changes can cause
+artifacts. The receiver's existing matte/depth band and effect mix apply;
+source alpha and existing zero-strength defaults are preserved.
+
+The controlled GPU-shader probe verifies donor colour, locality, strength,
+preview, region isolation, bypass, alpha, flat-plane safety and hidden-RGB
+invariance. The six-frame translated colour-bounce fixture measured
+median follow 0.99991 and zero aligned residual change on Mesa llvmpipe.
+The isolated OBS filter-chain probe using the actual Depth Anything V2
+model also verified bounce activation and removal, existing AO/shadow
+behavior and UI controls (CPU inference and software GL, synthetic source).
+No live footage, subpixel-motion stability or hardware throughput claim.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

@@ -38,7 +38,7 @@ include 4725f8e289d4b80860b57818b7fe2eec40ceaf72 data/shaders/root/filter.sight_
 include 1dc44a796c9efa4fd52f1307ebdc84415939f16d data/shaders/root/filter.sight_hand_highlights.effect
 include ecbeaef33ef146e94f4e6dc88a01cfefa6cb8eb4 data/shaders/root/filter.sight_hand_ripples.effect
 include 76443f825933d6879b32f489fbccd56e65afa527 data/shaders/root/filter.sight_motion_pulse.effect
-include 594084d055077e18f3fa76e6b1c6650cd20a78ba data/shaders/root/filter.sight_relight.effect
+include af79f479cb2a07fe07d932a1573d2a6592203d15 data/shaders/root/filter.sight_relight.effect
 include aff6d4c856afc08c54cb9e61b921d17ede10043d data/shaders/root/filter.sight_subject_frame.effect
 include bc92c4f4ddd0e71d620232a2cd5ff917906a7bfd data/shaders/root/filter.sight_text_scramble.effect
 include 56fc1cbd8f29657e8e14ef5d157f623614af4240 data/shaders/root/filter.topographic_etch.effect

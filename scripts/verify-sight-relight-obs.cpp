@@ -30,7 +30,7 @@ int main(int argc,char** argv){
     }
     auto* input=texture(source);auto* map=texture(depth);auto* mask=texture(matte);
     auto* target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto* stage=gs_stagesurface_create(W,H,GS_RGBA);
-    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f){
+    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f,float bounce=0.f){
         Frame result;if(!e||!input||!map||!mask||!stage||!target)return result;
         gs_texrender_reset(target);if(!gs_texrender_begin(target,W,H))return result;
         gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,float(W),0,float(H),-100,100);
@@ -50,7 +50,7 @@ int main(int argc,char** argv){
         rgb("key_color",1,color?0.15f:1.0f,color?0.1f:1.0f);rgb("fill_color",1,1,1);rgb("rim_color",1,1,1);
         f("fill_strength",fill);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
         f("shadow_strength",shadow);f("shadow_radius",24);f("shadow_softness",.035f);f("shadow_bias",.015f);
-        f("ao_strength",ao);f("ao_radius",12);f("ao_bias",.015f);
+        f("bounce_strength",bounce);f("ao_strength",ao);f("ao_radius",12);f("ao_bias",.015f);
         f("relief",.55f);f("normal_radius",2);f("edge_tolerance",.10f);
         i("region",region);f("depth_center",band_center);f("depth_width",band_width);
         f("effect_mix",mix);i("debug_view",debug);
@@ -143,6 +143,55 @@ int main(int argc,char** argv){
     bool shadow_checks=shadow_direction&&shadow_receiver&&point_limit&&ao_local&&visibility_previews&&shadows_alpha&&flat_safe&&plane_safe;
     printf("SIGHT_RELIGHT_OCCLUSION direction=%d receiver=%d point_limit=%d ao_local=%d previews=%d alpha=%d flat=%d plane=%d PASS=%d\n",
         shadow_direction,shadow_receiver,point_limit,ao_local,visibility_previews,shadows_alpha,flat_safe,plane_safe,shadow_checks);
+    // A raised saturated surface should contribute nearby colored light,
+    // not tint a flat plane, a distant pixel, or the back of its own surface.
+    Frame emitter=source;
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        const size_t j=4*(y*W+x);
+        if(x>=30&&x<=33){emitter[j]=255;emitter[j+1]=0;emitter[j+2]=0;emitter[j+3]=255;}
+    }
+    auto bounce_draw=[&](float strength,int preview=0,int region=0,bool present=true,float mix=1.f){
+        return draw(present,.5f,0,region,true,mix,preview,0,.8f,.6f,.35f,0,.5f,1,0,0,0,0,0,strength);
+    };
+    gs_texture_set_image(input,emitter.data(),W*4,false);
+    gs_texture_set_image(map,bar.data(),W*4,false);
+    auto no_bounce=bounce_draw(0), red_bounce=bounce_draw(1);
+    bool bounce_color=pixel(red_bounce,26,24,0)>pixel(no_bounce,26,24,0)+3 &&
+        pixel(red_bounce,26,24,1)==pixel(no_bounce,26,24,1);
+    bool bounce_local=equal(red_bounce,no_bounce,5,24)&&equal(red_bounce,no_bounce,31,24);
+    auto half_bounce=bounce_draw(.5f);
+    bool bounce_scale=pixel(half_bounce,26,24,0)>pixel(no_bounce,26,24,0)&&
+        pixel(half_bounce,26,24,0)<pixel(red_bounce,26,24,0);
+    auto preview_bounce=bounce_draw(0,6);
+    bool bounce_preview=pixel(preview_bounce,26,24,0)>pixel(preview_bounce,26,24,1)+3&&
+        pixel(preview_bounce,5,24,0)==0;
+    bool bounce_region=equal(bounce_draw(1,0,1),bounce_draw(0,0,1),26,24);
+    bool bounce_bypass=bounce_draw(1,0,0,false)==emitter&&bounce_draw(1,0,0,true,0)==emitter;
+    bool bounce_alpha=red_bounce.size()==emitter.size();
+    if(bounce_alpha)for(size_t j=3;j<emitter.size();j+=4)bounce_alpha&=red_bounce[j]==emitter[j];
+    gs_texture_set_image(map,flat.data(),W*4,false);
+    bool bounce_flat=bounce_draw(1)==bounce_draw(0);
+    gs_texture_set_image(map,bar.data(),W*4,false);
+    for(unsigned y=0;y<H;++y)for(unsigned x=30;x<=33;++x)emitter[4*(y*W+x)+3]=0;
+    gs_texture_set_image(input,emitter.data(),W*4,false);
+    auto transparent_dry=bounce_draw(0),transparent_lit=bounce_draw(1);
+    // Depth interpolation may still select adjacent opaque neutral pixels.
+    // Changing hidden donor RGB must not change any added light, and the
+    // exact receiver whose tap lands inside the transparent bar is dry.
+    for(unsigned y=0;y<H;++y)for(unsigned x=30;x<=33;++x){
+        const size_t j=4*(y*W+x);emitter[j]=0;emitter[j+2]=255;
+    }
+    gs_texture_set_image(input,emitter.data(),W*4,false);
+    auto hidden_blue_dry=bounce_draw(0),hidden_blue_lit=bounce_draw(1);
+    bool bounce_transparent=equal(transparent_dry,transparent_lit,26,24)&&
+        transparent_lit.size()==hidden_blue_lit.size()&&transparent_lit.size()==transparent_dry.size()&&
+        transparent_lit.size()==hidden_blue_dry.size()&&transparent_lit.size()==source.size();
+    if(bounce_transparent)for(size_t j=0;j<transparent_lit.size();++j)
+        bounce_transparent &= (int(transparent_lit[j])-int(transparent_dry[j]))==
+            (int(hidden_blue_lit[j])-int(hidden_blue_dry[j]));
+    bool bounce_checks=bounce_color&&bounce_local&&bounce_scale&&bounce_preview&&bounce_region&&bounce_bypass&&bounce_alpha&&bounce_flat&&bounce_transparent;
+    printf("SIGHT_RELIGHT_BOUNCE color=%d local=%d scale=%d preview=%d region=%d bypass=%d alpha=%d flat=%d transparent=%d PASS=%d\n",
+        bounce_color,bounce_local,bounce_scale,bounce_preview,bounce_region,bounce_bypass,bounce_alpha,bounce_flat,bounce_transparent,bounce_checks);
     bool sequence_ok=true;
     if(argc==3){
         // Optional offline measurement fixture. The same translated RGB/depth
@@ -156,6 +205,7 @@ int main(int argc,char** argv){
             return bool(out);
         };
         const int offsets[]={0,2,4,4,2,0};
+        const std::string bounce_dir=std::string(argv[2])+"/bounce";
         std::ofstream motion(std::string(argv[2])+"/offsets.json");
         motion<<"[";
         for(unsigned k=0;k<sizeof(offsets)/sizeof(offsets[0]);++k){
@@ -173,6 +223,13 @@ int main(int argc,char** argv){
             const std::string suffix="_"+std::to_string(k)+".ppm";
             sequence_ok &= save(before,std::string(argv[2])+"/before"+suffix);
             sequence_ok &= save(after,std::string(argv[2])+"/after"+suffix);
+            for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                const size_t j=4*(y*W+x);
+                if(z[j]==220){rgb[j]=255;rgb[j+1]=rgb[j+2]=0;}
+            }
+            gs_texture_set_image(input,rgb.data(),W*4,false);
+            sequence_ok &= save(bounce_draw(0),bounce_dir+"/before"+suffix);
+            sequence_ok &= save(bounce_draw(1),bounce_dir+"/after"+suffix);
             if(k)motion<<",";
             motion<<"[0,"<<offsets[k]<<"]";
         }
@@ -184,7 +241,7 @@ int main(int argc,char** argv){
     gs_stagesurface_destroy(stage);gs_texrender_destroy(target);
     gs_texture_destroy(mask);gs_texture_destroy(map);gs_texture_destroy(input);if(e)gs_effect_destroy(e);
     obs_leave_graphics();obs_shutdown();
-    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&sequence_ok;
+    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&bounce_checks&&sequence_ok;
     printf("SIGHT_RELIGHT_GPU direction=%d alpha=%d absent=%d dry=%d normals=%d falloff=%d regions=%d missing_matte=%d edge=%d tint=%d fill=%d rim=%d spec=%d band=%d PASS=%d\n",
         direction,alpha,absent,dry,normals,falloff,regions,missing_matte,edge_protected,tint,fill,rim,spec,band,pass);
     return pass?0:1;

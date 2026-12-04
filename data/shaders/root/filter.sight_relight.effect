@@ -1,5 +1,5 @@
 // @label "Sight: Depth Relighting"
-// @description "Move colored virtual lights across real Sight relative depth, with edge-aware normals, optional contact shadows, ambient occlusion and matte isolation."
+// @description "Move colored virtual lights across real Sight relative depth, with edge-aware normals, optional contact shadows, ambient occlusion, local colour bounce and matte isolation."
 // Reconstructs an approximate visible height field; not metric geometry or intrinsic albedo.
 uniform float4x4 ViewProj;
 uniform texture2d image;
@@ -31,15 +31,17 @@ uniform float shadow_radius; // @label "Shadow Reach (px)" @min 4 @max 192 @step
 uniform float shadow_softness; // @label "Shadow Softness" @min 0.005 @max 0.15 @step 0.005 @default 0.035 @group "Occlusion" @show_if "shadow_strength > 0"
 uniform float shadow_bias; // @label "Shadow Bias" @min 0.002 @max 0.1 @step 0.002 @default 0.015 @group "Occlusion" @show_if "shadow_strength > 0"
 uniform float ao_strength; // @label "Ambient Occlusion Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
-uniform float ao_radius; // @label "Occlusion Radius (px)" @min 2 @max 96 @step 1 @default 24 @group "Occlusion" @show_if "ao_strength > 0"
-uniform float ao_bias; // @label "Occlusion Bias" @min 0.002 @max 0.1 @step 0.002 @default 0.015 @group "Occlusion" @show_if "ao_strength > 0"
+uniform float bounce_strength; // @label "Colour Bounce Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
+uniform float ao_radius; // @label "Occlusion / Bounce Radius (px)" @min 2 @max 96 @step 1 @default 24 @group "Occlusion"
+uniform float ao_bias; // @label "Occlusion / Bounce Bias" @min 0.002 @max 0.1 @step 0.002 @default 0.015 @group "Occlusion"
 uniform int region; // @label "Light Region" @list "Entire image,Subject only,Background only" @default 0 @group "Region"
 uniform float depth_center; // @label "Depth Center (0 Far, 1 Near)" @min 0 @max 1 @step 0.01 @default 0.5 @group "Region"
 uniform float depth_width; // @label "Depth Band Half Width" @min 0.05 @max 1 @step 0.01 @default 1 @group "Region"
 uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 0.75 @group "Output"
-uniform int debug_view; // @label "Preview" @list "Relit image,Surface normals,Depth,Region mask,Key visibility,Ambient visibility" @default 0 @group "Output"
+uniform int debug_view; // @label "Preview" @list "Relit image,Surface normals,Depth,Region mask,Key visibility,Ambient visibility,Colour bounce" @default 0 @group "Output"
 
 sampler_state linearClamp { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+sampler_state pointClamp { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v) { VertData o; o.pos=mul(float4(v.pos.xyz,1),ViewProj); o.uv=v.uv; return o; }
 float depthAt(float2 uv) { return saturate(hs_sight_depth.Sample(linearClamp,uv).r); }
@@ -103,18 +105,31 @@ float occlusionTap(float2 uv,float d,float2 delta,float2 res,float3 N) {
     float bias=max(ao_bias,0.002);
     return smoothstep(bias,bias+0.075,excess);
 }
-float ambientVisibility(float2 uv,float d,float2 res,float3 N) {
-    if(relief<=0.0)return 1.0;
+// Return RGB bounce gain and ambient visibility in one result. Reuse the
+// depth tests; only fetch contributing source colours when bounce is enabled.
+float4 ambientLighting(float2 uv,float d,float2 res,float3 N,bool bounce) {
+    if(relief<=0.0)return float4(0.0,0.0,0.0,1.0);
     float radius=max(ao_radius,2.0);
     float occluded=0.0;
+    float3 bounced=float3(0.0,0.0,0.0);
     for(int i=0;i<8;i++) {
         float angle=float(i)*0.7853981634;
         float2 axis=float2(cos(angle),sin(angle));
         float nearHit=occlusionTap(uv,d,axis*radius*0.5,res,N);
         float farHit=occlusionTap(uv,d,axis*radius,res,N);
-        occluded+=max(nearHit,farHit*0.65);
+        float weight=max(nearHit,farHit*0.65);
+        occluded+=weight;
+        if(bounce&&weight>0.0) {
+            float distance=nearHit>=farHit*0.65?radius*0.5:radius;
+            // Snap to a source texel center; some GL backends share the
+            // texture sampler and otherwise interpolate hidden RGB at edges.
+            float2 donorUV=(floor((uv+axis*distance/res)*res)+0.5)/res;
+            float4 donor=image.Sample(pointClamp,donorUV);
+            // Ignore transparent RGB and bound the contribution of each donor.
+            bounced+=min(saturate(donor.rgb),saturate(donor.a))*weight;
+        }
     }
-    return 1.0-saturate(occluded*0.20);
+    return float4(bounced*(0.6/8.0),1.0-saturate(occluded*0.20));
 }
 float4 PSMain(VertData v):TARGET {
     float2 uv=v.uv;
@@ -146,10 +161,14 @@ float4 PSMain(VertData v):TARGET {
     float3 L=normalize(direction);
     float keyVis=1.0;
     if(shadow_strength>0.0||debug_view==4)keyVis=keyVisibility(uv,d,res,direction);
-    float ambientVis=1.0;
-    if(ao_strength>0.0||debug_view==5)ambientVis=ambientVisibility(uv,d,res,N);
+    float4 localLight=float4(0.0,0.0,0.0,1.0);
+    bool bounceEnabled=bounce_strength>0.0||debug_view==6;
+    if(ao_strength>0.0||debug_view==5||bounceEnabled)
+        localLight=ambientLighting(uv,d,res,N,bounceEnabled);
+    float ambientVis=localLight.a;
     if(debug_view==4)return float4(float3(keyVis,keyVis,keyVis)*src.a,src.a);
     if(debug_view==5)return float4(float3(ambientVis,ambientVis,ambientVis)*src.a,src.a);
+    if(debug_view==6)return float4(saturate(localLight.rgb)*src.a,src.a);
     float keyShadow=lerp(1.0,keyVis,saturate(shadow_strength));
     float ambientShade=lerp(1.0,ambientVis,saturate(ao_strength));
     float diffuse=saturate(dot(N,L))*attenuation*keyShadow;
@@ -163,6 +182,7 @@ float4 PSMain(VertData v):TARGET {
     // light and texture; these are artistic, relative-depth lighting gains.
     float3 gain=(float3(ambient,ambient,ambient)+fill_color*(fill_strength*fill))*ambientShade+
         key_color*(key_strength*diffuse)+rim_color*(rim_strength*rim);
+    gain+=localLight.rgb*saturate(bounce_strength);
     float3 lit=src.rgb*gain+key_color*(spec*specular_strength*src.a);
     return float4(lerp(src.rgb,saturate(lit),saturate(effect_mix)*band),src.a);
 }
