@@ -26,7 +26,8 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.sight_hand_highlights.effect`
 - `filter.sight_hand_ripples.effect`
 - `filter.sight_motion_pulse.effect`
-- `filter.sight_relight.effect`
+- `filter.sight_relight.effect` — single-pass relative-depth lighting, contact shadows, ambient occlusion, local colour bounce and optional screen-space reflections; [setup and controls](../../docs/sight-relighting.md)
+- `filter.sight_temporal_reflections.effect` — separate two-pass persistent reflection graph, confidence-gated history, linked motion and certified contradiction veto; [setup and quality budgets](../../docs/sight-relighting.md#optional-temporal-reflection-graph)
 - `filter.sight_baked_pbr.effect` — local packed PBR atlas, semantic category routing, depth, matte and persistent coordinates; Texture Input 0
 - `filter.sight_semantic_materials.effect` — three simultaneous category-specific materials (nine styles) with depth, matte, flow and optional persistent coordinate transport
 - `filter.sight_semantic_prism.effect` — category-selective duotone, mosaic and solid treatments

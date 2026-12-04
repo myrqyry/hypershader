@@ -19,8 +19,9 @@ porting paths, not the underlying runtime architecture.
 [Sight integration](#reusing-live-latent-lab-sight-signals)
 
 > **Development status:** Linux is the main real-renderer verification
-> target. Windows and macOS are not yet qualified. This is a conservative initial
-> source snapshot with a reduced native preset collection.
+> target, including Mesa and NVIDIA OpenGL for Sight reflections. Windows and
+> macOS are not yet qualified. The public source distribution retains a
+> reviewed native preset collection; see [unreleased changes](CHANGELOG.md).
 
 Optional **Timeline musical clock** support lets compatible shaders follow a
 shared playhead/BPM and beat/bar phase, with local audio timing as the fallback.
@@ -59,7 +60,7 @@ hypershader registers three OBS-facing effect types:
 The same authoring model and most host controls are shared across those lanes.
 The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds seven independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery and Ember Disintegration. Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
 
-**Current qualification:** 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks passed on Linux software OpenGL. The transition graph probe also passed with the headless build. Physical GPU performance, HDR transition graphs and other platforms remain unqualified.
+**Qualification:** earlier Linux software OpenGL runs covered 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks. The transition graph probe also passed with the headless build. These are historical test counts, not a current full-catalog pass. The newer Sight reflection probes also passed on NVIDIA OpenGL; HDR transition graphs and other platforms remain unqualified.
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 
@@ -327,6 +328,43 @@ with silhouette gating. Signals are independently fresh, not
 frame-synchronized. No second model is started. See [the shared matte contract](docs/sight-matte-contract.md)
 for geometry, freshness and verification details.
 
+### Sight depth lighting and reflections
+
+**Sight: Depth Relighting** is a single-pass filter for directional/point
+lighting, fill, rim, specular, contact shadows, ambient occlusion,
+local colour bounce and approximate screen-space reflections. It uses
+Sight's existing relative inverse depth, not a game engine G-buffer
+or a second model. Optional subject/background restriction uses
+the shared matte. Reflection Strength defaults to zero.
+
+**Sight: Temporal Reflections** is a separate reflection-only graph.
+Use Depth Camera in Original source (share depth) mode, then optionally
+Spatial Motion in Original source mode, then hypershader with shared
+Sight snapshots enabled. Fresh reflections remain available without
+eligible history; the history gate requires linked motion and rejects
+known certified content contradictions. Unknown certification does not
+disable ordinary video. The two full-resolution RGBA16F ping-pong passes
+add about 63.3 MiB of logical persistent colour storage at 1080p,
+excluding capture/compositor and driver overhead.
+
+Both effects share **Trace Quality**: Full (24, default), Balanced (16),
+Economy (8), and Resolution adaptive (8–24 march samples). Rays stop
+at the normalized depth ceiling; coarse modes reuse Full spacing
+when the reachable interval fits their cap. These are spatial sample
+budgets, not live GPU latency controllers. Full remains preferable
+for thin targets. Lower modes can miss or change intersections.
+
+[Setup, controls, limitations and reproducible benchmarks](docs/sight-relighting.md).
+Linux NVIDIA qualification used RTX 2070 SUPER OpenGL and actual CUDA
+Depth Anything V2; 48/48 termination comparisons and 48/48 refinement
+comparisons passed. The refinement recovered 199,475 Full-reference
+hit observations across the synthetic test matrix, not unique pixels
+or physical ground truth. The GPU timestamp probe measures just the
+hits technique; it is not whole-filter or inference latency. The
+contact-shadow assertion in the real-model fixture was variable on
+the first run and passed on retry. No demonstrated live flicker
+reduction or hardware ray tracing is claimed.
+
 The bridge has been exercised in isolated **real OBS/libobs/OpenGL** sessions
 with actual Sight tracking producers, including the consolidated Tracking
 filter and Hand Ripples. Tests confirm native-size hand landmarks, evolving
@@ -571,7 +609,10 @@ See [development notes](DEVELOPMENT.md) for build details.
 - [`data/shaders/OBS_SHADER_SYNTAX.md`](data/shaders/OBS_SHADER_SYNTAX.md) — OBS shader syntax and platform notes
 - [`docs/SHADER-NAMING.md`](docs/SHADER-NAMING.md) — categories, friendly names and compatibility behavior
 - [`docs/GLOBAL-SHADER-COMPOSITING.md`](docs/GLOBAL-SHADER-COMPOSITING.md) — global animation and compositing controls
-- [`docs/TWO-BUFFER-GRAPH.md`](docs/TWO-BUFFER-GRAPH.md) — native A/B feedback graph
+- [`docs/TWO-BUFFER-GRAPH.md`](docs/TWO-BUFFER-GRAPH.md) — native A/B and ordered persistent graphs
+- [`docs/NATIVE-SHADER-API.md`](docs/NATIVE-SHADER-API.md) — runtime uniform and diagnostic contracts
+- [`docs/sight-relighting.md`](docs/sight-relighting.md) — Sight lighting, reflections, quality budgets and verification
+- [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes and qualification boundaries
 - [`docs/audio-visualizer.md`](docs/audio-visualizer.md) — audio visualization presets
 - [`docs/SHADER-NOTES-CREDITS.md`](docs/SHADER-NOTES-CREDITS.md) — per-effect notes, credits and provenance
 

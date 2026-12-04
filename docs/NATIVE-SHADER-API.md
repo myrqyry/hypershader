@@ -31,6 +31,23 @@ The full graph allocation contract, including [named ordered passes](TWO-BUFFER-
 See [shader authoring](../data/shaders/SHADERS.md) for declarations and
 sampling primitives.
 
+## Sight graph history signals
+
+| Uniform | Meaning |
+| --- | --- |
+| `hs_sight_flow_step` | float; new flow sequence since the prior successful graph render, after seeding |
+| `hs_sight_flow_linked_step` | float; additionally requires the producer's explicit predecessor to match that prior sequence |
+| `hs_sight_content_conflict` | float; known contradiction in certified current/prior content evidence |
+
+Declare the last two with zero defaults. The linked step is zero on
+non-graph paths, missing/legacy flow provenance, repeated sequences,
+or initial history. The contradiction veto is optional and fails open
+for unknown certification; it is not a positive identity test.
+The renderer binds the veto in graph passes and final Draw. Consumers
+must still gate on valid signals and their own history constraints.
+See [graph ownership and diagnostics](TWO-BUFFER-GRAPH.md#sight-history-and-resource-provenance)
+and [the reflection example](sight-relighting.md#optional-temporal-reflection-graph).
+
 ## Sight semantic region signals
 
 Add Sight Privacy V2 before hypershader on the same source. Enable its

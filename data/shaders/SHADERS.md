@@ -430,6 +430,8 @@ not yet qualified.
 | `hs_sight_flow_interval` | float | Seconds between captures |
 | `hs_sight_flow_coverage` | float | Fraction of cells accepted by the worker |
 | `hs_sight_flow_step` | float | Native filter graph only: 1 on a new flow sequence after seeding, otherwise 0 |
+| `hs_sight_flow_linked_step` | float | Native filter graph only: new step with an explicitly reported predecessor equal to the previous successful graph's flow sequence |
+| `hs_sight_content_conflict` | float | Graph history veto: 1 for a known certified content contradiction; 0 is not proof of correspondence |
 
 The grid is defined at current-frame cell centers. Add RG to current UV
 to address the corresponding previous capture; negate to get approximate
@@ -470,7 +472,17 @@ If updates are skipped, only the latest displacement is available;
 there is no exact recovery of intermediate motion fields. Capture and
 render times are asynchronous. This is creative advection, not
 frame-aligned reconstruction, motion blur or exact object tracking.
-No new producer, optical-flow pass, or external ABI change.
+No new producer, optical-flow pass, or external ABI change for the
+original flow-step contract.
+
+For stricter history, declare `uniform float hs_sight_flow_linked_step = 0.0;`.
+The producer must report the real predecessor; numerical adjacency is
+not enough. Older producers/runtimes leave this gate closed. Optional
+`uniform float hs_sight_content_conflict = 0.0;` rejects known contradictions
+when certified input and resource content can be compared. A zero veto
+means no known contradiction, not a positive certificate. Keep all
+ordinary presence, hit, confidence, depth, donor and colour checks.
+See [graph provenance](../../docs/TWO-BUFFER-GRAPH.md#sight-history-and-resource-provenance).
 
 Pixel-level native technique test verifies an eight-pixel translation of
 retained history, no translation on step zero, zero tracking, half-life,
@@ -559,6 +571,25 @@ a screen-space tracer-density layer, not a volumetric simulation.
 The sibling Sight depth bridge runner verifies all three real signals,
 837 sampled depth texels against CPU, independent loss/recovery and
 actual layered sparks. Native interop tests verify near/far masks.
+
+### Sight: Depth Relighting and Temporal Reflections
+
+The shipped `root/filter.sight_relight.effect` is single-pass; the
+separate `root/filter.sight_temporal_reflections.effect` declares
+ordered full-size RGBA16F hits and resolve passes. Both include
+`../../stdlib/sight_reflection.glsl`, which assumes normalized
+inverse depth and the effect's existing relief, normal radius,
+edge tolerance, reach, thickness, roughness and integer
+`reflection_quality` controls. Full (0) caps candidate samples at
+24, Balanced (1) at 16, Economy (2) at 8, Resolution adaptive (3)
+at 24/16/12/8 by output pixel count. Unknown quality values fall
+back to Full. The normalized depth ceiling bounds march termination;
+coarse modes use the Full sample lattice only when it fits the
+selected cap. Refinement and final depth checks are separate.
+These are bounded orthographic height-field approximations,
+not metric scene rays or material inference. Both effects preserve
+source alpha. Missing depth passes through; unavailable history
+uses fresh reflections. See the [complete effect guide](../../docs/sight-relighting.md).
 
 ### Sight: Depth Glass
 

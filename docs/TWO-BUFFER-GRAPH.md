@@ -121,6 +121,47 @@ metadata controls are rebound before each stage because effect parameters
 can be reset by OBS technique loops. A real libobs test checks that
 a saved output-gain control actually changes the final rendered pixels.
 
+## Sight history and resource provenance
+
+Graph history advances only after successful execution. For Sight
+flow consumers, the artistic `hs_sight_flow_step` indicates a new
+sequence after seeding; `hs_sight_flow_linked_step` additionally
+requires an explicit predecessor matching the previously consumed
+flow sequence. Neither guarantees that capture endpoints equal the
+graph's render ticks. Missing linked evidence leaves the strict
+gate closed. Reset and resize clear retained graph provenance.
+
+Two source-local read-only procedures expose completed graph records:
+`hypershader_graph_provenance_v1` reports actual bound resource
+sequences, capture video-frame timestamps, render timestamps and
+borrowed/private depth transport for current and previous graph
+draws. `hypershader_graph_content_v1` reports input, depth, flow,
+flow predecessor and prior input generation/revision pairs,
+`depth_borrowed`, `depth_matches_input`, `motion_matches_inputs`
+and `content_conflict`. Query with a live source reference under
+the owning graphics context; check availability. Missing evidence
+is zero. These are retained completed-draw records, not producer-head
+state or a heartbeat. Resource presence does not prove every pixel
+or branch sampled it.
+
+Only a cooperating, certified opaque SDR source with a validated
+analysis-only path qualifies for RGB-content correspondence.
+A weak source reference ties prior content to the source lifetime.
+Exact bound depth/flow sequences are checked against producer
+identity; unknown or changed publications cannot certify an older
+texture. The optional `hs_sight_content_conflict` uniform vetoes
+history on known contradictions, without treating unknown ordinary
+video as contradictory. A successful comparison does not bypass
+the linked-motion or shader-specific confidence gates.
+
+The shipped [Sight: Temporal Reflections](sight-relighting.md#optional-temporal-reflection-graph)
+graph uses two full-resolution RGBA16F named passes. Each owns two
+persistent textures (about 63.3 MiB at 1080p in total before capture
+and compositor reserve). Its trace budget does not change allocation
+descriptors. The native graph cannot infer exact content identity
+or synchronize independent producers by itself. See the
+[qualification and diagnostic details](sight-relighting.md#render-graph-provenance).
+
 ## Independent buffer size and precision
 
 The following optional shader declarations are allocation descriptors, not

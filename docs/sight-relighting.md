@@ -1,7 +1,28 @@
-# Sight: Depth Relighting
+# Sight: Depth Relighting and Temporal Reflections
 
-Native hypershader filter using the existing source-local Sight depth bridge.
-No second inference model, per-frame file IO, or extra feedback texture.
+Two native hypershader filters reuse the existing source-local Sight depth
+bridge. No second inference model or per-frame file IO is introduced.
+Depth Relighting is single-pass; Temporal Reflections uses the native
+persistent graph and has an additional texture allocation cost.
+
+## Current behavior at a glance
+
+| Effect | Default behavior | Optional controls |
+|---|---|---|
+| Depth Relighting | Single-pass lighting; reflection, occlusion and bounce strength default to zero | Contact shadows, AO, colour bounce, reflection strength, Trace Quality, matte/depth restriction |
+| Temporal Reflections | Reflection-only graph with fresh results when history is ineligible | Trace Quality, history strength, clear/disable history, hit/history contribution previews |
+
+Both effects default to Full (24 candidate march samples), with bounded
+coarse modes and no live GPU budget controller. The normalized depth
+ceiling and conditional Full-lattice redistribution are production
+shader changes. Linked flow and certified contradiction checks constrain
+temporal history; neither guarantees synchronized captures.
+Hierarchical skipping and its cache are research-only and are not
+loaded in OBS. See [quality controls](#optional-reflection-trace-budgets),
+[hardware verification](#nvidia-hardware-follow-up), and
+[offline GPU timings](#offline-gpu-timestamp-qualification). Historical
+experiments below retain their original evidence and are not cumulative
+claims of whole-filter speedup.
 
 ## Setup
 
@@ -92,6 +113,7 @@ a bracketed intersection. It takes at most 24 march samples, four
 refinement samples and one final depth check, plus one source-colour
 fetch for a hit. There is no additional render pass or inference model.
 
+- **Trace Quality** selects Full, Balanced, Economy or Resolution adaptive. Full remains the default; see [the trace budgets](#optional-reflection-trace-budgets).
 - **Reflection Reach** limits the search distance in source pixels.
 - **Intersection Tolerance** bounds the residual in the scaled relative
   height field. This is not a metric thickness.
@@ -391,13 +413,11 @@ probe, graph target reset/rollback test, native history resolve,
 three translated relight acceptance tests and five focused Sight
 regressions also passed.
 
-The shader's blending and admission rules are unchanged. The test
-qualifies settled correspondence before and after a content change,
-not a continuously moving synchronized history pair or flicker
-reduction. The next decision is how to use proven correspondence
-without rejecting ordinary uncertified sources or introducing lag;
-hardware throughput, full suites and installed builds remain
-unqualified for this checkpoint.
+At the diagnostic-only checkpoint, blending and admission rules were
+unchanged. That test qualified settled correspondence, not a continuously
+moving synchronized history pair or flicker reduction. The later
+[contradiction veto](#certified-contradiction-veto) uses this evidence
+without requiring certification from ordinary video.
 
 ### Certified contradiction veto
 
@@ -424,13 +444,25 @@ continuously moving certified reprojection is claimed.
 
 ## Optional reflection trace budgets
 
-Both Sight reflection effects share the new **Trace Quality** control.
-Full (24) remains the default and preserves the original march.
-Balanced (16) and Economy (8) reduce the number of candidate samples,
-increasing the stride over the existing reach without changing the
-intersection confidence or four-step refinement. Resolution adaptive
-selects 24, 16, 12 or 8 samples from the full-frame pixel count:
-up to 1,036,800, 1,555,200, 2,073,600, and above, respectively.
+Both Sight reflection effects share the **Trace Quality** control.
+
+| Mode | Stored value | Candidate march cap |
+|---|---:|---:|
+| Full (default) | 0 | 24 |
+| Balanced | 1 | 16 |
+| Economy | 2 | 8 |
+| Resolution adaptive | 3 | 24, 16, 12 or 8 |
+
+Adaptive uses full-frame pixel count: up to 1,036,800, 1,555,200,
+2,073,600, and above, respectively. These counts are not total
+texture fetches. Unknown values fall back to Full.
+Current tracing terminates beyond the normalized depth ceiling;
+when a coarse budget can cover the entire reachable Full lattice,
+it uses Full spacing rather than wasting samples beyond that limit.
+Otherwise the original coarse spacing remains. See the
+[termination](#exact-upper-height-ray-termination) and
+[redistribution](#recover-full-lattice-samples-within-the-coarse-budget)
+sections. Intersection confidence and four-step refinement are unchanged.
 Through 1080p this caps candidate sampling at roughly 24.9 million
 taps per frame before early exits. At higher resolutions the eight-step
 floor is a quality limit, not a fixed work cap. Normal reconstruction,
@@ -449,7 +481,7 @@ geometry. It verifies selected caps through an additional test-only
 technique, checks missing-depth behavior and 540p Full/adaptive
 identity, and compares hit masks to Full (not to physical ground truth).
 
-Measured on Mesa llvmpipe, 2026-12-03:
+Historical initial budget experiment (before termination and sample redistribution), measured on Mesa llvmpipe, 2026-12-03:
 
 | Resolution | Full ms | Balanced ms | Economy ms | Adaptive ms |
 |---|---:|---:|---:|---:|
@@ -461,7 +493,7 @@ Measured on Mesa llvmpipe, 2026-12-03:
 | 960x540 | .6207 | .2500 | 1.0000 |
 | 1920x1080 | .7879 | .3636 | .5758 |
 
-The 1080p adaptive trace saved 23.4% in this offline measurement but
+The initial 1080p adaptive trace saved 23.4% in this historical offline measurement but
 missed many thin targets; Full remains the default for both effects.
 These are synchronized software-renderer pass/readback measurements,
 not GPU-only timing, end-to-end OBS frame time or live-footage quality.

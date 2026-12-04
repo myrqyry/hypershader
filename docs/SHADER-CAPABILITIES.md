@@ -90,6 +90,23 @@ source also passes the existing live capture lifecycle checks.
 See [native shader vocabulary](NATIVE-SHADER-API.md#named-texture-inputs).
 An expanded slot pool and name-keyed saved settings remain future work.
 
+## Sight relative-depth reflection qualification
+
+The single-pass relighting and separate temporal reflection graph
+reuse existing Sight signals. Both use bounded screen-space height-field
+tracing, optional resolution-aware sample caps, conservative ray
+termination and coarse-budget Full-lattice recovery. The temporal
+graph adds linked motion and a known-content-contradiction veto;
+it does not reconstruct world-space geometry, off-screen radiance
+or exact frame-aligned reprojection. Native Linux Mesa and NVIDIA
+OpenGL pixel tests plus actual CUDA Depth Anything V2 integration
+have passed, with the contact-shadow fixture variability documented.
+Offline GPU timestamps are available for one hits technique, not
+a live frame-time controller. Conservative hierarchical depth skipping
+was tested but remains research-only because it was slower in the
+measured software-renderer cases.
+See [Sight relighting](sight-relighting.md).
+
 ## Qualified seventh slice: ordered persistent pass schedules
 
 One to eight shader-named passes run through the existing graph
