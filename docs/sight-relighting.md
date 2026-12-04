@@ -715,6 +715,50 @@ the six-argument model harness and hardware termination probe use
 temporary HOME and XDG_CONFIG_HOME directories. No installation,
 render-path changes, or changes to normal OBS settings are made.
 
+### Offline GPU timestamp qualification
+
+The termination/refinement probe also accepts `gpu-timing` to
+measure the OpenGL timestamp interval surrounding the actual hits
+technique, separately from the synchronized CPU/readback interval.
+The query ends before staging, and results are retrieved after
+readback. This explicitly OpenGL-only harness converts nanoseconds
+to milliseconds; the installed OpenGL backend does not allocate
+a timer-range object. Failed/zero queries or missing samples fail
+the opt-in timing qualification. Timing disabled remains the
+default. No timer retrieval or synchronization was introduced
+into the production OBS render path.
+
+On the RTX 2070 SUPER, four scenes, six interleaved measured
+samples per scene/variant, 24 samples per aggregate median:
+
+| Depth texture | Original Full ms | Termination Full ms | Prior adaptive ms | Refined adaptive ms |
+|---|---:|---:|---:|---:|
+| 320x180 | 0.3850 | 0.3782 | 0.2744 | 0.2758 |
+| 317x179 | 0.3871 | 0.3773 | 0.2645 | 0.2703 |
+| 1920x1080 | 0.4126 | 0.4043 | 0.2713 | 0.2785 |
+
+All six runs produced their full sample counts, retained the
+previous correctness checks and recovered the same 199,475
+Full-reference hit pixels in the refinement comparisons.
+Termination showed a modest 1.8–2.5% median reduction in the
+measured draw interval. Refinement added 0.0014–0.0072 ms to the
+adaptive interval in these fixtures. These are timestamps around
+one shader technique, not whole-filter, inference, graph,
+presentation or end-to-end latency; GPU scheduling and command
+submission can affect the interval, and concurrent workloads
+remain a confound. No statistical or hardware-general speedup
+claim is made. The native software default regression passed
+without instrumentation.
+
+```sh
+SIGHT_TEST_HARDWARE_GL=1 scripts/verify-sight-reflection-termination.sh native gpu-timing
+SIGHT_TEST_HARDWARE_GL=1 scripts/verify-sight-reflection-termination.sh refinement native gpu-timing
+```
+
+The report includes min/median/max per scene and aggregate.
+Do not use this blocking query pattern as a live adaptive
+controller.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

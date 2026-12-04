@@ -14,13 +14,14 @@ static std::string read(const char *path){
  std::ifstream f(path);return {std::istreambuf_iterator<char>(f),{}};
 }
 int main(int argc,char**argv){
- if(argc<4||argc>6)return 2;
- bool refinement=false;
+ if(argc<4||argc>7)return 2;
+ bool refinement=false,gpu_timing=false;
  for(int i=4;i<argc;++i){
     std::string arg=argv[i];
     if(arg=="native"){DW=320;DH=180;}
     else if(arg=="odd"){DW=317;DH=179;}
     else if(arg=="refinement")refinement=true;
+    else if(arg=="gpu-timing")gpu_timing=true;
     else return 2;
  }
 
@@ -104,8 +105,15 @@ int main(int argc,char**argv){
    }
    gs_texture_set_image(map,depth.data(),DW,false);
  };
+ // Explicit offline instrumentation. Timer retrieval can block on
+ // OpenGL; never call it from the production render path.
+ auto* timer=gpu_timing?gs_timer_create():nullptr;
+ // This harness explicitly selects libobs-opengl; GL timestamps are
+ // nanoseconds. GL has no timer-range object (D3D11 uses one).
+ bool timing_ok=!gpu_timing||timer;
+ double last_gpu_ms=0.0;
  int phase_settings=0;
- auto draw=[&](bool optimized,int mode,const char* technique="Pass_hits"){
+ auto draw=[&](bool optimized,int mode,const char* technique="Pass_hits",bool measure=false){
   e=optimized?candidate:baseline;
   Bytes result;
   if(!src||!map||!dest||!stage)return result;
@@ -119,7 +127,11 @@ int main(int argc,char**argv){
   gs_effect_set_int(p("reflection_quality"),mode);gs_effect_set_int(p("debug_view"),0);
   f("hs_sight_depth_present",1);f("reflection_strength",1);f("effect_mix",1);
   f("relief",phase_settings==3?.65f:.55f*540.f/H);f("normal_radius",phase_settings==3?12.f:6.f);f("edge_tolerance",.1f);f("reflection_reach",phase_settings==3?192.f:144.f);f("reflection_thickness",.06f);f("reflection_roughness",0);
+  last_gpu_ms=0.0;
+  const bool timed=measure&&gpu_timing&&timer;
+  if(timed)gs_timer_begin(timer);
   while(gs_effect_loop(e,technique))gs_draw_sprite(src,0,W,H);
+  if(timed)gs_timer_end(timer);
   gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(dest);
   gs_stage_texture(stage,gs_texrender_get_texture(dest));
   uint8_t* data=nullptr;uint32_t pitch=0;
@@ -127,11 +139,18 @@ int main(int argc,char**argv){
    if(pitch>=W*8){result.resize(W*H*8);for(unsigned y=0;y<H;++y)std::copy_n(data+y*pitch,W*8,result.data()+y*W*8);}
    gs_stagesurface_unmap(stage);
   }
+  if(timed){
+      uint64_t ticks=0;
+      if(gs_timer_get_data(timer,&ticks)&&ticks){
+          last_gpu_ms=double(ticks)/1000000.0;
+          timing_ok &= std::isfinite(last_gpu_ms)&&last_gpu_ms>0;
+      }else timing_ok=false;
+  }
   return result;
  };
  auto nonzero=[](const Bytes& b,size_t i){return b[i]||(b[i+1]&0x7f);};
  bool valid=true;size_t eligible_total=0,hit_total=0,recovered_total=0;
- std::vector<double> samples[2];
+ std::vector<double> samples[2],gpu_samples[2],phase_gpu[4][2];
  for(int phase=0;phase<4;++phase){
     phase_settings=phase;fill(phase);
     if(refinement){
@@ -158,10 +177,13 @@ int main(int argc,char**argv){
         auto old=draw(false,3),now=draw(true,3);
         for(int repeat=0;repeat<8;++repeat)for(int j=0;j<2;++j){
             int mode=(repeat+j)%2;
-            auto start=std::chrono::steady_clock::now();auto result=draw(mode!=0,3);
+            auto start=std::chrono::steady_clock::now();auto result=draw(mode!=0,3,"Pass_hits",true);
             double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
             valid &= result==(mode?now:old);
-            if(repeat>=2)samples[mode].push_back(ms);
+            if(repeat>=2){
+                samples[mode].push_back(ms);
+                if(gpu_timing&&last_gpu_ms>0){gpu_samples[mode].push_back(last_gpu_ms);phase_gpu[phase][mode].push_back(last_gpu_ms);}
+            }
         }
         continue;
     }
@@ -183,19 +205,38 @@ int main(int argc,char**argv){
     auto old=draw(false,0);
     for(int repeat=0;repeat<8;++repeat)for(int j=0;j<2;++j){
        int mode=(repeat+j)%2;
-       auto start=std::chrono::steady_clock::now();auto result=draw(mode!=0,0);
+       auto start=std::chrono::steady_clock::now();auto result=draw(mode!=0,0,"Pass_hits",true);
        double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
        valid &= result==old;
-       if(repeat>=2)samples[mode].push_back(ms);
+       if(repeat>=2){
+                samples[mode].push_back(ms);
+                if(gpu_timing&&last_gpu_ms>0){gpu_samples[mode].push_back(last_gpu_ms);phase_gpu[phase][mode].push_back(last_gpu_ms);}
+            }
     }
  }
  for(int mode=0;mode<2;++mode){
    auto& v=samples[mode];std::sort(v.begin(),v.end());
    printf("SIGHT_TERMINATION_COST mode=%d median_ms=%.3f\n",mode,v[v.size()/2]);
  }
+ if(gpu_timing){
+    auto report=[&](int phase,int mode,std::vector<double>& values,size_t expected){
+        timing_ok &= values.size()==expected;
+        if(values.empty())return;
+        std::sort(values.begin(),values.end());
+        printf("SIGHT_GPU_TIMING phase=%d mode=%d count=%zu median_ms=%.4f min_ms=%.4f max_ms=%.4f\n",
+            phase,mode,values.size(),values[values.size()/2],values.front(),values.back());
+    };
+    for(int mode=0;mode<2;++mode){
+        report(-1,mode,gpu_samples[mode],24);
+        for(int phase=0;phase<4;++phase)report(phase,mode,phase_gpu[phase][mode],6);
+    }
+    printf("SIGHT_GPU_TIMING PASS=%d\n",timing_ok);
+    valid &= timing_ok;
+ }
  valid &= eligible_total>0&&(refinement?recovered_total>0:hit_total>0);
  if(refinement)printf("SIGHT_REFINEMENT_RECOVERED pixels=%zu PASS=%d\n",recovered_total,valid);
  printf("SIGHT_TERMINATION depth=%ux%u PASS=%d\n",DW,DH,valid);
+ if(timer)gs_timer_destroy(timer);
  gs_stagesurface_destroy(stage);gs_texrender_destroy(dest);gs_texture_destroy(src);gs_texture_destroy(map);gs_effect_destroy(candidate);gs_effect_destroy(baseline);obs_leave_graphics();obs_shutdown();
  return !valid;
 }
