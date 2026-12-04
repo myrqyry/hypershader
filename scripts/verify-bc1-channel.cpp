@@ -41,16 +41,16 @@ static Frame capture(obs_source_t*source){
  if(gs_stagesurface_map(stage,&p,&pitch)){out.resize(W*H*4);for(unsigned y=0;y<H;y++)std::memcpy(out.data()+y*W*4,p+y*pitch,W*4);gs_stagesurface_unmap(stage);}}}
  if(stage)gs_stagesurface_destroy(stage);if(target)gs_texrender_destroy(target);obs_leave_graphics();return out;
 }
-static bool colored(const Frame &frame)
+static bool colored(const Frame &frame,bool alpha=false)
 {
  if(frame.size()!=W*H*4)return false;
  const auto *a=frame.data()+(H/2*W+W/4)*4;
  const auto *b=frame.data()+(H/2*W+3*W/4)*4;
- return a[0]>240&&a[1]<10&&a[2]<10&&a[3]>240&&
-        b[0]<10&&b[1]>240&&b[2]<10&&b[3]>240;
+ return a[0]>240&&a[1]<10&&(alpha?(a[2]>=62&&a[2]<=66):a[2]<10)&&a[3]>240&&
+        b[0]<10&&b[1]>240&&(alpha?(b[2]>=190&&b[2]<=194):b[2]<10)&&b[3]>240;
 }
 int main(int argc,char**argv){
- if(argc!=5||!obs_startup("en-US",nullptr,nullptr))return 2;
+ if(argc!=7||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queueUI);
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
  v.base_width=v.output_width=W;v.base_height=v.output_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
@@ -82,7 +82,12 @@ int main(int argc,char**argv){
  request(1,argv[4]);const auto bad=wait();
  request(0,"");const auto cleared=wait();
  request(1,argv[3]);const auto restored=wait();
- const bool ok=state=="succeeded"&&colored(valid)&&valid!=blank&&bad==valid&&cleared==blank&&restored==valid;
+ request(1,argv[5]);const auto bc3=wait();
+ request(1,argv[6]);const auto mismatch=wait();
+ request(1,argv[3]);const auto bc1Again=wait();
+ const bool alphaOK=colored(bc3,true)&&bc3!=valid&&mismatch==bc3&&bc1Again==valid;
+ std::cout<<"BC3_SOURCE sampled_alpha="<<colored(bc3,true)<<" mismatch_retained="<<(mismatch==bc3)<<" bc1_restored="<<(bc1Again==valid)<<" PASS="<<alphaOK<<std::endl;
+ const bool ok=alphaOK&&state=="succeeded"&&colored(valid)&&valid!=blank&&bad==valid&&cleared==blank&&restored==valid;
  std::cout<<"BC1_SOURCE compile="<<state<<" colored="<<colored(valid)<<" invalid_retained="<<(bad==valid)
           <<" cleared="<<(cleared==blank)<<" restored="<<(restored==valid)<<" PASS="<<ok<<std::endl;
  obs_set_output_source(0,nullptr);obs_source_dec_showing(src);obs_source_remove(src);obs_source_release(src);
