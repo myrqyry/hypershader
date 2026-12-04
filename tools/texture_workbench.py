@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 
 import texture_packing as tp
 import color_lab as cl
+import block_texture as bt
 
 
 class Signals(QObject):
@@ -72,6 +73,7 @@ class Workbench(QWidget):
         self.make_pack()
         self.make_unpack()
         self.make_gradient()
+        self.make_block()
 
     def browse(self, field, save=False, filters="Textures (*.png *.npy *.exr *.tif *.tiff *.webp *.jpg);;All files (*)"):
         dialog = QFileDialog.getSaveFileName if save else QFileDialog.getOpenFileName
@@ -323,6 +325,49 @@ class Workbench(QWidget):
             tp.save(output, data)
             return tp.inspect(data)
         self.start(work, lambda info: self.status.setText(f"Saved {output} · {info['dtype']}"))
+
+    def make_block(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        notes = QLabel("Offline lossy compression for native HyperShader image channels. "
+                       "BC1 requires opaque SDR; BC3 preserves approximate graduated alpha. "
+                       "No resampling, HDR conversion or automatic overwrite.")
+        notes.setWordWrap(True)
+        layout.addWidget(notes)
+        form = QFormLayout()
+        self.block_input, self.block_output = QLineEdit(), QLineEdit()
+        self.block_format = QComboBox()
+        self.block_format.addItems(["BC1", "BC3"])
+        form.addRow("8-bit SDR input", self.path_row(self.block_input))
+        form.addRow("Compression", self.block_format)
+        form.addRow("DDS output", self.path_row(self.block_output, True,
+                    "Native BC1 (*.bc1.dds);;Native BC3 (*.bc3.dds)"))
+        layout.addLayout(form)
+        hint = QLabel("Choose dimensions divisible by four. Output names must end in "
+                      ".bc1.dds or .bc3.dds to select the native upload path. "
+                      "Requires local ImageMagick. Quality is measured after decoding.")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        button = QPushButton("Encode and save")
+        button.clicked.connect(self.export_block)
+        layout.addWidget(button)
+        layout.addStretch()
+        self.tabs.addTab(page, "Compress")
+
+    def export_block(self):
+        if not self.block_input.text() or not self.block_output.text():
+            self.status.setText("Select input and output files")
+            return
+        source, output = Path(self.block_input.text()), Path(self.block_output.text())
+        mode = self.block_format.currentText()
+        def work():
+            return bt.encode(source, output, mode)
+        def done(info):
+            saved = 100*(1-info["payload_bytes"]/info["rgba8_bytes"])
+            self.status.setText(f"Saved {output} · {mode} · {saved:.1f}% smaller GPU payload "
+                                f"· RGB RMSE {info['rgb_rmse']:.2f}/255 "
+                                f"· alpha max error {info['alpha_max_error']}/255")
+        self.start(work, done)
 
     def make_gradient(self):
         page = QWidget()

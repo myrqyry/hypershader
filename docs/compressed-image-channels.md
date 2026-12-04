@@ -52,3 +52,9 @@ frame-rate measurement. No Spark proprietary shaders are used.
 ## Decoder retirement diagnostic
 
 A direct CPU-only PNG decode/free probe observes a null texture and no graphics context before retirement. Both local OBS 32 and 33 print the same debug warning: gs_texture_destroy called while not in a graphics context. The public legacy free implementation and the installed OBS 33 free function both call destroy for loaded images even with null texture. This is a null-pointer cleanup diagnostic, not evidence of an allocated GPU texture being destroyed on the worker. Do not acquire graphics on the decoding lane merely to suppress it; the worker can be joined during teardown.
+
+The local Texture Workbench **Compress** tab and `tools/block_texture.py`
+produce this exact native single-level profile, with independent Pillow
+decode error measurements. See [Workbench documentation](../tools/TEXTURE_WORKBENCH.md).
+The source probe also accepts `HS_ENCODE_FIXTURES=1` to validate actual
+encoder-generated files instead of the hand-authored DDS fixture.

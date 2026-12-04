@@ -20,6 +20,25 @@ bc3=b"DDS "+struct.pack("<31I",*header)+alpha(64)+struct.pack("<HHI",0xf800,0,0)
 Path(sys.argv[3]).write_bytes(bc3)
 Path(sys.argv[4]).write_bytes(data)
 PYDDS
+# Optional independent end-to-end authoring check: use the real local
+# exporter, while preserving the hand-authored blocks as the default oracle.
+if [[ "${HS_ENCODE_FIXTURES:-0}" == 1 ]]; then
+    python3 - "$work" <<'PYPNG'
+from PIL import Image
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+for mode,alpha in (("bc1",False),("bc3",True)):
+    im=Image.new("RGBA",(8,4))
+    im.paste((255,0,0,64 if alpha else 255),(0,0,4,4))
+    im.paste((0,255,0,192 if alpha else 255),(4,0,8,4))
+    im.save(root/(mode+".png"))
+PYPNG
+    for mode in bc1 bc3; do
+        PYTHONDONTWRITEBYTECODE=1 python3 "$repo/tools/block_texture.py" "$work/$mode.png" "$work/encoded.$mode.dds" --format "${mode^^}"
+        mv "$work/encoded.$mode.dds" "$work/valid.$mode.dds"
+    done
+fi
 mkdir "$work/home"
 status=0
 if [[ "${HS_GPU_TEST:-0}" == 1 ]]; then

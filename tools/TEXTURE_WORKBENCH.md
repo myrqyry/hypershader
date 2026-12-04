@@ -143,9 +143,41 @@ No temporal alignment, depth guidance, automatic model selection or
 quality/performance guarantee. Cubemap conversion uses longitude zero
 at +X, increasing toward +Z, +Y up; top-origin px,nx,py,ny,pz,nz faces,
 bilinear longitude wrap and pole-aware sampling. Face sets are not
-transactional. No KTX2/DDS compression or OBS export/readback path yet.
+transactional. The HDR tools do not perform lossy block compression or live OBS readback.
 
 ```sh
 python3 scripts/verify-color-lab.py -v
 QT_QPA_PLATFORM=offscreen python3 scripts/verify-texture-workbench.py
 ```
+
+## Native compressed texture export
+
+Use the **Compress** tab to turn a local 8-bit SDR image into a
+single-level native BC1 or BC3 DDS texture. Choose opaque input for
+BC1, or BC3 for graduated alpha. Both dimensions must be divisible
+by four, at most 8192, with at most 16M pixels. No resize, implicit
+HDR conversion, or output replacement. The encoder runs as a local
+background Workbench job using installed ImageMagick (magick/convert).
+A separate CLI exposes the same implementation:
+
+```sh
+python3 tools/block_texture.py original.png original.bc1.dds --format BC1
+python3 tools/block_texture.py overlay.png overlay.bc3.dds --format BC3
+```
+
+The DDS header and exact size are validated before publication;
+Pillow decodes the result to report RGB RMSE and maximum alpha error.
+An existing destination is refused. Original input is never rewritten.
+Output is a lossy artistic texture, not an exact-data or HDR codec.
+See [native compressed image channels](../docs/compressed-image-channels.md).
+The reported storage savings are block payload versus RGBA8, not
+measured total GPU memory.
+
+```sh
+python3 scripts/verify-block-texture.py -v
+QT_QPA_PLATFORM=offscreen python3 scripts/verify-texture-workbench.py
+HS_ENCODE_FIXTURES=1 HS_GPU_TEST=1 scripts/verify-bc1-channel.sh /path/to/hypershader.so
+```
+
+The last check runs the real encoder and registered source on the
+current display, with native sampled color/alpha and replacement tests.
