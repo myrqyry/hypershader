@@ -478,6 +478,67 @@ Anything V2 inference. The native quality controls, existing reflection
 history and three translated relighting acceptance tests passed. No
 claim of a hardware timing controller or improved temporal quality.
 
+## Research: conservative native-depth tile skipping
+
+The test-only hierarchy prototype in
+`scripts/fixtures/sight_reflection_hierarchy.effect.inc` computes an upper
+bound for each native depth texture's 8x8 tile using a one-texel halo
+for bilinear interpolation, including partial edge tiles. Bounds are
+stored in RGBA16F with a small upward rounding allowance. A rising
+orthographic reflection ray can skip groups of up to four original
+march positions only when they remain inside the same tile and the
+upper bound is strictly below the first ray sample. The last skipped
+sample becomes the clear bracket endpoint. This preserves the original
+discrete Full march rather than creating new hits or changing quality.
+
+Reproduce the native libobs qualification:
+
+```sh
+scripts/verify-sight-reflection-hierarchy.sh
+scripts/verify-sight-reflection-hierarchy.sh odd-depth
+scripts/verify-sight-reflection-hierarchy.sh full-depth
+```
+
+The probe compiles the untouched production shader separately from
+the experiment. It compares three modes: original, injected code
+disabled, and enabled with bound construction on each draw. The
+source is 1920x1080, depth is GS_R8, and the hit metadata and
+readback use the actual graph's GS_RGBA16F format. Three phases
+exercise narrow donors, translated patterns, and sparse near-depth
+outliers. The bounds check examines every output pixel; a separate
+shader probe counts potential multi-sample skip groups along rays,
+not actual executed skips. All nine cases had zero sampled bound
+violations, nonzero group opportunities, and byte-identical hit
+metadata in all three modes, including every measured repeat.
+This is fixture evidence, not a general proof across all hardware
+or all floating-point boundary cases.
+
+Initial comparison used the same texture for depth and the inactive
+bounds binding in the baseline, changing OpenGL sampler behavior.
+Using distinct textures and a separately compiled production shader
+removed that confound. The actual R8/RGBA16F results on llvmpipe
+(2026-12-03; synchronized pass + readback + host copying, 18
+interleaved measured samples per mode across three phases):
+
+| Depth texture | Original ms | Injected disabled ms | Enabled + build ms |
+|---|---:|---:|---:|
+| 320x180 | 21.984 | 20.222 | 25.137 |
+| 317x179 | 20.856 | 20.033 | 23.670 |
+| 1920x1080 | 17.637 | 17.105 | 28.443 |
+
+The enabled traversal was slower in all three configurations.
+The timing includes host copying, is subject to concurrent system
+load, and is not a GPU-only measurement. The RTX 2070 SUPER was
+busy with other work, so no hardware timing was attempted. Do not
+promote this implementation to the production render path on
+these results. No extra pass, allocation, setting, or production
+shader change is introduced by this experiment. A future candidate
+could reuse bounds by exact depth resource identity and use cheaper
+tile-exit traversal, but must include construction/retirement costs
+and compare against the separately compiled production shader on
+hardware. This prototype does not improve Economy/Adaptive hit
+retention or provide exact continuous intersections.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill
