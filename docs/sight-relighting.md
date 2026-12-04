@@ -196,6 +196,39 @@ actual Sight flow-to-history blending on moving footage and RTX
 throughput are not yet qualified. Tests used Mesa llvmpipe and CPU
 model inference.
 
+### Actual Spatial Motion qualification
+
+The **History contribution** preview displays the maximum absolute RGB
+difference between resolved history and the current reflected donor,
+amplified 16 times with a 0.002 normalized-value deadband. It shows
+actual colour contribution (not mere eligibility). Missing hits, missing
+or repeated flow give black. This diagnostic does not feed back into
+the graph; normal rendering is unchanged.
+
+Opt in to the moving-source extension of the real model test:
+
+```sh
+SIGHT_TEST_REFLECTION_MOTION=1 scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL data/shaders/root/filter.sight_temporal_reflections.effect
+```
+
+The isolated graph uses the actual Sight Depth Anything V2 and Spatial
+Motion (DIS) filters, a translated textured synthetic source with mild
+brightness variation, and the production HyperShader module. The test
+requires real published displacement, nonzero history contribution in
+the preview and black output after disabling motion. Three consecutive
+runs on 2026-12-03 passed: each observed 31 moving flow publications;
+history contribution was visible in 1, 2 and 3 of 384 explicit capture
+samples, respectively, with a peak of five pixels per sample. OBS can
+also render between the explicit test captures. All three runs rejected
+history when the motion filter was disabled. These are integration
+observations, not coverage of all rendered frames or a quantitative
+flicker reduction result. The exact relationship between asynchronous
+flow/depth capture pairs and graph frames remains unqualified.
+Conservative acceptance is sparse on this fixture. Do not loosen the
+gates merely to raise acceptance; next investigate capture identity
+and temporal quality on representative sequences. Tests used CPU
+inference and software OpenGL, not hardware timing.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

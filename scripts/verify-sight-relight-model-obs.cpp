@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include "interop/sight_depth_v1.h"
+#include "interop/sight_flow_v1.h"
 #include "interop/sight_depth_gpu_v1.h"
 using namespace std::chrono_literals;
 // Mirror the real main-thread dispatch used by Sight's isolated smoke.
@@ -31,6 +32,7 @@ void drain_ui(){
 constexpr unsigned W=320,H=192;
 using Frame=std::vector<uint8_t>;
 struct Fixture{gs_texture_t* tex=nullptr;};
+static Fixture* motion_fixture=nullptr;
 Frame pattern(int step){
  Frame f(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
@@ -46,12 +48,13 @@ Frame pattern(int step){
 const char* name(void*){return "moving local image";}
 unsigned width(void*){return W;} unsigned height(void*){return H;}
 void* create(obs_data_t*,obs_source_t*){
- auto* f=new Fixture;auto pixels=pattern(0);const uint8_t* ptr=pixels.data();
+ auto* f=new Fixture;motion_fixture=f;auto pixels=pattern(0);const uint8_t* ptr=pixels.data();
  obs_enter_graphics();f->tex=gs_texture_create(W,H,GS_RGBA,1,&ptr,GS_DYNAMIC);obs_leave_graphics();
  return f;
 }
 void destroy(void* data){
  auto* f=(Fixture*)data;
+ if(motion_fixture==f)motion_fixture=nullptr;
  obs_enter_graphics();if(f->tex)gs_texture_destroy(f->tex);obs_leave_graphics();
  delete f;
 }
@@ -177,7 +180,66 @@ int main(int argc,char**argv){
     bool restored=wait([&]{return fresh()&&delta(current,baseline)>10;});
     update("param_effect_mix",0);
     bool dry=wait([&]{return current==baseline;});
-    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry;
+    bool motion_ok=true;
+    if(std::getenv("SIGHT_TEST_REFLECTION_MOTION")){
+        auto* opts=obs_data_create();
+        obs_data_set_int(opts,"flow_view",0);
+        obs_data_set_int(opts,"flow_interval",100);
+        obs_data_set_int(opts,"flow_edge",320);
+        auto* flow=obs_source_create("lll.sight.spatial_motion_filter","Real motion analysis",opts,nullptr);
+        obs_data_release(opts);
+        motion_ok=false;
+        if(flow&&motion_fixture){
+            obs_source_filter_add(src,flow);
+            obs_source_filter_set_order(src,relight,OBS_ORDER_MOVE_BOTTOM);
+            update("param_effect_mix",1);
+            update("param_temporal_strength",.9);
+            auto* cfg=obs_source_get_settings(relight);
+            obs_data_set_int(cfg,"param_debug_view",2);
+            obs_source_update(relight,cfg);obs_data_release(cfg);
+            auto base=pattern(0);
+            // Deterministic texture for DIS on both the receiver and donor.
+            for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                int noise=int(((x*73856093u)^(y*19349663u))%31)-15;
+                for(unsigned c=0;c<3;++c){
+                    auto j=4*(y*W+x)+c;
+                    base[j]=uint8_t(std::clamp(int(base[j])+noise,0,255));
+                }
+            }
+            uint64_t last=0;unsigned moving=0,contributing=0,peak=0;
+            for(unsigned k=0;k<32;++k){
+                Frame f=base;unsigned shift=(k%12)*2;
+                for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                    auto j=4*(y*W+x),i=4*(y*W+(x+W-shift)%W);
+                    for(unsigned c=0;c<3;++c)f[j+c]=uint8_t(std::clamp(int(base[i+c])+int(k%2)*8,0,255));
+                }
+                obs_enter_graphics();gs_texture_set_image(motion_fixture->tex,f.data(),W*4,false);obs_leave_graphics();
+                for(int j=0;j<12;++j){
+                    std::this_thread::sleep_for(15ms);current=capture(src);
+                    sight_flow_v1 snap{};snap.abi_version=SIGHT_FLOW_ABI_V1;snap.struct_size=sizeof(snap);
+                    calldata_t args{};calldata_set_ptr(&args,"snapshot",&snap);calldata_set_int(&args,"max_age_ms",500);
+                    bool ok=proc_handler_call(obs_source_get_proc_handler(flow),"sight_flow_read_v1",&args)&&calldata_bool(&args,"available");
+                    calldata_free(&args);
+                    if(ok&&snap.sequence!=last){
+                        last=snap.sequence;unsigned n=0;
+                        for(auto c:snap.cells)if(c.confidence>.65f&&std::abs(c.dx*W)>1)n++;
+                        if(n>20)moving++;
+                    }
+                    unsigned lit_pixels=0;
+                    for(size_t i=0;i+3<current.size();i+=4)
+                        if(current[i]>1&&current[i]==current[i+1]&&current[i]==current[i+2])lit_pixels++;
+                    if(lit_pixels){contributing++;peak=std::max(peak,lit_pixels);}
+                }
+            }
+            obs_source_set_enabled(flow,false);
+            bool no_history=wait([&]{return current.size()==baseline.size()&&std::all_of(current.begin(),current.end(),[&,i=size_t{0}](uint8_t v) mutable {return (i++%4==3)||v==0;});},50);
+            motion_ok=moving>0&&contributing>0&&no_history;
+            printf("SIGHT_REFLECTION_REAL_MOTION moving=%u contributing_frames=%u peak_pixels=%u disabled=%d PASS=%d\n",moving,contributing,peak,no_history,motion_ok);
+            obs_source_filter_remove(src,flow);
+        }
+        if(flow)obs_source_release(flow);
+    }
+    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry&&motion_ok;
     printf("SIGHT_TEMPORAL_REFLECTION_REAL reflected=%d ui=%d off=%d reenabled=%d lost=%d restored=%d dry=%d graph_draws=%lld PASS=%d\n",
         reflected,ui,off,reenabled,lost,restored,dry,(long long)graph_draws(),pass);
     obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();

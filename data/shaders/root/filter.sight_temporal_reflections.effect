@@ -28,7 +28,7 @@ uniform float reflection_thickness; // @label "Intersection Tolerance" @min 0.00
 uniform float temporal_strength; // @label "History Strength" @min 0 @max 0.9 @step 0.01 @default 0.5 @group "Temporal"
 uniform bool clear_history; // @label "Clear / disable history" @default false @group "Temporal"
 uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
-uniform int debug_view; // @label "Preview" @list "Reflections,Hit confidence" @default 0 @group "Output"
+uniform int debug_view; // @label "Preview" @list "Reflections,Hit confidence,History contribution" @default 0 @group "Output"
 sampler_state linearClamp { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 sampler_state pointClamp { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
@@ -37,7 +37,7 @@ VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;
 
 float2 texelCenter(float2 uv,float2 res){return (floor(uv*res)+0.5)/res;}
 bool reflectionActive(){
- return hs_sight_depth_present>0.5&&effect_mix>0.0001&&(reflection_strength>0.0||debug_view==1);
+ return hs_sight_depth_present>0.5&&effect_mix>0.0001&&(reflection_strength>0.0||debug_view!=0);
 }
 float4 PSHits(VertData v):TARGET {
  if(!reflectionActive()||image.Sample(linearClamp,v.uv).a<=0.0001)return float4(0,0,0,0);
@@ -80,6 +80,22 @@ float4 PSDisplay(VertData v):TARGET {
  if(!reflectionActive()||src.a<=0.0001)return src;
  float4 refl=hs_pass_resolve.Sample(pointClamp,v.uv);
  if(debug_view==1)return float4(float3(refl.a,refl.a,refl.a)*src.a,src.a);
+ // Inspect the actual resolved colour change, not just potential eligibility.
+ // Ignore misses and repeated/absent motion; no feedback into the history.
+ if(debug_view==2){
+    float2 res=max(hs_resolution.xy,float2(1,1));
+    float4 hit=hs_pass_hits.Sample(pointClamp,texelCenter(v.uv,res));
+    float amount=0.0;
+    if(refl.a>0.0001&&hit.a>0.0001&&hs_sight_flow_present>0.5&&hs_sight_flow_step>0.5){
+        float3 fresh=saturate(image.Sample(pointClamp,texelCenter(hit.xy,res)).rgb);
+        float3 diff=abs(refl.rgb-fresh);
+        amount=saturate(max(diff.r,max(diff.g,diff.b))*16.0);
+        // Ignore sub-8-bit storage quantization in the diagnostic.
+        if(amount<0.032)amount=0.0;
+    }
+    return float4(float3(amount,amount,amount)*src.a,src.a);
+ }
+
  return float4(lerp(src.rgb,refl.rgb*src.a,refl.a*saturate(reflection_strength)*0.65*saturate(effect_mix)),src.a);
 }
 technique Pass_hits { pass { vertex_shader=VSDefault(v); pixel_shader=PSHits(v); } }
