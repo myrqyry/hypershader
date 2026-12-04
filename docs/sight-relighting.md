@@ -286,6 +286,53 @@ The next step is to associate exact sampled depth/flow sequences and
 render capture identities with the graph's retained state; do not
 infer that identity from timing proximity alone.
 
+### Render-graph provenance
+
+Sight commit `7ac497a` exposes timing for an independently pinned depth
+texture via `sight_depth_gpu_timing_v1`. HyperShader records the actual
+borrowed or private depth sequence, its capture tick when available,
+the bound flow sequence and both flow capture ticks, and the OBS video
+tick of the successful graph draw. These records rotate only on graph
+success and clear on graph reset. The new
+`hypershader_graph_provenance_v1` diagnostic returns the current and
+previous completed graph records. Call while holding the same OBS
+graphics context as the renderer and a live source reference; no
+texture handles are returned. This is retained graph state, not a
+heartbeat or a claim that a shader branch sampled every bound texture.
+Missing resources or unprovided timing are zero. Timing queries are
+enabled for the linked-flow temporal shaders; older producers retain
+the ordinary sequence-only path.
+
+The actual model integration probe now also supports
+`SIGHT_TEST_GRAPH_PROVENANCE=1`. It checks the graph's borrowed
+sequence and capture tick against an independent v2 lease held during
+rendering, rejection of wrong/released leases, previous-record
+retention, private CPU upload, and zero depth provenance on loss.
+With the moving-source and capture-timing flags also enabled, the
+probe compared graph-bound motion metadata to the producer only
+when their sequences matched.
+
+2026-12-03, freshly rebuilt Sight and headless HyperShader, CPU Depth
+Anything V2 and Mesa software GL: all tests passed. Of 370 sampled
+graph records with both capture ticks, 175 shared a depth/flow tick.
+284 observations matched the published flow sequence and verified both
+endpoint ticks. None of the 370 paired observations matched both
+flow endpoints to the current and previous graph render ticks.
+The separate producer-head sample had 377 pairs and 181 matching ticks.
+History contributed in six explicit capture samples, peak five pixels;
+this is not evidence of improved temporal quality. The native history
+resolve and all three existing translated relight acceptance tests
+also passed.
+
+These observations establish a render-tick mismatch on this fixture,
+not source-content identity: an unchanged source can be drawn across
+several ticks. A graph can also draw more than once per tick. No
+buffering, synchronization gate, changed blending behavior or
+hardware performance improvement is claimed. Use the measured
+provenance when deciding whether to add a source-revision contract
+or bounded aligned-history path; do not simply widen the history
+acceptance thresholds.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

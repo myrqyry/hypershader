@@ -18,6 +18,8 @@ static void graph_reset(struct hypershader_data *s)
 	s->graph_write_idx = 0;
 	s->graph_frame = 0;
 	s->graph_flow_sequence = 0;
+	s->graph_current_provenance=(struct hs_graph_provenance){0};
+	s->graph_previous_provenance=(struct hs_graph_provenance){0};
 	s->graph_flow_announced = false;
 	s->graph_width = s->graph_height = 0;
 	s->graph_valid = false;

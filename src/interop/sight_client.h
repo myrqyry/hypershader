@@ -203,9 +203,10 @@ static inline obs_source_t *hs_sight_subject_producer(obs_source_t *consumer)
     return hs_sight_local_producer(consumer,"lll.sight.u2net_filter");
 }
 
-static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sight_depth_v1 *out, obs_weak_source_t **owner)
+static inline bool hs_sight_depth_read_timed(obs_source_t *consumer,uint64_t known,sight_depth_v1 *out, obs_weak_source_t **owner, uint64_t *video_frame)
 {
     *owner=NULL;
+    if(video_frame)*video_frame=0;
     obs_source_t *producer=hs_sight_map_producer(consumer,"lll.sight.depth_filter");
     if(!producer)return false;
     out->abi_version=SIGHT_DEPTH_ABI_V1;out->struct_size=sizeof(*out);out->sequence=0;
@@ -215,8 +216,13 @@ static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sig
     calldata_set_ptr(&params,"snapshot",out);
     bool available=false;
     proc_handler_t *handler=obs_source_get_proc_handler(producer);
-    if(handler&&proc_handler_call(handler,"sight_depth_read_v1",&params))
-        calldata_get_bool(&params,"available",&available);
+    if(handler){
+        bool timed=video_frame&&proc_handler_call(handler,"sight_depth_timed_v1",&params);
+        if(timed||proc_handler_call(handler,"sight_depth_read_v1",&params))
+            calldata_get_bool(&params,"available",&available);
+        long long tick=0;
+        if(timed&&available&&calldata_get_int(&params,"video_frame",&tick)&&tick>0)*video_frame=(uint64_t)tick;
+    }
     calldata_free(&params);
     const uint32_t width=obs_source_get_base_width(producer),height=obs_source_get_base_height(producer);
     const bool valid=available&&out->abi_version==SIGHT_DEPTH_ABI_V1&&out->struct_size==sizeof(*out)&&
@@ -228,9 +234,16 @@ static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sig
 
 }
 
-static inline bool hs_sight_flow_read_linked(obs_source_t *consumer,sight_flow_v1 *out,
-                                             uint64_t *predecessor,bool *linked)
+static inline bool hs_sight_depth_read(obs_source_t *consumer,uint64_t known,sight_depth_v1 *out,obs_weak_source_t **owner)
 {
+    return hs_sight_depth_read_timed(consumer,known,out,owner,NULL);
+}
+
+static inline bool hs_sight_flow_read_timed(obs_source_t *consumer,sight_flow_v1 *out,
+                                             uint64_t *predecessor,bool *linked,uint64_t *video_frame,uint64_t *previous_frame)
+{
+    if(video_frame)*video_frame=0;
+    if(previous_frame)*previous_frame=0;
     if(predecessor)*predecessor=0;
     if(linked)*linked=false;
     obs_source_t *producer=hs_sight_local_producer(consumer,"lll.sight.spatial_motion_filter");
@@ -244,7 +257,12 @@ static inline bool hs_sight_flow_read_linked(obs_source_t *consumer,sight_flow_v
     if(handler){
         bool called=false;
         if(linked){
-            called=proc_handler_call(handler,"sight_flow_linked_v1",&params);
+            const bool timed=video_frame&&previous_frame&&proc_handler_call(handler,"sight_flow_timed_v1",&params);
+            called=timed||proc_handler_call(handler,"sight_flow_linked_v1",&params);
+            long long tick=0,prev_tick=0;
+            if(timed&&calldata_get_int(&params,"video_frame",&tick)&&calldata_get_int(&params,"previous_video_frame",&prev_tick)&&tick>=prev_tick&&prev_tick>0){
+                *video_frame=(uint64_t)tick;*previous_frame=(uint64_t)prev_tick;
+            }
             long long previous=0;
             if(called&&calldata_get_int(&params,"previous_sequence",&previous)&&previous>=0){
                 *linked=true;
@@ -258,6 +276,10 @@ static inline bool hs_sight_flow_read_linked(obs_source_t *consumer,sight_flow_v
     const uint32_t width=obs_source_get_base_width(producer),height=obs_source_get_base_height(producer);
     obs_source_release(producer);
     return available&&hs_sight_flow_valid(out,width,height);
+}
+static inline bool hs_sight_flow_read_linked(obs_source_t *consumer,sight_flow_v1 *out,uint64_t *predecessor,bool *linked)
+{
+    return hs_sight_flow_read_timed(consumer,out,predecessor,linked,NULL,NULL);
 }
 static inline bool hs_sight_flow_read(obs_source_t *consumer,sight_flow_v1 *out)
 {

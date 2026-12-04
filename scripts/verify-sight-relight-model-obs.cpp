@@ -180,6 +180,60 @@ int main(int argc,char**argv){
     bool restored=wait([&]{return fresh()&&delta(current,baseline)>10;});
     update("param_effect_mix",0);
     bool dry=wait([&]{return current==baseline;});
+    bool provenance_ok=true;
+    if(std::getenv("SIGHT_TEST_GRAPH_PROVENANCE")){
+        auto query=[&](calldata_t& args){
+            return proc_handler_call(obs_source_get_proc_handler(relight),"hypershader_graph_provenance_v1",&args)&&calldata_bool(&args,"available");
+        };
+        auto prefer=[&](bool shared){
+            auto* cfg=obs_source_get_settings(relight);obs_data_set_bool(cfg,"sight_prefer_gpu_maps",shared);
+            obs_source_update(relight,cfg);obs_data_release(cfg);
+        };
+        update("param_effect_mix",1);
+        prefer(true);
+        sight_gpu_map_provider_v2 provider{};
+        provider.abi_version=SIGHT_GPU_MAP_ABI_V2;provider.struct_size=sizeof(provider);
+        calldata_t discover{};calldata_set_ptr(&discover,"provider",&provider);
+        bool found=proc_handler_call(obs_source_get_proc_handler(depth),SIGHT_DEPTH_GPU_PROC_V2,&discover)&&provider.acquire&&provider.release;
+        calldata_free(&discover);
+        bool gpu=false,timed=false,retained=false,cpu=false,missing=false;
+        for(int attempt=0;found&&attempt<80&&!(gpu&&timed&&retained);++attempt){
+            std::this_thread::sleep_for(30ms);current=capture(src);
+            obs_enter_graphics();
+            sight_gpu_map_view_v2 view{};view.abi_version=SIGHT_GPU_MAP_ABI_V2;view.struct_size=sizeof(view);
+            if(provider.acquire(provider.context,1500,&view)==1){
+                calldata_t meta{};calldata_set_int(&meta,"sequence",view.sequence);
+                bool known=proc_handler_call(obs_source_get_proc_handler(depth),"sight_depth_gpu_timing_v1",&meta)&&calldata_bool(&meta,"available");
+                auto tick=calldata_int(&meta,"video_frame");calldata_free(&meta);
+                current=capture(src);
+                calldata_t first{};bool got=query(first);
+                auto seq=calldata_int(&first,"depth_sequence"),frame=calldata_int(&first,"render_video_frame");
+                gpu |= got&&calldata_bool(&first,"depth_borrowed")&&uint64_t(seq)==view.sequence&&frame>0;
+                timed |= got&&known&&tick>0&&calldata_int(&first,"depth_video_frame")==tick;
+                calldata_free(&first);
+                current=capture(src);
+                calldata_t second{};bool got2=query(second);
+                retained |= got&&got2&&seq>0&&calldata_int(&second,"previous_depth_sequence")==seq&&
+                    calldata_int(&second,"previous_render_video_frame")==frame;
+                calldata_free(&second);
+                calldata_t wrong{};calldata_set_int(&wrong,"sequence",view.sequence+1);
+                timed &= proc_handler_call(obs_source_get_proc_handler(depth),"sight_depth_gpu_timing_v1",&wrong)&&!calldata_bool(&wrong,"available");
+                calldata_free(&wrong);
+                provider.release(provider.context,view.token);
+                calldata_t released{};calldata_set_int(&released,"sequence",view.sequence);
+                timed &= proc_handler_call(obs_source_get_proc_handler(depth),"sight_depth_gpu_timing_v1",&released)&&!calldata_bool(&released,"available");
+                calldata_free(&released);
+            }
+            obs_leave_graphics();
+        }
+        prefer(false);
+        cpu=wait([&]{obs_enter_graphics();calldata_t args{};bool ok=query(args)&&!calldata_bool(&args,"depth_borrowed")&&calldata_int(&args,"depth_sequence")>0&&calldata_int(&args,"depth_video_frame")>0;calldata_free(&args);obs_leave_graphics();return ok;});
+        obs_source_set_enabled(depth,false);
+        missing=wait([&]{obs_enter_graphics();calldata_t args{};bool ok=query(args)&&calldata_int(&args,"depth_sequence")==0&&calldata_int(&args,"depth_video_frame")==0;calldata_free(&args);obs_leave_graphics();return ok;});
+        obs_source_set_enabled(depth,true);prefer(true);
+        provenance_ok=gpu&&timed&&retained&&cpu&&missing;
+        printf("SIGHT_GRAPH_PROVENANCE gpu=%d timed=%d retained=%d cpu=%d missing=%d PASS=%d\n",gpu,timed,retained,cpu,missing,provenance_ok);
+    }
     bool motion_ok=true;
     if(std::getenv("SIGHT_TEST_REFLECTION_MOTION")){
         auto* opts=obs_data_create();
@@ -211,6 +265,9 @@ int main(int argc,char**argv){
             uint64_t last_depth=0,last_flow=0,depth_frame=0,flow_frame=0;
             long long depth_ms=0,flow_ms=0,previous_ms=0,previous_frame=0;
             unsigned timing_pairs=0,exact_ticks=0,depth_updates=0,flow_updates=0;
+            unsigned graph_pairs=0,graph_same_tick=0,graph_flow_verified=0,graph_render_pairs=0;
+            bool graph_valid=true;
+
             bool timing_valid=true;
             std::vector<long long> skew,depth_lag,flow_lag;
             auto sample_timing=[&](){
@@ -266,6 +323,32 @@ int main(int argc,char**argv){
                         if(n>20)moving++;
                     }
                     if(timing)sample_timing();
+                    if(std::getenv("SIGHT_TEST_GRAPH_PROVENANCE")){
+                        obs_enter_graphics();
+                        calldata_t graph{};
+                        bool got=proc_handler_call(obs_source_get_proc_handler(relight),"hypershader_graph_provenance_v1",&graph)&&calldata_bool(&graph,"available");
+                        if(got){
+                            auto dt=calldata_int(&graph,"depth_video_frame"),ft=calldata_int(&graph,"flow_video_frame"),
+                                pt=calldata_int(&graph,"flow_previous_video_frame"),rt=calldata_int(&graph,"render_video_frame");
+                            auto previous=calldata_int(&graph,"previous_render_video_frame");
+                            graph_valid &= rt>0&&previous<=rt;
+                            if(dt>0&&ft>0){
+                                graph_pairs++;graph_same_tick+=dt==ft;
+                                graph_valid &= pt>0&&pt<=ft&&dt<=rt&&ft<=rt;
+                                graph_render_pairs+=pt==previous&&ft==rt;
+                            }
+                            sight_flow_v1 exact{};exact.abi_version=SIGHT_FLOW_ABI_V1;exact.struct_size=sizeof(exact);
+                            calldata_t fargs{};calldata_set_ptr(&fargs,"snapshot",&exact);calldata_set_int(&fargs,"max_age_ms",500);
+                            bool got_flow=proc_handler_call(obs_source_get_proc_handler(flow),"sight_flow_timed_v1",&fargs)&&calldata_bool(&fargs,"available");
+                            if(got_flow&&exact.sequence&&exact.sequence==uint64_t(calldata_int(&graph,"flow_sequence"))){
+                                graph_flow_verified++;
+                                graph_valid &= ft==calldata_int(&fargs,"video_frame")&&pt==calldata_int(&fargs,"previous_video_frame");
+                            }
+                            calldata_free(&fargs);
+                        }
+                        calldata_free(&graph);obs_leave_graphics();
+                    }
+
                     unsigned lit_pixels=0;
                     for(size_t i=0;i+3<current.size();i+=4)
                         if(current[i]>1&&current[i]==current[i+1]&&current[i]==current[i+2])lit_pixels++;
@@ -275,6 +358,11 @@ int main(int argc,char**argv){
             obs_source_set_enabled(flow,false);
             bool no_history=wait([&]{return current.size()==baseline.size()&&std::all_of(current.begin(),current.end(),[&,i=size_t{0}](uint8_t v) mutable {return (i++%4==3)||v==0;});},50);
             motion_ok=moving>0&&contributing>0&&no_history;
+            if(std::getenv("SIGHT_TEST_GRAPH_PROVENANCE")){
+                bool qualified=graph_valid&&graph_pairs>0&&graph_flow_verified>0;
+                printf("SIGHT_GRAPH_TIMING pairs=%u same_tick=%u matching_flow=%u exact_render_ticks=%u PASS=%d\n",graph_pairs,graph_same_tick,graph_flow_verified,graph_render_pairs,qualified);
+                motion_ok &= qualified;
+            }
             if(timing){
                 auto median=[](auto values){if(values.empty())return -1LL;std::sort(values.begin(),values.end());return values[values.size()/2];};
                 bool qualified=timing_valid&&timing_pairs>0&&depth_updates>1&&flow_updates>1;
@@ -291,7 +379,7 @@ int main(int argc,char**argv){
         }
         if(flow)obs_source_release(flow);
     }
-    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry&&motion_ok;
+    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry&&motion_ok&&provenance_ok;
     printf("SIGHT_TEMPORAL_REFLECTION_REAL reflected=%d ui=%d off=%d reenabled=%d lost=%d restored=%d dry=%d graph_draws=%lld PASS=%d\n",
         reflected,ui,off,reenabled,lost,restored,dry,(long long)graph_draws(),pass);
     obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();

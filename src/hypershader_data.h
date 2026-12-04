@@ -42,6 +42,12 @@
 #include "interop/modulation_matrix.h"
 #include "interop/transport_driver.h"
 
+/* Graphics-owned metadata for each completed graph, not producer head state. */
+struct hs_graph_provenance {
+    uint64_t render_video_frame,depth_sequence,depth_video_frame,flow_sequence,flow_video_frame,flow_previous_video_frame;
+    bool depth_borrowed;
+};
+
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
 #define INPUT_MODE_GLOBAL_CURSOR 1
@@ -341,6 +347,7 @@ struct hypershader_data {
 
 	unsigned graph_write_idx;
 	uint32_t graph_frame; /* reset on reload/resize, independent of OBS source age */
+	struct hs_graph_provenance graph_current_provenance,graph_previous_provenance;
 	uint64_t graph_flow_sequence; /* last successfully rendered Sight flow snapshot */
 	bool graph_flow_announced;
 	bool graph_valid;
@@ -530,6 +537,7 @@ struct hypershader_data {
     bool sight_surface_present;
     uint64_t sight_surface_uploaded;
 	uint64_t sight_flow_sequence, sight_flow_predecessor;
+	uint64_t sight_flow_video_frame,sight_flow_previous_video_frame;
 	bool sight_flow_linked;
 	float sight_flow_interval, sight_flow_coverage;
 	bool sight_flow_present, sight_flow_announced;
@@ -559,6 +567,7 @@ struct hypershader_data {
     sight_depth_gpu_provider_v1 sight_depth_gpu;
     sight_gpu_map_provider_v2 sight_depth_gpu_v2;
     gs_texture_t *sight_depth_borrowed;
+    uint64_t sight_depth_borrowed_sequence,sight_depth_borrowed_video_frame,sight_depth_video_frame;
     atomic_llong sight_depth_private_uploads,sight_depth_borrowed_draws;
 	uint64_t sight_depth_sequence;
 	bool sight_depth_present, sight_depth_announced;
