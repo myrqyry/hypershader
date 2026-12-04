@@ -581,6 +581,48 @@ Next investigate a cheaper early termination bound or targeted
 refinement of coarse samples, with measured hit retention versus
 Full and actual hardware cost when a quiet device is available.
 
+### Exact upper-height ray termination
+
+Unlike the tile hierarchy, normalized depth already supplies a
+global upper bound without allocating or sampling another texture.
+For a positive-rise ray, an intersection is impossible beyond
+`((1-d)*relief + 0.0001)/rise`. The trace clips only its march
+termination to that limit. Reach, original sample spacing, bracket
+refinement, donor and confidence calculations remain unchanged. The
+small positive margin avoids prematurely rejecting near-boundary
+samples. No new uniforms, resources, or runtime code are necessary.
+
+The native `scripts/verify-sight-reflection-termination.sh` probe
+compiles a pinned pre-change shared shader (commit `cf44439`) and
+the new shader independently. Four scenes (narrow targets,
+near-maximum depth, sparse outliers and diagonal slopes with
+different relief/radius/reach), all four quality modes, and three
+R8 depth sizes yielded 48 byte-identical RGBA16F hit comparisons.
+The test-only eligibility technique also identifies rays with at
+least one lattice position beyond the new bound. Full-quality
+timed repeats likewise matched the original. Reproduce with:
+
+```sh
+scripts/verify-sight-reflection-termination.sh
+scripts/verify-sight-reflection-termination.sh native
+scripts/verify-sight-reflection-termination.sh odd
+```
+
+| Depth texture | Original ms | Bounded ms |
+|---|---:|---:|
+| 1920x1080 | 17.950 | 16.257 |
+| 320x180 | 21.196 | 17.925 |
+| 317x179 | 33.032 | 29.823 |
+
+These are llvmpipe 1080p synchronized trace/readback/copy medians
+(24 interleaved measured samples per variant across four scenes),
+not GPU-only or end-to-end latency. Concurrent system workload
+affects absolute timing. The RTX was occupied; hardware gain is
+unverified. The existing native reflection, history, three
+translated temporal tests, quality budget probe and release
+packaging tests passed. No claim of continuous ray intersections
+or recovered coarse-mode misses from this termination alone.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

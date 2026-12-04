@@ -39,6 +39,14 @@ int reflectionMarchSteps(float2 res) {
     return 24;
 }
 
+// depthAt is saturated to [0,1]. An outward ray that has risen
+// above the maximum representable height cannot intersect later.
+// Keep a conservative numerical margin in height units; the original
+// reach still defines the sample lattice, confidence and edge fade.
+float reflectionMarchLimit(float reach,float d,float rise) {
+    return min(reach,((1.0-d)*relief+0.0001)/rise);
+}
+
 // Orthographic height-field ray, not metric perspective SSR. Trace the
 // reflection of the camera's incoming direction; only outward rays with
 // visible, bracketed height intersections can contribute. A missing hit
@@ -54,12 +62,13 @@ float4 traceReflectionHit(float2 uv,float d,float2 res,float3 N) {
     float stride=max(1.0,reach/float(steps));
     float thickness=clamp(reflection_thickness,0.005,0.15);
     float start=max(2.0,normal_radius);
+    float marchLimit=reflectionMarchLimit(reach,d,rise);
     float previous=start;
     bool clear=false;
     for(int i=0;i<24;i++){
         if(i>=steps)break;
         float travel=start+float(i)*stride;
-        if(travel>reach)break;
+        if(travel>marchLimit)break;
         float2 at=uv+axis*travel/res;
         if(!inside(at))break;
         float gap=(depthAt(at)-d)*relief-travel*rise;
