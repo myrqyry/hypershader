@@ -42,10 +42,14 @@
 #include "interop/modulation_matrix.h"
 #include "interop/transport_driver.h"
 
+#include "interop/content_revision.h"
+
 /* Graphics-owned metadata for each completed graph, not producer head state. */
 struct hs_graph_provenance {
     uint64_t render_video_frame,depth_sequence,depth_video_frame,flow_sequence,flow_video_frame,flow_previous_video_frame;
     bool depth_borrowed;
+    struct hs_content_revision input_content,depth_content,flow_content,flow_previous_content;
+    bool depth_matches_input,motion_matches_inputs;
 };
 
 /* Input mode choices */
@@ -348,6 +352,7 @@ struct hypershader_data {
 	unsigned graph_write_idx;
 	uint32_t graph_frame; /* reset on reload/resize, independent of OBS source age */
 	struct hs_graph_provenance graph_current_provenance,graph_previous_provenance;
+    obs_weak_source_t *graph_content_owner;
 	uint64_t graph_flow_sequence; /* last successfully rendered Sight flow snapshot */
 	bool graph_flow_announced;
 	bool graph_valid;

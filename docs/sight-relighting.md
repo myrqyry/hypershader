@@ -333,6 +333,72 @@ provenance when deciding whether to add a source-revision contract
 or bounded aligned-history path; do not simply widen the history
 acceptance thresholds.
 
+### Certified graph input and resource correspondence
+
+For cooperating tick-latched opaque SDR sources, the graph can now
+compare actual input content revisions with the bound depth map and
+both flow endpoints. Sight commits `0ec0560` and `e749a1c` supply the
+source-lifetime match procedures and analysis path policies. The
+graph checks the actual render target, bounded upstream path, source
+generation/revision and analysis output policies before and after
+capturing its input. Only the direct cooperating source, direct
+analysis depth or flow link, and Depth -> Spatial Motion chain are
+eligible. Unknown effects, non-analysis previews, HDR, caller-owned
+effects or missing evidence do not certify input. The renderer still
+draws normally in all cases.
+
+The diagnostic `hypershader_graph_content_v1` (same graphics ownership
+and source lifetime requirements as graph provenance v1) reports
+generation/revision pairs prefixed `input`, `depth`, `flow`,
+`flow_previous` and `previous_input`, plus `depth_borrowed`,
+`depth_matches_input` and `motion_matches_inputs`. Read only if
+available. Zero pairs indicate unknown evidence. Depth/flow pairs are
+accepted only when the producer confirms the exact bound sequence and
+source lifetime; a newer CPU publication cannot certify an older
+texture. A weak source reference ties retained input to its lifetime,
+is updated only after successful graph execution, and is released on
+reset. Previous input identifiers alone are not globally comparable.
+The motion comparison requires the same source lifetime, matched
+current and previous depth, matching endpoint content revisions and
+consistent flow endpoint binding. It is a content correspondence
+diagnostic, not the linked-flow step or a guarantee that history
+was used. Even repeated stationary flow can match unchanged content.
+
+The optional work is requested by linked-flow graphs and resource
+identity queries run only on a certified path. The current CPU query
+may copy the bounded snapshot if the producer advanced since upload;
+such evidence is discarded, not used to certify the bound map. No
+additional texture, GPU readback, intentional frame buffering or
+worker wait is introduced. Metadata query overhead is not benchmarked.
+The existing GPU borrow path is unchanged; the full depth+motion
+fixture uses CPU-uploaded depth, with direct GPU depth tested separately.
+
+To reproduce the native integration with cooperating source:
+
+```sh
+SIGHT_TEST_CONTENT_PROVENANCE=1 scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL data/shaders/root/filter.sight_temporal_reflections.effect
+```
+
+Use this flag separately from the noncooperating moving-source fixture.
+The probe passed all seven checks: exact borrowed GPU depth, private
+CPU depth, settled content correspondence through Depth -> Motion,
+a tick-latched five-pixel source translation followed by settled
+revision 2, visual preview rejection and return to analysis,
+certificate withdrawal, and recovery. Both modules were freshly
+built; Depth Anything V2 used CUDA in this run, DIS ran on CPU and
+OBS graphics used Mesa software OpenGL. The existing graph timing
+probe, graph target reset/rollback test, native history resolve,
+three translated relight acceptance tests and five focused Sight
+regressions also passed.
+
+The shader's blending and admission rules are unchanged. The test
+qualifies settled correspondence before and after a content change,
+not a continuously moving synchronized history pair or flicker
+reduction. The next decision is how to use proven correspondence
+without rejecting ordinary uncertified sources or introducing lag;
+hardware throughput, full suites and installed builds remain
+unqualified for this checkpoint.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

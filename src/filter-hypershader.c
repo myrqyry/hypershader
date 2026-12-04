@@ -55,6 +55,7 @@ static inline int hs_access_exists(const char *path)
 #include "hypershader_data.h"
 #include "source-selection.h"
 #include "interop/sight_client.h"
+#include "interop/sight_content.h"
 #include "interop/modulation_matrix.h"
 #include "interop/sight_subject_stats.h"
 #include "interop/sight_gpu.h"
@@ -2864,6 +2865,27 @@ static void hs_graph_provenance_read(void *data,calldata_t *out)
     calldata_set_bool(out,"available",true);
 }
 
+static void hs_graph_content_read(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    calldata_set_bool(out,"available",false);
+    if(!gs_get_context()||!s->graph_valid)return;
+    const struct hs_graph_provenance *p=&s->graph_current_provenance,*prev=&s->graph_previous_provenance;
+#define HS_CONTENT_FIELD(name,r) \
+    calldata_set_int(out,name "_generation",(long long)(r).generation); \
+    calldata_set_int(out,name "_revision",(long long)(r).revision)
+    HS_CONTENT_FIELD("input",p->input_content);
+    HS_CONTENT_FIELD("depth",p->depth_content);
+    HS_CONTENT_FIELD("flow",p->flow_content);
+    HS_CONTENT_FIELD("flow_previous",p->flow_previous_content);
+    HS_CONTENT_FIELD("previous_input",prev->input_content);
+#undef HS_CONTENT_FIELD
+    calldata_set_bool(out,"depth_borrowed",p->depth_borrowed);
+    calldata_set_bool(out,"depth_matches_input",p->depth_matches_input);
+    calldata_set_bool(out,"motion_matches_inputs",p->motion_matches_inputs);
+    calldata_set_bool(out,"available",true);
+}
+
 static void hs_depth_gpu_stats(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
@@ -3095,6 +3117,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         hs_graph_bake_stats,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_graph_provenance_v1(out bool available, out int render_video_frame, out int depth_sequence, out int depth_video_frame, out bool depth_borrowed, out int flow_sequence, out int flow_video_frame, out int flow_previous_video_frame, out int previous_depth_sequence, out int previous_depth_video_frame, out int previous_render_video_frame, out int previous_flow_sequence, out int previous_flow_video_frame)",hs_graph_provenance_read,s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_graph_content_v1(out bool available, out int input_generation, out int input_revision, out int depth_generation, out int depth_revision, out int flow_generation, out int flow_revision, out int flow_previous_generation, out int flow_previous_revision, out int previous_input_generation, out int previous_input_revision, out bool depth_borrowed, out bool depth_matches_input, out bool motion_matches_inputs)",hs_graph_content_read,s);
     atomic_init(&s->sight_depth_private_uploads,0);
     atomic_init(&s->sight_depth_borrowed_draws,0);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -5702,7 +5726,7 @@ static void graph_bind_transition(struct hypershader_data *s,
 
 static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
                           uint32_t width, uint32_t height, enum gs_color_format format,
-                          const struct graph_transition_inputs *tr)
+                          const struct graph_transition_inputs *tr,const struct hs_content_path *content)
 {
     if (tr && (!tr->a || !tr->b))
         return false;
@@ -5714,7 +5738,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
     const bool depth=flow_selected&&(s->ep_sight_depth||s->ep_sight_depth_present)&&
         (s->sight_depth_borrowed||(s->sight_depth_present&&s->sight_depth_tex));
     const bool borrowed=depth&&s->sight_depth_borrowed;
-    const struct hs_graph_provenance provenance={
+    struct hs_graph_provenance provenance={
         .render_video_frame=obs_get_video_frame_time(),
         .depth_sequence=depth?(borrowed?s->sight_depth_borrowed_sequence:s->sight_depth_sequence):0,
         .depth_video_frame=depth?(borrowed?s->sight_depth_borrowed_video_frame:s->sight_depth_video_frame):0,
@@ -5723,6 +5747,18 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
         .flow_previous_video_frame=flow?s->sight_flow_previous_video_frame:0,
         .depth_borrowed=borrowed
     };
+    if(content&&content->root){
+        provenance.input_content=content->revision;
+        const bool same_depth=depth&&content->depth&&(borrowed?s->sight_depth_gpu_owner:s->sight_depth_cpu_owner)&&obs_weak_source_references_source(
+            borrowed?s->sight_depth_gpu_owner:s->sight_depth_cpu_owner,content->depth);
+        if(same_depth)provenance.depth_content=hs_content_depth(content,provenance.depth_sequence,borrowed);
+        if(flow)hs_content_flow(content,flow_sequence,&provenance.flow_content,&provenance.flow_previous_content);
+        provenance.depth_matches_input=hs_content_equal(provenance.input_content,provenance.depth_content);
+        const bool same_root=s->graph_content_owner&&obs_weak_source_references_source(s->graph_content_owner,content->root);
+        provenance.motion_matches_inputs=s->graph_valid&&same_root&&provenance.depth_matches_input&&
+            s->graph_current_provenance.depth_matches_input&&hs_content_equal(provenance.flow_content,provenance.input_content)&&
+            hs_content_equal(provenance.flow_previous_content,s->graph_current_provenance.input_content);
+    }
     const bool flow_step=s->graph_valid&&hs_sight_flow_step(s->graph_flow_sequence,flow_sequence,flow);
 	const unsigned write = s->graph_write_idx;
 	const unsigned read = write ^ 1U;
@@ -5849,6 +5885,11 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	s->graph_flow_sequence = flow_sequence;
 	s->graph_previous_provenance=s->graph_current_provenance;
 	s->graph_current_provenance=provenance;
+    if(!content||!content->root||!s->graph_content_owner||
+       !obs_weak_source_references_source(s->graph_content_owner,content->root)){
+        if(s->graph_content_owner)obs_weak_source_release(s->graph_content_owner);
+        s->graph_content_owner=content&&content->root?obs_source_get_weak_source(content->root):NULL;
+    }
     if(s->ep_sight_flow_step&&flow_step&&!s->graph_flow_announced) {
         s->graph_flow_announced=true;
         blog(LOG_INFO,"[hypershader] SIGHT_FLOW_GRAPH_STEP_20261118: consumed new motion snapshot");
@@ -5865,9 +5906,14 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 		return false;
 
 	/* Capture the upstream source independently of the filter-end helper. */
+    struct hs_content_path before={0};
+    if(s->ep_sight_flow_linked_step&&format==GS_RGBA)
+        before=hs_content_path_read(s->context,target,width,height);
 	gs_texrender_reset(s->feedback_input);
-	if (!gs_texrender_begin(s->feedback_input, width, height))
-		return false;
+	if (!gs_texrender_begin(s->feedback_input, width, height)){
+        hs_content_path_release(&before);
+        return false;
+    }
 	gs_projection_push();
 	gs_matrix_push();
 	gs_matrix_identity();
@@ -5891,10 +5937,12 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
 	gs_projection_pop();
 	gs_texrender_end(s->feedback_input);
 	gs_texture_t *input = gs_texrender_get_texture(s->feedback_input);
-	if (!input)
-		return false;
-
-	return graph_execute(s, input, width, height, format, NULL);
+    struct hs_content_path after={0};
+    if(before.root)after=hs_content_path_read(s->context,target,width,height);
+    bool qualified=hs_content_path_equal(&before,&after);
+    bool result=input&&graph_execute(s,input,width,height,format,NULL,qualified?&after:NULL);
+    hs_content_path_release(&before);hs_content_path_release(&after);
+    return result;
 }
 
 static void filter_video_render_inner(void *data, gs_effect_t *effect)
@@ -6670,7 +6718,7 @@ static void transition_graph_render(struct hypershader_data *s, gs_texture_t *a,
 	const float prev = s->graph_transition_has_progress ? s->graph_transition_last_progress : t;
 	const struct graph_transition_inputs tr = {a, b, t, prev, fmaxf(0.f, t - prev)};
 	update_shader_uniforms(s, width, height);
-	if (!graph_execute(s, a, width, height, GS_RGBA, &tr)) {
+	if (!graph_execute(s, a, width, height, GS_RGBA, &tr,NULL)) {
 		graph_release_targets(s);
 		transition_graph_draw_scene(fallback, width, height);
 		return;

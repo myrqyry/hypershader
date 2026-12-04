@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <mutex>
+#include <atomic>
 #include <string>
 #include "interop/sight_depth_v1.h"
 #include "interop/sight_flow_v1.h"
@@ -31,8 +32,12 @@ void drain_ui(){
 }
 constexpr unsigned W=320,H=192;
 using Frame=std::vector<uint8_t>;
-struct Fixture{gs_texture_t* tex=nullptr;};
+struct Fixture{gs_texture_t* tex=nullptr,*alternate=nullptr;bool changed=false;uint64_t revision=1;};
 static Fixture* motion_fixture=nullptr;
+static std::atomic<bool> content_provider_valid{true},content_alternate{false};
+struct RevisionProvider {
+ uint32_t size,abi;void* context;int (*read)(void*,uint64_t*,uint64_t*);
+};
 Frame pattern(int step){
  Frame f(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
@@ -47,22 +52,53 @@ Frame pattern(int step){
 }
 const char* name(void*){return "moving local image";}
 unsigned width(void*){return W;} unsigned height(void*){return H;}
-void* create(obs_data_t*,obs_source_t*){
- auto* f=new Fixture;motion_fixture=f;auto pixels=pattern(0);const uint8_t* ptr=pixels.data();
- obs_enter_graphics();f->tex=gs_texture_create(W,H,GS_RGBA,1,&ptr,GS_DYNAMIC);obs_leave_graphics();
+void* create(obs_data_t*,obs_source_t* source){
+ auto* f=new Fixture;motion_fixture=f;auto pixels=pattern(0);
+ if(std::getenv("SIGHT_TEST_CONTENT_PROVENANCE")){
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        int noise=int(((x*73856093u)^(y*19349663u))%65)-32;
+        for(unsigned c=0;c<3;++c){auto j=4*(y*W+x)+c;pixels[j]=uint8_t(std::clamp(int(pixels[j])+noise,0,255));}
+    }
+    proc_handler_add(obs_source_get_proc_handler(source),"void renderloom_revision_provider_v1(in ptr provider)",
+        [](void* context,calldata_t* a){
+            auto* p=static_cast<RevisionProvider*>(calldata_ptr(a,"provider"));
+            if(p&&p->size==sizeof(*p)&&p->abi==1){
+                p->context=context;
+                p->read=[](void* context,uint64_t* g,uint64_t* r)->int{
+                    if(!content_provider_valid)return 0;
+                    *g=1;*r=static_cast<Fixture*>(context)->revision;return 1;
+                };
+            }
+        },f);
+ }
+ const uint8_t* ptr=pixels.data();
+ obs_enter_graphics();f->tex=gs_texture_create(W,H,GS_RGBA,1,&ptr,GS_DYNAMIC);
+ if(std::getenv("SIGHT_TEST_CONTENT_PROVENANCE")){
+    auto translated=pixels;
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x)
+        std::copy_n(pixels.data()+4*(y*W+(x+W-5)%W),4,translated.data()+4*(y*W+x));
+    const uint8_t* alt=translated.data();
+    f->alternate=gs_texture_create(W,H,GS_RGBA,1,&alt,0);
+ }
+ obs_leave_graphics();
  return f;
 }
 void destroy(void* data){
  auto* f=(Fixture*)data;
  if(motion_fixture==f)motion_fixture=nullptr;
- obs_enter_graphics();if(f->tex)gs_texture_destroy(f->tex);obs_leave_graphics();
+ obs_enter_graphics();if(f->tex)gs_texture_destroy(f->tex);if(f->alternate)gs_texture_destroy(f->alternate);obs_leave_graphics();
  delete f;
 }
-void video_render(void* data,gs_effect_t*){auto* f=(Fixture*)data;if(f->tex)obs_source_draw(f->tex,0,0,W,H,false);}
+void video_tick(void* data,float){
+ auto* f=static_cast<Fixture*>(data);if(!f->alternate)return;
+ bool requested=content_alternate.load();if(requested==f->changed)return;
+ obs_enter_graphics();f->changed=requested;++f->revision;obs_leave_graphics();
+}
+void video_render(void* data,gs_effect_t*){auto* f=(Fixture*)data;if(auto* tex=f->changed?f->alternate:f->tex)obs_source_draw(tex,0,0,W,H,false);}
 obs_source_info fixture_info {
  .id="original_instrument_input",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_VIDEO,
  .get_name=name,.create=create,.destroy=destroy,.get_width=width,.get_height=height,
- .video_render=video_render
+ .video_tick=video_tick,.video_render=video_render
 };
 Frame capture(obs_source_t* src){
  drain_ui();Frame pixels;obs_enter_graphics();
@@ -114,6 +150,10 @@ int main(int argc,char**argv){
  obs_data_set_int(settings,"view_mode",2);
  obs_data_set_int(settings,"inference_edge",252);
  obs_data_set_int(settings,"inference_cadence",4);
+ if(std::getenv("SIGHT_TEST_CONTENT_PROVENANCE")){
+    obs_data_set_bool(settings,"exact_static_depth",true);
+    obs_data_set_int(settings,"temporal_blend",0);
+ }
  auto* depth=obs_source_create("lll.sight.depth_filter","Depth analysis",settings,nullptr);
  obs_data_release(settings);
  if(!depth)return 7;
@@ -233,6 +273,56 @@ int main(int argc,char**argv){
         obs_source_set_enabled(depth,true);prefer(true);
         provenance_ok=gpu&&timed&&retained&&cpu&&missing;
         printf("SIGHT_GRAPH_PROVENANCE gpu=%d timed=%d retained=%d cpu=%d missing=%d PASS=%d\n",gpu,timed,retained,cpu,missing,provenance_ok);
+    }
+    bool content_ok=true;
+    if(std::getenv("SIGHT_TEST_CONTENT_PROVENANCE")){
+        auto query=[&](auto predicate){
+            obs_enter_graphics();calldata_t a{};
+            bool ok=proc_handler_call(obs_source_get_proc_handler(relight),"hypershader_graph_content_v1",&a)&&
+                calldata_bool(&a,"available")&&predicate(a);
+            calldata_free(&a);obs_leave_graphics();return ok;
+        };
+        auto prefer=[&](bool shared){
+            auto* cfg=obs_source_get_settings(relight);obs_data_set_bool(cfg,"sight_prefer_gpu_maps",shared);
+            obs_source_update(relight,cfg);obs_data_release(cfg);
+        };
+        update("param_effect_mix",1);prefer(true);
+        bool gpu=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==1&&
+            calldata_int(&a,"depth_revision")==1&&calldata_bool(&a,"depth_borrowed")&&calldata_bool(&a,"depth_matches_input");});},60);
+        prefer(false);
+        bool cpu=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==1&&
+            calldata_int(&a,"depth_revision")==1&&!calldata_bool(&a,"depth_borrowed")&&calldata_bool(&a,"depth_matches_input");});},60);
+        auto* opts=obs_data_create();obs_data_set_int(opts,"flow_view",0);obs_data_set_int(opts,"flow_interval",100);
+        auto* flow=obs_source_create_private("lll.sight.spatial_motion_filter","Certified motion",opts);
+        obs_data_release(opts);
+        bool chain=false,changed=false,preview=false,withdrawn=false,recovered=false;
+        if(flow){
+            obs_source_filter_add(src,flow);obs_source_filter_set_order(src,relight,OBS_ORDER_MOVE_BOTTOM);
+            chain=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==1&&
+                calldata_int(&a,"previous_input_revision")==1&&calldata_int(&a,"depth_revision")==1&&
+                calldata_int(&a,"flow_revision")==1&&calldata_int(&a,"flow_previous_revision")==1&&
+                calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs");});},100);
+            content_alternate=true;
+            changed=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==2&&
+                calldata_int(&a,"previous_input_revision")==2&&calldata_int(&a,"depth_revision")==2&&
+                calldata_int(&a,"flow_revision")==2&&calldata_int(&a,"flow_previous_revision")==2&&
+                calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs");});},100);
+            auto* mode=obs_source_get_settings(flow);obs_data_set_int(mode,"flow_view",1);obs_source_update(flow,mode);
+            preview=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==0&&
+                !calldata_bool(&a,"depth_matches_input")&&!calldata_bool(&a,"motion_matches_inputs");});},60);
+            obs_data_set_int(mode,"flow_view",0);obs_source_update(flow,mode);obs_data_release(mode);
+            preview &= wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==2&&
+                calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs");});},100);
+            content_provider_valid=false;
+            withdrawn=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==0&&
+                !calldata_bool(&a,"depth_matches_input")&&!calldata_bool(&a,"motion_matches_inputs");});},60);
+            content_provider_valid=true;
+            recovered=wait([&]{return query([](auto& a){return calldata_bool(&a,"depth_matches_input")&&
+                calldata_bool(&a,"motion_matches_inputs");});},100);
+            obs_source_filter_remove(src,flow);obs_source_release(flow);
+        }
+        content_ok=gpu&&cpu&&chain&&changed&&preview&&withdrawn&&recovered;
+        printf("SIGHT_GRAPH_CONTENT gpu=%d cpu=%d chain=%d changed=%d preview=%d withdrawn=%d recovered=%d PASS=%d\n",gpu,cpu,chain,changed,preview,withdrawn,recovered,content_ok);
     }
     bool motion_ok=true;
     if(std::getenv("SIGHT_TEST_REFLECTION_MOTION")){
@@ -379,7 +469,7 @@ int main(int argc,char**argv){
         }
         if(flow)obs_source_release(flow);
     }
-    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry&&motion_ok&&provenance_ok;
+    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry&&motion_ok&&provenance_ok&&content_ok;
     printf("SIGHT_TEMPORAL_REFLECTION_REAL reflected=%d ui=%d off=%d reenabled=%d lost=%d restored=%d dry=%d graph_draws=%lld PASS=%d\n",
         reflected,ui,off,reenabled,lost,restored,dry,(long long)graph_draws(),pass);
     obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();
