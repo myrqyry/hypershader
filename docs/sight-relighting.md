@@ -623,6 +623,58 @@ translated temporal tests, quality budget probe and release
 packaging tests passed. No claim of continuous ray intersections
 or recovered coarse-mode misses from this termination alone.
 
+### Recover Full lattice samples within the coarse budget
+
+The ceiling also provides an opportunity to improve Balanced, Economy
+and Resolution adaptive without increasing their maximum march count.
+When the entire reachable Full sample lattice fits in the selected
+budget, use the original Full stride; otherwise preserve the original
+coarse stride. In particular, if the sample at index `steps` is
+strictly beyond the termination limit, indices 0 through steps-1
+suffice to reproduce the Full march. Full mode itself is unchanged.
+Reach, fade, intersection confidence and four-step refinement are
+unchanged. No extra hierarchy, pass or GPU allocation.
+
+The same native probe has a `refinement` mode, comparing the current
+shader to the separately compiled termination-only checkpoint
+`1ebf452`. A diagnostic technique identifies rays with changed
+spacing. Every selected pixel must have identical RGBA16F hit metadata
+to Full; every unselected pixel must match the former coarse output.
+The Full output must also remain identical. All 36 coarse comparisons
+and 12 Full comparisons passed across the three depth sizes and four
+scenes. No previously retained Full hit was lost. These counts sum
+across modes/scenes, not distinct pixels or ground truth.
+
+| Depth texture | Recovered Full-reference hit pixels | Prior adaptive ms | Refined adaptive ms |
+|---|---:|---:|---:|
+| 1920x1080 | 34,627 | 16.494 | 16.508 |
+| 320x180 | 116,830 | 15.691 | 16.504 |
+| 317x179 | 80,529 | 14.119 | 14.388 |
+
+For example, the near-ceiling scene with 320x180 depth improved adaptive
+hit IoU from 0.6024 to 0.8675; the corresponding Balanced and Economy
+masks reached 1.0. Other scenes were unchanged where the full lattice
+did not fit. The improvement is a better use of the existing cap,
+not a claim that actual tap count or rendering time never rises.
+Measurements include synchronized readback/copy and concurrent CPU
+load; hardware benchmarking remains unqualified.
+
+```sh
+scripts/verify-sight-reflection-termination.sh refinement
+scripts/verify-sight-reflection-termination.sh refinement native
+scripts/verify-sight-reflection-termination.sh refinement odd
+```
+
+Without the refinement argument, the script pins both pre-termination
+and termination-only checkpoints to preserve the original experiment.
+With refinement, the current working shader is compared to the latter
+checkpoint. These historical probes require the named commits in
+the local Git history. The current native relight, three translated
+temporal acceptance tests, history resolve, 540p/1080p budget probes
+and release packaging passed again. Actual model integration was not
+rerun in this pass; the GPU was already occupied. No installed module
+or shader data was changed.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

@@ -47,6 +47,14 @@ float reflectionMarchLimit(float reach,float d,float rise) {
     return min(reach,((1.0-d)*relief+0.0001)/rise);
 }
 
+// Spend the existing budget on the Full lattice when the provably
+// reachable interval fits. Otherwise preserve the selected coarse lattice.
+float reflectionMarchStride(float reach,float limit,float start,int steps) {
+    float fullStride=max(1.0,reach/24.0);
+    if(steps<24&&start+float(steps)*fullStride>limit)return fullStride;
+    return max(1.0,reach/float(steps));
+}
+
 // Orthographic height-field ray, not metric perspective SSR. Trace the
 // reflection of the camera's incoming direction; only outward rays with
 // visible, bracketed height intersections can contribute. A missing hit
@@ -59,10 +67,10 @@ float4 traceReflectionHit(float2 uv,float d,float2 res,float3 N) {
     float rise=ray.z/horizontal/res.y;
     float reach=clamp(reflection_reach,4.0,192.0);
     int steps=reflectionMarchSteps(res);
-    float stride=max(1.0,reach/float(steps));
     float thickness=clamp(reflection_thickness,0.005,0.15);
     float start=max(2.0,normal_radius);
     float marchLimit=reflectionMarchLimit(reach,d,rise);
+    float stride=reflectionMarchStride(reach,marchLimit,start,steps);
     float previous=start;
     bool clear=false;
     for(int i=0;i<24;i++){

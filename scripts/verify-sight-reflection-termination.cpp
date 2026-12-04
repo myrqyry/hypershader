@@ -14,8 +14,15 @@ static std::string read(const char *path){
  std::ifstream f(path);return {std::istreambuf_iterator<char>(f),{}};
 }
 int main(int argc,char**argv){
- if(argc!=4&&argc!=5)return 2;
- if(argc==5){if(std::string(argv[4])=="native"){DW=320;DH=180;}else if(std::string(argv[4])=="odd"){DW=317;DH=179;}else return 2;}
+ if(argc<4||argc>6)return 2;
+ bool refinement=false;
+ for(int i=4;i<argc;++i){
+    std::string arg=argv[i];
+    if(arg=="native"){DW=320;DH=180;}
+    else if(arg=="odd"){DW=317;DH=179;}
+    else if(arg=="refinement")refinement=true;
+    else return 2;
+ }
 
  if(!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_video_info vi{};vi.graphics_module="libobs-opengl";vi.fps_num=30;vi.fps_den=1;
@@ -56,6 +63,22 @@ int main(int argc,char**argv){
    return float4(saved>0?1:0,float(saved)/24.0,0,1);
  }
  technique TerminationProbe { pass { vertex_shader=VSDefault(v); pixel_shader=PSTermination(v); } }
+ )";
+ if(refinement)shader+=R"(
+ float4 PSRefinement(VertData v):TARGET {
+   float2 res=max(hs_resolution.xy,float2(1,1));
+   float d=depthAt(v.uv);
+   float3 ray=reflect(float3(0,0,-1),surfaceNormal(v.uv,d,res));
+   float horizontal=length(ray.xy);
+   if(relief<=0.0||horizontal<0.05||ray.z<=0.025)return float4(0,0,0,1);
+   float rise=ray.z/horizontal/res.y;
+   float reach=clamp(reflection_reach,4.0,192.0);
+   float limit=reflectionMarchLimit(reach,d,rise);
+   int steps=reflectionMarchSteps(res);
+   float stride=reflectionMarchStride(reach,limit,max(2.0,normal_radius),steps);
+   return float4(stride<max(1.0,reach/float(steps))?1:0,0,0,1);
+ }
+ technique RefinementProbe { pass { vertex_shader=VSDefault(v); pixel_shader=PSRefinement(v); } }
  )";
  char* error=nullptr;auto* candidate=gs_effect_create(shader.c_str(),argv[1],&error);
  auto* e=candidate;
@@ -107,10 +130,41 @@ int main(int argc,char**argv){
   return result;
  };
  auto nonzero=[](const Bytes& b,size_t i){return b[i]||(b[i+1]&0x7f);};
- bool valid=true;size_t eligible_total=0,hit_total=0;
+ bool valid=true;size_t eligible_total=0,hit_total=0,recovered_total=0;
  std::vector<double> samples[2];
  for(int phase=0;phase<4;++phase){
     phase_settings=phase;fill(phase);
+    if(refinement){
+        auto full=draw(false,0),current_full=draw(true,0);
+        valid &= full.size()==W*H*8&&full==current_full;
+        for(int quality=1;quality<4;++quality){
+            auto old=draw(false,quality),now=draw(true,quality),mask=draw(true,quality,"RefinementProbe");
+            if(old.size()!=W*H*8||now.size()!=old.size()||mask.size()!=old.size()||full.size()!=old.size()){
+                valid=false;continue;
+            }
+            size_t eligible=0,recovered=0,removed=0,errors=0,old_intersection=0,old_union=0,new_intersection=0,new_union=0;
+            for(size_t i=0;i<old.size();i+=8){
+                const bool selected=nonzero(mask,i),o=nonzero(old,i+6),n=nonzero(now,i+6),f=nonzero(full,i+6);
+                eligible+=selected;recovered+=!o&&n&&f;removed+=o&&!n&&f;
+                const auto& expected=selected?full:old;
+                errors+=!std::equal(now.begin()+i,now.begin()+i+8,expected.begin()+i);
+                old_intersection+=o&&f;old_union+=o||f;new_intersection+=n&&f;new_union+=n||f;
+            }
+            eligible_total+=eligible;recovered_total+=recovered;
+            valid &= errors==0&&removed==0&&new_intersection>=old_intersection;
+            printf("SIGHT_REFINEMENT phase=%d quality=%d eligible=%zu recovered=%zu lost_full=%zu errors=%zu old_iou=%.4f new_iou=%.4f\n",phase,quality,eligible,recovered,removed,errors,old_union?double(old_intersection)/old_union:1.,new_union?double(new_intersection)/new_union:1.);
+        }
+        // Compare the 1080p adaptive cap with the original adaptive cap.
+        auto old=draw(false,3),now=draw(true,3);
+        for(int repeat=0;repeat<8;++repeat)for(int j=0;j<2;++j){
+            int mode=(repeat+j)%2;
+            auto start=std::chrono::steady_clock::now();auto result=draw(mode!=0,3);
+            double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            valid &= result==(mode?now:old);
+            if(repeat>=2)samples[mode].push_back(ms);
+        }
+        continue;
+    }
     auto probe=draw(true,0,"TerminationProbe");
     size_t eligible=0;
     for(size_t i=0;i<probe.size();i+=8)eligible+=nonzero(probe,i);
@@ -139,7 +193,8 @@ int main(int argc,char**argv){
    auto& v=samples[mode];std::sort(v.begin(),v.end());
    printf("SIGHT_TERMINATION_COST mode=%d median_ms=%.3f\n",mode,v[v.size()/2]);
  }
- valid &= eligible_total>0&&hit_total>0;
+ valid &= eligible_total>0&&(refinement?recovered_total>0:hit_total>0);
+ if(refinement)printf("SIGHT_REFINEMENT_RECOVERED pixels=%zu PASS=%d\n",recovered_total,valid);
  printf("SIGHT_TERMINATION depth=%ux%u PASS=%d\n",DW,DH,valid);
  gs_stagesurface_destroy(stage);gs_texrender_destroy(dest);gs_texture_destroy(src);gs_texture_destroy(map);gs_effect_destroy(candidate);gs_effect_destroy(baseline);obs_leave_graphics();obs_shutdown();
  return !valid;
