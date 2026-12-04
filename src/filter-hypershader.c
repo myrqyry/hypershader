@@ -3475,14 +3475,15 @@ static void sight_matte_tick(struct hypershader_data *s, bool enabled)
 static void sight_flow_tick(struct hypershader_data *s,bool enabled)
 {
     s->sight_flow_present=false;s->sight_surface_present=false;
+    s->sight_flow_linked=false;s->sight_flow_predecessor=0;
     const bool surface=s->ep_sight_surface_uv||s->ep_sight_surface_present;
     if(!enabled||!surface){hs_surface_reset(&s->sight_surface);s->sight_surface_uploaded=0;}
     s->sight_flow_interval=0;s->sight_flow_coverage=0;
     if(!enabled||(!s->ep_sight_flow&&!s->ep_sight_flow_present&&
-       !s->ep_sight_flow_interval&&!s->ep_sight_flow_coverage&&!s->ep_sight_flow_step&&!surface))return;
+       !s->ep_sight_flow_interval&&!s->ep_sight_flow_coverage&&!s->ep_sight_flow_step&&!s->ep_sight_flow_linked_step&&!surface))return;
     sight_flow_v1 snap;
     uint64_t predecessor=0;bool linked=false;
-    if(!hs_sight_flow_read_linked(s->context,&snap,&predecessor,surface?&linked:NULL))return;
+    if(!hs_sight_flow_read_linked(s->context,&snap,&predecessor,(surface||s->ep_sight_flow_linked_step)?&linked:NULL))return;
     if(surface&&linked){
         hs_surface_update_depth(&s->sight_surface,&snap,predecessor,s->sight_depth_present?&s->sight_surface_depth:NULL);
         if(s->sight_surface_uploaded!=snap.sequence){
@@ -3509,6 +3510,8 @@ static void sight_flow_tick(struct hypershader_data *s,bool enabled)
     }
     s->sight_flow_present=s->sight_flow_texture&&s->sight_flow_sequence==snap.sequence;
     if(s->sight_flow_present) {
+        s->sight_flow_linked=linked;
+        s->sight_flow_predecessor=predecessor;
         s->sight_flow_interval=snap.interval_seconds;
         s->sight_flow_coverage=snap.coverage;
         if(!s->sight_flow_announced){
@@ -4005,6 +4008,7 @@ static void shader_load_complete_task(void *param)
         s->ep_sight_flow_interval=gs_effect_get_param_by_name(s->effect,"hs_sight_flow_interval");
         s->ep_sight_flow_coverage=gs_effect_get_param_by_name(s->effect,"hs_sight_flow_coverage");
         s->ep_sight_flow_step=gs_effect_get_param_by_name(s->effect,"hs_sight_flow_step");
+        s->ep_sight_flow_linked_step=gs_effect_get_param_by_name(s->effect,"hs_sight_flow_linked_step");
         s->ep_sight_surface_uv=gs_effect_get_param_by_name(s->effect,"hs_sight_surface_uv");
         s->ep_sight_surface_present=gs_effect_get_param_by_name(s->effect,"hs_sight_surface_present");
         hs_surface_reset(&s->sight_surface);s->sight_surface_uploaded=0;s->sight_surface_present=false;
@@ -4907,6 +4911,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     if(s->ep_sight_flow_interval)gs_effect_set_float(s->ep_sight_flow_interval,flow?s->sight_flow_interval:0.f);
     if(s->ep_sight_flow_coverage)gs_effect_set_float(s->ep_sight_flow_coverage,flow?s->sight_flow_coverage:0.f);
     if(s->ep_sight_flow_step)gs_effect_set_float(s->ep_sight_flow_step,0.f);
+    if(s->ep_sight_flow_linked_step)gs_effect_set_float(s->ep_sight_flow_linked_step,0.f);
     sight_surface_bind(s,sight_selected);
     sight_semantic_bind(s,sight_selected);
     const bool text = sight_selected && s->sight_text_present;
@@ -5276,6 +5281,9 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     if(s->ep_sight_flow_interval)gs_effect_set_float(s->ep_sight_flow_interval,flow?s->sight_flow_interval:0.f);
     if(s->ep_sight_flow_coverage)gs_effect_set_float(s->ep_sight_flow_coverage,flow?s->sight_flow_coverage:0.f);
     if(s->ep_sight_flow_step)gs_effect_set_float(s->ep_sight_flow_step,flow_step?1.f:0.f);
+    if(s->ep_sight_flow_linked_step)gs_effect_set_float(s->ep_sight_flow_linked_step,
+        flow_step&&hs_sight_flow_linked_step(s->graph_flow_sequence,s->sight_flow_sequence,
+            s->sight_flow_predecessor,flow,s->sight_flow_linked)?1.f:0.f);
     // Rebind the same source-local matte in every graph pass.  Do not
     // replace the existing native MediaPipe binding when Sight is off.
     gs_texture_t *depth_tex=s->sight_depth_borrowed?s->sight_depth_borrowed:

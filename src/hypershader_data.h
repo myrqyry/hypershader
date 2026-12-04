@@ -521,7 +521,7 @@ struct hypershader_data {
 	hs_face_surface *mp_face_surface;       /* Per-instance GPU face-surface raster */
 	bool mp_analyze_trigger;            /* Trigger to analyze current frame for reference */
 
-	gs_eparam_t *ep_sight_flow, *ep_sight_flow_present, *ep_sight_flow_interval, *ep_sight_flow_coverage, *ep_sight_flow_step;
+	gs_eparam_t *ep_sight_flow, *ep_sight_flow_present, *ep_sight_flow_interval, *ep_sight_flow_coverage, *ep_sight_flow_step, *ep_sight_flow_linked_step;
 	gs_texture_t *sight_flow_texture;
     gs_eparam_t *ep_sight_surface_uv,*ep_sight_surface_present;
     gs_texture_t *sight_surface_texture;
@@ -529,7 +529,8 @@ struct hypershader_data {
     struct hs_surface_depth sight_surface_depth;
     bool sight_surface_present;
     uint64_t sight_surface_uploaded;
-	uint64_t sight_flow_sequence;
+	uint64_t sight_flow_sequence, sight_flow_predecessor;
+	bool sight_flow_linked;
 	float sight_flow_interval, sight_flow_coverage;
 	bool sight_flow_present, sight_flow_announced;
 	gs_eparam_t *ep_sight_text_present, *ep_sight_text_count;

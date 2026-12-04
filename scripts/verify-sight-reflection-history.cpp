@@ -47,7 +47,7 @@ int main(int argc,char**argv){
   if(auto*q=p("hs_graph_frame"))gs_effect_set_int(q,frame);
   if(auto*q=p("debug_view"))gs_effect_set_int(q,0);
   if(auto*q=p("clear_history"))gs_effect_set_bool(q,clear);
-  f("hs_sight_flow_step",step);f("hs_sight_flow_present",present);f("hs_sight_flow_coverage",coverage);
+  f("hs_sight_flow_linked_step",step);f("hs_sight_flow_present",present);f("hs_sight_flow_coverage",coverage);
   f("reflection_strength",strength);f("temporal_strength",temporal);f("hs_sight_depth_present",1);f("effect_mix",1);
   while(gs_effect_loop(e,"Pass_resolve"))gs_draw_sprite(src,0,W,H);
   gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(dst);

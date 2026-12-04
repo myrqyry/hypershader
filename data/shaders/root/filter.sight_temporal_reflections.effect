@@ -6,7 +6,7 @@ uniform texture2d hs_sight_depth;
 uniform float hs_sight_depth_present;
 uniform texture2d hs_sight_flow;
 uniform float hs_sight_flow_present;
-uniform float hs_sight_flow_step;
+uniform float hs_sight_flow_linked_step = 0.0;
 uniform float hs_sight_flow_coverage;
 uniform float3 hs_resolution;
 uniform int hs_graph_frame;
@@ -55,7 +55,7 @@ float4 PSResolve(VertData v):TARGET {
  if(fresh.a<=0.0001)return float4(0,0,0,0);
  // The graph can render more frequently than Sight publishes motion.
  // Never reuse displacement or assume stale motion describes this frame.
- if(hs_graph_frame==0||hs_sight_flow_present<0.5||hs_sight_flow_step<0.5||
+ if(hs_graph_frame==0||hs_sight_flow_present<0.5||hs_sight_flow_linked_step<0.5||
     hs_sight_flow_coverage<0.2||clear_history||temporal_strength<=0.0)return fresh;
  float4 receiverFlow=hs_sight_flow.Sample(linearClamp,v.uv);
  float4 donorFlow=hs_sight_flow.Sample(linearClamp,hit.xy);
@@ -86,7 +86,7 @@ float4 PSDisplay(VertData v):TARGET {
     float2 res=max(hs_resolution.xy,float2(1,1));
     float4 hit=hs_pass_hits.Sample(pointClamp,texelCenter(v.uv,res));
     float amount=0.0;
-    if(refl.a>0.0001&&hit.a>0.0001&&hs_sight_flow_present>0.5&&hs_sight_flow_step>0.5){
+    if(refl.a>0.0001&&hit.a>0.0001&&hs_sight_flow_present>0.5&&hs_sight_flow_linked_step>0.5){
         float3 fresh=saturate(image.Sample(pointClamp,texelCenter(hit.xy,res)).rgb);
         float3 diff=abs(refl.rgb-fresh);
         amount=saturate(max(diff.r,max(diff.g,diff.b))*16.0);

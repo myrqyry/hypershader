@@ -153,7 +153,9 @@ storage at 1920x1080, excluding the shared capture, compositor, depth
 and flow textures and graphics-driver overhead. No extra inference model
 or CPU readback in production.
 
-History is considered only on a new Sight flow sequence; repeated or
+History is considered only on a new Sight flow sequence whose explicitly
+reported predecessor equals the previous successful graph render's flow
+sequence; repeated or
 absent motion, first graph frame, disabled effect, missing hit, or weak
 flow use fresh results. Both the receiver and reflected donor use their
 own backward displacement. The prior hit must agree with the donor
@@ -224,6 +226,33 @@ history when the motion filter was disabled. These are integration
 observations, not coverage of all rendered frames or a quantitative
 flicker reduction result. The exact relationship between asynchronous
 flow/depth capture pairs and graph frames remains unqualified.
+
+### Linked motion provenance
+
+The graph now exposes `hs_sight_flow_linked_step` separately from the
+existing `hs_sight_flow_step` used by artistic Flow Echo and Sparks
+effects. Reflections require the linked variant. HyperShader reads the
+existing Sight `sight_flow_linked_v1` procedure when requested; a missing
+procedure, unavailable snapshot, unknown predecessor, repeat, rewind
+or predecessor mismatch cannot authorize reflection history. Numeric
+sequence adjacency is not required because sequence IDs are process-wide.
+The single-pass uniform binding is always false. A shader running on an
+older HyperShader runtime defaults the new uniform to zero.
+
+This verifies flow-snapshot continuity, not exact source-frame identity.
+In particular, a prior graph render may be newer than the capture named
+by that flow sequence; asynchronous neural depth is not linked by this
+check. Keep the current donor, depth and colour gates. Capture
+synchronization remains a separate unresolved problem.
+
+Qualification: predecessor helper regression (including gaps and legacy
+providers), native libobs history resolve, and a fresh non-Qt, no-ML
+HyperShader module build passed. The actual Depth Anything V2 + DIS
+moving-source test against that module observed 31 moving publications,
+one history-contributing sampled frame (peak five pixels), and zero
+history after disabling motion; all graph activation/recovery checks
+passed. No evidence of improved flicker or exact frame alignment.
+
 Conservative acceptance is sparse on this fixture. Do not loosen the
 gates merely to raise acceptance; next investigate capture identity
 and temporal quality on representative sequences. Tests used CPU
