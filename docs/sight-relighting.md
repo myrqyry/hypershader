@@ -127,3 +127,61 @@ module to require the CPU fallback. Real NVIDIA GL and CUDA inference
 passed, as did Mesa GL with CUDA. This moves the single required depth
 upload to the producer; no net performance improvement is claimed
 without matched timing or multiple compatible consumers.
+
+## Temporal qualification
+
+Inspired by [URTI's alignment and stability measurements](https://github.com/Skynizz/URTI/blob/main/tools/analyse/alignment.py)
+(MIT, Skynizz), the independently implemented offline analyzer separates
+effect strength, motion attachment and aligned residual changes. It operates
+on signed RGB differences between matched bypass/reference and effect renders
+in normalized display-code values. It does not reconstruct linear radiance.
+
+Run the deterministic translation fixture, including the existing native
+relighting checks:
+
+```sh
+python3 scripts/test-temporal-metrics.py
+scripts/verify-sight-relight-temporal.sh
+```
+
+Requires Python 3, NumPy, Pillow, and the same libobs/OpenGL/Xvfb tooling as
+the existing relight probe. No new runtime dependency. The fixture translates
+a textured image and a visible depth occluder, holds, then reverses. Six
+paired actual shader renders compare the same lighting with and without
+contact shadow/AO; known offsets define the valid overlap. The effect must
+be nonzero, have all five valid transitions and four moving follow estimates,
+an aligned mean absolute change no larger than 1/255, and median follow
+between 0.95 and 1.05.
+
+For offline comparison of your own paired captures:
+
+```sh
+# Optional: use an empty directory to keep the six paired probe frames.
+scripts/verify-sight-relight.sh /tmp/relight-pairs
+python3 tools/temporal_metrics.py /tmp/relight-pairs --offsets /tmp/relight-pairs/offsets.json
+# For other captures with unknown motion, omit --offsets.
+python3 tools/temporal_metrics.py /path/to/paired-captures
+```
+
+Use consecutive, matching numbered before/after PNG or PPM files, equal
+resolution, identical source frame and settings except the effect under test.
+Optional offsets are absolute translations in [dy, dx] pixels, in frame order.
+Otherwise windowed phase correlation estimates global translation, with a
+conservative peak/ambiguity heuristic. Weak evidence yields null metrics and
+reduced qualification counts, not false zero motion. Translation warps exclude
+newly uncovered borders and require at least 50% overlap. Follow measures the
+effect's estimated motion projected onto source motion (1 attached, 0 frozen);
+the score is not clamped. Aligned change measures mean absolute RGB residual
+change after source motion compensation, separately from raw change.
+
+This is a controlled translation diagnostic, not optical flow, depth
+reprojection, perceptual quality, hardware timing or a general camera-motion
+benchmark. Rotations, parallax, occlusions, nonlinear color processing and
+moving lights can legitimately change residuals. Pure chromatic effects with
+no channel-average texture may have no measurable follow. Captures are
+decoded to 8-bit RGB, so alpha and HDR are not evaluated by this tool.
+
+Initial qualification: actual 64×48 OBS/OpenGL fixture on Mesa llvmpipe,
+six frames, all five transitions qualified, mean effect strength 0.01906,
+unaligned change 0.00672, aligned change 0.0, median follow 0.99945
+(2026-12-03). Not a hardware throughput or live-model temporal claim.

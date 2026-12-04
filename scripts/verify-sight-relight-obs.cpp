@@ -5,13 +5,15 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <string>
+#include <fstream>
 constexpr unsigned W=64,H=48;
 using Frame=std::vector<uint8_t>;
 static gs_texture_t* texture(const Frame& f){
     const uint8_t* p=f.data();return gs_texture_create(W,H,GS_RGBA,1,&p,GS_DYNAMIC);
 }
 int main(int argc,char** argv){
-    if(argc!=2||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if((argc!=2&&argc!=3)||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_video_info vi{};vi.graphics_module="libobs-opengl";vi.fps_num=30;vi.fps_den=1;
     vi.base_width=W;vi.base_height=H;vi.output_width=W;vi.output_height=H;
     vi.output_format=VIDEO_FORMAT_RGBA;vi.scale_type=OBS_SCALE_DISABLE;
@@ -141,10 +143,48 @@ int main(int argc,char** argv){
     bool shadow_checks=shadow_direction&&shadow_receiver&&point_limit&&ao_local&&visibility_previews&&shadows_alpha&&flat_safe&&plane_safe;
     printf("SIGHT_RELIGHT_OCCLUSION direction=%d receiver=%d point_limit=%d ao_local=%d previews=%d alpha=%d flat=%d plane=%d PASS=%d\n",
         shadow_direction,shadow_receiver,point_limit,ao_local,visibility_previews,shadows_alpha,flat_safe,plane_safe,shadow_checks);
+    bool sequence_ok=true;
+    if(argc==3){
+        // Optional offline measurement fixture. The same translated RGB/depth
+        // inputs are used for both renders; only occlusion is toggled.
+        auto save=[&](const Frame& f,const std::string& file){
+            if(f.size()!=W*H*4)return false;
+            std::ofstream out(file,std::ios::binary);
+            out<<"P6\n"<<W<<" "<<H<<"\n255\n";
+            for(size_t j=0;j<f.size();j+=4)
+                out.write(reinterpret_cast<const char*>(f.data()+j),3);
+            return bool(out);
+        };
+        const int offsets[]={0,2,4,4,2,0};
+        std::ofstream motion(std::string(argv[2])+"/offsets.json");
+        motion<<"[";
+        for(unsigned k=0;k<sizeof(offsets)/sizeof(offsets[0]);++k){
+            Frame rgb=source,z=flat;
+            for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                const int sx=(int(x)-offsets[k]+int(W))%int(W);
+                const size_t j=4*(y*W+x);
+                const unsigned hash=(unsigned(sx)*73856093u)^(y*19349663u);
+                rgb[j]=rgb[j+1]=rgb[j+2]=uint8_t(90+(hash%41));rgb[j+3]=255;
+                z[j]=(sx>=29&&sx<=32&&y>=16&&y<=31)?220:40;
+            }
+            gs_texture_set_image(input,rgb.data(),W*4,false);
+            gs_texture_set_image(map,z.data(),W*4,false);
+            auto before=cast(1,0,0),after=cast(1,1,1);
+            const std::string suffix="_"+std::to_string(k)+".ppm";
+            sequence_ok &= save(before,std::string(argv[2])+"/before"+suffix);
+            sequence_ok &= save(after,std::string(argv[2])+"/after"+suffix);
+            if(k)motion<<",";
+            motion<<"[0,"<<offsets[k]<<"]";
+        }
+        motion<<"]\n";
+        motion.close();
+        sequence_ok &= bool(motion);
+        printf("SIGHT_RELIGHT_PAIRED_SEQUENCE PASS=%d\n",sequence_ok);
+    }
     gs_stagesurface_destroy(stage);gs_texrender_destroy(target);
     gs_texture_destroy(mask);gs_texture_destroy(map);gs_texture_destroy(input);if(e)gs_effect_destroy(e);
     obs_leave_graphics();obs_shutdown();
-    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks;
+    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&sequence_ok;
     printf("SIGHT_RELIGHT_GPU direction=%d alpha=%d absent=%d dry=%d normals=%d falloff=%d regions=%d missing_matte=%d edge=%d tint=%d fill=%d rim=%d spec=%d band=%d PASS=%d\n",
         direction,alpha,absent,dry,normals,falloff,regions,missing_matte,edge_protected,tint,fill,rim,spec,band,pass);
     return pass?0:1;
