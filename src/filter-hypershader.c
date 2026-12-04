@@ -2856,6 +2856,17 @@ static void hs_matte_gpu_stats(void *data,calldata_t *out)
     calldata_set_int(out,"borrowed_draws",atomic_load(&s->sight_matte_borrowed_draws));
 }
 
+static void hs_mp_capture_stats(void *data, calldata_t *out)
+{
+    struct hypershader_data *s = data;
+    const uint64_t busy = atomic_load(&s->mp_busy_skips);
+    const uint64_t staged = atomic_load(&s->mp_staged);
+    const uint64_t submitted = atomic_load(&s->mp_submitted);
+    calldata_set_int(out, "busy_skips", (long long)busy);
+    calldata_set_int(out, "staged", (long long)staged);
+    calldata_set_int(out, "submitted", (long long)submitted);
+}
+
 static void hs_live_status(void *data, calldata_t *out)
 {
 	struct hypershader_data *s = data;
@@ -2980,6 +2991,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	/* Pre-allocate MediaPipe frame buffer (libobs: avoid allocations in render callback) */
 	s->mp_preallocated_frame = bzalloc(MP_FRAME_SIZE);
 	s->mp_frame_buffer_in_use = false;
+    atomic_init(&s->mp_busy_skips, 0);
+    atomic_init(&s->mp_staged, 0);
+    atomic_init(&s->mp_submitted, 0);
 	if (!s->mp_preallocated_frame) {
 		blog(LOG_WARNING, "[hypershader] Failed to pre-allocate MediaPipe frame buffer");
 	}
@@ -3065,6 +3079,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->sight_matte_borrowed_draws,0);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_matte_gpu_stats_v1(out int private_uploads, out int borrowed_draws)",hs_matte_gpu_stats,s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_mp_capture_stats_v1(out int busy_skips, out int staged, out int submitted)",
+        hs_mp_capture_stats, s);
 	proc_handler_add(obs_source_get_proc_handler(context),
 		"void hypershader_live_status(out bool rendering, out bool audio, out int level, out int signals)",
 		hs_live_status, s);
@@ -5452,6 +5469,21 @@ static void process_mediapipe_frame(struct hypershader_data *s,
 				uint32_t sh = obs_source_get_base_height(target);
 
 				if (sw > 0 && sh > 0) {
+					/* Graphics callbacks are serialized by libobs. The worker
+					 * only releases the slot; another render cannot claim it
+					 * during this capture. Skip the entire GPU capture if
+					 * no inference input can be accepted. */
+					if (pthread_mutex_trylock(&s->mp_mutex) != 0) {
+						atomic_fetch_add(&s->mp_busy_skips, 1);
+						return;
+					}
+					const bool ready = s->mp_thread_run &&
+						!s->mp_frame_buffer_in_use && s->mp_preallocated_frame;
+					pthread_mutex_unlock(&s->mp_mutex);
+					if (!ready) {
+						atomic_fetch_add(&s->mp_busy_skips, 1);
+						return;
+					}
 					if (!s->mp_scaler)
 						s->mp_scaler = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 
@@ -5494,16 +5526,20 @@ static void process_mediapipe_frame(struct hypershader_data *s,
 
 								if (s->mp_staging_tex) {
 									gs_stage_texture(s->mp_staging_tex, scaled_tex);
+									atomic_fetch_add(&s->mp_staged, 1);
 
 									uint8_t *data;
 									uint32_t linesize;
 									if (gs_stagesurface_map(s->mp_staging_tex,
 												&data, &linesize)) {
-										/* Check if pre-allocated buffer is available (not in use by worker) */
-										pthread_mutex_lock(&s->mp_mutex);
-
-										if (!s->mp_frame_buffer_in_use &&
-										    s->mp_preallocated_frame) {
+										/* Recheck before publishing. Never wait for the
+									 * worker while a GPU surface is mapped. */
+									if (pthread_mutex_trylock(&s->mp_mutex) != 0) {
+										gs_stagesurface_unmap(s->mp_staging_tex);
+										return;
+									}
+									if (s->mp_thread_run && !s->mp_frame_buffer_in_use &&
+										s->mp_preallocated_frame && data && linesize >= mp_w * 4u) {
 											/* Copy frame data to pre-allocated buffer (no allocation!) */
 											for (int row = 0; row < mp_h;
 											     row++) {
@@ -5527,6 +5563,7 @@ static void process_mediapipe_frame(struct hypershader_data *s,
 												s->mp_preallocated_frame;
 											s->mp_pending_task_active =
 												true;
+										atomic_fetch_add(&s->mp_submitted, 1);
 											pthread_cond_signal(
 												&s->mp_cond);
 										}

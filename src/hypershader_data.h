@@ -630,6 +630,7 @@ struct hypershader_data {
 #define MP_FRAME_SIZE (192 * 192 * 4)       /* Fixed 192x192 RGBA buffer */
 	uint8_t *mp_preallocated_frame; /* Pre-allocated frame buffer for worker */
 	bool mp_frame_buffer_in_use;    /* Flag: true when worker is processing */
+	atomic_uint_fast64_t mp_busy_skips, mp_staged, mp_submitted;
 
 	/* Embedded MediaPipe task storage (avoids bzalloc in video_render) */
 	struct mp_process_task_data {

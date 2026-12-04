@@ -588,3 +588,23 @@ The repository includes the GNU General Public License version 2 text in [`LICEN
 **Sight: Baked PBR** adds local HypBR surface maps to semantic regions
 using a repeat-safe packed atlas and the native depth/matte/persistent-UV
 bridge. See [setup and atlas packing](docs/sight-baked-pbr.md).
+
+#### Native tracking capture backpressure
+
+The native MediaPipe path now checks its single inference slot before
+GPU scaling, staging or mapping. A busy or contended worker skips that
+capture entirely; it does not enqueue additional frames or wait for
+the worker. Submission rechecks the slot and mapped row pitch. The
+read-only OBS procedure `hypershader_mp_capture_stats_v1` exposes
+`busy_skips`, `staged` and `submitted` counters.
+
+December 3 Linux native ONNX/OBS qualification used existing local
+face models and a public face fixture: 199 busy skips, 293 staging
+requests and 293 submitted frames. The face landmark probe read
+0.4980 and returned to zero on blank input. Native boundary and face
+surface regressions passed. The ONNX-only build guard was repaired
+separately (ba29dde); LiteRT was not enabled or tested. These counters
+measure avoided GPU work, not frame-time or throughput gains. The
+native test accepts an isolated module data directory via
+`HS_MP_TEST_DATA` with the shader inside that directory. No new model
+assets, dependencies, installation or publication are included.

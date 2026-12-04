@@ -113,7 +113,20 @@ int main(int argc,char**argv){
  if(properties)obs_properties_destroy(properties);
  // The face fixture is centered in its native 256x256 frame. Capturing
  // only its upper-left 192x192 corner shifts the detected nose far right.
- bool pass=faceLast>0.25f&&faceLast<0.75f&&blankLast<0.05f&&blankBright<10&&modeUi;
+ // Burst rendering while a real inference is in flight. The producer
+ // must decline capture before rendering/staging when the slot is busy.
+ for(int i=0;i<120;i++)render(videoSource);
+ calldata_t stats{};
+ bool called=proc_handler_call(obs_source_get_proc_handler(filter),
+      "hypershader_mp_capture_stats_v1",&stats);
+ const auto skipped=calldata_int(&stats,"busy_skips");
+ const auto staged=calldata_int(&stats,"staged");
+ const auto submitted=calldata_int(&stats,"submitted");
+ calldata_free(&stats);
+ bool reuse=called&&skipped>0&&submitted>1&&staged>=submitted;
+ printf("MP_FILTER_GPU_CAPTURE busy_skips=%lld staged=%lld submitted=%lld PASS=%d\n",
+      (long long)skipped,(long long)staged,(long long)submitted,reuse);
+ bool pass=reuse&&faceLast>0.25f&&faceLast<0.75f&&blankLast<0.05f&&blankBright<10&&modeUi;
  printf("MP_FILTER_GPU initial=%.4f face=%.4f blank=%.4f blank_bright=%u mode_ui=%d PASS=%d\n",initial,faceLast,blankLast,blankBright,modeUi,pass);
  obs_set_output_source(0,nullptr);
 
