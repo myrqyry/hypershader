@@ -15,6 +15,6 @@ if [[ $# -eq 1 ]]; then
         echo "Paired-frame output directory must be empty" >&2
         exit 2
     fi
-    mkdir "$1/bounce"
+    mkdir "$1/bounce" "$1/reflection"
 fi
 xvfb-run -a timeout 25 "$work/probe" "$repo/data/shaders/root/filter.sight_relight.effect" "$@"

@@ -35,3 +35,17 @@ if not (m["frames"] == 6 and m["qualified_pairs"] == 5
     raise SystemExit("FAIL: colour bounce motion attachment or stability")
 print("SIGHT_RELIGHT_BOUNCE_TEMPORAL PASS=1")
 PYTHON
+
+python3 "$repo/tools/temporal_metrics.py" "$work/reflection" --offsets "$work/offsets.json" > "$work/reflection-metrics.json"
+cat "$work/reflection-metrics.json"
+python3 - "$work/reflection-metrics.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as stream:
+    m = json.load(stream)
+if not (m["frames"] == 6 and m["qualified_pairs"] == 5
+        and m["follow_pairs"] == 4 and m["effect_mae"] > .001
+        and m["aligned_change_mae"] <= 1/255
+        and .95 <= m["median_follow"] <= 1.05):
+    raise SystemExit("FAIL: reflection motion attachment or stability")
+print("SIGHT_RELIGHT_REFLECTION_TEMPORAL PASS=1")
+PYTHON

@@ -388,6 +388,30 @@ int main(int argc,char**argv){
  bool bounce=wait([&](){return fresh()&&delta(current,unoccluded)>10;});
  update("param_bounce_strength",0);
  bool bounce_off=wait([&](){return fresh()&&delta(current,unoccluded)<20;});
+ props=obs_source_properties(relight);
+ bool reflection_ui=props&&obs_properties_get(props,"param_reflection_strength")&&
+     visible(props,"param_reflection_reach",false)&&visible(props,"param_reflection_roughness",false)&&visible(props,"param_reflection_thickness",false);
+ if(props)obs_properties_destroy(props);
+ // Select a relief and sample radius that can resolve the fixture's
+ // shallow inferred slopes. Capture the matched disabled baseline first.
+ update("param_relief",1.25);
+ update("param_normal_radius",6);
+ update("param_edge_tolerance",.20);
+ for(int j=0;j<8;++j){std::this_thread::sleep_for(35ms);current=capture(src);}
+ auto reflection_baseline=current;
+ update("param_reflection_reach",160);
+ update("param_reflection_strength",1);
+ props=obs_source_properties(relight);
+ reflection_ui=reflection_ui&&visible(props,"param_reflection_reach",true)&&
+     visible(props,"param_reflection_roughness",true)&&visible(props,"param_reflection_thickness",true);
+ if(props)obs_properties_destroy(props);
+ bool reflection=wait([&](){return fresh()&&delta(current,reflection_baseline)>10;});
+ update("param_reflection_strength",0);
+ bool reflection_off=wait([&](){return fresh()&&delta(current,reflection_baseline)<20;});
+ update("param_relief",.55);
+ update("param_normal_radius",12);
+ update("param_edge_tolerance",.10);
+ printf("SIGHT_RELIGHT_REAL_REFLECT reflection=%d off=%d ui=%d\n",reflection,reflection_off,reflection_ui);
  update("param_ao_strength",1);
  update("param_shadow_strength",1);
  props=obs_source_properties(relight);
@@ -437,7 +461,7 @@ int main(int argc,char**argv){
     printf("DEPTH_MATCHED_SWITCH cpu=%d blocked=%d gpu=%d\n",cpu,blocked,gpu);
     lease_ok &= cpu&&blocked&&gpu;
  }
- bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao&&ao_off&&bounce&&bounce_off&&lease_ok;
+ bool pass=lit&&moved&&ui&&lost&&restored&&dry&&shadow&&shadow_off&&ao&&ao_off&&bounce&&bounce_off&&reflection&&reflection_off&&reflection_ui&&lease_ok;
  printf("SIGHT_RELIGHT_REAL_MODEL lit=%d moved=%d ui=%d lost=%d restored=%d dry=%d PASS=%d\n",lit,moved,ui,lost,restored,dry,pass);
  fflush(stdout);
  obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();

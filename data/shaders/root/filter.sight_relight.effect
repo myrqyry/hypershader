@@ -1,5 +1,5 @@
 // @label "Sight: Depth Relighting"
-// @description "Move colored virtual lights across real Sight relative depth, with edge-aware normals, optional contact shadows, ambient occlusion, local colour bounce and matte isolation."
+// @description "Move colored virtual lights across real Sight relative depth, with edge-aware normals, optional contact shadows, ambient occlusion, local colour bounce, approximate screen-space reflections and matte isolation."
 // Reconstructs an approximate visible height field; not metric geometry or intrinsic albedo.
 uniform float4x4 ViewProj;
 uniform texture2d image;
@@ -34,11 +34,15 @@ uniform float ao_strength; // @label "Ambient Occlusion Strength" @min 0 @max 1 
 uniform float bounce_strength; // @label "Colour Bounce Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
 uniform float ao_radius; // @label "Occlusion / Bounce Radius (px)" @min 2 @max 96 @step 1 @default 24 @group "Occlusion"
 uniform float ao_bias; // @label "Occlusion / Bounce Bias" @min 0.002 @max 0.1 @step 0.002 @default 0.015 @group "Occlusion"
+uniform float reflection_strength; // @label "Reflection Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Reflections"
+uniform float reflection_roughness; // @label "Reflection Roughness" @min 0 @max 1 @step 0.01 @default 0.2 @group "Reflections" @show_if "reflection_strength > 0"
+uniform float reflection_reach; // @label "Reflection Reach (px)" @min 4 @max 192 @step 1 @default 48 @group "Reflections" @show_if "reflection_strength > 0"
+uniform float reflection_thickness; // @label "Intersection Tolerance" @min 0.005 @max 0.15 @step 0.005 @default 0.06 @group "Reflections" @show_if "reflection_strength > 0"
 uniform int region; // @label "Light Region" @list "Entire image,Subject only,Background only" @default 0 @group "Region"
 uniform float depth_center; // @label "Depth Center (0 Far, 1 Near)" @min 0 @max 1 @step 0.01 @default 0.5 @group "Region"
 uniform float depth_width; // @label "Depth Band Half Width" @min 0.05 @max 1 @step 0.01 @default 1 @group "Region"
 uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 0.75 @group "Output"
-uniform int debug_view; // @label "Preview" @list "Relit image,Surface normals,Depth,Region mask,Key visibility,Ambient visibility,Colour bounce" @default 0 @group "Output"
+uniform int debug_view; // @label "Preview" @list "Relit image,Surface normals,Depth,Region mask,Key visibility,Ambient visibility,Colour bounce,Reflection confidence" @default 0 @group "Output"
 
 sampler_state linearClamp { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 sampler_state pointClamp { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
@@ -131,6 +135,59 @@ float4 ambientLighting(float2 uv,float d,float2 res,float3 N,bool bounce) {
     }
     return float4(bounced*(0.6/8.0),1.0-saturate(occluded*0.20));
 }
+// Orthographic height-field ray, not metric perspective SSR. Trace the
+// reflection of the camera's incoming direction; only outward rays with
+// visible, bracketed height intersections can contribute. A missing hit
+// has zero confidence rather than a clamped screen-edge colour.
+float4 traceReflection(float2 uv,float d,float2 res,float3 N) {
+    float3 ray=reflect(float3(0.0,0.0,-1.0),N);
+    float horizontal=length(ray.xy);
+    if(relief<=0.0||horizontal<0.05||ray.z<=0.025)return float4(0,0,0,0);
+    float2 axis=float2(ray.x,-ray.y)/horizontal;
+    float rise=ray.z/horizontal/res.y;
+    float reach=clamp(reflection_reach,4.0,192.0);
+    float stride=max(1.0,reach/24.0);
+    float thickness=clamp(reflection_thickness,0.005,0.15);
+    float start=max(2.0,normal_radius);
+    float previous=start;
+    bool clear=false;
+    for(int i=0;i<24;i++){
+        float travel=start+float(i)*stride;
+        if(travel>reach)break;
+        float2 at=uv+axis*travel/res;
+        if(!inside(at))break;
+        float gap=(depthAt(at)-d)*relief-travel*rise;
+        if(gap < -0.002){
+            clear=true;
+            previous=travel;
+        }else if(clear&&gap>=0.0){
+            float lo=previous;
+            float hi=travel;
+            for(int j=0;j<4;j++){
+                float mid=(lo+hi)*0.5;
+                float delta=(depthAt(uv+axis*mid/res)-d)*relief-mid*rise;
+                if(delta>=0.0)hi=mid;
+                else lo=mid;
+            }
+            float2 hit=uv+axis*hi/res;
+            float residual=(depthAt(hit)-d)*relief-hi*rise;
+            float confidence=1.0-smoothstep(thickness*0.5,thickness,abs(residual));
+            float2 donorUV=(floor((hit+axis*0.5/res)*res)+0.5)/res;
+            if(!inside(donorUV))return float4(0,0,0,0);
+            float4 donor=image.Sample(pointClamp,donorUV);
+            float2 border=min(hit,1.0-hit)*res;
+            confidence*=smoothstep(0.0,4.0,min(border.x,border.y));
+            confidence*=1.0-smoothstep(reach*0.75,reach,hi);
+            confidence*=saturate(donor.a);
+            float rough=saturate(reflection_roughness);
+            // Roughness is an artistic coherence/strength control, not a
+            // recovered material or a physically integrated GGX lobe.
+            confidence*=1.0-rough*rough;
+            return float4(saturate(donor.rgb),saturate(confidence));
+        }
+    }
+    return float4(0,0,0,0);
+}
 float4 PSMain(VertData v):TARGET {
     float2 uv=v.uv;
     float4 src=image.Sample(linearClamp,uv);
@@ -184,6 +241,11 @@ float4 PSMain(VertData v):TARGET {
         key_color*(key_strength*diffuse)+rim_color*(rim_strength*rim);
     gain+=localLight.rgb*saturate(bounce_strength);
     float3 lit=src.rgb*gain+key_color*(spec*specular_strength*src.a);
+    if(reflection_strength>0.0||debug_view==7){
+        float4 reflected=traceReflection(uv,d,res,N);
+        if(debug_view==7)return float4(float3(reflected.a,reflected.a,reflected.a)*src.a,src.a);
+        lit=lerp(lit,reflected.rgb*src.a,reflected.a*saturate(reflection_strength)*0.65);
+    }
     return float4(lerp(src.rgb,saturate(lit),saturate(effect_mix)*band),src.a);
 }
 technique Draw { pass { vertex_shader=VSDefault(v); pixel_shader=PSMain(v); } }

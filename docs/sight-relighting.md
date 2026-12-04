@@ -83,6 +83,53 @@ model also verified bounce activation and removal, existing AO/shadow
 behavior and UI controls (CPU inference and software GL, synthetic source).
 No live footage, subpixel-motion stability or hardware throughput claim.
 
+## Approximate screen-space reflections
+
+**Reflection Strength** defaults to zero. With a nonzero strength, the
+shader reflects an orthographic view direction about the existing
+height-field normal, then searches the visible relative-depth map for
+a bracketed intersection. It takes at most 24 march samples, four
+refinement samples and one final depth check, plus one source-colour
+fetch for a hit. There is no additional render pass or inference model.
+
+- **Reflection Reach** limits the search distance in source pixels.
+- **Intersection Tolerance** bounds the residual in the scaled relative
+  height field. This is not a metric thickness.
+- **Reflection Roughness** attenuates the contribution as roughness
+  increases. It is an artistic uniform coherence control, not material
+  inference or a physically based roughness blur.
+- **Reflection confidence** preview visualizes the estimated hit confidence
+  independently of strength. Missing or out-of-frame hits contribute
+  nothing. Confidence fades near screen edges and the reach limit.
+
+The trace rejects flat, near-vertical and inward directions that do not
+give usable outward screen-space rays, avoids immediate self-hits by
+requiring a clear sample before a crossing, and excludes transparent
+donors. It blends bounded photographed RGB on the selected receiver
+subject to the existing matte, depth band, alpha and overall effect mix.
+Thin targets can be missed; discontinuities can produce false hits;
+unseen geometry, material properties and true mirror appearance cannot
+be reconstructed from a monocular relative depth map. No temporal history,
+off-screen cache, physically based roughness or hardware ray tracing is
+claimed.
+
+A practical starting point is strength 0.4, roughness 0.2, reach 96 px.
+Adjust Depth Relief and Normal Sample Radius for the scene: shallow
+inferred slopes may have no eligible hit at the existing defaults.
+The actual Depth Anything V2 synthetic source probe used relief 1.25,
+normal radius 6 px, edge tolerance 0.20 and reach 160 px, comparing
+matched disabled/enabled frames before restoring the original settings.
+
+Qualification (2026-12-03): 11 native reflection assertions passed,
+including direction reversal, transparent donors and boundary confidence
+(interior 255, near edge 135, outside 0). Six translated paired shader
+frames gave median follow 0.99895, effect MAE 0.03178 and zero aligned
+residual change. Isolated real OBS + Depth Anything V2 filter-chain
+activation, removal and conditional controls passed. Existing occlusion,
+bounce and relight acceptance tests also passed. All rendering in this
+pass used Mesa llvmpipe, with CPU inference for the model probe; no
+RTX timing, live-camera or full-suite claim.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill
