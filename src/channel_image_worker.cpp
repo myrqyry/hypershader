@@ -9,16 +9,110 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <memory>
+#include <mutex>
 #ifdef HS_HAVE_FASTNOISE2
 #include <FastNoise/FastNoise.h>
 #endif
 
 namespace {
+using BlockPtr=std::shared_ptr<const hypershader::BlockImage>;
+// Worker-side identity: hash accelerates exact byte comparison, never
+// substitutes for it. No file path/mtime dependency and no graphics calls.
+struct InternSlot {
+    uint64_t hash=0;
+    std::weak_ptr<const hypershader::BlockImage> image;
+};
+std::mutex block_intern_mutex;
+std::array<InternSlot,512> block_intern;
+BlockPtr intern_blocks(hypershader::BlockImage image)
+{
+    uint64_t hash=14695981039346656037ULL;
+    for(auto byte:image.blocks){hash^=byte;hash*=1099511628211ULL;}
+    std::lock_guard<std::mutex> lock(block_intern_mutex);
+    InternSlot *empty=nullptr;
+    for(auto &slot:block_intern){
+        auto current=slot.image.lock();
+        if(!current){if(!empty)empty=&slot;continue;}
+        if(slot.hash==hash&&current->width==image.width&&current->height==image.height&&
+           current->format==image.format&&current->blocks==image.blocks)return current;
+    }
+    if(!empty)return {};
+    auto result=std::make_shared<const hypershader::BlockImage>(std::move(image));
+    empty->hash=hash;
+    empty->image=result;
+    return result;
+}
+
+#ifndef HS_COMPRESSED_TEXTURE_BUDGET_BYTES
+#define HS_COMPRESSED_TEXTURE_BUDGET_BYTES (128ULL*1024*1024)
+#endif
+constexpr size_t compressed_budget=HS_COMPRESSED_TEXTURE_BUDGET_BYTES;
+// All registry access is serialized by OBS graphics ownership, not by the
+// worker mutex. Fixed slots; no allocations or byte comparisons to find hits.
+struct ResidentBlock {
+    BlockPtr image;
+    graphics_t *context=nullptr;
+    gs_texture_t *texture=nullptr;
+    size_t refs=0;
+};
+std::array<ResidentBlock,256> resident_blocks;
+size_t resident_bytes=0;
+
+void release_resident(void *lease)
+{
+    auto &entry=*static_cast<ResidentBlock*>(lease);
+    if(--entry.refs)return;
+    gs_texture_destroy(entry.texture);
+    resident_bytes-=entry.image->blocks.size();
+    entry={};
+    blog(LOG_DEBUG,"[hypershader] Compressed residency retired; payload=%llu",
+         (unsigned long long)resident_bytes);
+}
+
+bool acquire_resident(const BlockPtr &image, hs_channel_image_t &output)
+{
+    ResidentBlock *empty=nullptr,*match=nullptr;
+    auto *context=gs_get_context();
+    if(!context)return false;
+    for(auto &entry:resident_blocks){
+        if(!entry.refs){if(!empty)empty=&entry;continue;}
+        if(entry.context==context&&entry.image==image){match=&entry;break;}
+    }
+    if(!match){
+        const size_t bytes=image->blocks.size();
+        if(!empty||bytes>compressed_budget||resident_bytes>compressed_budget-bytes){
+            blog(LOG_WARNING,"[hypershader] Compressed image residency limit reached; previous channel retained");
+            return false;
+        }
+        const uint8_t *blocks=image->blocks.data();
+        const auto format=image->format==hypershader::BlockFormat::BC1?GS_DXT1:GS_DXT5;
+        auto *texture=gs_texture_create(image->width,image->height,format,1,&blocks,0);
+        if(!texture)return false;
+        empty->image=image;
+        empty->context=context;
+        empty->texture=texture;
+        resident_bytes+=bytes;
+        match=empty;
+        blog(LOG_DEBUG,"[hypershader] Compressed residency uploaded; payload=%llu",
+             (unsigned long long)resident_bytes);
+    }else{
+        blog(LOG_DEBUG,"[hypershader] Compressed residency reused; payload=%llu",
+             (unsigned long long)resident_bytes);
+    }
+    ++match->refs;
+    output.generated_texture=match->texture;
+    output.generated_lease=match;
+    output.release_generated_lease=release_resident;
+    return true;
+}
+
 struct Decoded {
     hs_channel_image_t image{};
     hypershader::NoiseFieldPtr pixels;
     uint32_t size = 0;
-    std::optional<hypershader::BlockImage> compressed;
+    BlockPtr compressed;
     Decoded() = default;
     Decoded(const Decoded &) = delete;
     Decoded &operator=(const Decoded &) = delete;
@@ -56,7 +150,9 @@ std::optional<Decoded> decode_image(const std::string &path)
     const bool bc1=name.size()>=8&&name.compare(name.size()-8,8,".bc1.dds")==0;
     const bool bc3=name.size()>=8&&name.compare(name.size()-8,8,".bc3.dds")==0;
     if(bc1||bc3){
-        result.compressed=hypershader::read_block_dds(file,bytes,bc1?hypershader::BlockFormat::BC1:hypershader::BlockFormat::BC3);
+        auto decoded=hypershader::read_block_dds(file,bytes,bc1?hypershader::BlockFormat::BC1:hypershader::BlockFormat::BC3);
+        if(!decoded)return {};
+        result.compressed=intern_blocks(std::move(*decoded));
         if(!result.compressed)return {};
         return result;
     }
@@ -210,11 +306,7 @@ extern "C" int hs_channel_worker_commit(struct hs_channel_worker *worker, size_t
     auto candidate = worker->worker.take(slot);
     if (!candidate) return 0;
     if(candidate->compressed){
-        const auto &image=*candidate->compressed;
-        const uint8_t *blocks=image.blocks.data();
-        const auto format=image.format==hypershader::BlockFormat::BC1?GS_DXT1:GS_DXT5;
-        candidate->image.generated_texture=gs_texture_create(image.width,image.height,format,1,&blocks,0);
-        if(!candidate->image.generated_texture)return -1;
+        if(!acquire_resident(candidate->compressed,candidate->image))return -1;
     } else if (candidate->size) {
         const uint8_t *pixels = candidate->pixels->data();
         candidate->image.generated_texture = gs_texture_create(candidate->size, candidate->size, GS_RGBA, 1, &pixels, 0);

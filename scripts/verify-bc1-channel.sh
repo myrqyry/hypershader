@@ -47,6 +47,12 @@ else
     (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 45 "$work/probe" "$module" "$data" "$work/valid.bc1.dds" "$work/bad.bc1.dds" "$work/valid.bc3.dds" "$work/mismatch.bc3.dds") >"$work/log" 2>&1 || status=$?
 fi
 grep 'Loading up OpenGL on adapter' "$work/log" || true
-grep -E '^BC[13]_SOURCE' "$work/log" || tail -40 "$work/log"
+grep -E '^(BC[13]_SOURCE|COMPRESSED_SOURCE_PEER)' "$work/log" || tail -40 "$work/log"
+if [[ "$status" == 0 ]]; then
+    reuse=$(grep -c 'Compressed residency reused;' "$work/log" || true)
+    retired=$(grep 'Compressed residency retired;' "$work/log" | tail -1)
+    echo "COMPRESSED_SOURCE_RESIDENCY reuse=$reuse final=$retired"
+    [[ "$reuse" -ge 1 && "$retired" == *'payload=0' ]] || status=1
+fi
 if [[ -n "${HS_AUDIT_LOG:-}" ]]; then cp "$work/log" "$HS_AUDIT_LOG"; fi
 exit "$status"

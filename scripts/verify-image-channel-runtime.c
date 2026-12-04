@@ -141,9 +141,56 @@ static bool compressed_image(const char *dds,const char *bad,bool alpha)
     return ok;
 }
 
+// Independent workers, identical blocks under distinct filenames, plus a
+// small test-only budget. No software texture double: pointers are libobs GPU textures.
+static int await_result(struct hs_channel_worker *worker,size_t slot,hs_channel_image_t *image)
+{
+    for(int i=0;i<500;++i){
+        obs_enter_graphics();
+        int result=hs_channel_worker_commit(worker,slot,image);
+        obs_leave_graphics();
+        if(result)return result;
+        os_sleep_ms(5);
+    }
+    return 0;
+}
+static bool shared_compressed(const char *bc1,const char *alias,const char *changed,const char *bc3)
+{
+    struct hs_channel_worker *a=hs_channel_worker_create(),*b=hs_channel_worker_create();
+    if(!a||!b){hs_channel_worker_destroy(a);hs_channel_worker_destroy(b);return false;}
+    hs_channel_image_t first={0},peer={0},alpha={0};
+    bool loaded=hs_channel_worker_request(a,0,bc1)&&await_image(a,0,&first)&&
+                hs_channel_worker_request(b,0,alias)&&await_image(b,0,&peer)&&
+                hs_channel_worker_request(b,1,bc3)&&await_image(b,1,&alpha);
+    obs_enter_graphics();
+    gs_texture_t *shared=hs_channel_image_texture(&first);
+    bool equal=loaded&&shared&&shared==hs_channel_image_texture(&peer)&&
+               shared!=hs_channel_image_texture(&alpha);
+    obs_leave_graphics();
+    // 16-byte BC1 + 32-byte BC3 exhausts the test budget. A different
+    // 16-byte BC1 must not replace the still-visible peer.
+    bool rejected=hs_channel_worker_request(b,0,changed)&&await_result(b,0,&peer)==-1;
+    obs_enter_graphics();
+    bool retained=shared==hs_channel_image_texture(&peer)&&sample_compressed(shared,false);
+    hs_channel_image_free(&first);
+    bool survives=sample_compressed(hs_channel_image_texture(&peer),false);
+    hs_channel_image_free(&alpha);
+    obs_leave_graphics();
+    bool retry=hs_channel_worker_request(b,0,changed)&&await_image(b,0,&peer);
+    obs_enter_graphics();
+    bool distinct=retry&&hs_channel_image_texture(&peer)!=shared;
+    hs_channel_image_free(&peer);
+    obs_leave_graphics();
+    hs_channel_worker_destroy(a);hs_channel_worker_destroy(b);
+    bool ok=loaded&&equal&&rejected&&retained&&survives&&distinct;
+    printf("COMPRESSED_RESIDENCY shared=%d budget_reject=%d retained=%d peer_survives=%d retry_distinct=%d PASS=%d\n",
+           equal,rejected,retained,survives,distinct,ok);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
-	if (argc != 8)
+	if (argc != 10)
 		return 2;
 	if (!obs_startup("en-US", NULL, NULL))
 		return 3;
@@ -173,7 +220,7 @@ int main(int argc, char **argv)
     puts("CPU_ONLY_RETIRE_BEGIN");fflush(stdout);
     hs_channel_image_free(&cpu_only);
     puts("CPU_ONLY_RETIRE_END");fflush(stdout);
-    if (!async_images(argv[1], argv[2]) || !compressed_image(argv[4],argv[5],false) || !compressed_image(argv[6],argv[7],true)) {
+    if (!async_images(argv[1], argv[2]) || !compressed_image(argv[4],argv[5],false) || !compressed_image(argv[6],argv[7],true) || !shared_compressed(argv[4],argv[8],argv[9],argv[6])) {
         obs_shutdown();
         return 7;
     }

@@ -15,7 +15,10 @@ extern "C" {
 typedef struct hs_channel_image {
 	void *storage;
 	gs_texture_t *generated_texture; /* Graphics-owned direct upload (procedural or compressed). */
-	uint64_t playback_frame_ns;
+	/* Optional shared immutable upload; release is graphics-lane only. */
+    void *generated_lease;
+    void (*release_generated_lease)(void *);
+    uint64_t playback_frame_ns;
 	bool playback_triggered;
 } hs_channel_image_t;
 

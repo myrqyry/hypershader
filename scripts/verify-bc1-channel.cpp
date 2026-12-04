@@ -87,7 +87,25 @@ int main(int argc,char**argv){
  request(1,argv[3]);const auto bc1Again=wait();
  const bool alphaOK=colored(bc3,true)&&bc3!=valid&&mismatch==bc3&&bc1Again==valid;
  std::cout<<"BC3_SOURCE sampled_alpha="<<colored(bc3,true)<<" mismatch_retained="<<(mismatch==bc3)<<" bc1_restored="<<(bc1Again==valid)<<" PASS="<<alphaOK<<std::endl;
- const bool ok=alphaOK&&state=="succeeded"&&colored(valid)&&valid!=blank&&bad==valid&&cleared==blank&&restored==valid;
+ // A second real registered source must sample the same immutable texture,
+ // and destroying it must not invalidate the original source.
+ auto*peerSettings=obs_source_get_settings(src);
+ auto*peer=obs_source_create("hypershader_source","BC1 shared peer",peerSettings,nullptr);
+ obs_data_release(peerSettings);
+ bool peerEqual=false, peerRetired=false;
+ if(peer){
+   obs_source_inc_showing(peer);
+   for(int i=0;i<80;i++){
+     drainUI();auto frame=capture(peer);
+     if(frame==valid&&colored(frame)){peerEqual=true;break;}
+     std::this_thread::sleep_for(25ms);
+   }
+   obs_source_dec_showing(peer);obs_source_remove(peer);obs_source_release(peer);
+   drainUI();obs_wait_for_destroy_queue();
+   peerRetired=wait()==valid;
+ }
+ std::cout<<"COMPRESSED_SOURCE_PEER equal="<<peerEqual<<" survives="<<peerRetired<<" PASS="<<(peerEqual&&peerRetired)<<std::endl;
+ const bool ok=peerEqual&&peerRetired&&alphaOK&&state=="succeeded"&&colored(valid)&&valid!=blank&&bad==valid&&cleared==blank&&restored==valid;
  std::cout<<"BC1_SOURCE compile="<<state<<" colored="<<colored(valid)<<" invalid_retained="<<(bad==valid)
           <<" cleared="<<(cleared==blank)<<" restored="<<(restored==valid)<<" PASS="<<ok<<std::endl;
  obs_set_output_source(0,nullptr);obs_source_dec_showing(src);obs_source_remove(src);obs_source_release(src);

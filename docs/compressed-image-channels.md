@@ -58,3 +58,40 @@ produce this exact native single-level profile, with independent Pillow
 decode error measurements. See [Workbench documentation](../tools/TEXTURE_WORKBENCH.md).
 The source probe also accepts `HS_ENCODE_FIXTURES=1` to validate actual
 encoder-generated files instead of the hand-authored DDS fixture.
+
+## Shared residency and pressure behavior
+
+The explicit BC1/BC3 channels share an immutable native texture across
+shader source/filter instances on the same OBS graphics device when the
+format, dimensions, and complete block contents match. File name and
+timestamp are not identity: loading a changed file produces a distinct
+candidate. Hashing and exact byte comparison run only on the CPU asset
+workers. The graphics lane looks up a canonical content identity, acquires
+a lease, and creates a texture only on a miss. GIFs, ordinary images,
+procedural data, live video, and mutable render targets are not shared
+by this path. A source's sampling settings and playback state remain local.
+
+The default module-wide compressed payload budget is 128 MiB and at most
+256 live allocations. The CPU-side content index has 512 weak entries;
+live compressed payloads also retain one CPU copy per unique asset for
+exact equality checks. These limits do not account for transient decoder
+buffers, pending requests, driver overhead, or unrelated GPU allocations.
+No unbounded idle cache: the final lease destroys the texture and returns
+its payload charge immediately. Replacement admission includes the old
+visible allocation until the candidate succeeds; a hit can be acquired
+even when the budget is full. A miss without room is rejected with an OBS
+log warning, retaining the previous valid image. Free unused channels,
+then clear/reselect the desired file to retry. No forced eviction, no
+automatic lossy recompression, and no render-thread file IO or hashing.
+The registry is serialized by the single OBS graphics device's ownership
+contract; it does not share textures across devices or processes.
+
+Worker regression uses an intentionally tiny 48-byte test-only budget:
+identical BC1 under two filenames shares an actual libobs texture; a
+different BC1 is denied when a 32-byte BC3 is live, preserves the visible
+image, and succeeds after BC3 retirement. The registered-source test
+also creates a second source, checks identical pixels and peer teardown,
+and requires a real reuse event and final payload=0. Both Mesa and
+RTX 2070 SUPER were qualified. Full 128 MiB saturation, actual driver
+VRAM, cross-platform graphics backends, and frame-time benchmarks are
+not measured by these tests.
