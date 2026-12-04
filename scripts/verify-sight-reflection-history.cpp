@@ -46,6 +46,7 @@ int main(int argc,char**argv){
   struct vec3 size;vec3_set(&size,W,H,float(W)/H);if(auto*q=p("hs_resolution"))gs_effect_set_vec3(q,&size);
   if(auto*q=p("hs_graph_frame"))gs_effect_set_int(q,frame);
   if(auto*q=p("debug_view"))gs_effect_set_int(q,0);
+  if(auto*q=p("reflection_quality"))gs_effect_set_int(q,0);
   if(auto*q=p("clear_history"))gs_effect_set_bool(q,clear);
   f("hs_sight_content_conflict",content_conflict);f("hs_sight_flow_linked_step",step);f("hs_sight_flow_present",present);f("hs_sight_flow_coverage",coverage);
   f("reflection_strength",strength);f("temporal_strength",temporal);f("hs_sight_depth_present",1);f("effect_mix",1);

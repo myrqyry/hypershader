@@ -23,6 +23,22 @@ bool inside(float2 uv) {
     return uv.x>=0.0&&uv.x<=1.0&&uv.y>=0.0&&uv.y<=1.0;
 }
 
+// Opt-in area-based march budget. At and below 1080p the adaptive
+// tiers target at most ~24.9 million candidate taps per full frame.
+// Beyond 1080p the 8-step floor is a quality bound, not a time guarantee.
+int reflectionMarchSteps(float2 res) {
+    if(reflection_quality==1)return 16;
+    if(reflection_quality==2)return 8;
+    if(reflection_quality==3){
+        float pixels=max(res.x,1.0)*max(res.y,1.0);
+        if(pixels<=1036800.0)return 24;
+        if(pixels<=1555200.0)return 16;
+        if(pixels<=2073600.0)return 12;
+        return 8;
+    }
+    return 24;
+}
+
 // Orthographic height-field ray, not metric perspective SSR. Trace the
 // reflection of the camera's incoming direction; only outward rays with
 // visible, bracketed height intersections can contribute. A missing hit
@@ -34,12 +50,14 @@ float4 traceReflectionHit(float2 uv,float d,float2 res,float3 N) {
     float2 axis=float2(ray.x,-ray.y)/horizontal;
     float rise=ray.z/horizontal/res.y;
     float reach=clamp(reflection_reach,4.0,192.0);
-    float stride=max(1.0,reach/24.0);
+    int steps=reflectionMarchSteps(res);
+    float stride=max(1.0,reach/float(steps));
     float thickness=clamp(reflection_thickness,0.005,0.15);
     float start=max(2.0,normal_radius);
     float previous=start;
     bool clear=false;
     for(int i=0;i<24;i++){
+        if(i>=steps)break;
         float travel=start+float(i)*stride;
         if(travel>reach)break;
         float2 at=uv+axis*travel/res;

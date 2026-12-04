@@ -208,7 +208,7 @@ int main(int argc,char**argv){
     update("param_reflection_strength",1);
     bool reflected=wait([&]{return fresh()&&graph_draws()>4&&delta(current,baseline)>10;});
     auto* props=obs_source_properties(relight);
-    bool ui=props&&obs_properties_get(props,"param_temporal_strength")&&obs_properties_get(props,"param_clear_history")&&obs_properties_get(props,"param_reflection_strength");
+    bool ui=props&&obs_properties_get(props,"param_temporal_strength")&&obs_properties_get(props,"param_clear_history")&&obs_properties_get(props,"param_reflection_strength")&&obs_properties_get(props,"param_reflection_quality");
     if(props)obs_properties_destroy(props);
     update("param_reflection_strength",0);
     bool off=wait([&]{return current==baseline;});
@@ -727,7 +727,7 @@ int main(int argc,char**argv){
  bool bounce_off=wait([&](){return fresh()&&delta(current,unoccluded)<20;});
  props=obs_source_properties(relight);
  bool reflection_ui=props&&obs_properties_get(props,"param_reflection_strength")&&
-     visible(props,"param_reflection_reach",false)&&visible(props,"param_reflection_roughness",false)&&visible(props,"param_reflection_thickness",false);
+     visible(props,"param_reflection_quality",false)&&visible(props,"param_reflection_reach",false)&&visible(props,"param_reflection_roughness",false)&&visible(props,"param_reflection_thickness",false);
  if(props)obs_properties_destroy(props);
  // Select a relief and sample radius that can resolve the fixture's
  // shallow inferred slopes. Capture the matched disabled baseline first.
@@ -739,7 +739,7 @@ int main(int argc,char**argv){
  update("param_reflection_reach",160);
  update("param_reflection_strength",1);
  props=obs_source_properties(relight);
- reflection_ui=reflection_ui&&visible(props,"param_reflection_reach",true)&&
+ reflection_ui=reflection_ui&&visible(props,"param_reflection_quality",true)&&visible(props,"param_reflection_reach",true)&&
      visible(props,"param_reflection_roughness",true)&&visible(props,"param_reflection_thickness",true);
  if(props)obs_properties_destroy(props);
  bool reflection=wait([&](){return fresh()&&delta(current,reflection_baseline)>10;});

@@ -422,6 +422,62 @@ verified the diagnostic, then recovered a matching settled pair.
 No measured flicker improvement, hardware rendering throughput or
 continuously moving certified reprojection is claimed.
 
+## Optional reflection trace budgets
+
+Both Sight reflection effects share the new **Trace Quality** control.
+Full (24) remains the default and preserves the original march.
+Balanced (16) and Economy (8) reduce the number of candidate samples,
+increasing the stride over the existing reach without changing the
+intersection confidence or four-step refinement. Resolution adaptive
+selects 24, 16, 12 or 8 samples from the full-frame pixel count:
+up to 1,036,800, 1,555,200, 2,073,600, and above, respectively.
+Through 1080p this caps candidate sampling at roughly 24.9 million
+taps per frame before early exits. At higher resolutions the eight-step
+floor is a quality limit, not a fixed work cap. Normal reconstruction,
+refinement and the remaining passes are outside this budget.
+No graph allocations, inference cadence or capture latency are changed.
+Missing depth still bypasses the effect. Neither preset nor adaptive
+quality is a frame-time controller.
+
+The actual local OpenGL timer retrieval may block waiting for a query
+result. Do not use it as an unqualified live feedback loop. The offline
+probe measures synchronized hit-pass rendering plus RGBA8 readback
+and host copying, with three warmup rounds and nine interleaved measured
+samples per mode. The probe uses the real shared shader and hits pass,
+with deliberately narrow raised donors in repeated shallow ramp
+geometry. It verifies selected caps through an additional test-only
+technique, checks missing-depth behavior and 540p Full/adaptive
+identity, and compares hit masks to Full (not to physical ground truth).
+
+Measured on Mesa llvmpipe, 2026-12-03:
+
+| Resolution | Full ms | Balanced ms | Economy ms | Adaptive ms |
+|---|---:|---:|---:|---:|
+| 960x540 | 3.057 | 2.679 | 2.038 | 3.146 |
+| 1920x1080 | 13.454 | 11.637 | 8.604 | 10.309 |
+
+| Resolution | Balanced hit IoU | Economy hit IoU | Adaptive hit IoU |
+|---|---:|---:|---:|
+| 960x540 | .6207 | .2500 | 1.0000 |
+| 1920x1080 | .7879 | .3636 | .5758 |
+
+The 1080p adaptive trace saved 23.4% in this offline measurement but
+missed many thin targets; Full remains the default for both effects.
+These are synchronized software-renderer pass/readback measurements,
+not GPU-only timing, end-to-end OBS frame time or live-footage quality.
+The benchmark is reproducible with:
+
+```sh
+scripts/verify-sight-reflection-budget.sh
+scripts/verify-sight-reflection-budget.sh 1080p
+```
+
+Both real-model filter chains passed using the installed HyperShader
+module with the updated repository shader data and actual CUDA Depth
+Anything V2 inference. The native quality controls, existing reflection
+history and three translated relighting acceptance tests passed. No
+claim of a hardware timing controller or improved temporal quality.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

@@ -25,6 +25,7 @@ uniform float normal_radius; // @label "Normal Sample Radius (px)" @min 1 @max 4
 uniform float edge_tolerance; // @label "Depth Edge Tolerance" @min 0.01 @max 0.4 @step 0.005 @default 0.2 @group "Surface"
 uniform float reflection_strength; // @label "Reflection Strength" @min 0 @max 1 @step 0.01 @default 0.4 @group "Reflections"
 uniform float reflection_roughness; // @label "Reflection Roughness" @min 0 @max 1 @step 0.01 @default 0.2 @group "Reflections"
+uniform int reflection_quality; // @label "Trace Quality" @list "Full (24),Balanced (16),Economy (8),Resolution adaptive" @default 0 @group "Reflections"
 uniform float reflection_reach; // @label "Reflection Reach (px)" @min 4 @max 192 @step 1 @default 96 @group "Reflections"
 uniform float reflection_thickness; // @label "Intersection Tolerance" @min 0.005 @max 0.15 @step 0.005 @default 0.06 @group "Reflections"
 uniform float temporal_strength; // @label "History Strength" @min 0 @max 0.9 @step 0.01 @default 0.5 @group "Temporal"

@@ -45,7 +45,7 @@ int main(int argc,char** argv){
         f("hs_sight_depth_present",present);f("hs_sight_matte_present",matte_present);
         auto i=[&](const char* name,int v){if(auto* a=p(name))gs_effect_set_int(a,v);};
         auto rgb=[&](const char* name,float r,float g,float b){if(auto* a=p(name)){struct vec3 c;vec3_set(&c,r,g,b);gs_effect_set_vec3(a,&c);}};
-        i("light_mode",mode);f("light_x",x);f("light_y",.5f);f("light_height",height);
+        i("reflection_quality",0);i("light_mode",mode);f("light_x",x);f("light_y",.5f);f("light_height",height);
         f("light_radius",radius);f("key_strength",gain);f("ambient",ambient);
         rgb("key_color",1,color?0.15f:1.0f,color?0.1f:1.0f);rgb("fill_color",1,1,1);rgb("rim_color",1,1,1);
         f("fill_strength",fill);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
