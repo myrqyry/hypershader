@@ -7,6 +7,8 @@ uniform float hs_sight_depth_present;
 uniform texture2d hs_sight_flow;
 uniform float hs_sight_flow_present;
 uniform float hs_sight_flow_linked_step = 0.0;
+// Optional certified contradiction veto; absent on legacy runtimes.
+uniform float hs_sight_content_conflict = 0.0;
 uniform float hs_sight_flow_coverage;
 uniform float3 hs_resolution;
 uniform int hs_graph_frame;
@@ -55,7 +57,7 @@ float4 PSResolve(VertData v):TARGET {
  if(fresh.a<=0.0001)return float4(0,0,0,0);
  // The graph can render more frequently than Sight publishes motion.
  // Never reuse displacement or assume stale motion describes this frame.
- if(hs_graph_frame==0||hs_sight_flow_present<0.5||hs_sight_flow_linked_step<0.5||
+ if(hs_graph_frame==0||hs_sight_flow_present<0.5||hs_sight_flow_linked_step<0.5||hs_sight_content_conflict>0.5||
     hs_sight_flow_coverage<0.2||clear_history||temporal_strength<=0.0)return fresh;
  float4 receiverFlow=hs_sight_flow.Sample(linearClamp,v.uv);
  float4 donorFlow=hs_sight_flow.Sample(linearClamp,hit.xy);

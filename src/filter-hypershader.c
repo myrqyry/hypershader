@@ -2883,6 +2883,7 @@ static void hs_graph_content_read(void *data,calldata_t *out)
     calldata_set_bool(out,"depth_borrowed",p->depth_borrowed);
     calldata_set_bool(out,"depth_matches_input",p->depth_matches_input);
     calldata_set_bool(out,"motion_matches_inputs",p->motion_matches_inputs);
+    calldata_set_bool(out,"content_conflict",p->content_conflict);
     calldata_set_bool(out,"available",true);
 }
 
@@ -3118,7 +3119,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_graph_provenance_v1(out bool available, out int render_video_frame, out int depth_sequence, out int depth_video_frame, out bool depth_borrowed, out int flow_sequence, out int flow_video_frame, out int flow_previous_video_frame, out int previous_depth_sequence, out int previous_depth_video_frame, out int previous_render_video_frame, out int previous_flow_sequence, out int previous_flow_video_frame)",hs_graph_provenance_read,s);
     proc_handler_add(obs_source_get_proc_handler(context),
-        "void hypershader_graph_content_v1(out bool available, out int input_generation, out int input_revision, out int depth_generation, out int depth_revision, out int flow_generation, out int flow_revision, out int flow_previous_generation, out int flow_previous_revision, out int previous_input_generation, out int previous_input_revision, out bool depth_borrowed, out bool depth_matches_input, out bool motion_matches_inputs)",hs_graph_content_read,s);
+        "void hypershader_graph_content_v1(out bool available, out int input_generation, out int input_revision, out int depth_generation, out int depth_revision, out int flow_generation, out int flow_revision, out int flow_previous_generation, out int flow_previous_revision, out int previous_input_generation, out int previous_input_revision, out bool depth_borrowed, out bool depth_matches_input, out bool motion_matches_inputs, out bool content_conflict)",hs_graph_content_read,s);
     atomic_init(&s->sight_depth_private_uploads,0);
     atomic_init(&s->sight_depth_borrowed_draws,0);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -5758,8 +5759,18 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
         provenance.motion_matches_inputs=s->graph_valid&&same_root&&provenance.depth_matches_input&&
             s->graph_current_provenance.depth_matches_input&&hs_content_equal(provenance.flow_content,provenance.input_content)&&
             hs_content_equal(provenance.flow_previous_content,s->graph_current_provenance.input_content);
+        // Only contradicting certified evidence vetoes history. Missing
+        // evidence on ordinary video retains the established linked-flow gate.
+        const struct hs_graph_provenance *old=&s->graph_current_provenance;
+        provenance.content_conflict=hs_content_conflict(provenance.input_content,provenance.depth_content)||
+            hs_content_conflict(provenance.input_content,provenance.flow_content)||
+            (s->graph_valid&&hs_content_valid(old->input_content)&&
+             (!same_root||hs_content_conflict(old->input_content,old->depth_content)||
+              hs_content_conflict(old->input_content,provenance.flow_previous_content)));
+
     }
     const bool flow_step=s->graph_valid&&hs_sight_flow_step(s->graph_flow_sequence,flow_sequence,flow);
+    gs_eparam_t *content_conflict=gs_effect_get_param_by_name(s->effect,"hs_sight_content_conflict");
 	const unsigned write = s->graph_write_idx;
 	const unsigned read = write ^ 1U;
     // Bake only the qualified SDR graph context. In other contexts use
@@ -5833,6 +5844,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 		}
 		graph_bind_controls(s);
 		graph_bind_builtins(s, pass_width, pass_height, flow, flow_step, flow_selected);
+        if(content_conflict)gs_effect_set_float(content_conflict,provenance.content_conflict?1.f:0.f);
 		graph_bind_resolutions(s, width, height);
 		graph_bind_transition(s, tr);
         /* Graph buffers store simulation data, not premultiplied output.
@@ -5869,6 +5881,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	}
 	graph_bind_controls(s);
     graph_bind_builtins(s, width, height, flow, flow_step, flow_selected);
+    if(content_conflict)gs_effect_set_float(content_conflict,provenance.content_conflict?1.f:0.f);
     graph_bind_resolutions(s, width, height);
     graph_bind_transition(s, tr);
     if (output_composition_enabled(s)) {

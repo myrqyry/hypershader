@@ -302,20 +302,31 @@ int main(int argc,char**argv){
                 calldata_int(&a,"previous_input_revision")==1&&calldata_int(&a,"depth_revision")==1&&
                 calldata_int(&a,"flow_revision")==1&&calldata_int(&a,"flow_previous_revision")==1&&
                 calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs");});},100);
+            bool saw_conflict=false,conflict_consistent=true;
             content_alternate=true;
-            changed=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==2&&
+            changed=wait([&]{return query([&](auto& a){
+                const auto input=calldata_int(&a,"input_revision"),depth=calldata_int(&a,"depth_revision"),
+                    motion=calldata_int(&a,"flow_revision");
+                bool contradiction=input>0&&((depth>0&&depth!=input)||(motion>0&&motion!=input));
+                if(contradiction){
+                    saw_conflict=true;
+                    conflict_consistent &= calldata_bool(&a,"content_conflict")&&!calldata_bool(&a,"motion_matches_inputs");
+                }
+                return input==2&&
                 calldata_int(&a,"previous_input_revision")==2&&calldata_int(&a,"depth_revision")==2&&
                 calldata_int(&a,"flow_revision")==2&&calldata_int(&a,"flow_previous_revision")==2&&
-                calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs");});},100);
+                calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs")&&!calldata_bool(&a,"content_conflict");});},100);
+            changed &= saw_conflict&&conflict_consistent;
+            printf("SIGHT_GRAPH_CONTENT_CONFLICT observed=%d consistent=%d\n",saw_conflict,conflict_consistent);
             auto* mode=obs_source_get_settings(flow);obs_data_set_int(mode,"flow_view",1);obs_source_update(flow,mode);
             preview=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==0&&
-                !calldata_bool(&a,"depth_matches_input")&&!calldata_bool(&a,"motion_matches_inputs");});},60);
+                !calldata_bool(&a,"depth_matches_input")&&!calldata_bool(&a,"motion_matches_inputs")&&!calldata_bool(&a,"content_conflict");});},60);
             obs_data_set_int(mode,"flow_view",0);obs_source_update(flow,mode);obs_data_release(mode);
             preview &= wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==2&&
                 calldata_bool(&a,"depth_matches_input")&&calldata_bool(&a,"motion_matches_inputs");});},100);
             content_provider_valid=false;
             withdrawn=wait([&]{return query([](auto& a){return calldata_int(&a,"input_revision")==0&&
-                !calldata_bool(&a,"depth_matches_input")&&!calldata_bool(&a,"motion_matches_inputs");});},60);
+                !calldata_bool(&a,"depth_matches_input")&&!calldata_bool(&a,"motion_matches_inputs")&&!calldata_bool(&a,"content_conflict");});},60);
             content_provider_valid=true;
             recovered=wait([&]{return query([](auto& a){return calldata_bool(&a,"depth_matches_input")&&
                 calldata_bool(&a,"motion_matches_inputs");});},100);

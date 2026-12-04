@@ -49,7 +49,7 @@ struct hs_graph_provenance {
     uint64_t render_video_frame,depth_sequence,depth_video_frame,flow_sequence,flow_video_frame,flow_previous_video_frame;
     bool depth_borrowed;
     struct hs_content_revision input_content,depth_content,flow_content,flow_previous_content;
-    bool depth_matches_input,motion_matches_inputs;
+    bool depth_matches_input,motion_matches_inputs,content_conflict;
 };
 
 /* Input mode choices */

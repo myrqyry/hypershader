@@ -33,7 +33,7 @@ int main(int argc,char**argv){
  for(unsigned i=0;i<32*18;++i){flow[4*i]=-4.f/W;flow[4*i+2]=1;}
  auto* src=tex(image);auto* cur=tex(hit);auto* prev=tex(oldhit);auto* hist=tex(oldcolor);auto* motion=tex(flow,32,18);
  auto* dst=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto* stage=gs_stagesurface_create(W,H,GS_RGBA);
- auto draw=[&](int frame=1,float step=1,float present=1,float strength=1,float coverage=1,bool clear=false,float temporal=.8f){
+ auto draw=[&](int frame=1,float step=1,float present=1,float strength=1,float coverage=1,bool clear=false,float temporal=.8f,float content_conflict=0.f){
   Bytes result;
   if(!src||!cur||!prev||!hist||!motion||!dst||!stage)return result;
   gs_texrender_reset(dst);if(!gs_texrender_begin(dst,W,H))return result;
@@ -47,7 +47,7 @@ int main(int argc,char**argv){
   if(auto*q=p("hs_graph_frame"))gs_effect_set_int(q,frame);
   if(auto*q=p("debug_view"))gs_effect_set_int(q,0);
   if(auto*q=p("clear_history"))gs_effect_set_bool(q,clear);
-  f("hs_sight_flow_linked_step",step);f("hs_sight_flow_present",present);f("hs_sight_flow_coverage",coverage);
+  f("hs_sight_content_conflict",content_conflict);f("hs_sight_flow_linked_step",step);f("hs_sight_flow_present",present);f("hs_sight_flow_coverage",coverage);
   f("reflection_strength",strength);f("temporal_strength",temporal);f("hs_sight_depth_present",1);f("effect_mix",1);
   while(gs_effect_loop(e,"Pass_resolve"))gs_draw_sprite(src,0,W,H);
   gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(dst);
@@ -60,6 +60,9 @@ int main(int argc,char**argv){
  auto red=[&](const Bytes& f,unsigned x=22){return f.size()==W*H*4?int(f[index(x,24)]):-999;};
  auto fresh=draw(0),valid=draw();
  bool attached=red(valid)>red(fresh)+5&&red(valid,28)==red(fresh,28);
+ bool certified_conflict=draw(1,1,1,1,1,false,.8f,1)==fresh;
+ bool conflict_recovery=draw()==valid;
+ printf("SIGHT_REFLECTION_CONTENT conflict=%d recovered=%d\n",certified_conflict,conflict_recovery);
  bool reset=draw(1,0)==fresh&&draw(1,1,0)==fresh&&draw(1,1,1,1,.1f)==fresh&&draw(1,1,1,1,1,true)==fresh&&draw(1,1,1,1,1,false,0)==fresh;
  F modified=oldhit;for(size_t i=0;i<modified.size();i+=4)modified[i+2]=.8f;upload(prev,modified);
  bool depth=draw()==fresh;
@@ -97,5 +100,5 @@ int main(int argc,char**argv){
  gs_stagesurface_destroy(stage);gs_texrender_destroy(dst);
  for(auto* t:{src,cur,prev,hist,motion})if(t)gs_texture_destroy(t);
  gs_effect_destroy(e);obs_leave_graphics();obs_shutdown();
- return !(attached&&reset&&depth&&donor&&weak&&color&&missing&&outside&&no_old_hit&&transparent_donor&&bounded&&separate_motion);
+ return !(certified_conflict&&conflict_recovery&&attached&&reset&&depth&&donor&&weak&&color&&missing&&outside&&no_old_hit&&transparent_donor&&bounded&&separate_motion);
 }

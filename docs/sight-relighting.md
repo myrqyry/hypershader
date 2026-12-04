@@ -399,6 +399,29 @@ without rejecting ordinary uncertified sources or introducing lag;
 hardware throughput, full suites and installed builds remain
 unqualified for this checkpoint.
 
+### Certified contradiction veto
+
+The reflection graph now binds the optional `hs_sight_content_conflict`
+uniform on every pass and final composition. A known mismatch between
+certified current input and bound depth or flow, previous input and its
+depth or flow predecessor, or two different certified source lifetimes
+rejects historical reflection color. Fresh reflections remain available.
+A missing certificate is not a contradiction; uncertified ordinary
+video and older producers retain the existing linked-flow, receiver,
+donor, depth, confidence and color gates. Older shader runtimes default
+the optional veto to zero. Matching content does not bypass any of the
+existing gates or prove synchronized frame history.
+
+The graph content diagnostic adds `content_conflict`. It reflects
+contradicting evidence for the actual completed draw, not merely an
+unavailable certificate. The native shader resolve test demonstrates
+identical fresh output on a veto and restoration of ordinary blending
+when the veto clears. The actual cooperating source integration
+observed a content mismatch during a tick-latched translation and
+verified the diagnostic, then recovered a matching settled pair.
+No measured flicker improvement, hardware rendering throughput or
+continuously moving certified reprojection is claimed.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill
