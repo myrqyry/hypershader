@@ -1,6 +1,7 @@
 // Research-only: upper depth bounds over native 8x8 tiles plus one texel halo.
 // The halo covers bilinear filtering at tile edges, including partial tiles.
 uniform bool hierarchy_enabled;
+uniform bool hierarchy_fast_exit;
 uniform float3 hierarchy_depth_size;
 uniform float3 hierarchy_bounds_size;
 uniform texture2d hierarchy_bounds;
@@ -29,6 +30,22 @@ int hierarchySkip(float2 at,float2 uv,float2 axis,float2 res,int i,int steps,
     // Outward ray rises monotonically: if the earliest sample is strictly
     // clear, the entire portion of the ray inside this tile is clear.
     if((upper-d)*relief-travel*rise>=-0.002)return 0;
+    if(hierarchy_fast_exit){
+        // Test the farthest lattice endpoint first. Convex tiles and
+        // monotone travel make an interior endpoint sufficient. A failed
+        // group falls back to an ordinary sample, never a guessed skip.
+        int count=min(4,steps-i);
+        if(count<2)return 0;
+        float end=start+float(i+count-1)*stride;
+        float2 last=uv+axis*end/res;
+        int2 lastTile=int2(floor(last*dims/8.0));
+        if(end<=reach&&inside(last)&&lastTile.x==tile.x&&lastTile.y==tile.y)return count;
+        end=start+float(i+1)*stride;
+        last=uv+axis*end/res;
+        lastTile=int2(floor(last*dims/8.0));
+        if(end<=reach&&inside(last)&&lastTile.x==tile.x&&lastTile.y==tile.y)return 2;
+        return 0;
+    }
     // Preserve the exact original discrete sample lattice and bracket.
     // Skip only if the last candidate remains in the same convex tile.
     int count=min(4,steps-i);

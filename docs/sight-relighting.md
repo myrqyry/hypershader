@@ -539,6 +539,48 @@ and compare against the separately compiled production shader on
 hardware. This prototype does not improve Economy/Adaptive hit
 retention or provide exact continuous intersections.
 
+### Follow-up: exact-resource cache and simpler traversal
+
+The research harness now retains one tile bounds texture across draws
+with the same explicit depth resource key (producer lifetime, published
+sequence, dimensions and format). Unknown identity never authorizes
+reuse; invalidate before construction and publish only on success.
+The fixture supplies these identities alongside actual depth uploads.
+This is a test-only cache policy, not an implementation of live Sight
+lease ownership or a production allocation. The native probe exercises
+fresh sequence changes, explicit invalidation, a replacement producer
+with identical sequence, and repeated unchanged content. The separate
+C++ policy test covers format/dimension changes and unknown identities.
+
+The simpler traversal tests the last lattice point of a group of at
+most four, then falls back to two or an ordinary sample. It never
+skips an unproven sample. Both cached variants match the original
+production shader byte for byte in RGBA16F on all nine cases and
+measured repeats. Each size run reported 42 bound builds (including
+intentional uncached draws and diagnostics) and 54 cache hits.
+
+Five-mode interleaved comparison, same three phases and 18 measured
+samples per mode, Mesa llvmpipe, 1080p source:
+
+| Depth texture | Original ms | Injected disabled ms | Rebuild ms | Cached ms | Cached + simpler ms |
+|---|---:|---:|---:|---:|---:|
+| 320x180 | 24.989 | 20.618 | 27.982 | 30.450 | 29.658 |
+| 317x179 | 24.310 | 22.430 | 32.456 | 29.702 | 29.913 |
+| 1920x1080 | 23.866 | 22.319 | 43.604 | 45.277 | 40.716 |
+
+The cached simpler variant still took approximately 19%, 23% and
+71% longer than the original in this run. Reuse reduces construction
+frequency but does not remove per-ray bound lookup/exit overhead.
+These synchronized draw/readback/host-copy medians are noisy under
+concurrent workloads; the cached mode is not consistently faster
+than rebuilding in this measurement. The RTX was at 100% utilization
+with other work, so no hardware timing was attempted. No production
+shader, settings, resource retention or rendering behavior changes.
+Do not integrate this hierarchy merely because it is correct.
+Next investigate a cheaper early termination bound or targeted
+refinement of coarse samples, with measured hit retention versus
+Full and actual hardware cost when a quiet device is available.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

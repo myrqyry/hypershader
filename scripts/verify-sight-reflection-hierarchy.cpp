@@ -1,3 +1,4 @@
+#include "fixtures/sight_hierarchy_cache.hpp"
 #include <obs.h>
 #include <graphics/graphics.h>
 #include <algorithm>
@@ -97,7 +98,11 @@ int main(int argc,char**argv){
  auto* bounds=gs_texrender_create(GS_RGBA16F,GS_ZS_NONE);
  auto* dest=gs_texrender_create(GS_RGBA16F,GS_ZS_NONE);auto* stage=gs_stagesurface_create(W,H,GS_RGBA16F);
  auto p=[&](const char*n){return gs_effect_get_param_by_name(e,n);};
+ HierarchyCache cache;
+ DepthIdentity depth_identity{1,0,DW,DH,1};
+ uint64_t builds=0,hits_cache=0;
  auto fill_depth=[&](int phase){
+    ++depth_identity.sequence;
     for(unsigned y=0;y<DH;++y)for(unsigned x=0;x<DW;++x){
         auto i=y*DW+x;float sx=float(x)*W/DW,sy=float(y)*H/DH;
         float t=std::fmod(sx+phase*3.f,160.f);
@@ -112,21 +117,29 @@ int main(int argc,char**argv){
     vec3_set(&size,bw,bh,0);gs_effect_set_vec3(p("hierarchy_bounds_size"),&size);
  };
  auto build_bounds=[&](){
+    cache.invalidate();
     gs_texrender_reset(bounds);if(!gs_texrender_begin(bounds,bw,bh))return false;
     gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,float(bw),0,float(bh),-100,100);
     gs_blend_state_push();gs_enable_blending(false);
     gs_effect_set_texture(p("hs_sight_depth"),map);set_sizes();
     while(gs_effect_loop(e,"BoundsProbe"))gs_draw_sprite(map,0,bw,bh);
     gs_blend_state_pop();gs_matrix_pop();gs_projection_pop();gs_texrender_end(bounds);
-    return gs_texrender_get_texture(bounds)!=nullptr;
+    if(!gs_texrender_get_texture(bounds))return false;
+    ++builds;
+    cache.publish(depth_identity);
+    return true;
  };
  // Mode 0 is the untouched production effect, 1 is the compiled
- // experimental effect with traversal disabled, 2 includes bound build.
+ // experimental effect disabled, 2 rebuilds, 3 reuses bounds,
+ // 4 reuses bounds and uses the simpler tile endpoint test.
  auto draw=[&](int mode,const char* technique="Pass_hits"){
   e=experimental;
   Bytes result;
   if(!src||!map||!bounds||!dest||!stage)return result;
-  if(mode==2&&!build_bounds())return result;
+  if(mode>=2){
+      if(mode>=3&&cache.matches(depth_identity))++hits_cache;
+      else if(!build_bounds())return result;
+  }
   e=mode==0?original:experimental;
   gs_texrender_reset(dest);if(!gs_texrender_begin(dest,W,H))return result;
   gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,float(W),0,float(H),-100,100);
@@ -136,7 +149,8 @@ int main(int argc,char**argv){
   struct vec3 size;vec3_set(&size,W,H,float(W)/H);gs_effect_set_vec3(p("hs_resolution"),&size);
   gs_effect_set_int(p("reflection_quality"),0);gs_effect_set_int(p("debug_view"),0);
   if(mode!=0){
-   gs_effect_set_bool(p("hierarchy_enabled"),mode==2);set_sizes();
+   gs_effect_set_bool(p("hierarchy_enabled"),mode>=2);
+   gs_effect_set_bool(p("hierarchy_fast_exit"),mode==4);set_sizes();
    gs_effect_set_texture(p("hierarchy_bounds"),gs_texrender_get_texture(bounds));
   }
   f("hs_sight_depth_present",1);f("reflection_strength",1);f("effect_mix",1);
@@ -153,9 +167,12 @@ int main(int argc,char**argv){
  };
  auto nonzero=[](const Bytes& b,size_t i){return b[i]!=0||(b[i+1]&0x7f)!=0;};
  bool valid=true;
- std::vector<double> samples[3];
+ std::vector<double> samples[5];
  for(int phase=0;phase<3;++phase){
     fill_depth(phase);
+    const auto before_new=builds;
+    auto new_sequence=draw(4);
+    const bool new_built=builds==before_new+1;
     auto check=draw(2,"BoundsCheck");
     unsigned violations=0;
     for(size_t i=0;i<check.size();i+=8)violations+=nonzero(check,i);
@@ -168,7 +185,21 @@ int main(int argc,char**argv){
     valid &= groups.size()==W*H*8&&group_pixels>0;
 
     auto full=draw(0),disabled=draw(1),skipped=draw(2);
-    valid &= full==disabled;
+    const auto before=builds;
+    auto cached=draw(3),fast=draw(4);
+    bool reuse=builds==before&&cached==full&&fast==full;
+    // Invalidation must rebuild even with the same sequence. A different
+    // producer lifetime with the same sequence must also rebuild.
+    cache.invalidate();
+    auto lost=draw(4);
+    bool rebuilt=builds==before+1&&lost==full;
+    ++depth_identity.owner;
+    auto replaced=draw(4);
+    rebuilt &= builds==before+2&&replaced==full;
+    printf("SIGHT_HIERARCHY_REUSE phase=%d reuse=%d rebuild=%d fast_equal=%d\n",phase,reuse,rebuilt,fast==full);
+    bool changed_ok=new_built&&new_sequence==full;
+    printf("SIGHT_HIERARCHY_NEW_SEQUENCE phase=%d rebuild=%d equal=%d\n",phase,new_built,new_sequence==full);
+    valid &= full==disabled&&reuse&&rebuilt&&changed_ok;
     size_t diff=0,hits=0,other_hits=0;
     if(full.size()==skipped.size()&&full.size()==W*H*8){
         for(size_t i=0;i<full.size();++i)diff+=full[i]!=skipped[i];
@@ -176,18 +207,19 @@ int main(int argc,char**argv){
     }else diff=SIZE_MAX;
     valid &= diff==0&&hits>0;
     printf("SIGHT_HIERARCHY_EQ depth=%ux%u phase=%d hits=%zu skipped_hits=%zu different_bytes=%zu disabled_equal=%d PASS=%d\n",DW,DH,phase,hits,other_hits,diff,full==disabled,diff==0&&hits>0&&full==disabled);
-    for(int repeat=0;repeat<8;++repeat)for(int j=0;j<3;++j){
-        int mode=(repeat+j)%3;auto start=std::chrono::steady_clock::now();
+    for(int repeat=0;repeat<8;++repeat)for(int j=0;j<5;++j){
+        int mode=(repeat+j)%5;auto start=std::chrono::steady_clock::now();
         auto result=draw(mode);
         double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         valid &= result==full;
         if(repeat>=2)samples[mode].push_back(ms);
     }
  }
- for(int mode=0;mode<3;++mode){
+ for(int mode=0;mode<5;++mode){
     auto& v=samples[mode];std::sort(v.begin(),v.end());
     printf("SIGHT_HIERARCHY_COST depth=%ux%u mode=%d median_ms=%.3f\n",DW,DH,mode,v[v.size()/2]);
  }
+ printf("SIGHT_HIERARCHY_CACHE builds=%llu hits=%llu PASS=%d\n",(unsigned long long)builds,(unsigned long long)hits_cache,valid);
  gs_texrender_destroy(bounds);
  gs_stagesurface_destroy(stage);gs_texrender_destroy(dest);gs_texture_destroy(src);gs_texture_destroy(map);gs_effect_destroy(experimental);gs_effect_destroy(original);obs_leave_graphics();obs_shutdown();
  return !valid;
