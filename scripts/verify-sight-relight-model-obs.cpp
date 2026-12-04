@@ -207,6 +207,46 @@ int main(int argc,char**argv){
                 }
             }
             uint64_t last=0;unsigned moving=0,contributing=0,peak=0;
+            const bool timing=std::getenv("SIGHT_TEST_CAPTURE_TIMING")!=nullptr;
+            uint64_t last_depth=0,last_flow=0,depth_frame=0,flow_frame=0;
+            long long depth_ms=0,flow_ms=0,previous_ms=0,previous_frame=0;
+            unsigned timing_pairs=0,exact_ticks=0,depth_updates=0,flow_updates=0;
+            bool timing_valid=true;
+            std::vector<long long> skew,depth_lag,flow_lag;
+            auto sample_timing=[&](){
+                sight_depth_v1 ds{};ds.abi_version=SIGHT_DEPTH_ABI_V1;ds.struct_size=sizeof(ds);
+                calldata_t da{};calldata_set_ptr(&da,"snapshot",&ds);
+                calldata_set_int(&da,"max_age_ms",1500);calldata_set_int(&da,"known_sequence",last_depth);
+                bool dp=proc_handler_call(obs_source_get_proc_handler(depth),"sight_depth_timed_v1",&da)&&calldata_bool(&da,"available");
+                if(dp){
+                    auto ms=calldata_int(&da,"capture_ms"),tick=calldata_int(&da,"video_frame");
+                    timing_valid &= ms>0&&tick>0&&(!last_depth||ds.sequence>=last_depth);
+                    if(ds.sequence==last_depth)timing_valid &= ms==depth_ms&&uint64_t(tick)==depth_frame;
+                    else {timing_valid &= ms>=depth_ms&&uint64_t(tick)>=depth_frame;depth_updates++;}
+                    last_depth=ds.sequence;depth_ms=ms;depth_frame=tick;
+                }
+                calldata_free(&da);
+                sight_flow_v1 fs{};fs.abi_version=SIGHT_FLOW_ABI_V1;fs.struct_size=sizeof(fs);
+                calldata_t fa{};calldata_set_ptr(&fa,"snapshot",&fs);calldata_set_int(&fa,"max_age_ms",500);
+                bool fp=proc_handler_call(obs_source_get_proc_handler(flow),"sight_flow_timed_v1",&fa)&&calldata_bool(&fa,"available");
+                if(fp){
+                    auto ms=calldata_int(&fa,"capture_ms"),tick=calldata_int(&fa,"video_frame");
+                    auto prev=calldata_int(&fa,"previous_capture_ms"),pt=calldata_int(&fa,"previous_video_frame");
+                    timing_valid &= ms>=prev&&prev>0&&tick>=pt&&pt>0&&
+                        std::abs(double(ms-prev)-fs.interval_seconds*1000.0)<2.0&&(!last_flow||fs.sequence>=last_flow);
+                    if(fs.sequence==last_flow)timing_valid &= ms==flow_ms&&uint64_t(tick)==flow_frame&&prev==previous_ms&&pt==previous_frame;
+                    else {timing_valid &= ms>=flow_ms&&uint64_t(tick)>=flow_frame;flow_updates++;}
+                    last_flow=fs.sequence;flow_ms=ms;flow_frame=tick;previous_ms=prev;previous_frame=pt;
+                }
+                calldata_free(&fa);
+                if(dp&&fp){
+                    auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                    timing_valid &= now>=depth_ms&&now>=flow_ms;
+                    timing_pairs++;exact_ticks+=depth_frame==flow_frame;
+                    skew.push_back(std::llabs(depth_ms-flow_ms));depth_lag.push_back(now-depth_ms);flow_lag.push_back(now-flow_ms);
+                }
+            };
+
             for(unsigned k=0;k<32;++k){
                 Frame f=base;unsigned shift=(k%12)*2;
                 for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
@@ -225,6 +265,7 @@ int main(int argc,char**argv){
                         for(auto c:snap.cells)if(c.confidence>.65f&&std::abs(c.dx*W)>1)n++;
                         if(n>20)moving++;
                     }
+                    if(timing)sample_timing();
                     unsigned lit_pixels=0;
                     for(size_t i=0;i+3<current.size();i+=4)
                         if(current[i]>1&&current[i]==current[i+1]&&current[i]==current[i+2])lit_pixels++;
@@ -234,6 +275,17 @@ int main(int argc,char**argv){
             obs_source_set_enabled(flow,false);
             bool no_history=wait([&]{return current.size()==baseline.size()&&std::all_of(current.begin(),current.end(),[&,i=size_t{0}](uint8_t v) mutable {return (i++%4==3)||v==0;});},50);
             motion_ok=moving>0&&contributing>0&&no_history;
+            if(timing){
+                auto median=[](auto values){if(values.empty())return -1LL;std::sort(values.begin(),values.end());return values[values.size()/2];};
+                bool qualified=timing_valid&&timing_pairs>0&&depth_updates>1&&flow_updates>1;
+                sight_flow_v1 disabled{};disabled.abi_version=SIGHT_FLOW_ABI_V1;disabled.struct_size=sizeof(disabled);
+                calldata_t args{};calldata_set_ptr(&args,"snapshot",&disabled);calldata_set_int(&args,"max_age_ms",500);
+                qualified &= proc_handler_call(obs_source_get_proc_handler(flow),"sight_flow_timed_v1",&args)&&!calldata_bool(&args,"available");
+                calldata_free(&args);
+                printf("SIGHT_CAPTURE_TIMING pairs=%u same_tick=%u depth_updates=%u flow_updates=%u median_skew_ms=%lld depth_age_ms=%lld flow_age_ms=%lld PASS=%d\n",timing_pairs,exact_ticks,depth_updates,flow_updates,median(skew),median(depth_lag),median(flow_lag),qualified);
+                motion_ok &= qualified;
+            }
+
             printf("SIGHT_REFLECTION_REAL_MOTION moving=%u contributing_frames=%u peak_pixels=%u disabled=%d PASS=%d\n",moving,contributing,peak,no_history,motion_ok);
             obs_source_filter_remove(src,flow);
         }

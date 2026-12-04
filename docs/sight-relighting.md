@@ -258,6 +258,34 @@ gates merely to raise acceptance; next investigate capture identity
 and temporal quality on representative sequences. Tests used CPU
 inference and software OpenGL, not hardware timing.
 
+### Capture timing evidence
+
+Sight commit `b6ad2e8` adds optional CPU snapshot timing procedures
+`sight_depth_timed_v1` and `sight_flow_timed_v1`, including the previous
+capture time and OBS video tick for flow. The existing interop structs
+remain unchanged. Run the moving-source probe with both
+`SIGHT_TEST_REFLECTION_MOTION=1` and `SIGHT_TEST_CAPTURE_TIMING=1`
+using a Sight build that implements these procedures.
+
+The test verifies stable timing for repeated sequences, ordered
+timestamps, agreement between the measured flow interval and the
+two capture timestamps, and unavailable flow after disable. The red
+test with the old producer returned no timed pairs. The rebuilt
+producer and native HyperShader graph passed: 376 paired CPU snapshot
+observations, 169 sharing an OBS video tick, 157 depth updates, 67 flow
+updates, median absolute capture skew 26 ms, median depth capture age
+53 ms and median flow capture age 72 ms. History contribution remained
+sparse (one explicitly sampled frame, peak five pixels).
+
+These are sampled CPU publications, not the timestamps of the GPU
+textures actually bound in a particular draw. Repeated observations
+can include the same snapshot; matching video ticks do not prove
+identical source content. No synchronization, delay buffer, changed
+history acceptance rule, or demonstrated flicker reduction is claimed.
+The next step is to associate exact sampled depth/flow sequences and
+render capture identities with the graph's retained state; do not
+infer that identity from timing proximity alone.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill
