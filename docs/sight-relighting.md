@@ -675,6 +675,46 @@ and release packaging passed again. Actual model integration was not
 rerun in this pass; the GPU was already occupied. No installed module
 or shader data was changed.
 
+### NVIDIA hardware follow-up
+
+On the RTX 2070 SUPER (NVIDIA OpenGL, actual local X display),
+all 48 termination comparisons and all 48 refinement comparisons
+passed. The same equality criteria apply within each backend; no
+cross-driver byte equality is assumed.
+
+| Depth texture | Original Full ms | Termination Full ms | Prior adaptive ms | Refined adaptive ms | Recovered Full-reference hits |
+|---|---:|---:|---:|---:|---:|
+| 320x180 | 3.345 | 3.397 | 3.274 | 3.325 | 89,428 |
+| 317x179 | 3.169 | 3.018 | 3.105 | 3.175 | 75,420 |
+| 1920x1080 | 3.168 | 3.223 | 3.675 | 3.586 | 34,627 |
+
+The aggregate 199,475 recovered hit pixels sum across scene/mode
+comparisons, not unique pixels. Zero previously retained Full hits
+were lost. Synchronized pass/readback/copy timings differ only
+slightly; concurrent desktop work and readback prevent a claim of
+consistent hardware speedup or GPU-only timing.
+
+Both current effects passed native real-model integration with
+installed Sight/HyperShader modules, repository shader data, actual
+CUDA Depth Anything V2 inference and NVIDIA GL. The first relight
+run failed its existing contact-shadow assertion (reflection, bounce,
+and other checks passed), then passed on retry. The installed baseline
+also passed the shadow assertion, but lacks the newly added quality
+control, so the current harness correctly rejected its UI check.
+The temporal content-provenance path passed twice. The isolated
+hardware route is explicit and opt-in:
+
+```sh
+SIGHT_TEST_HARDWARE_GL=1 scripts/verify-sight-reflection-termination.sh refinement native
+SIGHT_TEST_HARDWARE_GL=1 SIGHT_TEST_CONTENT_PROVENANCE=1 scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL data/shaders/root/filter.sight_temporal_reflections.effect
+```
+
+An existing X display is required. Confirm the adapter in the
+libobs startup log. The default software/Xvfb path is unchanged;
+the six-argument model harness and hardware termination probe use
+temporary HOME and XDG_CONFIG_HOME directories. No installation,
+render-path changes, or changes to normal OBS settings are made.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill
