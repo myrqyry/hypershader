@@ -113,7 +113,7 @@ photographs are committed to this repository.
 - **Conditional controls** with native `@show_if` expressions tied to other shader uniforms.
 - **Global animation speed**, timer reset, opacity and blend controls.
 - **Mouse input**, resolution/time/frame uniforms, and OBS source dimensions.
-- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported. Local image decoding runs asynchronously and retains the last valid texture during replacement.
+- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported. Local image decoding runs asynchronously and retains the last valid texture during replacement. Explicit single-level BC1 DDS image channels can be selected using a `.bc1.dds` file; see [compressed image channels](docs/compressed-image-channels.md).
 - **Audio reactivity** with bass, mid, treble, and level bindings.
 - **Previous-frame feedback** through `hs_history`.
 - **Named texture inputs** with semantic names, custom labels and optional resolution/time uniforms, backed by the existing four input slots.

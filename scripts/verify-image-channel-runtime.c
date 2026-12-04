@@ -79,9 +79,71 @@ static bool async_images(const char *png, const char *gif)
     return ok;
 }
 
+// A compressed texture cannot be read via direct RGBA staging. Sample it
+// through the same public graphics API used by the filter, then stage RGBA.
+static bool sample_bc1(gs_texture_t *texture)
+{
+    if (!texture || gs_texture_get_color_format(texture) != GS_DXT1 ||
+        gs_texture_get_width(texture)!=8 || gs_texture_get_height(texture)!=4)
+        return false;
+    gs_texrender_t *target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
+    bool ok=false;
+    if (target && gs_texrender_begin(target,8,4)) {
+        gs_ortho(0,8,0,4,-100,100);
+        gs_blend_state_push();
+        gs_enable_blending(false);
+        gs_effect_t *effect=obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        gs_effect_set_texture(gs_effect_get_param_by_name(effect,"image"),texture);
+        while(gs_effect_loop(effect,"Draw"))gs_draw_sprite(texture,0,8,4);
+        gs_blend_state_pop();
+        gs_texrender_end(target);
+        gs_stagesurf_t *stage=gs_stagesurface_create(8,4,GS_RGBA);
+        if(stage){
+            gs_stage_texture(stage,gs_texrender_get_texture(target));
+            uint8_t *pixels=NULL;uint32_t stride=0;
+            if(gs_stagesurface_map(stage,&pixels,&stride)){
+                const uint8_t *a=pixels+stride+4,*b=pixels+stride+6*4;
+                ok=a[0]>240&&a[1]<10&&a[2]<10&&a[3]>240&&
+                   b[0]<10&&b[1]>240&&b[2]<10&&b[3]>240;
+                gs_stagesurface_unmap(stage);
+            }
+            gs_stagesurface_destroy(stage);
+        }
+    }
+    if(target)gs_texrender_destroy(target);
+    return ok;
+}
+static bool compressed_image(const char *dds,const char *bad)
+{
+    struct hs_channel_worker *worker=hs_channel_worker_create();
+    if(!worker)return false;
+    hs_channel_image_t image={0};
+    bool ok=hs_channel_worker_request(worker,0,dds)&&await_image(worker,0,&image);
+    obs_enter_graphics();
+    ok=ok&&sample_bc1(hs_channel_image_texture(&image))&&!hs_channel_image_animated(&image);
+    gs_texture_t *original=hs_channel_image_texture(&image);
+    obs_leave_graphics();
+    if(ok){
+        ok=hs_channel_worker_request(worker,0,bad);
+        for(int i=0;i<100;++i){
+            obs_enter_graphics();
+            ok=ok&&hs_channel_worker_commit(worker,0,&image)==0&&hs_channel_image_texture(&image)==original;
+            obs_leave_graphics();
+            os_sleep_ms(5);
+        }
+        obs_enter_graphics();
+        ok=ok&&sample_bc1(hs_channel_image_texture(&image));
+        obs_leave_graphics();
+    }
+    hs_channel_worker_destroy(worker);
+    obs_enter_graphics();hs_channel_image_free(&image);obs_leave_graphics();
+    printf("BC1 channel compressed format, asymmetric rendered pixels, truncated replacement retention: %s\n",ok?"PASS":"FAIL");
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
-	if (argc != 4)
+	if (argc != 6)
 		return 2;
 	if (!obs_startup("en-US", NULL, NULL))
 		return 3;
@@ -106,7 +168,7 @@ int main(int argc, char **argv)
 		return 5;
 	}
 
-    if (!async_images(argv[1], argv[2])) {
+    if (!async_images(argv[1], argv[2]) || !compressed_image(argv[4],argv[5])) {
         obs_shutdown();
         return 7;
     }

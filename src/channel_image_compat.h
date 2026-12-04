@@ -14,7 +14,7 @@ extern "C" {
 
 typedef struct hs_channel_image {
 	void *storage;
-	gs_texture_t *generated_texture; /* Graphics-owned procedural result, not OBS decoder state. */
+	gs_texture_t *generated_texture; /* Graphics-owned direct upload (procedural or compressed). */
 	uint64_t playback_frame_ns;
 	bool playback_triggered;
 } hs_channel_image_t;

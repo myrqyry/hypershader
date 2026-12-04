@@ -31,6 +31,16 @@ printf %s R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAAC
 
 printf %s R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH5BAAKAAAALAAAAAACAAIAAAgGAAEIBBAQACH5BAEKAAEALAAAAAACAAIAgQCAAAAAAAAAAAAAAAgGAAEIBBAQACH5BAEKAAEALAAAAAACAAIAgQAA/wAAAAAAAAAAAAgGAAEIBBAQADs= | base64 -d > "$work/oneshot.gif"
 
+# Asymmetric, independently authored BC1 blocks: red left, green right.
+python3 - "$work/channel.bc1.dds" "$work/bad.bc1.dds" <<'PYDDS'
+import struct,sys
+from pathlib import Path
+header=[124,0x81007,4,8,16,0,1]+[0]*11+[32,4,0x31545844,0,0,0,0,0]+[0x1000,0,0,0,0]
+data=b"DDS "+struct.pack("<31I",*header)+struct.pack("<HHIHHI",0xf800,0,0,0x07e0,0,0)
+Path(sys.argv[1]).write_bytes(data)
+Path(sys.argv[2]).write_bytes(data[:-1])
+PYDDS
+
 obs32_include="$(pkg-config --variable=includedir libobs)/obs"
 gcc -std=c17 -O1 -I"$repo/src" -I"$obs32_include" \
     -c "$repo/src/channel_image_compat.c" -o "$work/compat.o"
@@ -42,7 +52,7 @@ g++ -pthread "$work/test.o" "$work/compat.o" "$work/worker.o" \
     $(pkg-config --libs libobs) -ldl -o "$work/image-runtime"
 
 echo "OBS32 host runtime:"
-(cd "$work" && xvfb-run -a "$work/image-runtime" "$work/channel.png" "$work/animated.gif" "$work/oneshot.gif")
+(cd "$work" && xvfb-run -a "$work/image-runtime" "$work/channel.png" "$work/animated.gif" "$work/oneshot.gif" "$work/channel.bc1.dds" "$work/bad.bc1.dds")
 
 flatpak_location="$(flatpak info --show-location com.obsproject.Studio)"
 test -r "$flatpak_location/files/include/obs/obs-config.h"
@@ -52,4 +62,4 @@ echo "OBS33 Flatpak runtime using the same OBS32-built binary:"
 (cd "$work" && xvfb-run -a flatpak run \
     --filesystem="$work" \
     --command="$work/image-runtime" \
-    com.obsproject.Studio "$work/channel.png" "$work/animated.gif" "$work/oneshot.gif")
+    com.obsproject.Studio "$work/channel.png" "$work/animated.gif" "$work/oneshot.gif" "$work/channel.bc1.dds" "$work/bad.bc1.dds")

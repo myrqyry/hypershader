@@ -2,6 +2,7 @@
 #include "channel_image_worker.h"
 #include "runtime/asset-worker.hpp"
 #include "runtime/noise-field-cache.hpp"
+#include "runtime/bc1-dds.hpp"
 #include <filesystem>
 #include <string>
 #include <variant>
@@ -17,10 +18,11 @@ struct Decoded {
     hs_channel_image_t image{};
     hypershader::NoiseFieldPtr pixels;
     uint32_t size = 0;
+    std::optional<hypershader::Bc1Image> bc1;
     Decoded() = default;
     Decoded(const Decoded &) = delete;
     Decoded &operator=(const Decoded &) = delete;
-    Decoded(Decoded &&other) noexcept : image(std::exchange(other.image, {})), pixels(std::move(other.pixels)), size(other.size) {}
+    Decoded(Decoded &&other) noexcept : image(std::exchange(other.image, {})), pixels(std::move(other.pixels)), size(other.size), bc1(std::move(other.bc1)) {}
     Decoded &operator=(Decoded &&other) noexcept
     {
         if (this != &other) {
@@ -28,6 +30,7 @@ struct Decoded {
             image = std::exchange(other.image, {});
             pixels = std::move(other.pixels);
             size = other.size;
+            bc1 = std::move(other.bc1);
         }
         return *this;
     }
@@ -46,6 +49,15 @@ std::optional<Decoded> decode_image(const std::string &path)
     if (ec || bytes > 64ULL * 1024 * 1024)
         return {};
     Decoded result;
+    auto name=file.filename().u8string();
+    std::transform(name.begin(),name.end(),name.begin(),[](unsigned char ch){
+        return char(ch>='A'&&ch<='Z'?ch-'A'+'a':ch);
+    });
+    if(name.size()>=8&&name.compare(name.size()-8,8,".bc1.dds")==0){
+        result.bc1=hypershader::read_bc1_dds(file,bytes);
+        if(!result.bc1)return {};
+        return result;
+    }
     if (!hs_channel_image_decode(&result.image, path.c_str()))
         return {};
     return result;
@@ -195,7 +207,12 @@ extern "C" int hs_channel_worker_commit(struct hs_channel_worker *worker, size_t
     if (!worker || !image) return 0;
     auto candidate = worker->worker.take(slot);
     if (!candidate) return 0;
-    if (candidate->size) {
+    if(candidate->bc1){
+        const auto &bc1=*candidate->bc1;
+        const uint8_t *blocks=bc1.blocks.data();
+        candidate->image.generated_texture=gs_texture_create(bc1.width,bc1.height,GS_DXT1,1,&blocks,0);
+        if(!candidate->image.generated_texture)return -1;
+    } else if (candidate->size) {
         const uint8_t *pixels = candidate->pixels->data();
         candidate->image.generated_texture = gs_texture_create(candidate->size, candidate->size, GS_RGBA, 1, &pixels, 0);
         if (!candidate->image.generated_texture) return -1;

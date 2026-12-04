@@ -1,0 +1,12 @@
+// Native BC1 image-channel contract, not a shipped picker effect.
+uniform float4x4 ViewProj;
+uniform texture2d field; // @input 0 @label "Image"
+uniform float4 field_resolution;
+sampler_state sampleField {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET{
+ if(field_resolution.x==8.0&&field_resolution.y==4.0)return field.Sample(sampleField,v.uv);
+ return float4(0,0,0,1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
