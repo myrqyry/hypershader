@@ -677,7 +677,11 @@ mp_runner_t *mp_create(bool use_gpu, const char *model_path)
 
 	// 2. Try ONNX (if LiteRT not loaded)
 #ifdef USE_ONNX_MEDIAPIPE
+#ifdef USE_LITERT_MEDIAPIPE
 	if (!g_litert_available) {
+#else
+	{
+#endif
 		try {
 			runner->ort_env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "MediaPipe_ONNX");
 			runner->allocator = std::make_unique<Ort::AllocatorWithDefaultOptions>();
