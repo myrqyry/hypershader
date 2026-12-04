@@ -130,6 +130,72 @@ bounce and relight acceptance tests also passed. All rendering in this
 pass used Mesa llvmpipe, with CPU inference for the model probe; no
 RTX timing, live-camera or full-suite claim.
 
+## Optional temporal reflection graph
+
+**Sight: Temporal Reflections** is a separate reflection-only effect. Use
+it instead of the single-pass relighting reflection feature when you want
+conservative history acceptance. Both effects share the same height-field
+intersection implementation. This avoids changing the single-pass
+relighting effect's allocation or default behavior.
+
+Add Sight Depth Camera in analysis-only mode upstream. For temporal
+history, also add Sight Spatial Motion upstream in analysis-only mode
+and enable shared Sight snapshots in hypershader. Use only analysis
+filters between the source and consumer; an unrelated image treatment
+can break coordinate alignment. Without eligible motion the shader still
+renders current reflections, not stale history. History Strength defaults
+to 0.5; Clear / disable history turns blending off while checked.
+
+The existing ordered graph owns two full-resolution RGBA16F ping-pong
+passes: hit UV/receiver depth/confidence, and resolved RGB/confidence.
+Four persistent surfaces consume approximately 63.3 MiB of logical color
+storage at 1920x1080, excluding the shared capture, compositor, depth
+and flow textures and graphics-driver overhead. No extra inference model
+or CPU readback in production.
+
+History is considered only on a new Sight flow sequence; repeated or
+absent motion, first graph frame, disabled effect, missing hit, or weak
+flow use fresh results. Both the receiver and reflected donor use their
+own backward displacement. The prior hit must agree with the donor
+prediction within 1.5 source pixels, and its receiver depth within
+0.035 normalized depth. Both flow confidences must be at least 0.65,
+with coverage at least 0.2. Colour disagreements above 0.16 reject
+history; accepted RGB is clamped to the current sample +/-0.06 before
+blending. The current hit's confidence is never replaced by historical
+confidence. This cannot preserve a vanished hit or revive a transparent
+donor. These thresholds are conservative heuristics, not a material or
+world-space identity test.
+
+Sight flow describes a pair of source captures, while the graph retains
+the previous successful render. These are not guaranteed to be the
+same pair, and neural depth is an independent snapshot. Thus this is
+bounded, evidence-gated blending, not exact reflection reprojection,
+continuous accumulation, or a demonstrated live flicker reduction.
+Missing history evidence may reduce smoothing even on a stable scene.
+The single-pass option remains preferable for low-overhead use.
+
+Verification:
+
+```sh
+scripts/verify-sight-reflection-history.sh
+scripts/verify-sight-relight-temporal.sh
+# Existing real model harness; pass the new effect as the sixth argument.
+scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL data/shaders/root/filter.sight_temporal_reflections.effect
+```
+
+2026-12-03: actual libobs/OpenGL resolve technique with controlled hit
+metadata and motion passed translation, independent donor motion,
+clamping, resets, receiver depth, donor mismatch, weak motion, colour
+change, missing hit, out-of-bounds history, missing prior hit and
+transparent donor checks. Existing single-pass temporal fixtures
+passed after sharing the trace. The actual Depth Anything V2 filter
+chain with the production graph renderer passed reflection output, UI,
+disable/re-enable, depth loss/recovery and dry output checks (44 live
+graph pass draws observed). That graph test did not supply real motion;
+actual Sight flow-to-history blending on moving footage and RTX
+throughput are not yet qualified. Tests used Mesa llvmpipe and CPU
+model inference.
+
 ## Suggested looks
 
 - Soft portrait: point key, warm key color, ambient 0.7, opposing cool fill

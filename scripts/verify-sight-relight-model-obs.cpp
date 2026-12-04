@@ -152,6 +152,40 @@ int main(int argc,char**argv){
     calldata_get_bool(&args,"available",&available);calldata_free(&args);
     return available&&snap.sequence&&snap.width&&snap.height;
  };
+ if(std::string(argv[6]).find("filter.sight_temporal_reflections.effect")!=std::string::npos){
+    auto update=[&](const char* key,double value){
+        auto* cfg=obs_source_get_settings(relight);obs_data_set_double(cfg,key,value);
+        obs_source_update(relight,cfg);obs_data_release(cfg);
+    };
+    auto graph_draws=[&](){
+        calldata_t args{};bool ok=proc_handler_call(obs_source_get_proc_handler(relight),"hypershader_graph_bake_stats_v1",&args);
+        int64_t n=ok?calldata_int(&args,"live_draws"):-1;calldata_free(&args);return n;
+    };
+    update("param_reflection_reach",160);
+    update("param_reflection_strength",1);
+    bool reflected=wait([&]{return fresh()&&graph_draws()>4&&delta(current,baseline)>10;});
+    auto* props=obs_source_properties(relight);
+    bool ui=props&&obs_properties_get(props,"param_temporal_strength")&&obs_properties_get(props,"param_clear_history")&&obs_properties_get(props,"param_reflection_strength");
+    if(props)obs_properties_destroy(props);
+    update("param_reflection_strength",0);
+    bool off=wait([&]{return current==baseline;});
+    update("param_reflection_strength",1);
+    bool reenabled=wait([&]{return fresh()&&delta(current,baseline)>10;});
+    obs_source_set_enabled(depth,false);
+    bool lost=wait([&]{return current==baseline;});
+    obs_source_set_enabled(depth,true);
+    bool restored=wait([&]{return fresh()&&delta(current,baseline)>10;});
+    update("param_effect_mix",0);
+    bool dry=wait([&]{return current==baseline;});
+    bool pass=reflected&&ui&&off&&reenabled&&lost&&restored&&dry;
+    printf("SIGHT_TEMPORAL_REFLECTION_REAL reflected=%d ui=%d off=%d reenabled=%d lost=%d restored=%d dry=%d graph_draws=%lld PASS=%d\n",
+        reflected,ui,off,reenabled,lost,restored,dry,(long long)graph_draws(),pass);
+    obs_set_output_source(0,nullptr);obs_source_dec_showing(src);drain_ui();
+    obs_source_filter_remove(src,relight);obs_source_release(relight);drain_ui();
+    obs_source_filter_remove(src,depth);obs_source_release(depth);obs_source_release(src);
+    drain_ui();obs_wait_for_destroy_queue();drain_ui();obs_shutdown();
+    return pass?0:1;
+ }
  if(spatial){
     auto change=[&](const char*key,double value){
         auto* cfg=obs_source_get_settings(relight);
