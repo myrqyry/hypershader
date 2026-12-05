@@ -654,3 +654,12 @@ The repository includes the GNU General Public License version 2 text in [`LICEN
 **Sight: Baked PBR** adds local HypBR surface maps to semantic regions
 using a repeat-safe packed atlas and the native depth/matte/persistent-UV
 bridge. See [setup and atlas packing](docs/sight-baked-pbr.md).
+
+### Shared CI qualification candidate
+
+The OBS32/33 compatibility workflow uses the shared engine at `d97fd3f`
+for SDK provisioning, compilation, staging verification and archive
+readback. Project-specific rendering/functional gates, asset rules and
+source selection remain in the small caller hooks. The original OBS31
+workflow remains available until the replacement is qualified. This
+candidate needs hosted qualification on Windows and macOS as well as Linux.

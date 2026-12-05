@@ -41,9 +41,8 @@ assert "bzalloc(HS_CHANNEL_IMAGE_STORAGE_SIZE)" in compat
 assert "bfree(image->storage)" in compat
 # GLVND dependencies now come from the immutable shared caller workflow.
 workflow = (root / ".github/workflows/obs33-compatibility.yml").read_text()
-assert "myrqyry/obs-plugin-ci/.github/workflows/build.yml@70ce37b1015df80478f8ed559f5c88bf4007233f" in workflow
+assert "myrqyry/obs-plugin-ci/.github/workflows/build.yml@d97fd3ff0531454db589c60bdf1d83878304d43c" in workflow
 assert "driver: caller" in workflow
-builder = (root / ".github/scripts/prepare-obs32-sdk.sh").read_text()
-assert "--target obs-frontend-api libobs-opengl" in builder, (
-    "OBS33 SDK install requires both frontend API and graphics backend"
-)
+
+# SDK hashes and renderer provisioning are checked by the pinned shared engine.
+assert "engine-revision: d97fd3ff0531454db589c60bdf1d83878304d43c" in (root / ".github/workflows/obs33-compatibility.yml").read_text()

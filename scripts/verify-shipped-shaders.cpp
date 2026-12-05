@@ -8,12 +8,14 @@
 #include <graphics/vec4.h>
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 #include <vector>
 #include <algorithm>
 #include <chrono>
 #include <thread>
 #include <mutex>
 #include <cstring>
+#include <cstdio>
 #include "shader/shader_display_name.h"
 namespace fs=std::filesystem;
 using namespace std::chrono_literals;
@@ -921,10 +923,14 @@ int main(int argc,char**argv){
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');
- std::cout<<"SHIPPED "<<file.filename().string()<<" role="<<(source?"source":"filter")<<" compile="<<state
+ std::ostringstream record;
+ record<<"SHIPPED "<<file.filename().string()<<" role="<<(source?"source":"filter")<<" compile="<<state
  <<" audio="<<visible("audio_source")<<" sight="<<visible("sight_tracking_channel")
  <<" textures="<<visible("channel0_group")<<visible("channel1_group")<<visible("channel2_group")<<visible("channel3_group")
- <<" inputs="<<inputs<<" fallback="<<fallback<<" defaults="<<defaults<<" pixels="<<pixels<<" alpha="<<opaque<<" range="<<min<<":"<<max<<" changed="<<changed<<" PASS="<<ok<<" "<<detail<<std::endl;
+ <<" inputs="<<inputs<<" fallback="<<fallback<<" defaults="<<defaults<<" pixels="<<pixels<<" alpha="<<opaque<<" range="<<min<<":"<<max<<" changed="<<changed<<" PASS="<<ok<<" "<<detail<<'\n';
+ // Emit one record under the stdio stream lock, not several interleavable insertions.
+ const auto row=record.str();
+ std::fwrite(row.data(),1,row.size(),stdout); std::fflush(stdout);
  all&=ok;obs_properties_destroy(props);obs_set_output_source(0,nullptr);
  if(source)obs_source_dec_showing(effect);else obs_source_filter_remove(base,effect);
  obs_source_remove(effect);obs_source_release(effect);drainUI();obs_wait_for_destroy_queue();

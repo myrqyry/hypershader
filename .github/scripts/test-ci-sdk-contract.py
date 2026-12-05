@@ -43,7 +43,7 @@ assert "ubuntu-latest" not in workflow
 assert "test-ci-sdk-contract.py" in workflow
 
 obs33_workflow = (root / ".github/workflows/obs33-compatibility.yml").read_text()
-assert "myrqyry/obs-plugin-ci/.github/workflows/build.yml@70ce37b1015df80478f8ed559f5c88bf4007233f" in obs33_workflow
+assert "myrqyry/obs-plugin-ci/.github/workflows/build.yml@d97fd3ff0531454db589c60bdf1d83878304d43c" in obs33_workflow
 assert "profile: full" in obs33_workflow
 assert "driver: caller" in obs33_workflow
 assert "minimum-tests: 37" in obs33_workflow
@@ -121,3 +121,6 @@ assert "check_readme_links.py" in workflow
 assert "test-readme-links.py" in workflow
 
 print("PASS: hypershader CI uses explicit runners, pinned Linux OBS SDK, and portable graphics/atomic paths")
+
+# SDK hashes and renderer provisioning are checked by the pinned shared engine.
+assert "engine-revision: d97fd3ff0531454db589c60bdf1d83878304d43c" in (root / ".github/workflows/obs33-compatibility.yml").read_text()
