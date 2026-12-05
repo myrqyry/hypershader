@@ -1,6 +1,6 @@
 // End-to-end hypershader/libobs graphics regression: real module,
 // async shader loader, moving pixel fixture, feedback and clean I-frame.
-// No mock plugin or fake P-frame results.
+// Exercises the production plugin and actual P-frame output.
 #include <obs.h>
 #include <obs-module.h>
 #include <graphics/graphics.h>
@@ -118,6 +118,81 @@ int main(int argc,char** argv) {
  if(!source||!filter){obs_shutdown();return 1;}
  obs_source_filter_add(source,filter);
  obs_source_inc_showing(source);
+ if(argc==5 && std::string(argv[4])=="living"){
+  auto frames=[&](int count){
+   Frame out;
+   for(int i=0;i<count;i++){out=render(source);std::this_thread::sleep_for(35ms);}
+   return out;
+  };
+  frames(28);
+  auto* props=obs_source_properties(filter);
+  bool controls=props && obs_properties_get(props,"param_pattern_model") &&
+                obs_properties_get(props,"param_effect_mix") &&
+                obs_properties_get(props,"param_audio_seed") &&
+                obs_properties_get(props,"param_sight_matte_seed") &&
+                obs_properties_get(props,"param_sight_follow") &&
+                obs_properties_get(props,"param_sight_clip");
+  if(props)obs_properties_destroy(props);
+  Frame initial=frames(2), later=frames(65);
+  auto select=[&](int model,double mix){
+   auto* settings=obs_source_get_settings(filter);
+   obs_data_set_int(settings,"param_pattern_model",model);
+   obs_data_set_double(settings,"param_effect_mix",mix);
+   obs_source_update(filter,settings);obs_data_release(settings);
+  };
+  select(1,1.0);
+  Frame cells=frames(22);
+  select(2,1.0);
+  Frame maze=frames(22);
+  auto* paused=obs_source_get_settings(filter);
+  obs_data_set_double(paused,"param_rate",0.0);
+  obs_source_update(filter,paused);obs_data_release(paused);
+  Frame held=frames(10), held_later=frames(12);
+  auto* running=obs_source_get_settings(filter);
+  obs_data_set_double(running,"param_rate",1.0);
+  obs_source_update(filter,running);obs_data_release(running);
+  Frame resumed=frames(22);
+  select(3,1.0);
+  Frame wave=frames(25), wave_later=frames(40);
+  select(4,1.0);
+  Frame nerve=frames(35);
+  select(4,0.0);
+  Frame dry=frames(12);
+  const auto baseline=make_frame(10);
+  auto alpha_ok=[&](const Frame& f){
+   if(f.size()!=baseline.size())return false;
+   for(size_t i=3;i<f.size();i+=4)if(f[i]!=baseline[i])return false;
+   return true;
+  };
+  auto* missing=obs_source_get_settings(filter);
+  obs_data_set_bool(missing,"sight_use_tracking",true);
+  obs_data_set_int(missing,"param_sight_clip",1);
+  obs_data_set_double(missing,"param_effect_mix",1.0);
+  obs_data_set_double(missing,"param_sight_matte_seed",1.0);
+  obs_source_update(filter,missing);obs_data_release(missing);
+  Frame missingMatte=frames(12);
+  auto exactDiff=[](const Frame& a,const Frame& b){
+   size_t n=0;int maxError=0;
+   if(a.size()!=b.size())return std::make_pair(size_t(-1),-1);
+   for(size_t i=0;i<a.size();i++){int e=abs(int(a[i])-int(b[i]));n+=e!=0;maxError=std::max(maxError,e);}
+   return std::make_pair(n,maxError);
+  };
+  auto heldError=exactDiff(held,held_later),dryError=exactDiff(dry,baseline),missingError=exactDiff(missingMatte,baseline);
+  std::cout<<"LIVING_FIELD_EXACT held="<<heldError.first<<":"<<heldError.second<<" dry="<<dryError.first<<":"<<dryError.second<<" missing="<<missingError.first<<":"<<missingError.second<<std::endl;
+  const bool ok=controls && missingMatte==baseline && diff(initial,later)>150 && diff(wave,wave_later)>150 &&
+   diff(later,wave)>1000 && diff(wave_later,nerve)>1000 &&
+   diff(cells,maze)>100 && held==held_later && diff(held_later,resumed)>100 &&
+   dry==baseline && alpha_ok(later) && alpha_ok(wave_later) && alpha_ok(nerve);
+  std::cout<<"LIVING_FIELD controls="<<controls<<" growth="<<diff(initial,later)
+   <<" wave_motion="<<diff(wave,wave_later)<<" model_change="<<diff(later,wave)
+   <<" nerve_change="<<diff(wave_later,nerve)<<" preset_change="<<diff(cells,maze)
+   <<" pause="<<diff(held,held_later)<<" resume="<<diff(held_later,resumed)<<" dry="<<diff(dry,baseline)
+   <<" alpha="<<(alpha_ok(later)&&alpha_ok(wave_later)&&alpha_ok(nerve))
+   <<" PASS="<<ok<<"\n";
+  obs_source_dec_showing(source);obs_source_filter_remove(source,filter);
+  obs_source_release(filter);obs_source_release(source);obs_shutdown();
+  return ok?0:1;
+ }
  const bool slit_mode=argc==5 && std::string(argv[4])=="slit";
  bool slit_ui=true;
  Frame baseline=make_frame(16), early,late,peak,muted;

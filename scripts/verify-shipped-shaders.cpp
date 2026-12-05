@@ -102,10 +102,13 @@ static const Contract contracts[] = {
  {"filter.particle_fountain.effect",0,1,0,"1000",0,0},
  {"filter.matte_monitor.effect",0,0,0,"0000",0,0},
  {"filter.pattern_studio.effect",0,1,0,"1110",0,0},
+ {"filter.pattern_studio_living.effect",0,1,0,"1110",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},
+ {"filter.living_field.effect",0,1,1,"0000",0,0},
+ {"filter.voronoi_assembly.effect",0,1,0,"0000",0,0},
  {"filter.reactive_sprite.effect",0,1,0,"1110",1,0},
  {"filter.ripple_glass.effect",0,0,0,"0000",0,0},
  {"filter.sight_depth_glass.effect",0,1,1,"0000",1,0},
@@ -336,7 +339,7 @@ int main(int argc,char**argv){
    behavior=bypass==reference&&pixelsCorrect&&active!=reference;
    std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
  }
- if(file.filename()=="filter.pattern_studio.effect"&&state=="succeeded"){
+ if((file.filename()=="filter.pattern_studio.effect"||file.filename()=="filter.pattern_studio_living.effect")&&state=="succeeded"){
    auto*cfg=obs_data_create();obs_data_set_bool(cfg,"pattern_fixture",true);
    auto*subject=obs_source_create("hs_audit_input","Pattern subject",cfg,nullptr);obs_data_release(cfg);
    obs_source_inc_showing(subject);
@@ -434,6 +437,60 @@ int main(int argc,char**argv){
    behavior=good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha&&motion&&parity&&unchanged;
    std::cout<<"PATTERN_STUDIO motion="<<motion<<" checker_period="<<parity<<" untouched="<<unchanged<<std::endl;
    std::cout<<"PATTERN_STUDIO selected="<<good<<" dry="<<(dry==ref)<<" absent="<<(absent==ref)<<" texture_alpha="<<alpha<<" third="<<third<<" feather="<<soft<<" hue="<<hue<<" live="<<live<<" PASS="<<behavior<<std::endl;
+   if(file.filename()=="filter.pattern_studio_living.effect"){
+     auto setLiving=[&](int a,int b,int c,double rateA,double rateB,double rateC,double mix){
+       auto*opts=obs_source_get_settings(effect);
+       obs_data_set_double(opts,"param_effect_mix",mix);
+       obs_data_set_int(opts,"param_motion_clock",1);
+       obs_data_set_double(opts,"param_manual_time",0);
+       const int models[]={a,b,c};const double rates[]={rateA,rateB,rateC};
+       const char* slots[]={"a","b","c"};
+       for(int i=0;i<3;i++){
+         std::string prefix=std::string("param_")+slots[i]+"_";
+         obs_data_set_bool(opts,(prefix+"enabled").c_str(),models[i]>=0);
+         obs_data_set_int(opts,(prefix+"source").c_str(),std::max(0,models[i]));
+         obs_data_set_double(opts,(prefix+"living_rate").c_str(),rates[i]);
+         obs_data_set_double(opts,(prefix+"living_audio").c_str(),0);
+         obs_data_set_double(opts,(prefix+"scale").c_str(),1);
+         obs_data_set_double(opts,(prefix+"shading").c_str(),0);
+         obs_data_set_double(opts,(prefix+"scroll_x").c_str(),0);
+         obs_data_set_int(opts,(prefix+"tint").c_str(),0xffffffff);
+         obs_data_set_int(opts,(prefix+"accent").c_str(),0xff000000);
+       }
+       obs_source_update(effect,opts);obs_data_release(opts);
+       Frame out;for(int i=0;i<15;i++){drainUI();out=capture(subject);std::this_thread::sleep_for(25ms);}return out;
+     };
+     auto sampleFrames=[&](int n){Frame out;for(int i=0;i<n;i++){drainUI();out=capture(subject);std::this_thread::sleep_for(25ms);}return out;};
+     auto changedZone=[&](const Frame& x,const Frame& y,int zone){
+       if(x.size()!=ref.size()||y.size()!=ref.size())return size_t(0);
+       size_t n=0;
+       for(size_t i=0;i<x.size();i+=4)if((i/4%W)*4/W==unsigned(zone))
+         n+=abs(int(x[i])-int(y[i]))>4||abs(int(x[i+1])-int(y[i+1]))>4||abs(int(x[i+2])-int(y[i+2]))>4;
+       return n;
+     };
+     auto untouched=[&](const Frame& x){
+       if(x.size()!=ref.size())return false;
+       for(size_t i=0;i<x.size();i+=4){
+         if(x[i+3]!=ref[i+3])return false;
+         if((i/4%W)*4/W==3)for(int c=0;c<4;c++)if(x[i+c]!=ref[i+c])return false;
+       }
+       return true;
+     };
+     auto initial=setLiving(5,8,9,1,1,1,1), evolved=sampleFrames(35);
+     auto held=setLiving(5,6,9,0,1,0,1), later=sampleFrames(35);
+     auto paused=setLiving(5,6,9,0,0,0,1), pausedLater=sampleFrames(12);
+     auto cell=setLiving(6,6,9,1,0,0,1); cell=sampleFrames(30);
+     auto maze=setLiving(7,6,9,1,0,0,1); maze=sampleFrames(30);
+     auto dryLiving=setLiving(7,6,9,0,0,0,0);
+     bool living=untouched(initial)&&untouched(evolved)&&untouched(later)&&
+       changedZone(initial,evolved,0)>20&&changedZone(initial,evolved,1)>20&&changedZone(initial,evolved,2)>20&&
+       changedZone(held,later,0)==0&&changedZone(held,later,1)>20&&changedZone(held,later,2)==0&&
+       paused==pausedLater&&changedZone(cell,maze,0)>20&&changedZone(cell,maze,1)==0&&changedZone(cell,maze,2)==0&&dryLiving==ref;
+     std::cout<<"PATTERN_STUDIO living="<<living<<" zones="<<changedZone(initial,evolved,0)<<","<<changedZone(initial,evolved,1)<<","<<changedZone(initial,evolved,2)
+       <<" independent_pause="<<changedZone(held,later,0)<<","<<changedZone(held,later,1)<<","<<changedZone(held,later,2)
+       <<" alternate="<<changedZone(cell,maze,0)<<" held="<<(paused==pausedLater)<<" untouched="<<untouched(evolved)<<" dry="<<(dryLiving==ref)<<std::endl;
+     behavior&=living;
+   }
    obs_source_filter_remove(subject,effect);obs_set_output_source(0,base);
    obs_source_dec_showing(subject);obs_source_remove(subject);obs_source_release(subject);obs_source_filter_add(base,effect);
  }

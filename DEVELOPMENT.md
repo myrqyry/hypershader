@@ -171,6 +171,23 @@ scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data
 
 See [the per-shader audit](docs/SHIPPED-SHADER-AUDIT.md) for coverage and limitations.
 
+### Fixed full-float tables and Voronoi Assembly
+
+```sh
+python3 scripts/generate-voronoi-assembly.py --check
+HS_BAKE_FIXED=1 bash scripts/verify-baked-graph.sh /path/to/hypershader.so
+bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+bash scripts/verify-two-buffer-graph.sh /path/to/hypershader.so
+bash scripts/verify-transition-graph.sh /path/to/hypershader.so
+```
+
+The generator uses only checked-in first-party inputs; edit
+`scripts/voronoi-assembly.effect.in` or the generator, regenerate, then
+update the pinned runtime asset blob in `scripts/release-assets.txt`.
+The native tests qualify the SDR libobs path, not physical GPU performance,
+actual music response, HDR or other graphics backends.
+See [effect setup](docs/voronoi-assembly.md) and [graph descriptors](docs/TWO-BUFFER-GRAPH.md).
+
 ## Shader-driven input controls
 
 The first controls after Category, Shader and Custom File are the external
@@ -306,3 +323,25 @@ The updated gesture binding probe checks three real pixel channels at
 once, same-axis fan-out, mixed oscillator/gesture routes, independent
 clearing, primary promotion, opt-out and recovery. The worker unit checks
 mixed URL/gesture requests, stale channels and configuration changes.
+
+## Optional Soma generation
+
+The native Shader Builder can use an explicitly shared authenticated local
+model in Soma via its versioned soma_inference_v1 API. Generate with Soma
+submits the existing shader authoring prompt, polls the ticket, and returns
+a recoverable draft. The local Qwen option remains separate. No dependency
+on Soma at build/load time, no silent fallback, no automatic Apply.
+Cancel, unavailable or revoked requests preserve the existing editor draft.
+
+Optional verification (matching local OBS SDK, Qt6):
+```sh
+g++ -std=c++17 -fPIC -I/usr/local/include/obs scripts/verify-soma-client.cpp \
+    $(pkg-config --cflags --libs Qt6Core) -L/usr/local/lib -lobs -o /tmp/hyper-soma-client-test
+/tmp/hyper-soma-client-test
+scripts/verify-soma-host.sh SOMA_MODULE SOMA_DATA HYPERSHADER_MODULE
+```
+The desktop probe loads both real modules in a disposable OBS 32.2
+profile with isolated network/display and a deterministic loopback HTTP
+fixture. It checks disabled refusal, draft delivery, private compiler
+success, revocation and shutdown; it does not prove real model shader
+quality or visual correctness. The fixture does not alter live scenes.

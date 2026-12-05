@@ -60,7 +60,7 @@ int main(int argc,char**argv){
       std::string label=obs_property_list_item_name(picker,i);
       count+=label.find(vfx?"VFX:":"TFX:")!=std::string::npos;
     }
-    catalog=count==(vfx?7:33);obs_properties_destroy(props);
+    catalog=count==(vfx?8:33);obs_properties_destroy(props);
   }
   opts=obs_source_get_settings(fx);double original=obs_data_get_double(opts,"param_strength");double curve=obs_data_get_double(opts,"param_curve");
   obs_data_set_double(opts,"param_strength",0.25);obs_source_update(fx,opts);obs_data_release(opts);

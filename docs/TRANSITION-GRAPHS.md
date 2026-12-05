@@ -82,11 +82,43 @@ field/seed controls before the transition; changing them mid-flight
 changes the deterministic field. This is a fixed 64-slot, per-pixel
 sprite renderer, not the future batched 1k+ particle path.
 
+## Organic Dissolve
+
+Select **VFX: Organic Dissolve** in Vfx Lab. One half-resolution RGBA16F
+named pass retains the two Gray–Scott concentrations, reveal coverage
+and a chemistry identifier. Three feed/kill choices follow the
+[TuringPatterns](https://github.com/pmontalb/TuringPatterns) preset
+parameters, independently implemented with a four-neighbor stencil.
+The advancing threshold combines the evolving field with seeded noise.
+Coverage takes the maximum of the last successful coverage and current
+candidate: an ordinary forward render cannot uncover outgoing pixels
+already revealed. The optional tinted frontier glow follows partial
+coverage; zero glow gives a pure A/B mix.
+
+The solver runs one bounded explicit step on forward progress only
+(step size at most 1); repeated progress retains the state exactly.
+Backward seeks, large forward jumps and lifecycle resets reconstruct
+the deterministic seed at the requested progress, not the missed
+history. A chemistry change also resets the field. Set seed spacing,
+chemistry, strength, timing bias and softness before starting; their
+simulation changes take effect on a forward step or reset, while glow
+is a display control. Growth zero freezes chemistry but not reveal.
+The trajectory is dependent on progress sampling frequency; there is
+no fixed-step replay or scientific accuracy claim. At 1080p the two
+half-resolution RGBA16F textures require about 7.9 MiB before host reserve.
+
+The native opaque SDR regression checks all three chemistries, growth
+versus frozen chemistry, forward coverage monotonicity, exact hold,
+deterministic seek/reset, exact near-endpoint and endpoint images, and
+native control registration. Hardware performance, HDR, transparent
+inputs and non-Linux paths are not yet qualified.
+
 ## Verification
 
 ```sh
 scripts/verify-transition-graph.sh /path/to/hypershader.so /path/to/data
 scripts/verify-transition-particles.sh /path/to/hypershader.so /path/to/data
+scripts/verify-organic-transition.sh /path/to/hypershader.so /path/to/data
 scripts/verify-vfx-lab.sh /path/to/hypershader.so /path/to/data
 ```
 

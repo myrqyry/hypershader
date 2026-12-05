@@ -1,0 +1,78 @@
+# Voronoi Assembly
+
+Select **Voronoi Assembly** in the native HyperShader filter catalog.
+The first-party effect is a finite radial 3D mosaic with 48 individually
+tumbling cells. It is not an infinite spiral port or a Shadertoy runtime.
+
+- Motion: manual assembly (1 = settled, 0 = dispersed), time loop, or
+  beat phase with manual fallback when confidence is absent. Speed zero
+  also uses the manual value. Scatter, tumble, stagger and optional
+  audio envelope lift are independent.
+- Camera: orthographic zoom; geometry: gap, half-thickness and bevel
+  normal shading. Bevel changes normals, not the actual intersection
+  geometry.
+- Materials: ceramic, live-source texture, copper and obsidian (artistic
+  lighting, not physically based materials). Light azimuth, cast shadows
+  onto the backdrop, background source and effect mix are editable.
+- Quality: 1 or 4 samples; primary/shadow acceleration can be disabled
+  as a reference. Both render paths use the same intersections.
+- Mix zero returns the source; fully transparent pixels remain unchanged;
+  source alpha is preserved. No new opaque coverage beyond the input.
+
+## Quick start
+
+Add a hypershader filter to a visible image/video source. Select
+Voronoi Assembly. Start in Manual motion with Assembly at 1, then
+reduce it toward 0 to scatter and tumble the cells. Select Live source
+to retain imagery on the moving tiles. Try increasing Background source
+to reveal cast shadows, and change Light azimuth to move them. Use
+four-sample AA for smoother edges; it performs four analytical samples
+per output pixel rather than promising a free quality increase.
+
+For automatic motion select Time loop and adjust Cycle speed. Beat loop
+uses the existing audio clock when confidence is available; choose an
+audio source and configure its analysis in the host controls. Audio lift
+is optional and defaults to zero. When the beat clock is absent or the
+time speed is zero, the Assembly slider still controls the pose.
+
+## Implementation
+
+The independent Python generator constructs a deterministic staggered
+radial site set, plus a center and outer guard ring, and clips each
+rendered cell against all site bisectors. It validates every vertex
+against the original nearest-site inequalities, every local half-plane,
+and storage capacity. It emits a balanced lookup tree into the native
+effect. All generated geometry is original and finite; the private
+Vor∞noi experiment is not imported.
+
+The named passes use:
+- 12x48 RGBA32F local geometry, baked once per history slot.
+- 5x48 RGBA32F pose (bound, three basis vectors, geometry/material metadata).
+- Two 1/8-resolution RGBA32F masks, each carrying four exact 12-bit
+  masks for 48 cells. The primary sphere/rectangle overlap is conservative;
+  the shadow sphere projected onto the backdrop has radius r/Lz.
+- Draw intersects local convex prisms analytically and shades the nearest
+  hit. Shadow rays run only on the backdrop; no inter-shard shadows or AO.
+
+Logical persistent pass payload is 2*16*(12*48 + 5*48 +
+2*ceil(width/8)*ceil(height/8)) bytes, excluding ordinary input/output
+surfaces and driver overhead. The pose is evaluated every frame, the
+immutable geometry is reused. There is no performance claim without
+representative physical-GPU measurements.
+
+## Reproduction
+
+    python3 scripts/generate-voronoi-assembly.py --check
+    bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+
+The focused probe loads the real module, checks manual determinism,
+binned/unbinned byte parity at different phases and light angles (including
+4x antialiasing), responsive gap/thickness/zoom/material/shadow controls,
+missing musical clock fallback, time animation, exact dry and transparent
+input, mixed premultiplied SDR alpha parity, and baked/live pass counts. Optional HS_ASSEMBLY_PREVIEW points
+to an existing directory for native PPM captures.
+
+Remaining: infinite streaming topology, perspective camera, soft and
+inter-shard shadows, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
+other graphics backends and physical-GPU timing. The native effect is
+a filter only; no A/B transition or Sight integration yet.

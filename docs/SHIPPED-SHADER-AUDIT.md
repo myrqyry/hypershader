@@ -1,4 +1,24 @@
-# Shipped shader correctness audit — 2026-11-24
+# Shipped shader correctness audit
+
+## Latest regression — 2026-12-05
+
+The full current root-effect catalog passed **56/56** through the actual
+Linux libobs/OpenGL renderer. This is an expanded corpus, not a new
+exhaustive control/backend audit of every effect. The new Voronoi
+Assembly entry compiled and rendered, advertised the expected audio
+and texture/Sight controls, and passed its focused native regression:
+manual determinism, exact primary/shadow bin parity, AA, material and
+geometry controls, time animation and absent-clock fallback, exact dry
+and transparent input, mixed premultiplied SDR alpha and bake counts.
+See [Voronoi Assembly](voronoi-assembly.md) for reproduction and limits.
+The full-float graph infrastructure also passed its focused native
+descriptor, allocation, bake and transition compatibility checks.
+
+The 2026-11-24 audit below is retained as historical per-effect evidence;
+its 34-effect scope and limitations are not substituted for the current
+56-effect corpus.
+
+## Historical audit — 2026-11-24
 
 ## Scope and reproduction
 

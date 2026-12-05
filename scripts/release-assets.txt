@@ -12,8 +12,8 @@ include b7c38fb7c19ab7389dc606b6bc5ef1e1291613aa data/locale/en-US.ini
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include 0e912aa1a67527127465a80e99363da5d8f1c8e0 data/shaders/PFRAME_DRIFT.md
-include 3d0f177fefafd4bd3ab57f02b58560f012ed4b4b data/shaders/README.md
-include 491bba43fcf9c127b2e0aa8b8149f543ba36e41d data/shaders/SHADERS.md
+include abd2f601dcfcf811729203c6784e51f484e8699b data/shaders/README.md
+include fc212be58c9f9017670e49978101af6e0f7c7eb5 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
 include 5087cee1e59c42d5f1fdc3137b75421843bee8c5 data/shaders/root/filter.baked_etched_glass.effect
@@ -43,6 +43,7 @@ include aff6d4c856afc08c54cb9e61b921d17ede10043d data/shaders/root/filter.sight_
 include bc92c4f4ddd0e71d620232a2cd5ff917906a7bfd data/shaders/root/filter.sight_text_scramble.effect
 include 56fc1cbd8f29657e8e14ef5d157f623614af4240 data/shaders/root/filter.topographic_etch.effect
 include 70461616ec920028a085352a6d92787013408706 data/shaders/root/filter.vidicon_afterglow.effect
+include 06ca4b8d619a273a1d3f267192b497bbb6573cc7 data/shaders/root/filter.voronoi_assembly.effect
 include f1cba54b8efcda6be2be7d59a398b137849b7933 data/shaders/root/ink_reaction_buffers.effect
 include 9b87aefaf85361113cdc48222a9951d0035f40a7 data/shaders/root/optical_halation.effect
 include c8540f8f45d049dec388d8b8afa4f8ec76882441 data/shaders/root/pframe_drift.effect
@@ -203,3 +204,6 @@ include 451a52d7570cfb9829aa8c0945d8d2b61cf50a25 data/shaders/tests/transition_s
 include 31a44088fce0cc79232ed5c964d71c45a0e53a10 data/shaders/root/filter.pattern_studio.effect
 include 302ec61eaa148a663df3fd8706acd8baca32b58d data/shaders/root/filter.sight_temporal_reflections.effect
 include 7659e3ecdaa75c98b02d198dcad0a30e511cb9ec data/stdlib/sight_reflection.glsl
+include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living_field.effect
+include ebb47e9a2cecf15f63fc792a2c337e81c9db4698 data/shaders/root/vfx-lab/transition.vfx_organic_dissolve.effect
+include ad57ad464405e49daaa0024cff10293036ec82eb data/shaders/root/filter.pattern_studio_living.effect

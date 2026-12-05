@@ -40,6 +40,11 @@ variants={
     "divisor": source.replace("hs_pass_resolve_divisor = 8","hs_pass_resolve_divisor = 3"),
     "orphan": "uniform float hs_pass_orphan;\n"+source,
     "excess": "uniform int hs_pass_excess_order = 8;\n"+source,
+    "missing-height": "uniform int hs_pass_resolve_width = 37;\n"+source,
+    "invalid-fixed": "uniform int hs_pass_resolve_width = 37;\nuniform int hs_pass_resolve_height = 160;\n"+source,
+    "zero-fixed": "uniform int hs_pass_resolve_width = 0;\nuniform int hs_pass_resolve_height = 0;\n"+source,
+    "too-large-fixed": "uniform int hs_pass_resolve_width = 8193;\nuniform int hs_pass_resolve_height = 160;\n"+source.replace("hs_pass_resolve_divisor = 8","hs_pass_resolve_divisor = 1"),
+    "invalid-format": source.replace("hs_pass_resolve_format = 1","hs_pass_resolve_format = 3"),
 }
 for name,code in variants.items():
     (work/f"bad-{name}.effect").write_text(code)
@@ -93,7 +98,7 @@ run_case() {
         test "$(grep -c 'Graph resource budget exceeded' "$log")" -eq 2
     elif [[ "$mode" == ordered ]]; then
         grep -q "Named pass graph enabled: 3 passes" "$log"
-        if [[ "$(grep -c 'Invalid named pass graph:' "$log")" -ne 6 ]]; then
+        if [[ "$(grep -c 'Invalid named pass graph:' "$log")" -ne 11 ]]; then
             grep -E 'bad-.*effect|Invalid named pass graph|Shader load failed|Detail:' "$log" | tail -80
             return 1
         fi

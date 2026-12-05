@@ -179,6 +179,16 @@ with a required integer `hs_pass_<id>_order` starting at zero, a matching
 For example `hs_pass_diffuse` and `hs_pass_diffuse_previous`.
 The optional `_divisor`, `_format` and float3 `_resolution` companions
 define and describe each target. Final Draw remains full resolution.
+Named **filter** passes additionally accept paired integer `_width` and
+`_height` (1–8192, divisor 1), and `_format = 2` for RGBA32F.
+Use point sampling at texel centers for exact data records. A static
+pass may opt into `_bake = 1` when it depends only on immutable inputs;
+both history slots are regenerated on graph reset. Final output size is
+always available in `hs_graph_output_resolution`. Fixed dimensions and
+format 2 are not supported for legacy A/B or transition passes.
+
+Example: [Voronoi Assembly](../../docs/voronoi-assembly.md) uses fixed
+geometry and pose tables plus reduced-resolution primary and shadow masks.
 All passes use the same scheduler and budget as the existing A/B
 contract. See [named ordered passes](../../docs/TWO-BUFFER-GRAPH.md#named-ordered-passes)
 for the complete binding rules and limits.

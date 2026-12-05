@@ -502,7 +502,7 @@ int main(int argc,char** argv) {
   if(mode=="ordered"){
    if(argc!=6)return 2;
    unsigned accepted=0;
-   for(const char* name:{"duplicate","gap","missing","divisor","orphan","excess"}){
+   for(const char* name:{"duplicate","gap","missing","divisor","orphan","excess","missing-height","invalid-fixed","zero-fixed","too-large-fixed","invalid-format"}){
     auto* opts=obs_source_get_settings(filter);
     std::string path=std::string(argv[5])+"/bad-"+name+".effect";
     obs_data_set_string(opts,"shader_file",path.c_str());
@@ -515,8 +515,8 @@ int main(int argc,char** argv) {
     }
     if(retained==8)++accepted;
    }
-   pass=pass&&accepted==6;
-   std::cout<<"TWO_BUFFER_ORDERED_INVALID retained_cases="<<accepted<<" PASS="<<(accepted==6)<<"\n";
+   pass=pass&&accepted==11;
+   std::cout<<"TWO_BUFFER_ORDERED_INVALID retained_cases="<<accepted<<" PASS="<<(accepted==11)<<"\n";
   }
  }
  obs_source_dec_showing(source);

@@ -1,0 +1,80 @@
+#define main old_graph_main
+#include "verify-two-buffer-graph.cpp"
+#undef main
+#define REQUIRE(x) do {if(!(x)){std::fprintf(stderr,"FAIL assembly line %d: %s\n",__LINE__,#x);std::fflush(stderr);std::_Exit(1);}}while(0)
+int main(int argc,char** argv){
+ REQUIRE(argc==4);REQUIRE(obs_startup("en-US",nullptr,nullptr));obs_set_ui_task_handler(queue_ui);
+ obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;v.base_width=v.output_width=W;v.base_height=v.output_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
+ REQUIRE(obs_reset_video(&v)==OBS_VIDEO_SUCCESS);obs_register_source(&source_info);
+ obs_module_t* m=nullptr;REQUIRE(obs_open_module(&m,argv[1],argv[2])==MODULE_SUCCESS);REQUIRE(obs_init_module(m));
+ auto *src=obs_source_create("hyper_pframe_test_source","Assembly fixture",nullptr,nullptr);REQUIRE(src);
+ auto *cfg=obs_data_create();obs_data_set_string(cfg,"shader_file",argv[3]);obs_data_set_int(cfg,"param_motion_clock",0);
+ obs_data_set_double(cfg,"param_assembly",1.0);obs_data_set_double(cfg,"param_effect_mix",1.0);
+ auto *filter=obs_source_create("hypershader_filter","Assembly",cfg,nullptr);REQUIRE(filter);
+ obs_source_filter_add(src,filter);obs_source_inc_showing(src);
+ auto stats=[&](){calldata_t c;calldata_init(&c);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&c));long long n=calldata_int(&c,"baked_draws");calldata_free(&c);return n;};
+ Frame assembled;for(int i=0;i<150;i++){assembled=render(src);drain_ui();if(stats()>=2&&assembled.size()==W*H*4)break;std::this_thread::sleep_for(20ms);}
+ REQUIRE(stats()==2);REQUIRE(assembled.size()==W*H*4);
+ auto *props=obs_source_properties(filter);REQUIRE(props);for(auto name:{"param_assembly","param_motion_clock","param_effect_mix","param_tile_gap","param_material","param_audio_lift","param_zoom","param_motion_speed","param_use_bins","param_shadow_strength","param_light_angle","param_thickness","param_antialias"})REQUIRE(obs_properties_get(props,name));obs_properties_destroy(props);
+ auto set=[&](const char* key,double value){obs_data_set_double(cfg,key,value);obs_source_update(filter,cfg);};
+ auto flag=[&](const char* key,bool value){obs_data_set_bool(cfg,key,value);obs_source_update(filter,cfg);};
+ auto stable=[&](){Frame f;for(int i=0;i<5;i++){f=render(src);drain_ui();std::this_thread::sleep_for(15ms);}return f;};
+ auto base=make_frame(10);
+ auto save=[&](const char* filename,const Frame& frame){if(const char* path=std::getenv("HS_ASSEMBLY_PREVIEW")){std::string target=std::string(path)+"/"+filename;auto* f=std::fopen(target.c_str(),"wb");REQUIRE(f);std::fprintf(f,"P6\n%u %u\n255\n",W,H);for(size_t i=0;i<frame.size();i+=4)std::fwrite(frame.data()+i,1,3,f);std::fclose(f);}};
+ save("assembled.ppm",assembled);REQUIRE(diff(assembled,base)>W*H/3);
+ auto countLit=[&](const Frame& f){unsigned n=0;for(size_t i=0;i<f.size();i+=4)n+=f[i]+f[i+1]+f[i+2]>180;return n;};
+ REQUIRE(countLit(assembled)>W*H/12);REQUIRE(assembled==stable());
+ flag("param_use_bins",false);auto unbinned=stable();REQUIRE(assembled==unbinned);flag("param_use_bins",true);
+ set("param_assembly",0.55);auto flying=stable();REQUIRE(diff(assembled,flying)>W*H/12);REQUIRE(flying==stable());save("flying.ppm",flying);
+ flag("param_use_bins",false);REQUIRE(flying==stable());flag("param_use_bins",true);
+ set("param_background",0.7);set("param_shadow_strength",1);auto shadows=stable();
+ flag("param_use_bins",false);REQUIRE(shadows==stable());flag("param_use_bins",true);
+ set("param_shadow_strength",0);auto noShadows=stable();REQUIRE(diff(shadows,noShadows)>W*H/200);
+ set("param_shadow_strength",1);set("param_light_angle",70);auto relit=stable();REQUIRE(diff(shadows,relit)>W*H/100);
+ flag("param_use_bins",false);REQUIRE(relit==stable());flag("param_use_bins",true);
+ set("param_shadow_strength",0.4);set("param_light_angle",-35);set("param_background",0.1);
+ set("param_tile_gap",0.026);auto gapped=stable();REQUIRE(diff(flying,gapped)>W*H/100);
+ obs_data_set_int(cfg,"param_material",1);obs_source_update(filter,cfg);auto textured=stable();REQUIRE(diff(gapped,textured)>W*H/100);
+ obs_data_set_int(cfg,"param_antialias",1);obs_source_update(filter,cfg);auto aa=stable();REQUIRE(diff(textured,aa)>W*H/500);
+ flag("param_use_bins",false);REQUIRE(aa==stable());flag("param_use_bins",true);
+ obs_data_set_int(cfg,"param_antialias",0);obs_source_update(filter,cfg);REQUIRE(textured==stable());
+ set("param_thickness",0.08);auto thicker=stable();REQUIRE(diff(textured,thicker)>W*H/200);
+ set("param_thickness",0.028);REQUIRE(textured==stable());
+ set("param_zoom",1.4);auto zoomed=stable();REQUIRE(diff(textured,zoomed)>W*H/100);
+ save("textured.ppm",zoomed);
+ obs_data_set_int(cfg,"param_motion_clock",2);obs_source_update(filter,cfg);REQUIRE(zoomed==stable()); // no musical clock: manual fallback
+ obs_data_set_int(cfg,"param_motion_clock",1);obs_data_set_double(cfg,"param_motion_speed",0);obs_source_update(filter,cfg);REQUIRE(zoomed==stable());
+ set("param_motion_speed",1);auto moving=stable();std::this_thread::sleep_for(120ms);auto moving2=stable();REQUIRE(diff(moving,moving2)>W*H/200);
+ obs_data_set_int(cfg,"param_motion_clock",0);obs_source_update(filter,cfg);REQUIRE(zoomed==stable());
+ set("param_effect_mix",0);auto dry=stable();REQUIRE(dry==base);REQUIRE(stats()==2);
+ set("param_effect_mix",1);auto wet=stable();REQUIRE(wet==zoomed);
+ // Verify alpha preservation on non-opaque input through actual filter.
+ auto transparent=base;for(size_t i=0;i<transparent.size();i+=4){transparent[i]=transparent[i+1]=transparent[i+2]=0;transparent[i+3]=0;}
+ obs_enter_graphics();gs_texture_set_image(active->texture,transparent.data(),W*4,false);obs_leave_graphics();auto empty=stable();REQUIRE(empty.size()==transparent.size());REQUIRE(empty==transparent);
+ // Mixed premultiplied alpha fixture. Compare to the actual dry pipeline,
+ // rather than assuming libobs's intermediate representation.
+ auto translucent=base;
+ for(size_t i=0;i<translucent.size();i+=4){
+   unsigned a=unsigned(i/4)%7==0?0:128;
+   for(int k=0;k<3;k++)translucent[i+k]=uint8_t((unsigned(translucent[i+k])*a+127)/255);
+   translucent[i+3]=uint8_t(a);
+ }
+ obs_enter_graphics();gs_texture_set_image(active->texture,translucent.data(),W*4,false);obs_leave_graphics();
+ set("param_effect_mix",0);auto alphaDry=stable();
+ set("param_effect_mix",1);auto alphaWet=stable();
+ REQUIRE(alphaDry.size()==alphaWet.size());REQUIRE(alphaDry.size()==base.size());
+ unsigned visible=0;
+ for(size_t i=0;i<alphaDry.size();i+=4){
+   REQUIRE(alphaDry[i+3]==alphaWet[i+3]);
+   if(alphaDry[i+3]==0)for(int k=0;k<3;k++)REQUIRE(alphaWet[i+k]==0);
+   else visible++;
+ }
+ REQUIRE(visible>W*H/2);REQUIRE(diff(alphaDry,alphaWet)>W*H/100);
+ // Both optional acceleration passes must really execute.
+ calldata_t state;calldata_init(&state);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&state));
+ const auto live=calldata_int(&state,"live_draws");calldata_free(&state);
+ render(src);calldata_init(&state);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&state));
+ REQUIRE(calldata_int(&state,"live_draws")-live==3);calldata_free(&state);
+ std::printf("ASSEMBLY_PASS manual deterministic, exact primary/shadow bins, AA, materials, gap, thickness, clock fallback/time motion, relighting, zoom, exact dry, transparent and mixed premultiplied alpha, baked=%lld\n",stats());
+ obs_source_dec_showing(src);obs_source_filter_remove(src,filter);obs_source_release(filter);obs_source_release(src);obs_data_release(cfg);drain_ui();obs_queue_task(OBS_TASK_DESTROY,+[](void*){},nullptr,true);obs_shutdown();return 0;
+}

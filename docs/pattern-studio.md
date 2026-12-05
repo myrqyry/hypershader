@@ -68,11 +68,51 @@ Shading is a bounded Rec.709 relative-luma approximation, not physical
 surface recovery. The RGB matching distance is normalized color-component
 distance; YCbCr chroma is not completely invariant to changes in brightness.
 
+## Pattern Studio: Living
+
+Select the separate **Pattern Studio: Living** filter for persistent
+materials without changing the original single-pass effect or saved
+source-mode indices. All existing controls and source options remain.
+Each slot can additionally select Living coral, Living cells, Living
+labyrinth, Living spirals or Living nerve pulses. The first three use
+Gray–Scott parameters; the others use Barkley and FitzHugh–Nagumo.
+The three fields have separate persistent storage and seed salts,
+growth rate, audio excitation and seed spacing. Existing tint/accent,
+opacity, keying, blending and motion controls apply to these fields
+in tiled material UV space, not to the chemistry itself.
+
+Each active living slot steps once per successful graph render.
+Growth zero freezes that slot. Master mix zero freezes evolution and
+returns dry output; switching chemistry or disabling and re-enabling
+a slot reseeds it, as does native history reset/resize. Seed spacing
+changes initialization and the shape of audio injection. The manual
+and musical clock control texture motion, not chemical time. The
+simulation can settle; it is not guaranteed to animate indefinitely
+without an excitation signal.
+
+The opt-in variant reserves three pairs of quarter-resolution RGBA16F
+textures (about 5.9 MiB at 1080p, before host reserve) even for inactive
+slots. Inactive slots output neutral state without neighbor sampling.
+The original Pattern Studio remains single-pass. There is no extra
+CUDA dependency, external source, CPU readback or inference model.
+This is screen-space retexturing, not surface tracking.
+
+The variant is generated from the ordinary filter to preserve its
+existing keying, compositing and motion logic. After editing the
+ordinary effect or the generator, run:
+
+    python3 scripts/generate-pattern-studio-living.py
+    python3 scripts/generate-pattern-studio-living.py --check
+
+Refresh both affected release pins as applicable. CI verifies that the
+checked-in variant matches the generator.
+
 ## Verification
 
 Run from the repository with the actual native module:
 
     scripts/verify-shipped-shaders.sh /path/to/hypershader.so data filter.pattern_studio.effect
+    scripts/verify-shipped-shaders.sh /path/to/hypershader.so data filter.pattern_studio_living.effect
 
 The fixture uses opaque and translucent red, green, blue and gray
 zones plus two shades of red. Tests check exact dry and absent-input
@@ -84,6 +124,11 @@ OBS Timeline transport test verifies beat/bar seek, pause, wrap and
 stale-clock fallback/recovery.
 
     scripts/verify-timeline-transport.sh /path/to/hypershader.so /path/to/timeline.so /path/to/timeline/data
+
+The Living variant runs the same legacy tests plus five chemistry choices,
+three independently evolving zones, independent freeze, exact pause/dry,
+untouched gray pixels and source-alpha preservation. Actual PCM-driven
+excitation and physical GPU performance are not yet qualified.
 
 The native filter
 captures premultiplied input in the tested SDR path and returns straight

@@ -58,7 +58,7 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
-The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds seven independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery and Ember Disintegration. Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
+The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds eight independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery, Ember Disintegration and Organic Dissolve. Organic Dissolve evolves a chemical reveal field; Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
 
 **Qualification:** earlier Linux software OpenGL runs covered 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks. The transition graph probe also passed with the headless build. These are historical test counts, not a current full-catalog pass. The newer Sight reflection probes also passed on NVIDIA OpenGL; HDR transition graphs and other platforms remain unqualified.
 
@@ -142,7 +142,7 @@ hypershader is not implemented by this checkpoint.
 - **Previous-frame feedback** through `hs_history`.
 - **Named texture inputs** with semantic names, custom labels and optional resolution/time uniforms, backed by the existing four input slots.
 - **Live source textures** from already-showing OBS sources and independent scenes, with real capture dimensions.
-- **Native persistent render graphs** with up to eight named ordered passes, independent history, configurable resolution, optional RGBA16F data storage and bounded per-instance allocations.
+- **Native persistent render graphs** with up to eight named ordered passes, independent history, configurable resolution, optional RGBA16F or named-filter RGBA32F data storage, fixed-size data targets and bounded per-instance allocations.
 - **Source compositing** and host-level blend modes without forcing every shader to reimplement them.
 - **Typed controls** for scalar, boolean, vector, and enumerated shader parameters.
 - **Readable shader names and categories** while preserving stored paths and scene compatibility.
@@ -170,7 +170,23 @@ captured previews and verification boundaries.
 
 Three independent color-keyed material slots with soft mattes, RGB/YCbCr/HSV
 matching, procedural or live patterns, alpha-preserving blending, shading and
-aspect-aware animation. See [Pattern Studio](docs/pattern-studio.md).
+aspect-aware animation. The opt-in **Pattern Studio: Living** variant adds independent persistent reaction-diffusion materials to all three slots. See [Pattern Studio](docs/pattern-studio.md).
+
+### Living Field
+
+Five persistent organic materials based on three reaction-diffusion equations,
+with optional audio and source excitation, adjustable palettes and surface
+relief. Optional Sight matte, relative depth and linked flow can excite
+or transport the chemical state; subject/background clipping is independent.
+See [Living Field](docs/living-field.md).
+
+### Voronoi Assembly
+
+An original finite radial mosaic of 48 beveled convex prisms, with a
+cached full-float geometry pass, compact poses, separate conservative
+primary/shadow bins, manual or musical/time motion, four materials
+(including live source), adjustable geometry and lighting, and optional
+four-sample antialiasing. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 

@@ -20,6 +20,7 @@ extern "C" bool scan_shaders_dir(void);
 
 #include "../llm/llm_c_api.h"
 #include "../llm/llm_context.h"
+#include "../interop/soma_client.hpp"
 
 #include <QMainWindow>
 #include <QMenu>
@@ -167,6 +168,7 @@ ShaderBuilderDock::~ShaderBuilderDock()
 {
 	stopCatalogWatch();
 	m_closing.store(true);
+	cancelSomaGeneration();
 	if (m_compilePollTimer)
 		m_compilePollTimer->stop();
 	clearValidationSource();
@@ -504,6 +506,7 @@ void ShaderBuilderDock::setupUI()
 	aiLayout->setSpacing(6);
 
 	m_aiPrompt = new QPlainTextEdit(aiGroup);
+	m_aiPrompt->setObjectName("shaderBuilderAiPrompt");
 	m_aiPrompt->setPlaceholderText("Describe the shader you want to create...");
 	m_aiPrompt->setMaximumHeight(90);
 	aiLayout->addWidget(m_aiPrompt);
@@ -520,6 +523,7 @@ void ShaderBuilderDock::setupUI()
 	aiControls->addWidget(m_aiRepairButton);
 
 	m_aiStatusLabel = new QLabel(aiGroup);
+	m_aiStatusLabel->setObjectName("shaderBuilderAiStatus");
 	m_aiStatusLabel->setWordWrap(true);
 	QDir modelDir(m_aiModelDir);
 	const bool modelReady =
@@ -532,6 +536,14 @@ void ShaderBuilderDock::setupUI()
 			: "Local Qwen model not found • run tools/download_llm.sh");
 	aiControls->addStretch();
 	aiLayout->addLayout(aiControls);
+	m_somaButton = new QPushButton("Generate with Soma", aiGroup);
+	m_somaButton->setObjectName("shaderBuilderSomaButton");
+	m_somaButton->setToolTip("Use the model explicitly shared in lll.soma; no fallback or automatic Apply.");
+	aiLayout->addWidget(m_somaButton);
+	m_somaTimer = new QTimer(this);
+	m_somaTimer->setInterval(250);
+	connect(m_somaTimer, &QTimer::timeout, this, &ShaderBuilderDock::pollSomaGeneration);
+	connect(m_somaButton, &QPushButton::clicked, this, &ShaderBuilderDock::onGenerateSomaClicked);
 	// A model-status string beside the Generate button forces compact docks
 	// wider than OBS can provide. Give it the full row so it can wrap.
 	aiLayout->addWidget(m_aiStatusLabel);
@@ -1606,7 +1618,7 @@ void ShaderBuilderDock::onGenerateAiClicked()
 		return;
 	}
 
-	if (m_llmGenerating.load())
+	if (m_llmGenerating.load() || !m_somaTicket.isEmpty())
 		return;
 
 	if (m_llmThread.joinable())
@@ -1672,6 +1684,69 @@ void ShaderBuilderDock::onGenerateAiClicked()
 		if (!queued)
 			m_llmGenerating.store(false);
 	});
+}
+
+void ShaderBuilderDock::onGenerateSomaClicked()
+{
+	if (!m_somaTicket.isEmpty()) {
+		cancelSomaGeneration();
+		m_aiStatusLabel->setText("Soma request cancelled locally.");
+		return;
+	}
+	if (m_llmGenerating.load())
+		return;
+	const auto prompt = m_aiPrompt->toPlainText().trimmed();
+	if (prompt.isEmpty()) {
+		m_aiStatusLabel->setText("Enter a shader description first.");
+		return;
+	}
+	auto discovery = hs::somaCall("discover");
+	if (!discovery.available || !discovery.enabled) {
+		m_aiStatusLabel->setText("Soma unavailable or sharing disabled. Enable shared model settings in lll.soma.");
+		return;
+	}
+	const auto result = hs::somaCall("submit", {}, QString::fromUtf8(LLM_SYSTEM_PROMPT) + prompt);
+	if (!result.available || result.state != "pending" || result.ticket.isEmpty()) {
+		m_aiStatusLabel->setText("Soma refused the request (busy or invalid input). No fallback used.");
+		return;
+	}
+	m_somaTicket = result.ticket;
+	m_somaPolls = 0;
+	m_aiGenerateButton->setEnabled(false);
+	m_somaButton->setText("Cancel Soma generation");
+	m_aiStatusLabel->setText("Generating shader with Soma...");
+	m_somaTimer->start();
+}
+
+void ShaderBuilderDock::cancelSomaGeneration()
+{
+	if (m_somaTimer)
+		m_somaTimer->stop();
+	if (!m_somaTicket.isEmpty()) {
+		hs::somaCall("cancel", m_somaTicket);
+		hs::somaCall("release", m_somaTicket);
+		m_somaTicket.clear();
+		if (m_somaButton)
+			m_somaButton->setText("Generate with Soma");
+		if (m_aiGenerateButton && !m_llmGenerating.load())
+			m_aiGenerateButton->setEnabled(true);
+	}
+}
+
+void ShaderBuilderDock::pollSomaGeneration()
+{
+	if (m_somaTicket.isEmpty()) {
+		m_somaTimer->stop();
+		return;
+	}
+	const auto result = hs::somaCall("read", m_somaTicket);
+	if (result.available && result.state == "pending" && ++m_somaPolls < 400)
+		return;
+	cancelSomaGeneration();
+	if (result.available && result.state == "succeeded" && !result.text.trimmed().isEmpty())
+		finishAiGeneration(result.text, {});
+	else
+		m_aiStatusLabel->setText("Soma generation unavailable, cancelled, timed out or failed. Draft unchanged.");
 }
 
 void ShaderBuilderDock::finishAiGeneration(const QString &generatedCode, const QString &errorMessage)
@@ -1803,6 +1878,7 @@ void ShaderBuilderDock::onFrontendEvent(obs_frontend_event event)
 {
 	switch (event) {
 	case OBS_FRONTEND_EVENT_EXIT:
+		cancelSomaGeneration();
 		stopCatalogWatch();
 		break;
 	case OBS_FRONTEND_EVENT_THEME_CHANGED:

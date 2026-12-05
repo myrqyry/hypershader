@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include "shader/graph-budget.h"
 
-enum gs_color_format { GS_RGBA, GS_RGBA16F };
+enum gs_color_format { GS_RGBA, GS_RGBA16F, GS_RGBA32F };
 enum { GS_ZS_NONE };
 typedef struct { enum gs_color_format format; } gs_texrender_t;
 static unsigned calls, live, fail_at;
@@ -35,7 +35,7 @@ struct hypershader_data {
     float graph_transition_last_progress;
     uint32_t graph_width, graph_height;
     enum gs_color_format graph_format;
-    struct { unsigned count; bool float16[HS_GRAPH_MAX_PASSES]; } graph;
+    struct { unsigned count; bool float16[HS_GRAPH_MAX_PASSES], float32[HS_GRAPH_MAX_PASSES]; } graph;
 };
 #include "shader/graph-targets.h"
 
@@ -54,7 +54,7 @@ int main(void)
     for (unsigned capture=0; capture<=1; ++capture) {
         unsigned total=6+capture;
         for (unsigned failure=1; failure<=total; ++failure) {
-            struct hypershader_data s={0}; s.graph.count=3; s.graph.float16[1]=true;
+            struct hypershader_data s={0}; s.graph.count=3; s.graph.float16[1]=true; s.graph.float32[2]=true;
             calls=0; fail_at=failure;
             assert(!graph_prepare(&s,160,96,GS_RGBA,capture));
             empty(&s);
@@ -64,6 +64,7 @@ int main(void)
             assert(live==total && calls==total);
             assert(s.graph_history[1][0]->format==GS_RGBA16F);
             assert(s.graph_history[0][0]->format==GS_RGBA);
+            assert(s.graph_history[2][0]->format==GS_RGBA32F);
             obs_weak_source_t owner={1};s.graph_content_owner=&owner;
             s.graph_current_provenance.render_video_frame=3;s.graph_previous_provenance.render_video_frame=2;
             s.graph_valid=true; s.graph_frame=7; s.graph_transition_has_progress=true; s.graph_transition_last_progress=.5f;

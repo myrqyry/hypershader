@@ -32,6 +32,9 @@ __pycache__/
 !/data/shaders/root/filter.face_mesh_wireframe.effect
 !/data/shaders/root/filter.ink_currents.effect
 !/data/shaders/root/filter.liquid_light.effect
+!/data/shaders/root/filter.living_field.effect
+!/data/shaders/root/filter.voronoi_assembly.effect
+!/data/shaders/root/filter.pattern_studio_living.effect
 !/data/shaders/root/filter.reactive_sprite.effect
 !/data/shaders/root/filter.ripple_glass.effect
 !/data/shaders/root/filter.sight_depth_glass.effect

@@ -15,8 +15,10 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.hue_correct.effect` — feathered hue-selective hue, saturation and brightness adjustment
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`
+- `filter.living_field.effect` — five persistent organic materials with optional source, audio and Sight excitation; see [Living Field](../../docs/living-field.md)
 - `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode
 - `filter.pattern_studio.effect` — three soft color-keyed procedural/live materials, shading, alpha preservation and animated tiling; see [Pattern Studio](../../docs/pattern-studio.md)
+- `filter.pattern_studio_living.effect` — three independent persistent organic material slots; see [Pattern Studio](../../docs/pattern-studio.md)
 - `filter.reactive_sprite.effect`
 - `filter.ripple_glass.effect`
 - `filter.sight_depth_glass.effect`
@@ -35,6 +37,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.sight_text_scramble.effect`
 - `filter.topographic_etch.effect`
 - `filter.vidicon_afterglow.effect`
+- `filter.voronoi_assembly.effect` — finite radial 3D mosaic, baked full-float geometry, compact poses, separate spatial masks, live source materials and optional four-sample antialiasing; see [Voronoi Assembly](../../docs/voronoi-assembly.md)
 - `ink_reaction_buffers.effect`
 - `optical_halation.effect`
 - `pframe_drift.effect`
