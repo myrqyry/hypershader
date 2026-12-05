@@ -35,7 +35,7 @@ int main(int argc,char**argv){
  Frame A=capture(a),B=capture(b),blend=A;for(size_t i=0;i<blend.size();i++)blend[i]=(int(A[i])+int(B[i]))/2;
  bool all=A.size()==W*H*4&&B.size()==A.size()&&delta(A,B)>W*H/2;std::vector<Frame> mids;
  const bool vfx=std::getenv("HS_VFX_LAB")!=nullptr;
- const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","scan_reveal","fracture","spatial_gallery"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
+ const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","scan_reveal","fracture","spatial_gallery","voronoi_assembly"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
  for(const std::string &name:names){
   if(const char* only=std::getenv("HS_TFX_ONLY");only&&name!=only)continue;
   std::string path=vfx?"shaders/root/vfx-lab/transition.vfx_"+name+".effect":"shaders/root/transitionfx/transition.tfx_"+name+".effect";
@@ -60,7 +60,7 @@ int main(int argc,char**argv){
       std::string label=obs_property_list_item_name(picker,i);
       count+=label.find(vfx?"VFX:":"TFX:")!=std::string::npos;
     }
-    catalog=count==(vfx?8:33);obs_properties_destroy(props);
+    catalog=count==(vfx?9:33);obs_properties_destroy(props);
   }
   opts=obs_source_get_settings(fx);double original=obs_data_get_double(opts,"param_strength");double curve=obs_data_get_double(opts,"param_curve");
   obs_data_set_double(opts,"param_strength",0.25);obs_source_update(fx,opts);obs_data_release(opts);
@@ -191,6 +191,21 @@ int main(int argc,char**argv){
     behavior&=equalPixel(plain,B,W/8,H/2)&&equalPixel(plain,A,7*W/8,H/2);
     opts=obs_source_get_settings(fx);obs_data_set_int(opts,"param_scan_mode",1);obs_source_update(fx,opts);obs_data_release(opts);
     Frame radial=settle(.35,4);behavior&=equalPixel(radial,B,W/2,H/2)&&equalPixel(radial,A,1,1);
+   }
+   if(name=="voronoi_assembly"){
+      auto set=[&](const char* key,double val){auto* cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,val);obs_source_update(fx,cfg);obs_data_release(cfg);};
+      auto* props=obs_source_properties(fx);
+      behavior=behavior&&props&&obs_properties_get(props,"param_scatter")&&obs_properties_get(props,"param_stagger")&&obs_properties_get(props,"param_spin_direction")&&obs_properties_get(props,"param_edge_shade");
+      if(props)obs_properties_destroy(props);
+      auto baseline=settle(.42,4);
+      set("param_scatter",0);auto noScatter=settle(.42,4);
+      set("param_scatter",1.4);auto scattered=settle(.42,4);
+      set("param_stagger",0);auto simultaneous=settle(.42,4);
+      set("param_stagger",.6);auto staggered=settle(.42,4);
+      set("param_spin_direction",-1);auto reverse=settle(.42,4);
+      behavior=behavior&&delta(noScatter,scattered)>W*H/100&&delta(simultaneous,staggered)>W*H/100&&delta(staggered,reverse)>W*H/100;
+      behavior=behavior&&settle(.001,4)==A&&settle(.999,4)==B;
+      preview("voronoi_assembly_reverse",reverse);
    }
    std::cout<<"VFX_BEHAVIOR "<<name<<" PASS="<<behavior<<std::endl;
   }

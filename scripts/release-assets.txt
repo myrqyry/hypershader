@@ -207,3 +207,4 @@ include 7659e3ecdaa75c98b02d198dcad0a30e511cb9ec data/stdlib/sight_reflection.gl
 include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living_field.effect
 include ebb47e9a2cecf15f63fc792a2c337e81c9db4698 data/shaders/root/vfx-lab/transition.vfx_organic_dissolve.effect
 include ad57ad464405e49daaa0024cff10293036ec82eb data/shaders/root/filter.pattern_studio_living.effect
+include 2b5c68e7817161774c681fc5597611906527f037 data/shaders/root/vfx-lab/transition.vfx_voronoi_assembly.effect

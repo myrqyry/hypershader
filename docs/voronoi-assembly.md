@@ -141,5 +141,7 @@ retrieval is offline only and never added to the production render path.
 
 Remaining: infinite streaming topology, continuous area lights, image-based
 lighting, true collision simulation, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
-other graphics backends and representative live-scene performance. The native effect is
-a filter only; no A/B transition or Sight integration yet.
+other graphics backends and representative live-scene performance. The native filter has a separate stateless A/B panel transition in
+[VFX Lab](VFX-LAB.md), sharing the original geometry generator. It does
+not share the filter's full prism renderer, lighting or acceleration.
+Sight integration remains open.

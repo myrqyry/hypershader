@@ -9,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / 'scripts/voronoi-assembly.effect.in'
 OUTPUT = ROOT / 'data/shaders/root/filter.voronoi_assembly.effect'
+TRANSITION_TEMPLATE = ROOT / 'scripts/voronoi-transition.effect.in'
+TRANSITION_OUTPUT = ROOT / 'data/shaders/root/vfx-lab/transition.vfx_voronoi_assembly.effect'
 N = 48
 WIDTH = 12
 
@@ -57,22 +59,23 @@ def cells():
         yield [(*center,radius,float(len(planes)))]+planes
 
 def vec(v): return 'float4('+','.join(f'{a:.9f}' for a in v)+')'
-def generate():
+def generate(template_path=TEMPLATE):
     rows=list(cells()); assert len(rows)==N
     def tree(lo,hi,indent='    '):
         if hi-lo==1:
             return '\n'.join(indent+f'if (column == {i}) return {vec(v)};' for i,v in enumerate(rows[lo]))+'\n'+indent+'return float4(0,0,0,0);'
         mid=(lo+hi)//2
         return indent+f'if (row < {mid}) {{\n'+tree(lo,mid,indent+'    ')+'\n'+indent+'} else {\n'+tree(mid,hi,indent+'    ')+'\n'+indent+'}'
-    template=TEMPLATE.read_text()
+    template=template_path.read_text()
     assert template.count('// GENERATED_GEOMETRY')==1
     return template.replace('// GENERATED_GEOMETRY',tree(0,N))
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('--check',action='store_true');args=ap.parse_args()
-    content=generate()
-    if args.check:
-        assert OUTPUT.read_text()==content,'generated effect is stale'
-    else: OUTPUT.write_text(content)
+    for template,output in ((TEMPLATE,OUTPUT),(TRANSITION_TEMPLATE,TRANSITION_OUTPUT)):
+        content=generate(template)
+        if args.check:
+            assert output.read_text()==content,f'generated effect is stale: {output}'
+        else: output.write_text(content)
     rows=list(cells())
     print('VORONOI_GEOMETRY_PASS',len(rows),'cells, max edges',max(len(r)-1 for r in rows))

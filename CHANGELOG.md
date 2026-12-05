@@ -36,6 +36,11 @@ published binary release or a promise of platform parity.
   NVIDIA timing at 720p/1080p measured 2.57–4.20x acceleration
   across six byte-identical comparisons; not a streaming FPS claim.
 
+- VFX Lab: Voronoi Assembly, a stateless 48-cell radial A/B panel
+  turnover with independent scatter, stagger, depth selection, edge
+  shading and exact scene endpoints. Both filter and transition
+  regenerate from the same original convex geometry generator.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

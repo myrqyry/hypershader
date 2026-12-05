@@ -25,7 +25,17 @@ height="${HS_TFX_HEIGHT:-96}"
 [[ "$width" =~ ^[0-9]{2,3}$ && "$height" =~ ^[0-9]{2,3}$ ]] || exit 2
 g++ -std=c++17 -O2 -DHS_TEST_WIDTH="$width" -DHS_TEST_HEIGHT="$height" -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-transitionfx.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 status=0
-(cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 200 "$work/probe" "$module" "$data") >"$work/log" 2>&1 || status=$?
+run_probe() {
+  cd "$work/home"
+  export HOME="$PWD" XDG_CONFIG_HOME="$PWD"
+  if [[ "${HS_TFX_HARDWARE:-0}" == 1 ]]; then
+    timeout 200 "$work/probe" "$module" "$data"
+  else
+    MESA_SHADER_CACHE_DISABLE=true LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 200 "$work/probe" "$module" "$data"
+  fi
+}
+(run_probe) >"$work/log" 2>&1 || status=$?
+grep '^info: Loading up OpenGL on adapter' "$work/log" || true
 grep -E '^(TFX_(TRANSITION |TRANSITION_TOTAL|MASK)|VFX_(BEHAVIOR|EDGE|FRACTURE|PORTAL|STARS|SPATIAL))' "$work/log" || tail -60 "$work/log"
 if [[ -n "${HS_TFX_LOG:-}" ]]; then cp "$work/log" "$HS_TFX_LOG"; fi
 exit "$status"
