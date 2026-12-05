@@ -24,6 +24,52 @@ Evolution is render-frame dependent; these are not physically timed
 or accuracy-certified solutions. Pattern names indicate intended
 aesthetics rather than validated biological reproduction.
 
+## Optional Sight-driven chemistry
+
+On the same OBS source, add the desired Sight analysis filters before
+Living Field: Subject Cutout (Original source), Depth Camera (Original
+source/share depth), Spatial Motion (Original source/share motion).
+Enable **Sight shared snapshots** in hypershader. Each producer must
+satisfy the existing source-local ownership, freshness and geometry
+contract; no additional inference model is loaded by Living Field.
+
+In the Sight group:
+
+- **Matte excitation** injects chemical activity into the subject,
+  silhouette boundary or background. Boundary uses adjacent soft matte
+  samples at simulation resolution. A missing matte adds no injection.
+- **Near-depth excitation** weights injection toward near relative inverse
+  depth, not metric distance. Missing depth adds no injection.
+- **Motion excitation** injects on newly linked, confident motion
+  snapshots. **Follow linked motion** additionally transports the
+  previous chemical state in the backward-flow direction. The transport
+  is nearest-cell, not continuous surface attachment or stabilization.
+  Low confidence, low coverage, missing or repeated flow, broken
+  predecessor links and certified content conflict do not drive motion.
+  Outside-frame donors retain local history rather than wrap across
+  the screen. Displacements over 0.2 UV are rejected for transport.
+- **Visible region** independently clips the rendered effect to the
+  subject or background. Missing matte returns the original image in
+  either restricted mode; full frame keeps the ordinary effect.
+  A valid empty matte is not treated as missing.
+
+All strength controls default to zero, and full-frame output is the
+default. Rate zero freezes chemical activity including motion transport.
+Independent Sight snapshots are not frame-synchronized; the field is
+screen-space and may leave residual patterns. There is no hand-landmark
+or gesture classifier in this effect.
+
+Controlled native shader tests verify localized subject/boundary/background
+and near-depth injection, linked motion displacement and excitation,
+missing/repeated/conflicting/low-confidence motion fallback, freeze and
+clipping. A separate actual U2Net CUDA + OBS graph test verifies the
+production matte reader, GPU borrow without private uploads, producer
+disable returning dry output, and restoration. Depth and motion tests
+use controlled maps, not live model-backed producers.
+
+    scripts/verify-living-sight.sh
+    scripts/verify-living-sight-native.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA U2NET_MODEL
+
 ## Reference and qualification
 
 The three Gray–Scott F/k pairs are informed by

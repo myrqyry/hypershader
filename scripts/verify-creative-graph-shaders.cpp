@@ -128,7 +128,10 @@ int main(int argc,char** argv) {
   auto* props=obs_source_properties(filter);
   bool controls=props && obs_properties_get(props,"param_pattern_model") &&
                 obs_properties_get(props,"param_effect_mix") &&
-                obs_properties_get(props,"param_audio_seed");
+                obs_properties_get(props,"param_audio_seed") &&
+                obs_properties_get(props,"param_sight_matte_seed") &&
+                obs_properties_get(props,"param_sight_follow") &&
+                obs_properties_get(props,"param_sight_clip");
   if(props)obs_properties_destroy(props);
   Frame initial=frames(2), later=frames(65);
   auto select=[&](int model,double mix){
@@ -161,7 +164,22 @@ int main(int argc,char** argv) {
    for(size_t i=3;i<f.size();i+=4)if(f[i]!=baseline[i])return false;
    return true;
   };
-  const bool ok=controls && diff(initial,later)>150 && diff(wave,wave_later)>150 &&
+  auto* missing=obs_source_get_settings(filter);
+  obs_data_set_bool(missing,"sight_use_tracking",true);
+  obs_data_set_int(missing,"param_sight_clip",1);
+  obs_data_set_double(missing,"param_effect_mix",1.0);
+  obs_data_set_double(missing,"param_sight_matte_seed",1.0);
+  obs_source_update(filter,missing);obs_data_release(missing);
+  Frame missingMatte=frames(12);
+  auto exactDiff=[](const Frame& a,const Frame& b){
+   size_t n=0;int maxError=0;
+   if(a.size()!=b.size())return std::make_pair(size_t(-1),-1);
+   for(size_t i=0;i<a.size();i++){int e=abs(int(a[i])-int(b[i]));n+=e!=0;maxError=std::max(maxError,e);}
+   return std::make_pair(n,maxError);
+  };
+  auto heldError=exactDiff(held,held_later),dryError=exactDiff(dry,baseline),missingError=exactDiff(missingMatte,baseline);
+  std::cout<<"LIVING_FIELD_EXACT held="<<heldError.first<<":"<<heldError.second<<" dry="<<dryError.first<<":"<<dryError.second<<" missing="<<missingError.first<<":"<<missingError.second<<std::endl;
+  const bool ok=controls && missingMatte==baseline && diff(initial,later)>150 && diff(wave,wave_later)>150 &&
    diff(later,wave)>1000 && diff(wave_later,nerve)>1000 &&
    diff(cells,maze)>100 && held==held_later && diff(held_later,resumed)>100 &&
    dry==baseline && alpha_ok(later) && alpha_ok(wave_later) && alpha_ok(nerve);

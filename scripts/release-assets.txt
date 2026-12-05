@@ -203,6 +203,6 @@ include 451a52d7570cfb9829aa8c0945d8d2b61cf50a25 data/shaders/tests/transition_s
 include 31a44088fce0cc79232ed5c964d71c45a0e53a10 data/shaders/root/filter.pattern_studio.effect
 include 302ec61eaa148a663df3fd8706acd8baca32b58d data/shaders/root/filter.sight_temporal_reflections.effect
 include 7659e3ecdaa75c98b02d198dcad0a30e511cb9ec data/stdlib/sight_reflection.glsl
-include c6b0ec435d0f153dca51ff14150932abd818f953 data/shaders/root/filter.living_field.effect
+include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living_field.effect
 include ebb47e9a2cecf15f63fc792a2c337e81c9db4698 data/shaders/root/vfx-lab/transition.vfx_organic_dissolve.effect
 include ad57ad464405e49daaa0024cff10293036ec82eb data/shaders/root/filter.pattern_studio_living.effect

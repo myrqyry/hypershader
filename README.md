@@ -176,7 +176,9 @@ aspect-aware animation. The opt-in **Pattern Studio: Living** variant adds indep
 
 Five persistent organic materials based on three reaction-diffusion equations,
 with optional audio and source excitation, adjustable palettes and surface
-relief. See [Living Field](docs/living-field.md).
+relief. Optional Sight matte, relative depth and linked flow can excite
+or transport the chemical state; subject/background clipping is independent.
+See [Living Field](docs/living-field.md).
 
 ### Shader library and standard library
 

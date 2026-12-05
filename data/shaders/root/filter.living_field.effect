@@ -7,6 +7,15 @@ uniform texture2d image;
 uniform float3 hs_resolution;
 uniform int hs_graph_frame;
 uniform float audio_envelope;
+uniform texture2d hs_segmentation;
+uniform float hs_sight_matte_present;
+uniform texture2d hs_sight_depth;
+uniform float hs_sight_depth_present;
+uniform texture2d hs_sight_flow;
+uniform float hs_sight_flow_present;
+uniform float hs_sight_flow_coverage;
+uniform float hs_sight_flow_linked_step = 0.0;
+uniform float hs_sight_content_conflict = 0.0;
 uniform int hs_pass_field_order = 0;
 uniform int hs_pass_field_divisor = 2;
 uniform int hs_pass_field_format = 1;
@@ -18,6 +27,12 @@ uniform float rate; // @label "Simulation rate" @min 0 @max 1 @step 0.01 @defaul
 uniform float seed_scale; // @label "Seed spacing (on reset)" @min 2 @max 14 @step 1 @default 6 @group "Simulation"
 uniform float source_seed; // @label "Source luminance injection" @min 0 @max 1 @step 0.01 @default 0 @group "Input"
 uniform float audio_seed; // @label "Audio excitation" @min 0 @max 1 @step 0.01 @default 0.4 @group "Input"
+uniform float sight_matte_seed; // @label "Matte excitation" @min 0 @max 1 @step 0.01 @default 0 @group "Sight"
+uniform int sight_matte_mode; // @label "Matte excitation region" @list "Subject,Boundary,Background" @default 0 @group "Sight"
+uniform float sight_depth_seed; // @label "Near-depth excitation" @min 0 @max 1 @step 0.01 @default 0 @group "Sight"
+uniform float sight_motion_seed; // @label "Motion excitation" @min 0 @max 1 @step 0.01 @default 0 @group "Sight"
+uniform float sight_follow; // @label "Follow linked motion" @min 0 @max 1 @step 0.01 @default 0 @group "Sight"
+uniform int sight_clip; // @label "Visible region" @list "Full frame,Subject,Background" @default 0 @group "Sight"
 uniform float4 dark_color; // @label "Background" @default "0.035,0.025,0.10,1" @group "Palette"
 uniform float4 light_color; // @label "Growth color" @default "0.25,0.85,0.68,1" @group "Palette"
 uniform float relief; // @label "Surface relief" @min 0 @max 1 @step 0.01 @default 0.35 @group "Appearance"
@@ -40,6 +55,7 @@ float2 initialState(float2 uv,int model){
     if(model==3)return float2(uv.x<0.5?0.9:0.0,uv.y<0.5?0.4:0.0);
     return float2(uv.x<0.5?0.9:-0.8,uv.y<0.5?0.5:-0.3);
 }
+float matteAt(float2 uv){return saturate(hs_segmentation.Sample(colorSampler,saturate(uv)).r);}
 float4 PSField(VertData v):TARGET{
     float2 uv=v.uv;
     int model=clamp(pattern_model,0,4);
@@ -55,9 +71,45 @@ float4 PSField(VertData v):TARGET{
                hs_pass_field_previous.Sample(fieldSampler,uv-float2(px.x,0)).rg+
                hs_pass_field_previous.Sample(fieldSampler,uv+float2(0,px.y)).rg+
                hs_pass_field_previous.Sample(fieldSampler,uv-float2(0,px.y)).rg-4.0*c;
+    // Only consume a displacement when the provider explicitly links it
+    // to the previous successful graph render. No repeated stale motion.
+    float motion=0.0;
+    if((sight_follow>0.0||sight_motion_seed>0.0)&&hs_sight_flow_present>0.5&&
+       hs_sight_flow_linked_step>0.5&&hs_sight_content_conflict<0.5&&hs_sight_flow_coverage>=0.2){
+        float4 flow=hs_sight_flow.Sample(colorSampler,uv);
+        if(flow.b>=0.65){
+            motion=saturate(length(flow.xy)*12.0)*flow.b;
+            float2 offset=flow.xy*saturate(sight_follow)*flow.b;
+            float2 donor=uv+offset;
+            // Avoid wrapped history from outside the visible scene.
+            if(donor.x>=px.x&&donor.y>=px.y&&donor.x<=1.0-px.x&&donor.y<=1.0-px.y&&length(offset)>0.000001&&length(offset)<=0.2){
+                // Keep one sampler for history: OBS GL can alias sampler
+                // state across reads of the same texture. Exact pause
+                // requires point sampling; transport is nearest-cell.
+                c=hs_pass_field_previous.Sample(fieldSampler,donor).rg;
+                lap=hs_pass_field_previous.Sample(fieldSampler,donor+float2(px.x,0)).rg+
+                    hs_pass_field_previous.Sample(fieldSampler,donor-float2(px.x,0)).rg+
+                    hs_pass_field_previous.Sample(fieldSampler,donor+float2(0,px.y)).rg+
+                    hs_pass_field_previous.Sample(fieldSampler,donor-float2(0,px.y)).rg-4.0*c;
+            }
+        }
+    }
     float4 src=image.Sample(colorSampler,uv);
     float injection=saturate(source_seed)*dot(src.rgb,float3(0.2126,0.7152,0.0722))*0.025;
     injection+=saturate(audio_seed)*saturate(audio_envelope)*seed(uv)*0.045;
+    if(sight_matte_seed>0.0&&hs_sight_matte_present>0.5){
+        float m=matteAt(uv);
+        if(sight_matte_mode==1){
+            float dx=abs(matteAt(uv+float2(px.x,0))-matteAt(uv-float2(px.x,0)));
+            float dy=abs(matteAt(uv+float2(0,px.y))-matteAt(uv-float2(0,px.y)));
+            m=saturate(dx+dy);
+        }else if(sight_matte_mode==2)m=1.0-m;
+        injection+=saturate(sight_matte_seed)*m*0.08;
+    }
+    if(sight_depth_seed>0.0&&hs_sight_depth_present>0.5)
+        injection+=saturate(sight_depth_seed)*smoothstep(0.25,0.85,hs_sight_depth.Sample(colorSampler,uv).r)*0.08;
+    injection+=saturate(sight_motion_seed)*motion*0.08;
+    injection=min(injection,0.18);
     float u=c.x, w=c.y;
     if(model<3){
         // Gray-Scott: Pearson 1993; F/k correspond to the three upstream presets.
@@ -93,7 +145,13 @@ float4 PSComposite(VertData v):TARGET{
     float gy=displayValue(v.uv+float2(0,px.y))-displayValue(v.uv-float2(0,px.y));
     float light=clamp(1.0+relief*(gx-gy),0.25,1.75);
     float3 color=saturate(lerp(dark_color.rgb,light_color.rgb,smoothstep(0.05,0.95,a))*light);
-    return float4(lerp(src.rgb,color*src.a,saturate(effect_mix)),src.a);
+    float mixAmount=saturate(effect_mix);
+    if(sight_clip!=0){
+        if(hs_sight_matte_present<0.5)return src;
+        float m=matteAt(v.uv);
+        mixAmount*=sight_clip==1?m:1.0-m;
+    }
+    return float4(lerp(src.rgb,color*src.a,mixAmount),src.a);
 }
 technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=PSField(v);}}
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSComposite(v);}}
