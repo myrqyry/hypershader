@@ -170,7 +170,7 @@ captured previews and verification boundaries.
 
 Three independent color-keyed material slots with soft mattes, RGB/YCbCr/HSV
 matching, procedural or live patterns, alpha-preserving blending, shading and
-aspect-aware animation. See [Pattern Studio](docs/pattern-studio.md).
+aspect-aware animation. The opt-in **Pattern Studio: Living** variant adds independent persistent reaction-diffusion materials to all three slots. See [Pattern Studio](docs/pattern-studio.md).
 
 ### Living Field
 

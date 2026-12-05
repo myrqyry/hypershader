@@ -33,6 +33,8 @@ jobs:
         run: python3 .github/scripts/test-ci-sdk-contract.py
       - name: Verify shared package adapter
         run: python3 -B scripts/test-shared-ci.py
+      - name: Verify generated Living Pattern Studio
+        run: python3 scripts/generate-pattern-studio-living.py --check
       - name: Verify candidate source export boundary
         run: python3 scripts/test-stage-release-source.py
       - name: Verify graph allocation budget
