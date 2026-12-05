@@ -186,7 +186,8 @@ An original finite radial mosaic of 48 beveled convex prisms, with a
 cached full-float geometry pass, compact poses, separate conservative
 primary/shadow bins, manual or musical/time motion, four materials
 (including live source), adjustable geometry and lighting, and optional
-four-sample antialiasing. See [Voronoi Assembly](docs/voronoi-assembly.md).
+four-sample antialiasing, perspective orbit, optional GGX lighting,
+inter-shard shadows and bounded ambient occlusion. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 

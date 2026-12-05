@@ -10,6 +10,8 @@ and texture/Sight controls, and passed its focused native regression:
 manual determinism, exact primary/shadow bin parity, AA, material and
 geometry controls, time animation and absent-clock fallback, exact dry
 and transparent input, mixed premultiplied SDR alpha and bake counts.
+The perspective camera, GGX and local occlusion extension also passed
+its focused Mesa and NVIDIA OpenGL probes.
 See [Voronoi Assembly](voronoi-assembly.md) for reproduction and limits.
 The full-float graph infrastructure also passed its focused native
 descriptor, allocation, bake and transition compatibility checks.

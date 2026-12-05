@@ -8,12 +8,16 @@ tumbling cells. It is not an infinite spiral port or a Shadertoy runtime.
   beat phase with manual fallback when confidence is absent. Speed zero
   also uses the manual value. Scatter, tumble, stagger and optional
   audio envelope lift are independent.
-- Camera: orthographic zoom; geometry: gap, half-thickness and bevel
+- Camera: orthographic zoom (default) or perspective orbit with distance, yaw
+  and pitch; geometry: gap, half-thickness and bevel
   normal shading. Bevel changes normals, not the actual intersection
   geometry.
 - Materials: ceramic, live-source texture, copper and obsidian (artistic
-  lighting, not physically based materials). Light azimuth, cast shadows
-  onto the backdrop, background source and effect mix are editable.
+  classic lighting by default). Optional direct Cook–Torrance GGX lighting
+  exposes roughness and metalness. Light azimuth, backdrop cast shadows,
+  independent inter-shard shadows, four-direction local ambient occlusion,
+  background source and effect mix are editable. GGX uses an artistic SDR
+  ambient term; no environment map, color-managed HDR or full PBR pipeline.
 - Quality: 1 or 4 samples; primary/shadow acceleration can be disabled
   as a reference. Both render paths use the same intersections.
 - Mix zero returns the source; fully transparent pixels remain unchanged;
@@ -28,6 +32,11 @@ to retain imagery on the moving tiles. Try increasing Background source
 to reveal cast shadows, and change Light azimuth to move them. Use
 four-sample AA for smoother edges; it performs four analytical samples
 per output pixel rather than promising a free quality increase.
+For a tilted 3D view, select Perspective and adjust orbit yaw and pitch.
+Enable Inter-shard shadow to occlude direct light between prisms, and
+Local ambient occlusion to darken nearby surfaces. GGX lighting adds
+roughness and metalness; the classic mode and zero shadow/AO strengths
+retain the earlier appearance.
 
 For automatic motion select Time loop and adjust Cycle speed. Beat loop
 uses the existing audio clock when confidence is available; choose an
@@ -51,8 +60,14 @@ The named passes use:
 - Two 1/8-resolution RGBA32F masks, each carrying four exact 12-bit
   masks for 48 cells. The primary sphere/rectangle overlap is conservative;
   the shadow sphere projected onto the backdrop has radius r/Lz.
+  In perspective mode, four sphere-expanded camera frustum side planes
+  conservatively test both the primary bounds and projected shadow bounds.
 - Draw intersects local convex prisms analytically and shades the nearest
-  hit. Shadow rays run only on the backdrop; no inter-shard shadows or AO.
+  hit. Backdrop shadows use the separate mask. Arbitrary inter-shard
+  shadow receivers and local AO deliberately use a bounded all-cell
+  scan with sphere rejection and self exclusion; the backdrop mask
+  is not valid for these receivers. AO takes four deterministic
+  hemisphere rays of length 0.28 world units. Both are opt-in.
 
 Logical persistent pass payload is 2*16*(12*48 + 5*48 +
 2*ceil(width/8)*ceil(height/8)) bytes, excluding ordinary input/output
@@ -64,15 +79,22 @@ representative physical-GPU measurements.
 
     python3 scripts/generate-voronoi-assembly.py --check
     bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+    HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
 
 The focused probe loads the real module, checks manual determinism,
 binned/unbinned byte parity at different phases and light angles (including
 4x antialiasing), responsive gap/thickness/zoom/material/shadow controls,
+six perspective orbit/phase/light combinations, inter-shard shadow,
+GGX roughness/metalness and local AO response,
 missing musical clock fallback, time animation, exact dry and transparent
-input, mixed premultiplied SDR alpha parity, and baked/live pass counts. Optional HS_ASSEMBLY_PREVIEW points
-to an existing directory for native PPM captures.
+input, mixed premultiplied SDR alpha parity, and baked/live pass counts.
+Optional `HS_ASSEMBLY_PREVIEW` points to an existing directory for native
+PPM captures. Hardware mode uses the existing local display and an isolated
+OBS profile; the default runner uses Xvfb and Mesa software rendering.
+Both passed on Linux, including NVIDIA RTX 2070 SUPER OpenGL 3.3
+(driver 620.73.04). This is a correctness test, not a timing benchmark.
 
-Remaining: infinite streaming topology, perspective camera, soft and
-inter-shard shadows, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
+Remaining: infinite streaming topology, soft shadows, image-based
+lighting, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
 other graphics backends and physical-GPU timing. The native effect is
 a filter only; no A/B transition or Sight integration yet.

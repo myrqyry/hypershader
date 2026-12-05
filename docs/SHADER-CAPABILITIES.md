@@ -131,7 +131,9 @@ Legacy A/B and named transition format contracts remain unchanged.
 
 [Voronoi Assembly](voronoi-assembly.md) uses a 12×48 baked geometry table,
 5×48 live pose table and separate 1/8-resolution primary/shadow masks.
-It renders finite convex prisms using local-space ray intersections.
+It renders finite convex prisms using local-space ray intersections,
+with orthographic or perspective orbit, optional inter-shard shadows,
+bounded local AO and direct GGX lighting.
 The native binned and unbinned paths are byte-identical in tested phases,
 light angles and antialiasing modes. This is analytical fullscreen
 geometry, not a general mesh pipeline, and not a frame-time benchmark.

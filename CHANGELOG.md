@@ -23,6 +23,12 @@ published binary release or a promise of platform parity.
 - Optional Soma generation in the native shader builder: explicit model
   sharing, recoverable draft delivery and cancellation without automatic Apply.
 
+- Voronoi Assembly: optional perspective orbit camera, conservative
+  perspective primary/backdrop shadow bins, inter-shard shadows, direct
+  GGX roughness/metalness and four-ray local ambient occlusion.
+  Existing orthographic/classic defaults remain. Native Mesa and
+  NVIDIA RTX 2070 SUPER probes passed; no frame-rate claim.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

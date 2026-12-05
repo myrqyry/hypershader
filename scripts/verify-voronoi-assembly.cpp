@@ -15,7 +15,7 @@ int main(int argc,char** argv){
  auto stats=[&](){calldata_t c;calldata_init(&c);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&c));long long n=calldata_int(&c,"baked_draws");calldata_free(&c);return n;};
  Frame assembled;for(int i=0;i<150;i++){assembled=render(src);drain_ui();if(stats()>=2&&assembled.size()==W*H*4)break;std::this_thread::sleep_for(20ms);}
  REQUIRE(stats()==2);REQUIRE(assembled.size()==W*H*4);
- auto *props=obs_source_properties(filter);REQUIRE(props);for(auto name:{"param_assembly","param_motion_clock","param_effect_mix","param_tile_gap","param_material","param_audio_lift","param_zoom","param_motion_speed","param_use_bins","param_shadow_strength","param_light_angle","param_thickness","param_antialias"})REQUIRE(obs_properties_get(props,name));obs_properties_destroy(props);
+ auto *props=obs_source_properties(filter);REQUIRE(props);for(auto name:{"param_assembly","param_motion_clock","param_effect_mix","param_tile_gap","param_material","param_audio_lift","param_zoom","param_motion_speed","param_use_bins","param_shadow_strength","param_light_angle","param_thickness","param_antialias","param_camera_mode","param_camera_distance","param_camera_yaw","param_camera_pitch","param_shard_shadow","param_lighting_model","param_roughness","param_metalness","param_ambient_occlusion"})REQUIRE(obs_properties_get(props,name));obs_properties_destroy(props);
  auto set=[&](const char* key,double value){obs_data_set_double(cfg,key,value);obs_source_update(filter,cfg);};
  auto flag=[&](const char* key,bool value){obs_data_set_bool(cfg,key,value);obs_source_update(filter,cfg);};
  auto stable=[&](){Frame f;for(int i=0;i<5;i++){f=render(src);drain_ui();std::this_thread::sleep_for(15ms);}return f;};
@@ -46,6 +46,42 @@ int main(int argc,char** argv){
  obs_data_set_int(cfg,"param_motion_clock",1);obs_data_set_double(cfg,"param_motion_speed",0);obs_source_update(filter,cfg);REQUIRE(zoomed==stable());
  set("param_motion_speed",1);auto moving=stable();std::this_thread::sleep_for(120ms);auto moving2=stable();REQUIRE(diff(moving,moving2)>W*H/200);
  obs_data_set_int(cfg,"param_motion_clock",0);obs_source_update(filter,cfg);REQUIRE(zoomed==stable());
+ // Perspective, orbit, clipping of projected backdrop shadows and optional
+ // inter-shard occlusion must preserve exact accelerated/reference parity.
+ obs_data_set_int(cfg,"param_camera_mode",1);obs_source_update(filter,cfg);
+ auto perspective=stable();REQUIRE(diff(zoomed,perspective)>W*H/100);
+ for(auto a: {0.15,0.55,0.9}){
+   set("param_assembly",a);
+   for(int angle: {-35,35}){
+     set("param_camera_yaw",angle);set("param_camera_pitch",angle*0.6);
+     set("param_light_angle",angle*2);set("param_camera_distance",a<0.5?2.5:5);
+     auto orbit=stable();REQUIRE(orbit.size()==base.size());
+     flag("param_use_bins",false);REQUIRE(orbit==stable());flag("param_use_bins",true);
+   }
+ }
+ set("param_assembly",0.55);set("param_camera_yaw",25);set("param_camera_pitch",-25);
+ set("param_camera_distance",3);set("param_light_angle",120);
+ set("param_tile_gap",0.001);set("param_scatter",0.25);
+ auto lit=stable();set("param_shard_shadow",1);auto occluded=stable();
+ REQUIRE(diff(lit,occluded)>W*H/500);
+ flag("param_use_bins",false);REQUIRE(occluded==stable());flag("param_use_bins",true);
+ obs_data_set_int(cfg,"param_antialias",1);obs_source_update(filter,cfg);auto orbitAA=stable();
+ flag("param_use_bins",false);REQUIRE(orbitAA==stable());flag("param_use_bins",true);
+ save("orbit.ppm",orbitAA);
+ obs_data_set_int(cfg,"param_lighting_model",1);obs_source_update(filter,cfg);
+ auto pbr=stable();REQUIRE(diff(orbitAA,pbr)>W*H/100);
+ set("param_roughness",0.12);auto glossy=stable();REQUIRE(diff(pbr,glossy)>W*H/500);
+ set("param_metalness",1);auto metal=stable();REQUIRE(diff(glossy,metal)>W*H/500);
+ set("param_ambient_occlusion",1);auto ao=stable();REQUIRE(diff(metal,ao)>W*H/500);
+ flag("param_use_bins",false);REQUIRE(ao==stable());flag("param_use_bins",true);
+ save("metal.ppm",ao);
+ obs_data_set_int(cfg,"param_lighting_model",0);obs_source_update(filter,cfg);
+ set("param_ambient_occlusion",0);set("param_roughness",0.45);set("param_metalness",0);
+ REQUIRE(orbitAA==stable());
+ obs_data_set_int(cfg,"param_antialias",0);obs_data_set_int(cfg,"param_camera_mode",0);obs_source_update(filter,cfg);
+ set("param_camera_yaw",0);set("param_camera_pitch",0);set("param_light_angle",-35);
+ set("param_tile_gap",0.026);set("param_scatter",1.2);set("param_shard_shadow",0);
+ REQUIRE(zoomed==stable());
  set("param_effect_mix",0);auto dry=stable();REQUIRE(dry==base);REQUIRE(stats()==2);
  set("param_effect_mix",1);auto wet=stable();REQUIRE(wet==zoomed);
  // Verify alpha preservation on non-opaque input through actual filter.
@@ -75,6 +111,6 @@ int main(int argc,char** argv){
  const auto live=calldata_int(&state,"live_draws");calldata_free(&state);
  render(src);calldata_init(&state);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&state));
  REQUIRE(calldata_int(&state,"live_draws")-live==3);calldata_free(&state);
- std::printf("ASSEMBLY_PASS manual deterministic, exact primary/shadow bins, AA, materials, gap, thickness, clock fallback/time motion, relighting, zoom, exact dry, transparent and mixed premultiplied alpha, baked=%lld\n",stats());
+ std::printf("ASSEMBLY_PASS manual deterministic, exact primary/shadow bins, AA, materials, gap, thickness, clock fallback/time motion, relighting, orbit, inter-shard shadows, GGX, local AO, zoom, exact dry, transparent and mixed premultiplied alpha, baked=%lld\n",stats());
  obs_source_dec_showing(src);obs_source_filter_remove(src,filter);obs_source_release(filter);obs_source_release(src);obs_data_release(cfg);drain_ui();obs_queue_task(OBS_TASK_DESTROY,+[](void*){},nullptr,true);obs_shutdown();return 0;
 }
