@@ -16,10 +16,14 @@ concurrency:
 
 jobs:
   build:
-    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@70ce37b1015df80478f8ed559f5c88bf4007233f
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@d97fd3ff0531454db589c60bdf1d83878304d43c
     with:
       module: hypershader
       profile: full
       driver: caller
+      engine-revision: d97fd3ff0531454db589c60bdf1d83878304d43c
+      retry-safe-engine-artifacts: true
+      retry-safe-artifacts: true
+      verify-source-payload: true
       minimum-tests: 37
       source-package: true
