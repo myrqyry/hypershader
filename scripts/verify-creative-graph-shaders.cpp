@@ -1,6 +1,6 @@
 // End-to-end hypershader/libobs graphics regression: real module,
 // async shader loader, moving pixel fixture, feedback and clean I-frame.
-// No mock plugin or fake P-frame results.
+// Exercises the production plugin and actual P-frame output.
 #include <obs.h>
 #include <obs-module.h>
 #include <graphics/graphics.h>
