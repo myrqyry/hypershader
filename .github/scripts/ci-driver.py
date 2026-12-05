@@ -12,6 +12,7 @@ DEFAULT_VERSION = "32.2.0"
 
 
 def run(*args, env=None):
+    print("+", *args, flush=True)
     subprocess.run([str(a) for a in args], check=True, env=env)
 
 def files(root):
