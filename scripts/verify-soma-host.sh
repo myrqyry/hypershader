@@ -5,7 +5,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 soma="$(realpath "${1:?Soma module .so}")"
 soma_data="$(realpath "${2:?Soma data directory}")"
-hyper="$(realpath "${3:?HyperShader module .so}")"
+hyper="$(realpath "${3:?hypershader module .so}")"
 sdk="${4:-/usr/local}"
 host=/usr/bin/obs
 bundled=/usr/lib/x86_64-linux-gnu/obs-plugins

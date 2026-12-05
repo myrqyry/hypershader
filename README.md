@@ -278,7 +278,7 @@ Current builder work includes:
 
 The native Shader Builder offers **Generate with Soma** alongside its existing
 local Qwen generator. In Soma, configure an authenticated loopback llama-server
-model, enable shared inference and apply the shared model settings. HyperShader
+model, enable shared inference and apply the shared model settings. hypershader
 then submits its shader authoring or compiler-repair prompt to that explicitly
 selected model. The response becomes a recoverable draft; native validation
 and Apply remain separate user actions.

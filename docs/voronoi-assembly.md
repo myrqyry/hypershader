@@ -1,6 +1,6 @@
 # Voronoi Assembly
 
-Select **Voronoi Assembly** in the native HyperShader filter catalog.
+Select **Voronoi Assembly** in the native hypershader filter catalog.
 The first-party effect is a finite radial 3D mosaic with 48 individually
 tumbling cells. It is not an infinite spiral port or a Shadertoy runtime.
 
