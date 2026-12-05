@@ -13,9 +13,9 @@ reconstructions, not claims about the publishers' source code.
 | Ember Erosion | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), gallery: recognizable silhouette with detached material; [Niagara tutorial](https://dev.epicgames.com/community/learning/tutorials/19K4K/unreal-engine-dissolve-fx-in-ue4-niagara-tutorial) | Three-octave erosion field, directional bias, moving threshold and localized colored edge energy. This is the mask/front portion only, not emitted secondary matter. |
 | Contour Scanner | [Ultimate Scan Effects and Screen Effects](https://www.fab.com/listings/446dea06-546a-4ffc-8252-b709a623c1f5), publisher describes scanning and highlighting | Directional/radial sweep, localized bands, incoming-image luma gradient and fading technical grid; no semantic or depth detection |
 | Prism Fracture | [Random Screen Shatter](https://www.fab.com/listings/195ed931-4575-4933-8a82-8f155714da5e), [publisher's documentation](https://market.jinou.ovh/documentation/show?id=47): captured screen slices, delayed crack, shine, independent linear/angular impulses and damping | Sixteen deterministically jittered Voronoi sites; crack-distance band followed by independent analytic inverse rigid transforms, bounded membership testing, spin, gravity, damping, scaling and fading. Samples live A rather than capturing a frozen screen. |
-
 | Spatial Gallery | [Spatial Studio](spatial-studio.md) | Two live A/B panels, perspective camera dolly, independently angled displays, procedural gallery floor and depth-sorted reflections, deterministic progress. |
 | Ember Disintegration | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), detached material in gallery | Shared erosion field, persistent boundary-crossing birth records with sampled scene color, reduced-resolution debris rendering; see [transition graphs](TRANSITION-GRAPHS.md). |
+| Organic Dissolve | [TuringPatterns](https://github.com/pmontalb/TuringPatterns) | Persistent Gray–Scott reaction-diffusion field with monotonic reveal coverage, three chemistries and optional frontier glow; see [transition graphs](TRANSITION-GRAPHS.md). |
 
 The six stateless presets use strength and timing bias plus effect-specific geometry,
 motion and color controls. Progress endpoints return the respective input
@@ -36,6 +36,7 @@ HS_TFX_WIDTH=96 HS_TFX_HEIGHT=160 scripts/verify-vfx-lab.sh /path/to/hypershader
 scripts/verify-transitionfx.sh /path/to/hypershader.so /path/to/data
 scripts/verify-transition-graph.sh /path/to/hypershader.so /path/to/data
 scripts/verify-transition-particles.sh /path/to/hypershader.so /path/to/data
+scripts/verify-organic-transition.sh /path/to/hypershader.so /path/to/data
 ```
 
 The real libobs probe checks byte-identical endpoints on two opaque
@@ -48,7 +49,7 @@ software OpenGL on Linux. Test dimensions include 160x96, 96x160,
 
 ## Continuation from the reference research
 
-The [persistent transition graph lane](TRANSITION-GRAPHS.md) now supports explicitly opted-in SDR named passes. The stateful VFX Lab effect, Ember Disintegration, captures source color at the shared erosion threshold and renders up to 64 persistent debris slots. Particle Studio’s general-purpose filter recipe is still filter-only.
+The [persistent transition graph lane](TRANSITION-GRAPHS.md) now supports explicitly opted-in SDR named passes. One stateful VFX Lab effect, Ember Disintegration, captures source color at the shared erosion threshold and renders up to 64 persistent debris slots. Organic Dissolve adds a retained chemical reveal field. Particle Studio’s general-purpose filter recipe is still filter-only.
 
 - The shared erosion field, previous-progress contract, reset/seek behavior and detached source-colored particles are implemented in Ember Disintegration. Generalize the emission surface to additional portal/scan/subject masks next.
 - Qualify batched GPU sprites and shards (target 64+ shards and 1k+

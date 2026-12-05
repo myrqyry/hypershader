@@ -1,0 +1,86 @@
+// @label "VFX: Organic Dissolve"
+// @description "An advancing Gray-Scott chemical frontier reveals the incoming scene with retained coverage."
+// Independent implementation of the published Gray-Scott reaction equations.
+uniform float4x4 ViewProj;
+uniform texture2d hs_input0;
+uniform texture2d hs_input1;
+uniform float hs_transition_progress;
+uniform float hs_transition_delta_progress;
+uniform int hs_graph_frame;
+uniform int hs_graph_transition = 1;
+uniform int hs_pass_growth_order = 0;
+uniform int hs_pass_growth_divisor = 2;
+uniform int hs_pass_growth_format = 1;
+uniform texture2d hs_pass_growth;
+uniform texture2d hs_pass_growth_previous;
+uniform float3 hs_pass_growth_resolution;
+uniform float strength; // @label "Effect strength" @min 0.25 @max 1.75 @step 0.05 @default 1 @group "Effect"
+uniform float curve; // @label "Timing bias" @min -1 @max 1 @step 0.05 @default 0 @group "Motion"
+uniform float growth; // @label "Chemical growth" @min 0 @max 1 @step 0.01 @default 1 @group "Chemistry"
+uniform int pattern; // @label "Chemistry" @list "Coral,Cell division,Labyrinth" @default 0 @group "Chemistry"
+uniform float seed_scale; // @label "Seed spacing (on reset)" @min 3 @max 18 @step 1 @default 8 @group "Chemistry"
+uniform float edge_width; // @label "Front softness" @min 0.01 @max 0.08 @step 0.005 @default 0.035 @group "Effect"
+uniform float edge_gain; // @label "Front glow" @min 0 @max 1 @step 0.01 @default 0.3 @group "Appearance"
+uniform float4 edge_color; // @label "Front color" @default "0.45,0.95,0.75,1" @group "Appearance"
+sampler_state fieldSampler {Filter=Point;AddressU=Wrap;AddressV=Wrap;};
+sampler_state sceneSampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+
+float hashCell(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noiseCell(float2 p){
+ float2 i=floor(p),f=frac(p);f=f*f*(3.0-2.0*f);
+ return lerp(lerp(hashCell(i),hashCell(i+float2(1,0)),f.x),
+             lerp(hashCell(i+float2(0,1)),hashCell(i+1.0),f.x),f.y);
+}
+float2 seedField(float2 grid){
+ float2 cell=floor(grid);
+ float2 off=float2(hashCell(cell),hashCell(cell+17.0))*0.40-0.20;
+ float s=1.0-smoothstep(0.10,0.32,length(frac(grid)-0.5-off));
+ return float2(1.0-0.5*s,0.65*s);
+}
+float4 PSGrowth(VertData v):TARGET{
+ float2 uv=v.uv;
+ float2 grid=uv*float2(hs_pass_growth_resolution.z,1.0)*clamp(seed_scale,3.0,18.0);
+ float4 old=hs_pass_growth_previous.Sample(fieldSampler,uv);
+ int model=clamp(pattern,0,2);
+ float tag=float(model)+1.0;
+ bool reset=hs_graph_frame==0||abs(old.a-tag)>0.1;
+ if(!reset&&hs_transition_delta_progress<=0.0)return old;
+ float2 c=reset?seedField(grid):old.rg;
+ if(!reset){
+  float2 px=1.0/max(hs_pass_growth_resolution.xy,float2(1,1));
+  float2 lap=hs_pass_growth_previous.Sample(fieldSampler,uv+float2(px.x,0)).rg+
+             hs_pass_growth_previous.Sample(fieldSampler,uv-float2(px.x,0)).rg+
+             hs_pass_growth_previous.Sample(fieldSampler,uv+float2(0,px.y)).rg+
+             hs_pass_growth_previous.Sample(fieldSampler,uv-float2(0,px.y)).rg-4.0*c;
+  float f=model==0?0.0545:(model==1?0.0367:0.029);
+  float k=model==0?0.062:(model==1?0.0649:0.057);
+  float r=c.x*c.y*c.y;
+  float dt=min(1.0,80.0*max(0.0,hs_transition_delta_progress))*saturate(growth);
+  c=saturate(c+dt*float2(0.16*lap.x-r+f*(1.0-c.x),0.08*lap.y+r-(f+k)*c.y));
+ }
+ float t=saturate(hs_transition_progress);
+ float timeBias=t+clamp(curve,-1.0,1.0)*t*(1.0-t)*0.8;
+ float n=noiseCell(grid*0.58);
+ float threshold=clamp(0.18+0.64*n-clamp(strength,0.25,1.75)*c.y*0.55,0.12,0.88);
+ float w=clamp(edge_width,0.01,0.08);
+ float coverage=smoothstep(threshold-w,threshold+w,timeBias);
+ // Retain revealed coverage on forward progress. Changes to chemistry
+ // cannot expose the outgoing scene again, except after a host reset.
+ return float4(c,reset?coverage:max(old.b,coverage),tag);
+}
+float4 DrawScene(VertData v):TARGET{
+ float2 uv=v.uv;
+ float t=saturate(hs_transition_progress);
+ float4 a=hs_input0.Sample(sceneSampler,uv),b=hs_input1.Sample(sceneSampler,uv);
+ if(t<=0.00001)return a;
+ if(t>=0.99999)return b;
+ float mask=saturate(hs_pass_growth.Sample(sceneSampler,uv).b);
+ float4 outColor=lerp(a,b,mask);
+ float edge=4.0*mask*(1.0-mask);
+ outColor.rgb=min(outColor.rgb+edge_color.rgb*edge*saturate(edge_gain)*outColor.a,outColor.a);
+ return outColor;
+}
+technique Pass_growth {pass {vertex_shader=VSDefault(v);pixel_shader=PSGrowth(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=DrawScene(v);}}
