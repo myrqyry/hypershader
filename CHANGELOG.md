@@ -3,7 +3,46 @@
 Changes listed here describe the current development branch, not a
 published binary release or a promise of platform parity.
 
-## Unreleased — native resource reuse and Sight relighting qualification
+## Unreleased — organic materials, native geometry and shader authoring
+
+### Added
+
+- Living Field: five persistent reaction-diffusion material looks, optional
+  source and audio excitation, and independent Sight matte/depth/linked-flow
+  injection, transport and clipping.
+- Pattern Studio: Living: three independent material slots using persistent
+  reaction-diffusion fields, while retaining the existing keying controls.
+- Organic Dissolve: a persistent native transition graph.
+- Named filter graphs now support paired fixed width/height descriptors
+  (1–8192, divisor 1) and RGBA32F format 2, including baked textures and
+  exact two-history allocation accounting.
+- Voronoi Assembly: original finite radial tessellation of 48 convex prisms,
+  cached geometry, compact live poses, conservative primary and backdrop
+  shadow bins, manual/time/beat controls, four material looks and optional
+  four-sample antialiasing.
+- Optional Soma generation in the native shader builder: explicit model
+  sharing, recoverable draft delivery and cancellation without automatic Apply.
+
+### Verification and limits
+
+- Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
+  descriptors rejected, baked reuse/reload/resize and exact numeric data
+  above half-float range; existing transition graph regression passed.
+- Voronoi Assembly: real Linux libobs SDR rendering, exact binned/unbinned
+  output in tested phases/light angles/AA modes, manual determinism,
+  responsive controls, zero-mix and alpha parity. Full root catalog 56/56;
+  208 pinned data assets staged. No physical-GPU timing claim, infinite
+  topology, real PCM qualification, or HDR/non-Linux runtime claim.
+- The private Vor∞noi reference adaptation is not distributed with the
+  project. The shipped effect uses independently authored finite geometry.
+- Soma's isolated host probe verifies the integration contract with a
+  deterministic loopback fixture, not actual model output quality.
+
+See [Voronoi Assembly](docs/voronoi-assembly.md), [Persistent render graphs](docs/TWO-BUFFER-GRAPH.md),
+[Living Field](docs/living-field.md), [Pattern Studio](docs/pattern-studio.md),
+[Transition graphs](docs/TRANSITION-GRAPHS.md) and [development checks](DEVELOPMENT.md).
+
+## Native resource reuse and Sight relighting qualification
 
 ### Native resource reuse
 

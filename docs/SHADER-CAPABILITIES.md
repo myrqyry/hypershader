@@ -121,6 +121,21 @@ automatic dependency sorter or transient-resource allocator. Explicit
 immutable UV/resolution-only named pass baking is available in SDR, with
 GPU-resident ping-pong reuse and normal live final composition.
 
+## Qualified eighth slice: fixed data tables and convex geometry
+
+Named filter passes support immutable fixed extents and RGBA32F storage,
+with exact full-float budget accounting and existing reset semantics.
+The Linux native regression exercises a 37×160 baked table, signed
+fractional data and exact 65535 values, reload/resize and invalid descriptors.
+Legacy A/B and named transition format contracts remain unchanged.
+
+[Voronoi Assembly](voronoi-assembly.md) uses a 12×48 baked geometry table,
+5×48 live pose table and separate 1/8-resolution primary/shadow masks.
+It renders finite convex prisms using local-space ray intersections.
+The native binned and unbinned paths are byte-identical in tested phases,
+light angles and antialiasing modes. This is analytical fullscreen
+geometry, not a general mesh pipeline, and not a frame-time benchmark.
+
 ## Capability matrix
 
 | Primitive | Current boundary | Next |
@@ -129,10 +144,10 @@ GPU-resident ping-pong reuse and normal live final composition.
 | Texture inputs | Four named or numbered input slots, source image, auxiliary signals; image and showing-source capture verified | Expand resource pool, type/size/format/color-space declarations |
 | Sampling | Native linear clamp plus opt-in addressing helpers | Mipmap and explicit LOD qualification, per-resource sampler capability probes |
 | Texture storage | Native 2D inputs and selected float data textures | Cubemap, volume, arrays/atlas, linear data formats and limits |
-| Render passes | One to eight named ordered persistent passes or existing A/B, Draw; independent size and RGBA16F; filter only | Explicit dependency DAG, transient resources, source/transition lanes and aggregate admission |
+| Render passes | One to eight named ordered persistent passes or existing A/B, Draw; independent size, fixed named-filter extents and RGBA16F/RGBA32F; explicit SDR transition lane | Explicit dependency DAG, transient resources, source lane and aggregate admission |
 | Temporal state | Previous output and two persistent buffers with sized initial histories and resize reset | Named history, lifetime and aggregate memory budgets |
 | Scene buffers | Sight depth, flow, matte and tracking; estimated, not engine G-buffer | Unified sampling contract with valid/fresh/provenance and camera-space metadata |
-| Geometry | Fullscreen draw and shader-side helpers | Subdivided planes, mesh vertex attributes, transforms, depth and instance drawing |
+| Geometry | Fullscreen draw, shader-side helpers and finite analytical convex prisms | Subdivided planes, mesh vertex attributes, transforms, depth and instance drawing |
 | Materials | Lighting/material helper files, not a general pipeline | Common surface record, light evaluation, normal/tangent conventions |
 | Simulation | Fragment feedback; particle helper files | Bounded float state passes, particles and spatial effects |
 | Compute | No general compute dispatch | Evaluate only after native raster/feedback limits are established |

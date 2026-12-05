@@ -19,6 +19,22 @@ tumbling cells. It is not an infinite spiral port or a Shadertoy runtime.
 - Mix zero returns the source; fully transparent pixels remain unchanged;
   source alpha is preserved. No new opaque coverage beyond the input.
 
+## Quick start
+
+Add a hypershader filter to a visible image/video source. Select
+Voronoi Assembly. Start in Manual motion with Assembly at 1, then
+reduce it toward 0 to scatter and tumble the cells. Select Live source
+to retain imagery on the moving tiles. Try increasing Background source
+to reveal cast shadows, and change Light azimuth to move them. Use
+four-sample AA for smoother edges; it performs four analytical samples
+per output pixel rather than promising a free quality increase.
+
+For automatic motion select Time loop and adjust Cycle speed. Beat loop
+uses the existing audio clock when confidence is available; choose an
+audio source and configure its analysis in the host controls. Audio lift
+is optional and defaults to zero. When the beat clock is absent or the
+time speed is zero, the Assembly slider still controls the pose.
+
 ## Implementation
 
 The independent Python generator constructs a deterministic staggered

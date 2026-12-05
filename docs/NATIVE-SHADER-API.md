@@ -31,6 +31,22 @@ The full graph allocation contract, including [named ordered passes](TWO-BUFFER-
 See [shader authoring](../data/shaders/SHADERS.md) for declarations and
 sampling primitives.
 
+### Named filter data targets
+
+| Descriptor or binding | Contract |
+| --- | --- |
+| `hs_pass_<id>_order` | Immutable contiguous index 0–7 |
+| `hs_pass_<id>_divisor` | 1, 2, 4 or 8; default 1 |
+| `hs_pass_<id>_width`, `hs_pass_<id>_height` | Optional paired fixed dimensions 1–8192, divisor 1; named filters only |
+| `hs_pass_<id>_format` | 0 source format, 1 RGBA16F, 2 RGBA32F (named filters only) |
+| `hs_pass_<id>_bake` | Explicit opt-in for immutable named passes |
+| `hs_pass_<id>`, `hs_pass_<id>_previous` | Current available output and previous successful frame |
+| `hs_pass_<id>_resolution` | Actual target dimensions and aspect, float3 |
+
+Data surfaces are budgeted at their actual size and format, with two
+persistent slots per pass. Do not mix point and linear sampling on the
+same resource when exact data is required. See [the native geometry example](voronoi-assembly.md).
+
 ## Sight graph history signals
 
 | Uniform | Meaning |

@@ -142,7 +142,7 @@ hypershader is not implemented by this checkpoint.
 - **Previous-frame feedback** through `hs_history`.
 - **Named texture inputs** with semantic names, custom labels and optional resolution/time uniforms, backed by the existing four input slots.
 - **Live source textures** from already-showing OBS sources and independent scenes, with real capture dimensions.
-- **Native persistent render graphs** with up to eight named ordered passes, independent history, configurable resolution, optional RGBA16F data storage and bounded per-instance allocations.
+- **Native persistent render graphs** with up to eight named ordered passes, independent history, configurable resolution, optional RGBA16F or named-filter RGBA32F data storage, fixed-size data targets and bounded per-instance allocations.
 - **Source compositing** and host-level blend modes without forcing every shader to reimplement them.
 - **Typed controls** for scalar, boolean, vector, and enumerated shader parameters.
 - **Readable shader names and categories** while preserving stored paths and scene compatibility.
@@ -184,9 +184,9 @@ See [Living Field](docs/living-field.md).
 
 An original finite radial mosaic of 48 beveled convex prisms, with a
 cached full-float geometry pass, compact poses, separate conservative
-primary/shadow bins, manual or musical/time motion, and live source
-materials. See [Voronoi Assembly](docs/voronoi-assembly.md).
-
+primary/shadow bins, manual or musical/time motion, four materials
+(including live source), adjustable geometry and lighting, and optional
+four-sample antialiasing. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 

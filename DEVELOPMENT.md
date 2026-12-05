@@ -171,6 +171,23 @@ scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data
 
 See [the per-shader audit](docs/SHIPPED-SHADER-AUDIT.md) for coverage and limitations.
 
+### Fixed full-float tables and Voronoi Assembly
+
+```sh
+python3 scripts/generate-voronoi-assembly.py --check
+HS_BAKE_FIXED=1 bash scripts/verify-baked-graph.sh /path/to/hypershader.so
+bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+bash scripts/verify-two-buffer-graph.sh /path/to/hypershader.so
+bash scripts/verify-transition-graph.sh /path/to/hypershader.so
+```
+
+The generator uses only checked-in first-party inputs; edit
+`scripts/voronoi-assembly.effect.in` or the generator, regenerate, then
+update the pinned runtime asset blob in `scripts/release-assets.txt`.
+The native tests qualify the SDR libobs path, not physical GPU performance,
+actual music response, HDR or other graphics backends.
+See [effect setup](docs/voronoi-assembly.md) and [graph descriptors](docs/TWO-BUFFER-GRAPH.md).
+
 ## Shader-driven input controls
 
 The first controls after Category, Shader and Custom File are the external
