@@ -177,6 +177,9 @@ See [the per-shader audit](docs/SHIPPED-SHADER-AUDIT.md) for coverage and limita
 python3 scripts/generate-voronoi-assembly.py --check
 HS_BAKE_FIXED=1 bash scripts/verify-baked-graph.sh /path/to/hypershader.so
 bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+# Optional isolated physical-GPU timing, not a CI gate:
+HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+bash scripts/benchmark-voronoi-assembly.sh /path/to/hypershader.so 1920 1080
 bash scripts/verify-two-buffer-graph.sh /path/to/hypershader.so
 bash scripts/verify-transition-graph.sh /path/to/hypershader.so
 ```
@@ -184,8 +187,9 @@ bash scripts/verify-transition-graph.sh /path/to/hypershader.so
 The generator uses only checked-in first-party inputs; edit
 `scripts/voronoi-assembly.effect.in` or the generator, regenerate, then
 update the pinned runtime asset blob in `scripts/release-assets.txt`.
-The native tests qualify the SDR libobs path, not physical GPU performance,
-actual music response, HDR or other graphics backends.
+The native correctness tests qualify the SDR libobs path, not actual
+music response, HDR or other graphics backends. The optional offline
+benchmark measures the isolated native draw, not live streaming FPS.
 See [effect setup](docs/voronoi-assembly.md) and [graph descriptors](docs/TWO-BUFFER-GRAPH.md).
 
 ## Shader-driven input controls

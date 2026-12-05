@@ -133,7 +133,9 @@ Legacy A/B and named transition format contracts remain unchanged.
 5×48 live pose table and separate 1/8-resolution primary/shadow masks.
 It renders finite convex prisms using local-space ray intersections,
 with orthographic or perspective orbit, optional inter-shard shadows,
-bounded local AO and direct GGX lighting.
+bounded local AO and direct GGX lighting. A fixed 48x2 receiver mask
+accelerates surface visibility, and a five-direction shadow estimate
+uses conservative bounds for the complete sample set.
 The native binned and unbinned paths are byte-identical in tested phases,
 light angles and antialiasing modes. This is analytical fullscreen
 geometry, not a general mesh pipeline, and not a frame-time benchmark.

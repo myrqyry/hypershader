@@ -187,7 +187,8 @@ cached full-float geometry pass, compact poses, separate conservative
 primary/shadow bins, manual or musical/time motion, four materials
 (including live source), adjustable geometry and lighting, and optional
 four-sample antialiasing, perspective orbit, optional GGX lighting,
-inter-shard shadows and bounded ambient occlusion. See [Voronoi Assembly](docs/voronoi-assembly.md).
+inter-shard and five-tap soft shadows, receiver acceleration, bounded
+ambient occlusion and deterministic impact/settle motion. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 

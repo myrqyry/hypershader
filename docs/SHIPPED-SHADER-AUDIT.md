@@ -11,7 +11,10 @@ manual determinism, exact primary/shadow bin parity, AA, material and
 geometry controls, time animation and absent-clock fallback, exact dry
 and transparent input, mixed premultiplied SDR alpha and bake counts.
 The perspective camera, GGX and local occlusion extension also passed
-its focused Mesa and NVIDIA OpenGL probes.
+its focused Mesa and NVIDIA OpenGL probes. The subsequent soft shadow,
+receiver-mask and landing extension passed those probes and the full
+56-effect corpus again; the offline 720p/1080p GPU benchmark also
+verified byte-exact acceleration parity in all six configurations.
 See [Voronoi Assembly](voronoi-assembly.md) for reproduction and limits.
 The full-float graph infrastructure also passed its focused native
 descriptor, allocation, bake and transition compatibility checks.

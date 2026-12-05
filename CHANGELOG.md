@@ -29,6 +29,13 @@ published binary release or a promise of platform parity.
   Existing orthographic/classic defaults remain. Native Mesa and
   NVIDIA RTX 2070 SUPER probes passed; no frame-rate claim.
 
+- Voronoi Assembly: optional five-tap soft shadows with conservative
+  projected bounds, a compact 48x2 direct/AO receiver mask pass, and
+  deterministic landing with damped hops and a backdrop support bound.
+  Zero softness and classic motion retain existing behavior. Offline
+  NVIDIA timing at 720p/1080p measured 2.57–4.20x acceleration
+  across six byte-identical comparisons; not a streaming FPS claim.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

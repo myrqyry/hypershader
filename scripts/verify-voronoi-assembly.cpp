@@ -15,7 +15,7 @@ int main(int argc,char** argv){
  auto stats=[&](){calldata_t c;calldata_init(&c);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&c));long long n=calldata_int(&c,"baked_draws");calldata_free(&c);return n;};
  Frame assembled;for(int i=0;i<150;i++){assembled=render(src);drain_ui();if(stats()>=2&&assembled.size()==W*H*4)break;std::this_thread::sleep_for(20ms);}
  REQUIRE(stats()==2);REQUIRE(assembled.size()==W*H*4);
- auto *props=obs_source_properties(filter);REQUIRE(props);for(auto name:{"param_assembly","param_motion_clock","param_effect_mix","param_tile_gap","param_material","param_audio_lift","param_zoom","param_motion_speed","param_use_bins","param_shadow_strength","param_light_angle","param_thickness","param_antialias","param_camera_mode","param_camera_distance","param_camera_yaw","param_camera_pitch","param_shard_shadow","param_lighting_model","param_roughness","param_metalness","param_ambient_occlusion"})REQUIRE(obs_properties_get(props,name));obs_properties_destroy(props);
+ auto *props=obs_source_properties(filter);REQUIRE(props);for(auto name:{"param_assembly","param_motion_clock","param_effect_mix","param_tile_gap","param_material","param_audio_lift","param_zoom","param_motion_speed","param_use_bins","param_shadow_strength","param_light_angle","param_thickness","param_antialias","param_camera_mode","param_camera_distance","param_camera_yaw","param_camera_pitch","param_shard_shadow","param_lighting_model","param_roughness","param_metalness","param_ambient_occlusion","param_shadow_softness","param_landing_mode","param_landing_bounce"})REQUIRE(obs_properties_get(props,name));obs_properties_destroy(props);
  auto set=[&](const char* key,double value){obs_data_set_double(cfg,key,value);obs_source_update(filter,cfg);};
  auto flag=[&](const char* key,bool value){obs_data_set_bool(cfg,key,value);obs_source_update(filter,cfg);};
  auto stable=[&](){Frame f;for(int i=0;i<5;i++){f=render(src);drain_ui();std::this_thread::sleep_for(15ms);}return f;};
@@ -82,6 +82,41 @@ int main(int argc,char** argv){
  set("param_camera_yaw",0);set("param_camera_pitch",0);set("param_light_angle",-35);
  set("param_tile_gap",0.026);set("param_scatter",1.2);set("param_shard_shadow",0);
  REQUIRE(zoomed==stable());
+ // Soft directional shadows: same mask with or without binning, fractional
+ // visibility between hard-shadow and shadow-disabled backdrop samples.
+ set("param_background",0.7);set("param_shadow_strength",1);
+ auto hard=stable();set("param_shadow_softness",0.28);auto soft=stable();
+ REQUIRE(diff(hard,soft)>W*H/200);
+ flag("param_use_bins",false);REQUIRE(soft==stable());flag("param_use_bins",true);
+ set("param_shadow_strength",0);auto unshadowed=stable();
+ unsigned fractional=0;for(size_t i=0;i<soft.size();i+=4)
+   if(hard[i]+2<soft[i]&&soft[i]+2<unshadowed[i])fractional++;
+ REQUIRE(fractional>W*H/1000);
+ set("param_shadow_strength",1);set("param_shadow_softness",0);REQUIRE(hard==stable());
+ set("param_shadow_softness",0.28);set("param_shard_shadow",1);
+ obs_data_set_int(cfg,"param_camera_mode",1);obs_source_update(filter,cfg);
+ set("param_camera_yaw",-35);set("param_camera_pitch",25);
+ auto softOrbit=stable();flag("param_use_bins",false);REQUIRE(softOrbit==stable());flag("param_use_bins",true);
+ save("soft-shadow.ppm",softOrbit);
+ set("param_ambient_occlusion",1);
+ auto softAO=stable();flag("param_use_bins",false);REQUIRE(softAO==stable());flag("param_use_bins",true);
+ set("param_ambient_occlusion",0);REQUIRE(softOrbit==stable());
+ set("param_shadow_softness",0);set("param_shard_shadow",0);
+ set("param_shadow_strength",0.4);set("param_background",0.1);
+ obs_data_set_int(cfg,"param_camera_mode",0);obs_source_update(filter,cfg);
+ set("param_camera_yaw",0);set("param_camera_pitch",0);REQUIRE(zoomed==stable());
+ // Landing is deterministic under manual scrubbing, settles to the exact
+ // original final pose and can be disabled without changing saved controls.
+ set("param_assembly",1);auto settled=stable();
+ obs_data_set_int(cfg,"param_landing_mode",1);obs_source_update(filter,cfg);
+ REQUIRE(settled==stable());
+ set("param_assembly",0.88);auto bounce=stable();REQUIRE(bounce==stable());
+ set("param_landing_bounce",0);auto noBounce=stable();REQUIRE(diff(bounce,noBounce)>W*H/1000);
+ set("param_landing_bounce",0.5);REQUIRE(bounce==stable());
+ flag("param_use_bins",false);REQUIRE(bounce==stable());flag("param_use_bins",true);
+ save("landing.ppm",bounce);
+ obs_data_set_int(cfg,"param_landing_mode",0);obs_source_update(filter,cfg);
+ set("param_assembly",0.55);REQUIRE(zoomed==stable());
  set("param_effect_mix",0);auto dry=stable();REQUIRE(dry==base);REQUIRE(stats()==2);
  set("param_effect_mix",1);auto wet=stable();REQUIRE(wet==zoomed);
  // Verify alpha preservation on non-opaque input through actual filter.
@@ -110,7 +145,7 @@ int main(int argc,char** argv){
  calldata_t state;calldata_init(&state);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&state));
  const auto live=calldata_int(&state,"live_draws");calldata_free(&state);
  render(src);calldata_init(&state);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&state));
- REQUIRE(calldata_int(&state,"live_draws")-live==3);calldata_free(&state);
- std::printf("ASSEMBLY_PASS manual deterministic, exact primary/shadow bins, AA, materials, gap, thickness, clock fallback/time motion, relighting, orbit, inter-shard shadows, GGX, local AO, zoom, exact dry, transparent and mixed premultiplied alpha, baked=%lld\n",stats());
+ REQUIRE(calldata_int(&state,"live_draws")-live==4);calldata_free(&state);
+ std::printf("ASSEMBLY_PASS manual deterministic, exact primary/shadow bins, AA, materials, gap, thickness, clock fallback/time motion, relighting, orbit, inter-shard shadows, GGX, local AO, fractional soft shadows, landing and receiver masks, zoom, exact dry, transparent and mixed premultiplied alpha, baked=%lld\n",stats());
  obs_source_dec_showing(src);obs_source_filter_remove(src,filter);obs_source_release(filter);obs_source_release(src);obs_data_release(cfg);drain_ui();obs_queue_task(OBS_TASK_DESTROY,+[](void*){},nullptr,true);obs_shutdown();return 0;
 }

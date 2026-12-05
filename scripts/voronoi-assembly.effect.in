@@ -33,12 +33,20 @@ uniform int hs_pass_shadowbins_format = 2;
 uniform float3 hs_pass_shadowbins_resolution;
 uniform texture2d hs_pass_shadowbins;
 uniform texture2d hs_pass_shadowbins_previous;
+uniform int hs_pass_receivers_order = 4;
+uniform int hs_pass_receivers_width = 48;
+uniform int hs_pass_receivers_height = 2;
+uniform int hs_pass_receivers_format = 2;
+uniform texture2d hs_pass_receivers;
+uniform texture2d hs_pass_receivers_previous;
 uniform int motion_clock; // @label "Motion clock" @list "Manual,Time loop,Beat loop" @default 1 @group "Motion"
 uniform float assembly; // @label "Assembly / clock fallback" @min 0 @max 1 @step 0.001 @default 0.85 @group "Motion"
 uniform float motion_speed; // @label "Cycle speed" @min 0 @max 2 @step 0.01 @default 0.24 @group "Motion"
 uniform float scatter; // @label "Scatter distance" @min 0 @max 2 @step 0.01 @default 1.2 @group "Motion"
 uniform float tumble; // @label "Tumble" @min 0 @max 3 @step 0.01 @default 1.1 @group "Motion"
 uniform float stagger; // @label "Radial stagger" @min 0 @max 0.8 @step 0.01 @default 0.35 @group "Motion"
+uniform int landing_mode; // @label "Landing motion" @list "Classic,Impact and settle" @default 0 @group "Motion"
+uniform float landing_bounce; // @label "Landing bounce" @min 0 @max 1 @step 0.01 @default 0.5 @group "Motion" @show_if "landing_mode == 1"
 uniform float audio_lift; // @label "Audio lift" @min 0 @max 1 @step 0.01 @default 0 @group "Motion"
 uniform int camera_mode; // @label "Projection" @list "Orthographic,Perspective" @default 0 @group "Camera"
 uniform float camera_distance; // @label "Orbit distance" @min 2.5 @max 8 @step 0.01 @default 3 @group "Camera" @show_if "camera_mode == 1"
@@ -55,6 +63,7 @@ uniform float metalness; // @label "Metalness" @min 0 @max 1 @step 0.01 @default
 uniform float ambient_occlusion; // @label "Local ambient occlusion" @min 0 @max 1 @step 0.01 @default 0 @group "Lighting"
 uniform float light_angle; // @label "Light azimuth" @min -180 @max 180 @step 1 @default -35 @group "Lighting"
 uniform float shadow_strength; // @label "Cast shadow" @min 0 @max 1 @step 0.01 @default 0.4 @group "Lighting"
+uniform float shadow_softness; // @label "Light angular spread" @min 0 @max 0.3 @step 0.01 @default 0 @group "Lighting"
 uniform float shard_shadow; // @label "Inter-shard shadow" @min 0 @max 1 @step 0.01 @default 0 @group "Lighting"
 uniform float background; // @label "Background source" @min 0 @max 1 @step 0.01 @default 0.10 @group "Output"
 uniform float effect_mix; // @label "Effect mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
@@ -89,6 +98,10 @@ float4 PSPose(VertData v):TARGET {
     float delay=stagger*saturate(r/0.95);
     float a=saturate((phaseValue()-delay)/max(1.0-delay,0.01));
     float fly=1.0-a*a*(3.0-2.0*a);
+    if(landing_mode==1){
+        float approach=saturate(a/0.8);
+        fly=1.0-approach*approach*(3.0-2.0*approach);
+    }
     float theta=atan2(g.y,g.x)+fly*(0.9+0.23*sin(float(row)*1.7));
     float rr=r+scatter*fly*(0.38+0.45*r);
     float3 p=float3(rr*cos(theta),rr*sin(theta),fly*(0.32+0.12*cos(float(row)*2.3))+audio_lift*saturate(audio_envelope)*0.25);
@@ -97,6 +110,15 @@ float4 PSPose(VertData v):TARGET {
     float3 bx=rotateAround(float3(1,0,0),axis,angle);
     float3 by=rotateAround(float3(0,1,0),axis,angle);
     float3 bz=rotateAround(float3(0,0,1),axis,angle);
+    if(landing_mode==1){
+        // Contact bound: disk radius encloses all local polygon vertices.
+        // Keep the tilted prism above the backdrop, then add decaying hops.
+        float support=g.z*sqrt(bx.z*bx.z+by.z*by.z)+thickness*abs(bz.z);
+        float t=saturate((a-0.8)/0.2);
+        float hop=abs(sin(t*6.2831853))*(1.0-t)*(1.0-t)*0.18*saturate(landing_bounce);
+        if(a>=0.8 && a<1.0)p.z+=hop;
+        p.z=max(p.z,-0.14+support);
+    }
     if(col==0) return float4(p,sqrt(g.z*g.z+thickness*thickness));
     if(col==1) return float4(bx,0);
     if(col==2) return float4(by,0);
@@ -131,6 +153,16 @@ float3 lightDir() {
     float a=light_angle*0.01745329252;
     return normalize(float3(cos(a)*0.72,sin(a)*0.72,0.69));
 }
+// Fixed, deterministic five-tap directional emitter (center plus cross).
+// All directions retain positive z for the permitted angular spread.
+float3 lightSample(float3 l,int sampleId) {
+    if(sampleId==0)return l;
+    float3 tangent=normalize(cross(float3(0,0,1),l));
+    float3 bitangent=cross(l,tangent);
+    float spread=clamp(shadow_softness,0.0,0.3);
+    float3 offset=sampleId==1?tangent:sampleId==2?-tangent:sampleId==3?bitangent:-bitangent;
+    return normalize(l+spread*offset);
+}
 // Conservative bounds of a sphere projected along the light onto z=-0.14.
 // The linear projection's operator norm is 1/l.z, so this enclosing circle
 // cannot remove a valid caster. Primary and shadow masks are separate.
@@ -148,9 +180,20 @@ float4 buildBins(float2 tile,bool shadows) {
         float radius=b.w;
         if(shadows){
             if(b.z+0.14+radius<=0.0)continue;
-            b.xy-=(b.z+0.14)*l.xy/l.z;
+            float height=b.z+0.14;
+            float2 center=b.xy-height*l.xy/l.z;
+            radius=b.w/l.z;
+            if(shadow_softness>0.0){
+                // Union all five projected enclosing disks in a disk
+                // centered on the original hard-shadow projection.
+                for(int j=1;j<5;j++){
+                    float3 sampleLight=lightSample(l,j);
+                    float2 projected=b.xy-height*sampleLight.xy/sampleLight.z;
+                    radius=max(radius,length(projected-center)+b.w/sampleLight.z);
+                }
+            }
+            b.xy=center;
             b.z=-0.14;
-            radius/=l.z;
         }
         float2 q=clamp(b.xy,lo,hi)-b.xy;
         radius+=0.0001;
@@ -173,6 +216,50 @@ float4 PSBins(VertData v):TARGET {
 float4 PSShadowBins(VertData v):TARGET {
     return buildBins(floor(v.uv*hs_pass_shadowbins_resolution.xy),true);
 }
+// Two rows: direct-light and finite AO candidate masks per receiving cell.
+// Expand caster spheres by the entire receiver sphere plus ray-origin bias.
+// The test then covers every possible surface point, not only its center.
+bool receiverRayPossible(float3 q,float radius,float3 direction) {
+    float along=dot(q,direction);
+    float3 perpendicular=q-along*direction;
+    return along+radius>=0.0 && dot(perpendicular,perpendicular)<=radius*radius;
+}
+float4 PSReceivers(VertData v):TARGET {
+    int receiver=min(47,int(v.uv.x*48.0));
+    bool ao=v.uv.y>=0.5;
+    if(!use_bins)return float4(4095,4095,4095,4095);
+    if((ao && ambient_occlusion<=0.0)||(!ao && shard_shadow<=0.0))return float4(0,0,0,0);
+    float4 source=pose(0,receiver);
+    float3 light=lightDir();
+    float4 masks=float4(0,0,0,0);
+    for(int row=0;row<48;row++){
+        if(row==receiver)continue;
+        float4 caster=pose(0,row);
+        float3 q=caster.xyz-source.xyz;
+        float radius=caster.w+source.w+0.001;
+        bool possible=false;
+        if(ao){
+            float reach=radius+0.28;
+            possible=dot(q,q)<=reach*reach;
+        }else{
+            possible=receiverRayPossible(q,radius,light);
+            if(shadow_softness>0.0 && !possible){
+                for(int j=1;j<5;j++){
+                    if(receiverRayPossible(q,radius,lightSample(light,j))){possible=true;break;}
+                }
+            }
+        }
+        if(possible){
+            int group=row/12;
+            float bit=exp2(float(row-group*12));
+            if(group==0)masks.x+=bit;
+            else if(group==1)masks.y+=bit;
+            else if(group==2)masks.z+=bit;
+            else masks.w+=bit;
+        }
+    }
+    return masks;
+}
 float3 toLocal(float3 v,float3 bx,float3 by,float3 bz) {return float3(dot(v,bx),dot(v,by),dot(v,bz));}
 // Intersect one convex prism. Outward plane convention: dot(n,p)<=h.
 // Return entry, exit, entry plane index, and exit plane index.
@@ -194,11 +281,15 @@ float4 intersectPrism(int row,float3 origin,float3 direction,float halfThick,int
     }
     return float4(enter,leave,nearId,farId);
 }
-// The backdrop uses the projected mask; arbitrary surface receivers use
-// all 48 bounded candidates rather than reusing an invalid screen mask.
+// Backdrop and surface-receiver masks are independent. Surface masks
+// conservatively cover the full receiver sphere for every light sample
+// or every AO direction within the bounded radius.
 float shadowAt(float3 p,float3 l,float2 tile,int skipRow,float maxDistance){
     float4 masks=float4(4095,4095,4095,4095);
-    if(skipRow<0 && use_bins)masks=hs_pass_shadowbins.Sample(dataSampler,(tile+0.5)/hs_pass_shadowbins_resolution.xy);
+    if(use_bins){
+        if(skipRow<0)masks=hs_pass_shadowbins.Sample(dataSampler,(tile+0.5)/hs_pass_shadowbins_resolution.xy);
+        else masks=hs_pass_receivers.Sample(dataSampler,float2((float(skipRow)+0.5)/48.0,maxDistance<1.0?0.75:0.25));
+    }
     for(int group=0;group<4;group++){
         float mask=group==0?masks.x:(group==1?masks.y:(group==2?masks.z:masks.w));
         if(!use_bins)mask=4095.0;
@@ -218,6 +309,12 @@ float shadowAt(float3 p,float3 l,float2 tile,int skipRow,float maxDistance){
         }
     }
     return 1.0;
+}
+float directVisibility(float3 p,float3 l,float2 tile,int skipRow) {
+    if(shadow_softness<=0.0)return shadowAt(p,l,tile,skipRow,10000.0);
+    float sum=0.0;
+    for(int j=0;j<5;j++)sum+=shadowAt(p,lightSample(l,j),tile,skipRow,10000.0);
+    return sum*0.2;
 }
 // Bounded four-direction local AO. The receiving prism is excluded;
 // sample directions are deterministic in its geometric normal frame.
@@ -314,7 +411,7 @@ float3 renderSample(float2 pixel,float4 base) {
         float spec=pow(max(dot(normal,normalize(light-rd)),0.0),24.0);
         float visibility=1.0;
         if(shard_shadow>0.0 && lambert>0.0){
-            visibility=lerp(1.0,shadowAt(ro+rd*best+light*0.0002,light,tile,hitRow,10000.0),saturate(shard_shadow));
+            visibility=lerp(1.0,directVisibility(ro+rd*best+light*0.0002,light,tile,hitRow),saturate(shard_shadow));
             lambert*=visibility;
             spec*=visibility;
         }
@@ -338,7 +435,7 @@ float3 renderSample(float2 pixel,float4 base) {
             if(t<=0.0)return color;
             ground=ro+rd*t;
         }
-        color*=lerp(1.0,shadowAt(ground,light,tile,-1,10000.0),shadow_strength);
+        color*=lerp(1.0,directVisibility(ground,light,tile,-1),shadow_strength);
     }
     return color;
 }
@@ -359,4 +456,5 @@ technique Pass_geometry {pass {vertex_shader=VSDefault(v);pixel_shader=PSGeometr
 technique Pass_pose {pass {vertex_shader=VSDefault(v);pixel_shader=PSPose(v);}}
 technique Pass_bins {pass {vertex_shader=VSDefault(v);pixel_shader=PSBins(v);}}
 technique Pass_shadowbins {pass {vertex_shader=VSDefault(v);pixel_shader=PSShadowBins(v);}}
+technique Pass_receivers {pass {vertex_shader=VSDefault(v);pixel_shader=PSReceivers(v);}}
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}

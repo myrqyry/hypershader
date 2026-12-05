@@ -43,7 +43,7 @@ include aff6d4c856afc08c54cb9e61b921d17ede10043d data/shaders/root/filter.sight_
 include bc92c4f4ddd0e71d620232a2cd5ff917906a7bfd data/shaders/root/filter.sight_text_scramble.effect
 include 56fc1cbd8f29657e8e14ef5d157f623614af4240 data/shaders/root/filter.topographic_etch.effect
 include 70461616ec920028a085352a6d92787013408706 data/shaders/root/filter.vidicon_afterglow.effect
-include 9f755896a229fdd9d008578ff8a40051ff03cd3b data/shaders/root/filter.voronoi_assembly.effect
+include 1ca14720e6bb64d89d770420677e2e01b3b8cc57 data/shaders/root/filter.voronoi_assembly.effect
 include f1cba54b8efcda6be2be7d59a398b137849b7933 data/shaders/root/ink_reaction_buffers.effect
 include 9b87aefaf85361113cdc48222a9951d0035f40a7 data/shaders/root/optical_halation.effect
 include c8540f8f45d049dec388d8b8afa4f8ec76882441 data/shaders/root/pframe_drift.effect
