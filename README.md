@@ -274,6 +274,27 @@ Current builder work includes:
   and previous-selection rollback on failure. It does not auto-watch files,
   broadcast changes to multiple filters, or discard unsaved edits.
 
+### Optional local AI through Soma
+
+The native Shader Builder offers **Generate with Soma** alongside its existing
+local Qwen generator. In Soma, configure an authenticated loopback llama-server
+model, enable shared inference and apply the shared model settings. HyperShader
+then submits its shader authoring or compiler-repair prompt to that explicitly
+selected model. The response becomes a recoverable draft; native validation
+and Apply remain separate user actions.
+
+Soma is optional at build and runtime. Missing, disabled, busy, cancelled or
+revoked requests do not trigger a fallback model or change the existing draft.
+The native interface uses request tickets, bounded asynchronous polling and
+explicit cancellation. No user memory, sensory context or model credentials
+are exposed through the peer interface.
+
+The isolated OBS 32.2 desktop test passed module discovery, refusal while
+disabled, draft delivery, private native compilation, revocation and shutdown
+with a deterministic HTTP fixture. Actual model generation was independently
+verified in Soma; model-authored shader quality and visual correctness
+remain unqualified. See [development checks](DEVELOPMENT.md#optional-soma-generation).
+
 This is intended as a practical creative authoring surface, not a separate shader dialect. Generated output targets the same native hypershader runtime.
 
 See [`docs/shader-builder-webgl-preview.md`](docs/shader-builder-webgl-preview.md) and [`tools/shader-builder/COLORMAPS.md`](tools/shader-builder/COLORMAPS.md).
