@@ -32,6 +32,7 @@
 /* Include MediaPipe Wrapper */
 #include "mediapipe/mp_wrapper.h"
 #include "mediapipe/face_surface.h"
+#include "scene/entity_texture.h"
 #include "interop/sight_touch.h"
 #include "interop/sight_surface.h"
 #include "interop/sight_depth_gpu_v1.h"
@@ -40,6 +41,16 @@
 #include "interop/data_driver.h"
 #include "interop/modulation_matrix.h"
 #include "interop/transport_driver.h"
+
+#include "interop/content_revision.h"
+
+/* Graphics-owned metadata for each completed graph, not producer head state. */
+struct hs_graph_provenance {
+    uint64_t render_video_frame,depth_sequence,depth_video_frame,flow_sequence,flow_video_frame,flow_previous_video_frame;
+    bool depth_borrowed;
+    struct hs_content_revision input_content,depth_content,flow_content,flow_previous_content;
+    bool depth_matches_input,motion_matches_inputs,content_conflict;
+};
 
 /* Input mode choices */
 #define INPUT_MODE_SOURCE 0
@@ -340,6 +351,8 @@ struct hypershader_data {
 
 	unsigned graph_write_idx;
 	uint32_t graph_frame; /* reset on reload/resize, independent of OBS source age */
+	struct hs_graph_provenance graph_current_provenance,graph_previous_provenance;
+    obs_weak_source_t *graph_content_owner;
 	uint64_t graph_flow_sequence; /* last successfully rendered Sight flow snapshot */
 	bool graph_flow_announced;
 	bool graph_valid;
@@ -520,7 +533,7 @@ struct hypershader_data {
 	hs_face_surface *mp_face_surface;       /* Per-instance GPU face-surface raster */
 	bool mp_analyze_trigger;            /* Trigger to analyze current frame for reference */
 
-	gs_eparam_t *ep_sight_flow, *ep_sight_flow_present, *ep_sight_flow_interval, *ep_sight_flow_coverage, *ep_sight_flow_step;
+	gs_eparam_t *ep_sight_flow, *ep_sight_flow_present, *ep_sight_flow_interval, *ep_sight_flow_coverage, *ep_sight_flow_step, *ep_sight_flow_linked_step;
 	gs_texture_t *sight_flow_texture;
     gs_eparam_t *ep_sight_surface_uv,*ep_sight_surface_present;
     gs_texture_t *sight_surface_texture;
@@ -528,7 +541,9 @@ struct hypershader_data {
     struct hs_surface_depth sight_surface_depth;
     bool sight_surface_present;
     uint64_t sight_surface_uploaded;
-	uint64_t sight_flow_sequence;
+	uint64_t sight_flow_sequence, sight_flow_predecessor;
+	uint64_t sight_flow_video_frame,sight_flow_previous_video_frame;
+	bool sight_flow_linked;
 	float sight_flow_interval, sight_flow_coverage;
 	bool sight_flow_present, sight_flow_announced;
 	gs_eparam_t *ep_sight_text_present, *ep_sight_text_count;
@@ -557,6 +572,7 @@ struct hypershader_data {
     sight_depth_gpu_provider_v1 sight_depth_gpu;
     sight_gpu_map_provider_v2 sight_depth_gpu_v2;
     gs_texture_t *sight_depth_borrowed;
+    uint64_t sight_depth_borrowed_sequence,sight_depth_borrowed_video_frame,sight_depth_video_frame;
     atomic_llong sight_depth_private_uploads,sight_depth_borrowed_draws;
 	uint64_t sight_depth_sequence;
 	bool sight_depth_present, sight_depth_announced;
@@ -629,6 +645,7 @@ struct hypershader_data {
 #define MP_FRAME_SIZE (192 * 192 * 4)       /* Fixed 192x192 RGBA buffer */
 	uint8_t *mp_preallocated_frame; /* Pre-allocated frame buffer for worker */
 	bool mp_frame_buffer_in_use;    /* Flag: true when worker is processing */
+	atomic_uint_fast64_t mp_busy_skips, mp_staged, mp_submitted;
 
 	/* Embedded MediaPipe task storage (avoids bzalloc in video_render) */
 	struct mp_process_task_data {
@@ -663,7 +680,7 @@ struct hypershader_data {
 	gs_eparam_t *ep_entities;    /* uniform float4 entities[100]; */
 	gs_eparam_t *ep_entityCount; /* uniform int entityCount; */
     gs_eparam_t *ep_entityTexture; /* typed RGBA32F 100x1 entity data sampler */
-    gs_texture_t *entity_texture;
+    struct hs_entity_texture entity_texture;
 
 	gs_texture_t *dummy_texture;
 

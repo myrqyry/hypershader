@@ -137,8 +137,13 @@ void hs_channel_image_free(hs_channel_image_t *image)
 		return;
 
 	if (image->generated_texture) {
-        gs_texture_destroy(image->generated_texture);
+        if (image->release_generated_lease)
+            image->release_generated_lease(image->generated_lease);
+        else
+            gs_texture_destroy(image->generated_texture);
         image->generated_texture = NULL;
+        image->generated_lease = NULL;
+        image->release_generated_lease = NULL;
     }
     if (!image->storage)
         return;

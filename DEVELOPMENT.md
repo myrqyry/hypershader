@@ -3,6 +3,61 @@
 For the new native OBS audio visualizer and its actual audio-to-GPU
 integration test, see [Audio Visualizer](docs/audio-visualizer.md).
 
+## Sight reflection qualification
+
+The [effect guide](docs/sight-relighting.md) records the production
+contracts, hardware evidence, historical measurements and rejected
+hierarchy experiments. Run the focused native tests from the checkout
+root (Linux libobs development headers, C/C++ compilers, pkg-config,
+Xvfb and Python; the temporal analyzer also needs NumPy/Pillow):
+
+```sh
+python3 scripts/test-temporal-metrics.py
+scripts/verify-sight-relight-temporal.sh
+scripts/verify-sight-reflection-history.sh
+scripts/verify-sight-reflection-budget.sh
+scripts/verify-sight-reflection-budget.sh 1080p
+scripts/verify-sight-reflection-termination.sh refinement native
+python3 scripts/test-stage-release-source.py
+```
+
+Use `native`, `odd`, or no size argument for 320x180, 317x179,
+or 1920x1080 depth at 1080p output. The termination probe requires
+the historical Git objects cf44439 and 1ebf452. Without refinement,
+it compares the two pinned historical variants; with refinement,
+it compares the current shared shader against the termination-only
+checkpoint. For actual NVIDIA GL and offline timestamp intervals,
+use an available existing X display:
+
+```sh
+SIGHT_TEST_HARDWARE_GL=1 scripts/verify-sight-reflection-termination.sh native gpu-timing
+SIGHT_TEST_HARDWARE_GL=1 scripts/verify-sight-reflection-termination.sh refinement native gpu-timing
+```
+
+Confirm the adapter in the log. The default route uses software GL.
+GPU timestamps surround the hits technique; retrieval may block
+and must not be moved into a live render-thread controller.
+
+For real model-backed integration, use compatible Sight and
+hypershader modules, their data directories, and a local Depth Anything V2
+ONNX file. The effect must be within the registered hypershader data
+directory. The explicit six-argument harness isolates HOME/XDG:
+
+```sh
+scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL data/shaders/root/filter.sight_relight.effect
+SIGHT_TEST_CONTENT_PROVENANCE=1 scripts/verify-sight-relight-model.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL data/shaders/root/filter.sight_temporal_reflections.effect
+```
+
+Replace the placeholders with actual paths and use the corresponding
+effect path under HYPER_DATA. Set `SIGHT_TEST_HARDWARE_GL=1` for the
+six-argument hardware route. Compatible installed provider libraries
+must be available; verify CUDA session and renderer separately.
+The cooperating content fixture and moving-flow fixture are distinct.
+The hierarchy scripts and cache-policy unit are research-only; do
+not interpret those results as a shipped feature. Preserve release
+asset pins when changing shared shader data. Focused tests do not
+establish full-suite, other-platform or live-camera qualification.
+
 ## Verify settings wiring
 
 Run the lightweight settings verification script:

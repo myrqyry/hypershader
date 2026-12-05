@@ -16,5 +16,10 @@ else
     args=()
     for arg in "$@"; do args+=("$(realpath "$arg")"); done
     mkdir "$work/home"
-    (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 60 "$work/probe" "${args[@]}")
+    if [[ ${SIGHT_TEST_HARDWARE_GL:-0} == 1 ]]; then
+        : "${DISPLAY:?Hardware qualification needs an existing X display}"
+        (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" env -u LIBGL_ALWAYS_SOFTWARE timeout 60 "$work/probe" "${args[@]}")
+    else
+        (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 60 "$work/probe" "${args[@]}")
+    fi
 fi

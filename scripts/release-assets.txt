@@ -12,8 +12,8 @@ include b7c38fb7c19ab7389dc606b6bc5ef1e1291613aa data/locale/en-US.ini
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include 0e912aa1a67527127465a80e99363da5d8f1c8e0 data/shaders/PFRAME_DRIFT.md
-include 74b546e1d57ad6cdfa6e6548fe6f5bdb7f4cd9dd data/shaders/README.md
-include 978d7480665a0f5994e67ad3fa7b2d950d0d32e7 data/shaders/SHADERS.md
+include 3d0f177fefafd4bd3ab57f02b58560f012ed4b4b data/shaders/README.md
+include 491bba43fcf9c127b2e0aa8b8149f543ba36e41d data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
 include 5087cee1e59c42d5f1fdc3137b75421843bee8c5 data/shaders/root/filter.baked_etched_glass.effect
@@ -38,7 +38,7 @@ include 4725f8e289d4b80860b57818b7fe2eec40ceaf72 data/shaders/root/filter.sight_
 include 1dc44a796c9efa4fd52f1307ebdc84415939f16d data/shaders/root/filter.sight_hand_highlights.effect
 include ecbeaef33ef146e94f4e6dc88a01cfefa6cb8eb4 data/shaders/root/filter.sight_hand_ripples.effect
 include 76443f825933d6879b32f489fbccd56e65afa527 data/shaders/root/filter.sight_motion_pulse.effect
-include 594084d055077e18f3fa76e6b1c6650cd20a78ba data/shaders/root/filter.sight_relight.effect
+include 263843b03bec189411a2b6c7923b0636611916e6 data/shaders/root/filter.sight_relight.effect
 include aff6d4c856afc08c54cb9e61b921d17ede10043d data/shaders/root/filter.sight_subject_frame.effect
 include bc92c4f4ddd0e71d620232a2cd5ff917906a7bfd data/shaders/root/filter.sight_text_scramble.effect
 include 56fc1cbd8f29657e8e14ef5d157f623614af4240 data/shaders/root/filter.topographic_etch.effect
@@ -66,6 +66,7 @@ include 63630466e8ea7034417a02e064d9a50bd7447d8e data/shaders/root/template.effe
 include 469dbaf618c32834a40f6c8112261a821905d968 data/shaders/root/warp_tape.effect
 include 63144e151187fdf084507711e7451b4bb53896d9 data/shaders/tests/baked_pass_graph.effect
 include 94aa79a4564f2aa4b7827dd55509b0d1cf67a2bd data/shaders/tests/conditional_controls_probe.effect
+include b1f0cb33bc8a9a2ec0470553ee3dd3f5c203d69b data/shaders/tests/bc1_channel_probe.effect
 include 6ea3125eeb2c3cc1f0a8e7dd3835754ea408877e data/shaders/tests/fastnoise_channel_probe.effect
 include 9c0b8c735da4a99ab7d33e0a7c1cc6a5a87a6955 data/shaders/tests/global_iframe_speed.effect
 include b3e79320eddb9996cf079e75f3f6daf762265183 data/shaders/tests/import/shadertoy_probe.effect
@@ -194,8 +195,11 @@ include 248d64b9e6b5d02b5f929c8bc8c1d7011ac42136 data/shaders/root/vfx-lab/trans
 include fb487abc133f030f72838d5651524ca41c55085a data/shaders/root/vfx-lab/transition.vfx_portal.effect
 include 18dc6b73c6580a18857356a586236a993b890d55 data/shaders/root/vfx-lab/transition.vfx_scan_reveal.effect
 include 86129aa45e136bfb1d7e66559c46d16b0a80fefa data/shaders/root/vfx-lab/transition.vfx_spatial_gallery.effect
-include 36cf4a7f979dffa064235b650d4fb2fcaa370b3c data/shaders/root/filter.spatial_studio.effect
+include c3611b710f48730304729c8b8c4c60e8710394d3 data/shaders/root/filter.spatial_studio.effect
 include a891d745cc8f1a6028a608b539e6b43c70b6d811 data/shaders/root/filter.temporal_ghosts.effect
 include 3783b5e19469beac663cab410b456cab2feaa218 data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect
 include df4eab28321fd37c18fcf1cb46609d21b7664891 data/stdlib/transition_emission.glsl
 include 451a52d7570cfb9829aa8c0945d8d2b61cf50a25 data/shaders/tests/transition_state_graph.effect
+include 31a44088fce0cc79232ed5c964d71c45a0e53a10 data/shaders/root/filter.pattern_studio.effect
+include 302ec61eaa148a663df3fd8706acd8baca32b58d data/shaders/root/filter.sight_temporal_reflections.effect
+include 7659e3ecdaa75c98b02d198dcad0a30e511cb9ec data/stdlib/sight_reflection.glsl

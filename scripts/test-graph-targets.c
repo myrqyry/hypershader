@@ -21,11 +21,16 @@ static void gs_texrender_destroy(gs_texrender_t *p)
 {
     assert(p && live); --live; free(p);
 }
+struct hs_graph_provenance { uint64_t render_video_frame; };
+typedef struct { unsigned refs; } obs_weak_source_t;
+static void obs_weak_source_release(obs_weak_source_t *p){assert(p->refs);--p->refs;}
 struct hypershader_data {
     gs_texrender_t *graph_history[HS_GRAPH_MAX_PASSES][2];
     gs_texrender_t *feedback_input, *output_composite_fx, *output_composite_base;
     unsigned graph_baked_slots[2], graph_write_idx, graph_frame;
     uint64_t graph_flow_sequence;
+    struct hs_graph_provenance graph_current_provenance,graph_previous_provenance;
+    obs_weak_source_t *graph_content_owner;
     bool graph_flow_announced, graph_valid, graph_transition_has_progress;
     float graph_transition_last_progress;
     uint32_t graph_width, graph_height;
@@ -37,6 +42,7 @@ struct hypershader_data {
 static void empty(const struct hypershader_data *s)
 {
     assert(live == 0 && !s->feedback_input && !s->output_composite_fx && !s->output_composite_base);
+    assert(!s->graph_content_owner&&!s->graph_current_provenance.render_video_frame&&!s->graph_previous_provenance.render_video_frame);
     assert(!s->graph_width && !s->graph_height && !s->graph_valid && !s->graph_frame);
     assert(!s->graph_transition_has_progress && s->graph_transition_last_progress == 0.0f);
     for (unsigned i=0; i<HS_GRAPH_MAX_PASSES; ++i)
@@ -58,12 +64,14 @@ int main(void)
             assert(live==total && calls==total);
             assert(s.graph_history[1][0]->format==GS_RGBA16F);
             assert(s.graph_history[0][0]->format==GS_RGBA);
+            obs_weak_source_t owner={1};s.graph_content_owner=&owner;
+            s.graph_current_provenance.render_video_frame=3;s.graph_previous_provenance.render_video_frame=2;
             s.graph_valid=true; s.graph_frame=7; s.graph_transition_has_progress=true; s.graph_transition_last_progress=.5f;
             assert(graph_prepare(&s,160,96,GS_RGBA,capture));
             assert(calls==total && s.graph_frame==7);
             calls=0; fail_at=total;
             assert(!graph_prepare(&s,320,192,GS_RGBA,capture));
-            empty(&s);
+            empty(&s);assert(owner.refs==0);
             graph_release_targets(&s); empty(&s);
         }
     }

@@ -1,0 +1,106 @@
+// @label "Sight: Temporal Reflections"
+// @description "Depth-assisted reflections with conservative flow-guided history acceptance. Requires Sight depth; motion is optional."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_sight_depth;
+uniform float hs_sight_depth_present;
+uniform texture2d hs_sight_flow;
+uniform float hs_sight_flow_present;
+uniform float hs_sight_flow_linked_step = 0.0;
+// Optional certified contradiction veto; absent on legacy runtimes.
+uniform float hs_sight_content_conflict = 0.0;
+uniform float hs_sight_flow_coverage;
+uniform float3 hs_resolution;
+uniform int hs_graph_frame;
+uniform int hs_pass_hits_order = 0;
+uniform int hs_pass_hits_format = 1;
+uniform texture2d hs_pass_hits;
+uniform texture2d hs_pass_hits_previous;
+uniform int hs_pass_resolve_order = 1;
+uniform int hs_pass_resolve_format = 1;
+uniform texture2d hs_pass_resolve;
+uniform texture2d hs_pass_resolve_previous;
+uniform float relief; // @label "Depth Relief" @min 0 @max 2 @step 0.01 @default 1.25 @group "Surface"
+uniform float normal_radius; // @label "Normal Sample Radius (px)" @min 1 @max 48 @step 1 @default 6 @group "Surface"
+uniform float edge_tolerance; // @label "Depth Edge Tolerance" @min 0.01 @max 0.4 @step 0.005 @default 0.2 @group "Surface"
+uniform float reflection_strength; // @label "Reflection Strength" @min 0 @max 1 @step 0.01 @default 0.4 @group "Reflections"
+uniform float reflection_roughness; // @label "Reflection Roughness" @min 0 @max 1 @step 0.01 @default 0.2 @group "Reflections"
+uniform int reflection_quality; // @label "Trace Quality" @list "Full (24),Balanced (16),Economy (8),Resolution adaptive" @default 0 @group "Reflections"
+uniform float reflection_reach; // @label "Reflection Reach (px)" @min 4 @max 192 @step 1 @default 96 @group "Reflections"
+uniform float reflection_thickness; // @label "Intersection Tolerance" @min 0.005 @max 0.15 @step 0.005 @default 0.06 @group "Reflections"
+uniform float temporal_strength; // @label "History Strength" @min 0 @max 0.9 @step 0.01 @default 0.5 @group "Temporal"
+uniform bool clear_history; // @label "Clear / disable history" @default false @group "Temporal"
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform int debug_view; // @label "Preview" @list "Reflections,Hit confidence,History contribution" @default 0 @group "Output"
+sampler_state linearClamp { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+sampler_state pointClamp { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+#include "../../stdlib/sight_reflection.glsl"
+
+float2 texelCenter(float2 uv,float2 res){return (floor(uv*res)+0.5)/res;}
+bool reflectionActive(){
+ return hs_sight_depth_present>0.5&&effect_mix>0.0001&&(reflection_strength>0.0||debug_view!=0);
+}
+float4 PSHits(VertData v):TARGET {
+ if(!reflectionActive()||image.Sample(linearClamp,v.uv).a<=0.0001)return float4(0,0,0,0);
+ float2 res=max(hs_resolution.xy,float2(1,1));
+ float d=depthAt(v.uv);
+ return traceReflectionHit(v.uv,d,res,surfaceNormal(v.uv,d,res));
+}
+float4 PSResolve(VertData v):TARGET {
+ if(!reflectionActive())return float4(0,0,0,0);
+ float2 res=max(hs_resolution.xy,float2(1,1));
+ float4 hit=hs_pass_hits.Sample(pointClamp,texelCenter(v.uv,res));
+ if(hit.a<=0.0001)return float4(0,0,0,0);
+ float4 donor=image.Sample(pointClamp,texelCenter(hit.xy,res));
+ float4 fresh=float4(saturate(donor.rgb),hit.a*saturate(donor.a));
+ if(fresh.a<=0.0001)return float4(0,0,0,0);
+ // The graph can render more frequently than Sight publishes motion.
+ // Never reuse displacement or assume stale motion describes this frame.
+ if(hs_graph_frame==0||hs_sight_flow_present<0.5||hs_sight_flow_linked_step<0.5||hs_sight_content_conflict>0.5||
+    hs_sight_flow_coverage<0.2||clear_history||temporal_strength<=0.0)return fresh;
+ float4 receiverFlow=hs_sight_flow.Sample(linearClamp,v.uv);
+ float4 donorFlow=hs_sight_flow.Sample(linearClamp,hit.xy);
+ if(min(receiverFlow.b,donorFlow.b)<0.65)return fresh;
+ float2 oldUV=v.uv+receiverFlow.xy;
+ float2 oldDonor=hit.xy+donorFlow.xy;
+ if(!inside(oldUV)||!inside(oldDonor)||oldUV.x>=1.0||oldUV.y>=1.0||oldDonor.x>=1.0||oldDonor.y>=1.0)return fresh;
+ oldUV=texelCenter(oldUV,res);
+ float4 oldHit=hs_pass_hits_previous.Sample(pointClamp,oldUV);
+ float4 oldColor=hs_pass_resolve_previous.Sample(pointClamp,oldUV);
+ if(min(oldHit.a,oldColor.a)<=0.0001||abs(oldHit.z-hit.z)>0.035||
+    length((oldHit.xy-oldDonor)*res)>1.5)return fresh;
+ float3 diff=abs(oldColor.rgb-fresh.rgb);
+ if(max(diff.r,max(diff.g,diff.b))>0.16)return fresh;
+ float3 safeColor=clamp(oldColor.rgb,fresh.rgb-0.06,fresh.rgb+0.06);
+ float weight=clamp(temporal_strength,0.0,0.9)*min(min(receiverFlow.b,donorFlow.b),min(fresh.a,oldColor.a));
+ // Never retain confidence from an earlier hit or extend a missing ray.
+ return float4(lerp(fresh.rgb,safeColor,weight),fresh.a);
+}
+float4 PSDisplay(VertData v):TARGET {
+ float4 src=image.Sample(linearClamp,v.uv);
+ if(!reflectionActive()||src.a<=0.0001)return src;
+ float4 refl=hs_pass_resolve.Sample(pointClamp,v.uv);
+ if(debug_view==1)return float4(float3(refl.a,refl.a,refl.a)*src.a,src.a);
+ // Inspect the actual resolved colour change, not just potential eligibility.
+ // Ignore misses and repeated/absent motion; no feedback into the history.
+ if(debug_view==2){
+    float2 res=max(hs_resolution.xy,float2(1,1));
+    float4 hit=hs_pass_hits.Sample(pointClamp,texelCenter(v.uv,res));
+    float amount=0.0;
+    if(refl.a>0.0001&&hit.a>0.0001&&hs_sight_flow_present>0.5&&hs_sight_flow_linked_step>0.5){
+        float3 fresh=saturate(image.Sample(pointClamp,texelCenter(hit.xy,res)).rgb);
+        float3 diff=abs(refl.rgb-fresh);
+        amount=saturate(max(diff.r,max(diff.g,diff.b))*16.0);
+        // Ignore sub-8-bit storage quantization in the diagnostic.
+        if(amount<0.032)amount=0.0;
+    }
+    return float4(float3(amount,amount,amount)*src.a,src.a);
+ }
+
+ return float4(lerp(src.rgb,refl.rgb*src.a,refl.a*saturate(reflection_strength)*0.65*saturate(effect_mix)),src.a);
+}
+technique Pass_hits { pass { vertex_shader=VSDefault(v); pixel_shader=PSHits(v); } }
+technique Pass_resolve { pass { vertex_shader=VSDefault(v); pixel_shader=PSResolve(v); } }
+technique Draw { pass { vertex_shader=VSDefault(v); pixel_shader=PSDisplay(v); } }

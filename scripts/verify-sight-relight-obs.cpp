@@ -5,13 +5,15 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <string>
+#include <fstream>
 constexpr unsigned W=64,H=48;
 using Frame=std::vector<uint8_t>;
 static gs_texture_t* texture(const Frame& f){
     const uint8_t* p=f.data();return gs_texture_create(W,H,GS_RGBA,1,&p,GS_DYNAMIC);
 }
 int main(int argc,char** argv){
-    if(argc!=2||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if((argc!=2&&argc!=3)||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_video_info vi{};vi.graphics_module="libobs-opengl";vi.fps_num=30;vi.fps_den=1;
     vi.base_width=W;vi.base_height=H;vi.output_width=W;vi.output_height=H;
     vi.output_format=VIDEO_FORMAT_RGBA;vi.scale_type=OBS_SCALE_DISABLE;
@@ -28,7 +30,7 @@ int main(int argc,char** argv){
     }
     auto* input=texture(source);auto* map=texture(depth);auto* mask=texture(matte);
     auto* target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto* stage=gs_stagesurface_create(W,H,GS_RGBA);
-    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f){
+    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f,float bounce=0.f,float reflection=0.f,float roughness=0.f,float reach=32.f){
         Frame result;if(!e||!input||!map||!mask||!stage||!target)return result;
         gs_texrender_reset(target);if(!gs_texrender_begin(target,W,H))return result;
         gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,float(W),0,float(H),-100,100);
@@ -43,12 +45,12 @@ int main(int argc,char** argv){
         f("hs_sight_depth_present",present);f("hs_sight_matte_present",matte_present);
         auto i=[&](const char* name,int v){if(auto* a=p(name))gs_effect_set_int(a,v);};
         auto rgb=[&](const char* name,float r,float g,float b){if(auto* a=p(name)){struct vec3 c;vec3_set(&c,r,g,b);gs_effect_set_vec3(a,&c);}};
-        i("light_mode",mode);f("light_x",x);f("light_y",.5f);f("light_height",height);
+        i("reflection_quality",0);i("light_mode",mode);f("light_x",x);f("light_y",.5f);f("light_height",height);
         f("light_radius",radius);f("key_strength",gain);f("ambient",ambient);
         rgb("key_color",1,color?0.15f:1.0f,color?0.1f:1.0f);rgb("fill_color",1,1,1);rgb("rim_color",1,1,1);
         f("fill_strength",fill);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
         f("shadow_strength",shadow);f("shadow_radius",24);f("shadow_softness",.035f);f("shadow_bias",.015f);
-        f("ao_strength",ao);f("ao_radius",12);f("ao_bias",.015f);
+        f("reflection_strength",reflection);f("reflection_roughness",roughness);f("reflection_reach",reach);f("reflection_thickness",.06f);f("bounce_strength",bounce);f("ao_strength",ao);f("ao_radius",12);f("ao_bias",.015f);
         f("relief",.55f);f("normal_radius",2);f("edge_tolerance",.10f);
         i("region",region);f("depth_center",band_center);f("depth_width",band_width);
         f("effect_mix",mix);i("debug_view",debug);
@@ -141,10 +143,181 @@ int main(int argc,char** argv){
     bool shadow_checks=shadow_direction&&shadow_receiver&&point_limit&&ao_local&&visibility_previews&&shadows_alpha&&flat_safe&&plane_safe;
     printf("SIGHT_RELIGHT_OCCLUSION direction=%d receiver=%d point_limit=%d ao_local=%d previews=%d alpha=%d flat=%d plane=%d PASS=%d\n",
         shadow_direction,shadow_receiver,point_limit,ao_local,visibility_previews,shadows_alpha,flat_safe,plane_safe,shadow_checks);
+    // A raised saturated surface should contribute nearby colored light,
+    // not tint a flat plane, a distant pixel, or the back of its own surface.
+    Frame emitter=source;
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        const size_t j=4*(y*W+x);
+        if(x>=30&&x<=33){emitter[j]=255;emitter[j+1]=0;emitter[j+2]=0;emitter[j+3]=255;}
+    }
+    auto bounce_draw=[&](float strength,int preview=0,int region=0,bool present=true,float mix=1.f){
+        return draw(present,.5f,0,region,true,mix,preview,0,.8f,.6f,.35f,0,.5f,1,0,0,0,0,0,strength);
+    };
+    gs_texture_set_image(input,emitter.data(),W*4,false);
+    gs_texture_set_image(map,bar.data(),W*4,false);
+    auto no_bounce=bounce_draw(0), red_bounce=bounce_draw(1);
+    bool bounce_color=pixel(red_bounce,26,24,0)>pixel(no_bounce,26,24,0)+3 &&
+        pixel(red_bounce,26,24,1)==pixel(no_bounce,26,24,1);
+    bool bounce_local=equal(red_bounce,no_bounce,5,24)&&equal(red_bounce,no_bounce,31,24);
+    auto half_bounce=bounce_draw(.5f);
+    bool bounce_scale=pixel(half_bounce,26,24,0)>pixel(no_bounce,26,24,0)&&
+        pixel(half_bounce,26,24,0)<pixel(red_bounce,26,24,0);
+    auto preview_bounce=bounce_draw(0,6);
+    bool bounce_preview=pixel(preview_bounce,26,24,0)>pixel(preview_bounce,26,24,1)+3&&
+        pixel(preview_bounce,5,24,0)==0;
+    bool bounce_region=equal(bounce_draw(1,0,1),bounce_draw(0,0,1),26,24);
+    bool bounce_bypass=bounce_draw(1,0,0,false)==emitter&&bounce_draw(1,0,0,true,0)==emitter;
+    bool bounce_alpha=red_bounce.size()==emitter.size();
+    if(bounce_alpha)for(size_t j=3;j<emitter.size();j+=4)bounce_alpha&=red_bounce[j]==emitter[j];
+    gs_texture_set_image(map,flat.data(),W*4,false);
+    bool bounce_flat=bounce_draw(1)==bounce_draw(0);
+    gs_texture_set_image(map,bar.data(),W*4,false);
+    for(unsigned y=0;y<H;++y)for(unsigned x=30;x<=33;++x)emitter[4*(y*W+x)+3]=0;
+    gs_texture_set_image(input,emitter.data(),W*4,false);
+    auto transparent_dry=bounce_draw(0),transparent_lit=bounce_draw(1);
+    // Depth interpolation may still select adjacent opaque neutral pixels.
+    // Changing hidden donor RGB must not change any added light, and the
+    // exact receiver whose tap lands inside the transparent bar is dry.
+    for(unsigned y=0;y<H;++y)for(unsigned x=30;x<=33;++x){
+        const size_t j=4*(y*W+x);emitter[j]=0;emitter[j+2]=255;
+    }
+    gs_texture_set_image(input,emitter.data(),W*4,false);
+    auto hidden_blue_dry=bounce_draw(0),hidden_blue_lit=bounce_draw(1);
+    bool bounce_transparent=equal(transparent_dry,transparent_lit,26,24)&&
+        transparent_lit.size()==hidden_blue_lit.size()&&transparent_lit.size()==transparent_dry.size()&&
+        transparent_lit.size()==hidden_blue_dry.size()&&transparent_lit.size()==source.size();
+    if(bounce_transparent)for(size_t j=0;j<transparent_lit.size();++j)
+        bounce_transparent &= (int(transparent_lit[j])-int(transparent_dry[j]))==
+            (int(hidden_blue_lit[j])-int(hidden_blue_dry[j]));
+    bool bounce_checks=bounce_color&&bounce_local&&bounce_scale&&bounce_preview&&bounce_region&&bounce_bypass&&bounce_alpha&&bounce_flat&&bounce_transparent;
+    printf("SIGHT_RELIGHT_BOUNCE color=%d local=%d scale=%d preview=%d region=%d bypass=%d alpha=%d flat=%d transparent=%d PASS=%d\n",
+        bounce_color,bounce_local,bounce_scale,bounce_preview,bounce_region,bounce_bypass,bounce_alpha,bounce_flat,bounce_transparent,bounce_checks);
+    Frame mirror=source,geometry=flat;
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        size_t j=4*(y*W+x);
+        mirror[j]=mirror[j+1]=mirror[j+2]=uint8_t(70+(y*13+x*7)%21);mirror[j+3]=255;
+        geometry[j]=uint8_t(x<16?110:x<=24?110-(x-16)*7:54);
+        if(x>=30&&x<=36){geometry[j]=220;mirror[j]=uint8_t(210+(y*11)%41);mirror[j+1]=10;mirror[j+2]=10;}
+    }
+    gs_texture_set_image(input,mirror.data(),W*4,false);
+    gs_texture_set_image(map,geometry.data(),W*4,false);
+    auto reflect_draw=[&](float strength,float rough=0.f,float reach=32.f,int preview=0,bool present=true,float mix=1.f){
+        return draw(present,.5f,0,0,true,mix,preview,0,.8f,1.f,.35f,0,.5f,1,0,0,0,0,0,0,strength,rough,reach);
+    };
+    auto reflect_dry=reflect_draw(0),reflected=reflect_draw(1);
+    bool reflection_hit=pixel(reflected,20,24,0)>pixel(reflect_dry,20,24,0)+5&&
+        pixel(reflected,20,24,1)<pixel(reflect_dry,20,24,1);
+    bool reflection_miss=equal(reflected,reflect_dry,5,24)&&equal(reflected,reflect_dry,49,24);
+    bool reflection_range=equal(reflect_draw(1,0,4),reflect_dry,20,24);
+    auto rough=reflect_draw(1,1);
+    bool reflection_rough=pixel(rough,20,24,0)<pixel(reflected,20,24,0);
+    auto confidence=reflect_draw(0,0,32,7);
+    bool reflection_preview=pixel(confidence,20,24)>10&&pixel(confidence,5,24)==0;
+    bool reflection_bypass=reflect_draw(1,0,32,0,false)==mirror&&reflect_draw(1,0,32,0,true,0)==mirror;
+    bool reflection_alpha=reflected.size()==mirror.size();
+    if(reflection_alpha)for(size_t j=3;j<mirror.size();j+=4)reflection_alpha &= reflected[j]==mirror[j];
+    gs_texture_set_image(map,flat.data(),W*4,false);
+    bool reflection_flat=reflect_draw(1)==reflect_draw(0);
+    // Reverse the geometry and colour together; the reflected direction
+    // must reverse, not stay attached to a fixed screen-space offset.
+    Frame reversed=mirror,reversed_depth=geometry;
+    for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+        size_t j=4*(y*W+x),k=4*(y*W+W-1-x);
+        std::copy_n(mirror.data()+k,4,reversed.data()+j);
+        std::copy_n(geometry.data()+k,4,reversed_depth.data()+j);
+    }
+    gs_texture_set_image(input,reversed.data(),W*4,false);
+    gs_texture_set_image(map,reversed_depth.data(),W*4,false);
+    auto reversed_dry=reflect_draw(0),reversed_hit=reflect_draw(1);
+    bool reflection_direction=pixel(reversed_hit,W-1-20,24,0)>pixel(reversed_dry,W-1-20,24,0)+5;
+    Frame hidden=mirror;
+    for(unsigned y=0;y<H;++y)for(unsigned x=30;x<=36;++x)hidden[4*(y*W+x)+3]=0;
+    gs_texture_set_image(input,hidden.data(),W*4,false);
+    gs_texture_set_image(map,geometry.data(),W*4,false);
+    bool reflection_transparent=equal(reflect_draw(1),reflect_draw(0),20,24);
+    // Move the same hit toward and then beyond the screen boundary.
+    auto shifted_confidence=[&](unsigned shift){
+        Frame shifted=mirror,z=flat;
+        for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+            size_t j=4*(y*W+x);
+            if(x>=shift){
+                size_t k=4*(y*W+x-shift);
+                std::copy_n(mirror.data()+k,4,shifted.data()+j);
+                std::copy_n(geometry.data()+k,4,z.data()+j);
+            }
+        }
+        gs_texture_set_image(input,shifted.data(),W*4,false);
+        gs_texture_set_image(map,z.data(),W*4,false);
+        return reflect_draw(0,0,32,7);
+    };
+    auto boundary=shifted_confidence(32),outside=shifted_confidence(36);
+    bool reflection_boundary=pixel(boundary,52,24)>0&&pixel(boundary,52,24)<pixel(confidence,20,24)&&pixel(outside,56,24)==0;
+    printf("SIGHT_RELIGHT_REFLECT_BOUNDARY fade=%d interior=%d near=%d outside=%d\n",reflection_boundary,pixel(confidence,20,24),pixel(boundary,52,24),pixel(outside,56,24));
+    bool reflection_checks=reflection_hit&&reflection_miss&&reflection_range&&reflection_rough&&reflection_preview&&reflection_bypass&&reflection_alpha&&reflection_flat&&reflection_direction&&reflection_transparent&&reflection_boundary;
+    printf("SIGHT_RELIGHT_REFLECT_EXTRA direction=%d transparent=%d\n",reflection_direction,reflection_transparent);
+    printf("SIGHT_RELIGHT_REFLECT hit=%d miss=%d range=%d rough=%d preview=%d bypass=%d alpha=%d flat=%d PASS=%d\n",
+        reflection_hit,reflection_miss,reflection_range,reflection_rough,reflection_preview,reflection_bypass,reflection_alpha,reflection_flat,reflection_checks);
+    bool sequence_ok=true;
+    if(argc==3){
+        // Optional offline measurement fixture. The same translated RGB/depth
+        // inputs are used for both renders; only occlusion is toggled.
+        auto save=[&](const Frame& f,const std::string& file){
+            if(f.size()!=W*H*4)return false;
+            std::ofstream out(file,std::ios::binary);
+            out<<"P6\n"<<W<<" "<<H<<"\n255\n";
+            for(size_t j=0;j<f.size();j+=4)
+                out.write(reinterpret_cast<const char*>(f.data()+j),3);
+            return bool(out);
+        };
+        const int offsets[]={0,2,4,4,2,0};
+        const std::string bounce_dir=std::string(argv[2])+"/bounce";
+        std::ofstream motion(std::string(argv[2])+"/offsets.json");
+        motion<<"[";
+        for(unsigned k=0;k<sizeof(offsets)/sizeof(offsets[0]);++k){
+            Frame rgb=source,z=flat;
+            for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                const int sx=(int(x)-offsets[k]+int(W))%int(W);
+                const size_t j=4*(y*W+x);
+                const unsigned hash=(unsigned(sx)*73856093u)^(y*19349663u);
+                rgb[j]=rgb[j+1]=rgb[j+2]=uint8_t(90+(hash%41));rgb[j+3]=255;
+                z[j]=(sx>=29&&sx<=32&&y>=16&&y<=31)?220:40;
+            }
+            gs_texture_set_image(input,rgb.data(),W*4,false);
+            gs_texture_set_image(map,z.data(),W*4,false);
+            auto before=cast(1,0,0),after=cast(1,1,1);
+            const std::string suffix="_"+std::to_string(k)+".ppm";
+            sequence_ok &= save(before,std::string(argv[2])+"/before"+suffix);
+            sequence_ok &= save(after,std::string(argv[2])+"/after"+suffix);
+            for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                const size_t j=4*(y*W+x);
+                if(z[j]==220){rgb[j]=255;rgb[j+1]=rgb[j+2]=0;}
+            }
+            gs_texture_set_image(input,rgb.data(),W*4,false);
+            sequence_ok &= save(bounce_draw(0),bounce_dir+"/before"+suffix);
+            sequence_ok &= save(bounce_draw(1),bounce_dir+"/after"+suffix);
+            Frame translated=mirror,translated_depth=geometry;
+            for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+                size_t j=4*(y*W+x),src=4*(y*W+(x+W-offsets[k])%W);
+                std::copy_n(mirror.data()+src,4,translated.data()+j);
+                std::copy_n(geometry.data()+src,4,translated_depth.data()+j);
+            }
+            gs_texture_set_image(input,translated.data(),W*4,false);
+            gs_texture_set_image(map,translated_depth.data(),W*4,false);
+            const std::string reflection_dir=std::string(argv[2])+"/reflection";
+            sequence_ok &= save(reflect_draw(0),reflection_dir+"/before"+suffix);
+            sequence_ok &= save(reflect_draw(1),reflection_dir+"/after"+suffix);
+            if(k)motion<<",";
+            motion<<"[0,"<<offsets[k]<<"]";
+        }
+        motion<<"]\n";
+        motion.close();
+        sequence_ok &= bool(motion);
+        printf("SIGHT_RELIGHT_PAIRED_SEQUENCE PASS=%d\n",sequence_ok);
+    }
     gs_stagesurface_destroy(stage);gs_texrender_destroy(target);
     gs_texture_destroy(mask);gs_texture_destroy(map);gs_texture_destroy(input);if(e)gs_effect_destroy(e);
     obs_leave_graphics();obs_shutdown();
-    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks;
+    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&bounce_checks&&reflection_checks&&sequence_ok;
     printf("SIGHT_RELIGHT_GPU direction=%d alpha=%d absent=%d dry=%d normals=%d falloff=%d regions=%d missing_matte=%d edge=%d tint=%d fill=%d rim=%d spec=%d band=%d PASS=%d\n",
         direction,alpha,absent,dry,normals,falloff,regions,missing_matte,edge_protected,tint,fill,rim,spec,band,pass);
     return pass?0:1;

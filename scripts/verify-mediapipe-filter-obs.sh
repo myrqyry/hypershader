@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" \
     "$repo/scripts/verify-mediapipe-filter-obs.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 (cd "$work" && HOME="$work" XDG_CONFIG_HOME="$work" xvfb-run -a timeout 30 "$work/probe" \
-    "$module" "$repo/data" "$effect" "$face") >"$work/log" 2>&1 || {
+    "$module" "${HS_MP_TEST_DATA:-$repo/data}" "$effect" "$face") >"$work/log" 2>&1 || {
     rg -n '(MP_FILTER_GPU|\[MediaPipe\]|error:|failed|MP_AUDIT)' "$work/log" | tail -55 || true
     exit 1
 }

@@ -8,7 +8,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.channel_shuffle.effect` — independent RGB channel routing, constants and luminance; retains alpha
 - `filter.contact_filaments.effect`
 - `filter.corner_pin.effect` — four-corner perspective projection with transparent exterior
-- `filter.spatial_studio.effect` — free/orbit camera, two depth-sorted curved live panels, procedural room or Texture Input 0 panorama/cubemap atlas, rounded edges, lighting, shadows, Sight depth relief/parallax, transparent environments and audio motion; see [Spatial Studio](../../docs/spatial-studio.md)
+- `filter.spatial_studio.effect` — free/orbit camera with optional timed or musical A/B path, up to four depth-sorted curved live panels, procedural room or Texture Input 0 panorama/cubemap atlas, rounded edges, lighting, shadows, Sight depth relief/parallax, transparent environments and audio motion; see [Spatial Studio](../../docs/spatial-studio.md)
 - `filter.despill.effect` — green/blue screen color suppression
 - `filter.face_mesh_wireframe.effect`
 - `filter.hdr_scope.effect` — native HDR false-color luminance and range warnings for opaque matching-space input
@@ -16,6 +16,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.ink_currents.effect`
 - `filter.liquid_light.effect`
 - `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode
+- `filter.pattern_studio.effect` — three soft color-keyed procedural/live materials, shading, alpha preservation and animated tiling; see [Pattern Studio](../../docs/pattern-studio.md)
 - `filter.reactive_sprite.effect`
 - `filter.ripple_glass.effect`
 - `filter.sight_depth_glass.effect`
@@ -25,7 +26,8 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.sight_hand_highlights.effect`
 - `filter.sight_hand_ripples.effect`
 - `filter.sight_motion_pulse.effect`
-- `filter.sight_relight.effect`
+- `filter.sight_relight.effect` — single-pass relative-depth lighting, contact shadows, ambient occlusion, local colour bounce and optional screen-space reflections; [setup and controls](../../docs/sight-relighting.md)
+- `filter.sight_temporal_reflections.effect` — separate two-pass persistent reflection graph, confidence-gated history, linked motion and certified contradiction veto; [setup and quality budgets](../../docs/sight-relighting.md#optional-temporal-reflection-graph)
 - `filter.sight_baked_pbr.effect` — local packed PBR atlas, semantic category routing, depth, matte and persistent coordinates; Texture Input 0
 - `filter.sight_semantic_materials.effect` — three simultaneous category-specific materials (nine styles) with depth, matte, flow and optional persistent coordinate transport
 - `filter.sight_semantic_prism.effect` — category-selective duotone, mosaic and solid treatments

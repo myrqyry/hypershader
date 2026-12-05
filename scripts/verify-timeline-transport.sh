@@ -32,5 +32,5 @@ set -e
 echo "OBS_EXIT=$rc"
 grep -E 'TRANSPORT(CHECK|PIXELS)' "$root/obs.log" || true
 [[ "$rc" == 0 ]]
-[[ $(grep -c 'TRANSPORTCHECK .*=1$' "$root/obs.log") == 11 ]]
+[[ $(grep -c 'TRANSPORTCHECK .*=1$' "$root/obs.log") == 30 ]]
 ! grep -q 'TRANSPORTCHECK .*=0$' "$root/obs.log"

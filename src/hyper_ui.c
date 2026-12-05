@@ -816,7 +816,7 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
 
 
 		obs_properties_add_path(ch_props, key_file, "Image File Path", OBS_PATH_FILE,
-					"Image files (*.png *.jpg *.jpeg *.bmp *.tga *.webp *.gif);;All files (*.*)", NULL);
+					"Image files (*.png *.jpg *.jpeg *.bmp *.tga *.webp *.gif);;BC1 / BC3 compressed texture (*.bc1.dds *.BC1.DDS *.bc3.dds *.BC3.DDS);;All files (*.*)", NULL);
 
 		/* Source picker inside group */
 		obs_property_t *psrc = obs_properties_add_list(ch_props, key_src, obs_module_text("SourceName"),

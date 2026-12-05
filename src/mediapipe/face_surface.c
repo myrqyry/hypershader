@@ -14,6 +14,11 @@ struct hs_face_surface {
 	gs_texture_t *triangles;
 	gs_vertbuffer_t *vertices;
 	gs_effect_t *effect;
+	/* The only raster inputs are valid normalized X/Y coordinates. */
+	float last_xy[468][2];
+	bool ready;
+	size_t last_vertex_count;
+	struct hs_face_surface_stats stats;
 };
 
 static struct gs_vb_data *face_vertex_data(void)
@@ -95,37 +100,51 @@ bool hs_face_surface_render(hs_face_surface *surface, const float *landmarks, si
 {
 	if (!surface || !surface->render)
 		return false;
+	/* Canonicalize invalid points and ignore Z/positive visibility magnitude.
+	 * Exact comparison is deliberate: no quantization, no animation threshold,
+	 * and no hash collision can suppress a real geometry change. */
+	float xy[468][2];
+	for (size_t i = 0; i < 468; ++i) {
+		const float *v = landmarks && count >= 468 ? landmarks + i * 4 : NULL;
+		const bool valid = v && isfinite(v[0]) && isfinite(v[1]) && isfinite(v[3]) &&
+			v[3] > 0 && v[0] >= 0 && v[0] <= 1 && v[1] >= 0 && v[1] <= 1;
+		xy[i][0] = valid ? v[0] : -1.0f;
+		xy[i][1] = valid ? v[1] : -1.0f;
+	}
+	const bool reusable = surface->ready && gs_texrender_get_texture(surface->render);
+	if (reusable && memcmp(surface->last_xy, xy, sizeof(xy)) == 0) {
+		++surface->stats.reused;
+		return true;
+	}
 	size_t vertex_count = 0;
-	if (landmarks && count >= 468) {
-		struct gs_vb_data *data = gs_vertexbuffer_get_data(surface->vertices);
-		float *bary = data->tvarray[0].array;
-		float *tri = data->tvarray[1].array;
-		for (size_t i = 0; i < HS_FACE_TRIANGLE_COUNT; ++i) {
-			const uint16_t *ids = hs_face_triangle_indices[i];
-			bool valid = true;
-			for (size_t j = 0; j < 3; ++j) {
-				const float *v = landmarks + (size_t)ids[j] * 4;
-				if (!isfinite(v[0]) || !isfinite(v[1]) || v[3] <= 0 || v[0] < 0 || v[0] > 1 ||
-				    v[1] < 0 || v[1] > 1) {
-					valid = false;
-					break;
-				}
-			}
-			if (!valid)
-				continue;
-			for (size_t j = 0; j < 3; ++j) {
-				const float *v = landmarks + (size_t)ids[j] * 4;
-				struct vec3 *p = &data->points[vertex_count];
-				p->x = v[0];
-				p->y = v[1];
-				p->z = 0;
-				bary[vertex_count * 2 + 0] = j == 0 ? 1.0f : 0.0f;
-				bary[vertex_count * 2 + 1] = j == 1 ? 1.0f : 0.0f;
-				tri[vertex_count] = ((float)i + 0.5f) / (float)HS_FACE_TRIANGLE_COUNT;
-				vertex_count++;
-			}
+	struct gs_vb_data *data = gs_vertexbuffer_get_data(surface->vertices);
+	float *bary = data->tvarray[0].array;
+	float *tri = data->tvarray[1].array;
+	for (size_t i = 0; i < HS_FACE_TRIANGLE_COUNT; ++i) {
+		const uint16_t *ids = hs_face_triangle_indices[i];
+		if (xy[ids[0]][0] < 0 || xy[ids[1]][0] < 0 || xy[ids[2]][0] < 0)
+			continue;
+		for (size_t j = 0; j < 3; ++j) {
+			struct vec3 *p = &data->points[vertex_count];
+			p->x = xy[ids[j]][0];
+			p->y = xy[ids[j]][1];
+			p->z = 0;
+			bary[vertex_count * 2] = j == 0 ? 1.0f : 0.0f;
+			bary[vertex_count * 2 + 1] = j == 1 ? 1.0f : 0.0f;
+			tri[vertex_count] = ((float)i + 0.5f) / (float)HS_FACE_TRIANGLE_COUNT;
+			++vertex_count;
 		}
+	}
+	/* Different incomplete detections can still produce the same empty map. */
+	if (reusable && !vertex_count && !surface->last_vertex_count) {
+		memcpy(surface->last_xy, xy, sizeof(xy));
+		++surface->stats.reused;
+		return true;
+	}
+	surface->ready = false;
+	if (vertex_count) {
 		gs_vertexbuffer_flush(surface->vertices);
+		++surface->stats.vertex_uploads;
 	}
 
 	gs_texrender_reset(surface->render);
@@ -154,7 +173,16 @@ bool hs_face_surface_render(hs_face_surface *surface, const float *landmarks, si
 	gs_matrix_pop();
 	gs_projection_pop();
 	gs_texrender_end(surface->render);
+	surface->last_vertex_count = vertex_count;
+	memcpy(surface->last_xy, xy, sizeof(xy));
+	surface->ready = true;
+	++surface->stats.raster_passes;
 	return true;
+}
+
+struct hs_face_surface_stats hs_face_surface_get_stats(const hs_face_surface *surface)
+{
+	return surface ? surface->stats : (struct hs_face_surface_stats){0};
 }
 
 gs_texture_t *hs_face_surface_texture(const hs_face_surface *surface)

@@ -79,9 +79,118 @@ static bool async_images(const char *png, const char *gif)
     return ok;
 }
 
+// A compressed texture cannot be read via direct RGBA staging. Sample it
+// through the same public graphics API used by the filter, then stage RGBA.
+static bool sample_compressed(gs_texture_t *texture, bool alpha)
+{
+    if (!texture || gs_texture_get_color_format(texture) != (alpha?GS_DXT5:GS_DXT1) ||
+        gs_texture_get_width(texture)!=8 || gs_texture_get_height(texture)!=4)
+        return false;
+    gs_texrender_t *target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
+    bool ok=false;
+    if (target && gs_texrender_begin(target,8,4)) {
+        gs_ortho(0,8,0,4,-100,100);
+        gs_blend_state_push();
+        gs_enable_blending(false);
+        gs_effect_t *effect=obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        gs_effect_set_texture(gs_effect_get_param_by_name(effect,"image"),texture);
+        while(gs_effect_loop(effect,"Draw"))gs_draw_sprite(texture,0,8,4);
+        gs_blend_state_pop();
+        gs_texrender_end(target);
+        gs_stagesurf_t *stage=gs_stagesurface_create(8,4,GS_RGBA);
+        if(stage){
+            gs_stage_texture(stage,gs_texrender_get_texture(target));
+            uint8_t *pixels=NULL;uint32_t stride=0;
+            if(gs_stagesurface_map(stage,&pixels,&stride)){
+                const uint8_t *a=pixels+stride+4,*b=pixels+stride+6*4;
+                ok=a[0]>240&&a[1]<10&&a[2]<10&&(alpha?(a[3]>=62&&a[3]<=66):a[3]>240)&&
+                   b[0]<10&&b[1]>240&&b[2]<10&&(alpha?(b[3]>=190&&b[3]<=194):b[3]>240);
+                gs_stagesurface_unmap(stage);
+            }
+            gs_stagesurface_destroy(stage);
+        }
+    }
+    if(target)gs_texrender_destroy(target);
+    return ok;
+}
+static bool compressed_image(const char *dds,const char *bad,bool alpha)
+{
+    struct hs_channel_worker *worker=hs_channel_worker_create();
+    if(!worker)return false;
+    hs_channel_image_t image={0};
+    bool ok=hs_channel_worker_request(worker,0,dds)&&await_image(worker,0,&image);
+    obs_enter_graphics();
+    ok=ok&&sample_compressed(hs_channel_image_texture(&image),alpha)&&!hs_channel_image_animated(&image);
+    gs_texture_t *original=hs_channel_image_texture(&image);
+    obs_leave_graphics();
+    if(ok){
+        ok=hs_channel_worker_request(worker,0,bad);
+        for(int i=0;i<100;++i){
+            obs_enter_graphics();
+            ok=ok&&hs_channel_worker_commit(worker,0,&image)==0&&hs_channel_image_texture(&image)==original;
+            obs_leave_graphics();
+            os_sleep_ms(5);
+        }
+        obs_enter_graphics();
+        ok=ok&&sample_compressed(hs_channel_image_texture(&image),alpha);
+        obs_leave_graphics();
+    }
+    hs_channel_worker_destroy(worker);
+    obs_enter_graphics();hs_channel_image_free(&image);obs_leave_graphics();
+    printf("%s channel compressed format, asymmetric RGB/alpha pixels, invalid replacement retention: %s\n",alpha?"BC3":"BC1",ok?"PASS":"FAIL");
+    return ok;
+}
+
+// Independent workers, identical blocks under distinct filenames, plus a
+// small test-only budget. No software texture double: pointers are libobs GPU textures.
+static int await_result(struct hs_channel_worker *worker,size_t slot,hs_channel_image_t *image)
+{
+    for(int i=0;i<500;++i){
+        obs_enter_graphics();
+        int result=hs_channel_worker_commit(worker,slot,image);
+        obs_leave_graphics();
+        if(result)return result;
+        os_sleep_ms(5);
+    }
+    return 0;
+}
+static bool shared_compressed(const char *bc1,const char *alias,const char *changed,const char *bc3)
+{
+    struct hs_channel_worker *a=hs_channel_worker_create(),*b=hs_channel_worker_create();
+    if(!a||!b){hs_channel_worker_destroy(a);hs_channel_worker_destroy(b);return false;}
+    hs_channel_image_t first={0},peer={0},alpha={0};
+    bool loaded=hs_channel_worker_request(a,0,bc1)&&await_image(a,0,&first)&&
+                hs_channel_worker_request(b,0,alias)&&await_image(b,0,&peer)&&
+                hs_channel_worker_request(b,1,bc3)&&await_image(b,1,&alpha);
+    obs_enter_graphics();
+    gs_texture_t *shared=hs_channel_image_texture(&first);
+    bool equal=loaded&&shared&&shared==hs_channel_image_texture(&peer)&&
+               shared!=hs_channel_image_texture(&alpha);
+    obs_leave_graphics();
+    // 16-byte BC1 + 32-byte BC3 exhausts the test budget. A different
+    // 16-byte BC1 must not replace the still-visible peer.
+    bool rejected=hs_channel_worker_request(b,0,changed)&&await_result(b,0,&peer)==-1;
+    obs_enter_graphics();
+    bool retained=shared==hs_channel_image_texture(&peer)&&sample_compressed(shared,false);
+    hs_channel_image_free(&first);
+    bool survives=sample_compressed(hs_channel_image_texture(&peer),false);
+    hs_channel_image_free(&alpha);
+    obs_leave_graphics();
+    bool retry=hs_channel_worker_request(b,0,changed)&&await_image(b,0,&peer);
+    obs_enter_graphics();
+    bool distinct=retry&&hs_channel_image_texture(&peer)!=shared;
+    hs_channel_image_free(&peer);
+    obs_leave_graphics();
+    hs_channel_worker_destroy(a);hs_channel_worker_destroy(b);
+    bool ok=loaded&&equal&&rejected&&retained&&survives&&distinct;
+    printf("COMPRESSED_RESIDENCY shared=%d budget_reject=%d retained=%d peer_survives=%d retry_distinct=%d PASS=%d\n",
+           equal,rejected,retained,survives,distinct,ok);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
-	if (argc != 4)
+	if (argc != 10)
 		return 2;
 	if (!obs_startup("en-US", NULL, NULL))
 		return 3;
@@ -106,7 +215,12 @@ int main(int argc, char **argv)
 		return 5;
 	}
 
-    if (!async_images(argv[1], argv[2])) {
+    hs_channel_image_t cpu_only={0};
+    if(!hs_channel_image_decode(&cpu_only,argv[1])||hs_channel_image_texture(&cpu_only)!=NULL||gs_get_context()!=NULL)return 8;
+    puts("CPU_ONLY_RETIRE_BEGIN");fflush(stdout);
+    hs_channel_image_free(&cpu_only);
+    puts("CPU_ONLY_RETIRE_END");fflush(stdout);
+    if (!async_images(argv[1], argv[2]) || !compressed_image(argv[4],argv[5],false) || !compressed_image(argv[6],argv[7],true) || !shared_compressed(argv[4],argv[8],argv[9],argv[6])) {
         obs_shutdown();
         return 7;
     }

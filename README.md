@@ -19,8 +19,9 @@ porting paths, not the underlying runtime architecture.
 [Sight integration](#reusing-live-latent-lab-sight-signals)
 
 > **Development status:** Linux is the main real-renderer verification
-> target. Windows and macOS are not yet qualified. This is a conservative initial
-> source snapshot with a reduced native preset collection.
+> target, including Mesa and NVIDIA OpenGL for Sight reflections. Windows and
+> macOS are not yet qualified. The public source distribution retains a
+> reviewed native preset collection; see [unreleased changes](CHANGELOG.md).
 
 Optional **Timeline musical clock** support lets compatible shaders follow a
 shared playhead/BPM and beat/bar phase, with local audio timing as the fallback.
@@ -59,7 +60,7 @@ hypershader registers three OBS-facing effect types:
 The same authoring model and most host controls are shared across those lanes.
 The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds seven independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery and Ember Disintegration. Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
 
-**Current qualification:** 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks passed on Linux software OpenGL. The transition graph probe also passed with the headless build. Physical GPU performance, HDR transition graphs and other platforms remain unqualified.
+**Qualification:** earlier Linux software OpenGL runs covered 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks. The transition graph probe also passed with the headless build. These are historical test counts, not a current full-catalog pass. The newer Sight reflection probes also passed on NVIDIA OpenGL; HDR transition graphs and other platforms remain unqualified.
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 
@@ -81,19 +82,62 @@ rasterization code is independent and native to hypershader. This is
 **face geometry**, not true selfie/person segmentation, and does not make
 hand, pose, or depth graphs operational.
 
+Face-surface geometry is cached per filter instance. Exact normalized
+X/Y coordinates and validity determine whether the existing raster is
+reusable; Z and changes between finite positive visibility values do
+not affect this map. A changed valid geometry redraws normally. Face
+loss clears once, and repeated empty results reuse that clear surface.
+Nonfinite visibility is invalid. This optimization does not skip
+inference, change tracking precision, or introduce a second GPU
+backend.
+
 Standalone real-OpenGL verification: bash scripts/verify-face-surface-obs.sh.
+The December 3 allocation/state-reuse probe verifies 121 equivalent
+updates without additional vertex flushes or raster passes, byte-exact
+full-surface reuse and restoration, actual movement, loss, invalid
+visibility and reacquisition. Face-region native pixel and native
+boundary checks also passed. These are deterministic work-reduction
+checks on Linux software OpenGL, not physical GPU timing benchmarks.
+The separate historical Fun Face fixture currently cannot load its
+missing data/shaders/root/fun_face.effect asset; no pass is claimed
+for that test or for a new whole-module build.
 The end-to-end ONNX → OBS → surface shader check uses a separate public
 256×256 RGBA face fixture with scripts/verify-mediapipe-filter-obs.sh
 and data/shaders/tests/mediapipe_face_surface_probe.effect. No face
 photographs are committed to this repository.
 
+### Native tracking capture backpressure
+
+The native MediaPipe path now checks its single inference slot before
+GPU scaling, staging or mapping. A busy or contended worker skips that
+capture entirely; it does not enqueue additional frames or wait for
+the worker. Submission rechecks the slot and mapped row pitch. The
+read-only OBS procedure `hypershader_mp_capture_stats_v1` exposes
+`busy_skips`, `staged` and `submitted` counters.
+
+December 3 Linux native ONNX/OBS qualification used existing local
+face models and a public face fixture: 194 busy skips, 297 staging
+requests and 297 submitted frames in the final burst regression. The face landmark probe read
+0.4980 and returned to zero on blank input. Native boundary and face
+surface regressions passed. The ONNX-only build guard was repaired
+separately (ba29dde); LiteRT was not enabled or tested. These counters
+measure avoided GPU work, not frame-time or throughput gains. The
+native test accepts an isolated module data directory via
+`HS_MP_TEST_DATA` with the shader inside that directory. No new model assets or mandatory runtime dependencies are included.
+Aftermarket reads these optional counters in its Plugin diagnostics
+dashboard; the combined production OBS test verified actual ONNX
+submissions and counter changes. Owned texture memory accounting for
+hypershader is not implemented by this checkpoint.
+
 ### Shader runtime
+
+[Native entity texture reuse](docs/entity-texture.md) avoids redundant RGBA32F scene uploads while retaining exact records, hidden slots and shader-reload binding.
 
 - **Metadata-driven controls** from comments beside shader uniforms.
 - **Conditional controls** with native `@show_if` expressions tied to other shader uniforms.
 - **Global animation speed**, timer reset, opacity and blend controls.
 - **Mouse input**, resolution/time/frame uniforms, and OBS source dimensions.
-- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported. Local image decoding runs asynchronously and retains the last valid texture during replacement.
+- **Four optional texture channels** backed by images, OBS sources, or audio spectrum data where supported. Local image decoding runs asynchronously and retains the last valid texture during replacement. Explicit single-level BC1/BC3 DDS image channels can be selected using a `.bc1.dds` or `.bc3.dds` file; see [compressed image channels](docs/compressed-image-channels.md). Identical compressed assets share native residency across instances with a bounded payload budget.
 - **Audio reactivity** with bass, mid, treble, and level bindings.
 - **Previous-frame feedback** through `hs_history`.
 - **Named texture inputs** with semantic names, custom labels and optional resolution/time uniforms, backed by the existing four input slots.
@@ -121,6 +165,12 @@ Filaments** (Sight hands), and **Afterimage Press** (previous GPU output).
 The audio, depth, pinch and temporal controls drive real shader uniforms.
 See [Original Instruments](docs/original-instruments.md) for setup,
 captured previews and verification boundaries.
+
+### Pattern Studio
+
+Three independent color-keyed material slots with soft mattes, RGB/YCbCr/HSV
+matching, procedural or live patterns, alpha-preserving blending, shading and
+aspect-aware animation. See [Pattern Studio](docs/pattern-studio.md).
 
 ### Shader library and standard library
 
@@ -300,6 +350,43 @@ Flow Sparks optionally uses a chosen depth layer
 with silhouette gating. Signals are independently fresh, not
 frame-synchronized. No second model is started. See [the shared matte contract](docs/sight-matte-contract.md)
 for geometry, freshness and verification details.
+
+### Sight depth lighting and reflections
+
+**Sight: Depth Relighting** is a single-pass filter for directional/point
+lighting, fill, rim, specular, contact shadows, ambient occlusion,
+local colour bounce and approximate screen-space reflections. It uses
+Sight's existing relative inverse depth, not a game engine G-buffer
+or a second model. Optional subject/background restriction uses
+the shared matte. Reflection Strength defaults to zero.
+
+**Sight: Temporal Reflections** is a separate reflection-only graph.
+Use Depth Camera in Original source (share depth) mode, then optionally
+Spatial Motion in Original source mode, then hypershader with shared
+Sight snapshots enabled. Fresh reflections remain available without
+eligible history; the history gate requires linked motion and rejects
+known certified content contradictions. Unknown certification does not
+disable ordinary video. The two full-resolution RGBA16F ping-pong passes
+add about 63.3 MiB of logical persistent colour storage at 1080p,
+excluding capture/compositor and driver overhead.
+
+Both effects share **Trace Quality**: Full (24, default), Balanced (16),
+Economy (8), and Resolution adaptive (8–24 march samples). Rays stop
+at the normalized depth ceiling; coarse modes reuse Full spacing
+when the reachable interval fits their cap. These are spatial sample
+budgets, not live GPU latency controllers. Full remains preferable
+for thin targets. Lower modes can miss or change intersections.
+
+[Setup, controls, limitations and reproducible benchmarks](docs/sight-relighting.md).
+Linux NVIDIA qualification used RTX 2070 SUPER OpenGL and actual CUDA
+Depth Anything V2; 48/48 termination comparisons and 48/48 refinement
+comparisons passed. The refinement recovered 199,475 Full-reference
+hit observations across the synthetic test matrix, not unique pixels
+or physical ground truth. The GPU timestamp probe measures just the
+hits technique; it is not whole-filter or inference latency. The
+contact-shadow assertion in the real-model fixture was variable on
+the first run and passed on retry. No demonstrated live flicker
+reduction or hardware ray tracing is claimed.
 
 The bridge has been exercised in isolated **real OBS/libobs/OpenGL** sessions
 with actual Sight tracking producers, including the consolidated Tracking
@@ -547,7 +634,10 @@ See [development notes](DEVELOPMENT.md) for build details.
 - [`data/shaders/OBS_SHADER_SYNTAX.md`](data/shaders/OBS_SHADER_SYNTAX.md) — OBS shader syntax and platform notes
 - [`docs/SHADER-NAMING.md`](docs/SHADER-NAMING.md) — categories, friendly names and compatibility behavior
 - [`docs/GLOBAL-SHADER-COMPOSITING.md`](docs/GLOBAL-SHADER-COMPOSITING.md) — global animation and compositing controls
-- [`docs/TWO-BUFFER-GRAPH.md`](docs/TWO-BUFFER-GRAPH.md) — native A/B feedback graph
+- [`docs/TWO-BUFFER-GRAPH.md`](docs/TWO-BUFFER-GRAPH.md) — native A/B and ordered persistent graphs
+- [`docs/NATIVE-SHADER-API.md`](docs/NATIVE-SHADER-API.md) — runtime uniform and diagnostic contracts
+- [`docs/sight-relighting.md`](docs/sight-relighting.md) — Sight lighting, reflections, quality budgets and verification
+- [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes and qualification boundaries
 - [`docs/audio-visualizer.md`](docs/audio-visualizer.md) — audio visualization presets
 - [`docs/SHADER-NOTES-CREDITS.md`](docs/SHADER-NOTES-CREDITS.md) — per-effect notes, credits and provenance
 

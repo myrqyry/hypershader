@@ -42,6 +42,7 @@ __pycache__/
 !/data/shaders/root/filter.sight_hand_ripples.effect
 !/data/shaders/root/filter.sight_motion_pulse.effect
 !/data/shaders/root/filter.sight_relight.effect
+!/data/shaders/root/filter.sight_temporal_reflections.effect
 !/data/shaders/root/filter.sight_subject_frame.effect
 !/data/shaders/root/filter.sight_text_scramble.effect
 !/data/shaders/root/filter.topographic_etch.effect

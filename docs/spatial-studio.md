@@ -10,20 +10,38 @@ filtered image becomes a double-sided, aspect-matched panel inside a procedural
   vertical field of view. Orbit mode uses the same angles to look at the primary
   panel center; orbit distance is shortened when necessary to keep the camera
   inside the room. Free-mode position remains saved when switching modes.
+- **Camera Path:** enable an optional A/B offset path on the current
+  camera pose. Manual progress is seekable and can be animated as a shader
+  property; select Linear or Smooth easing. End offsets control XYZ,
+  yaw/pitch/roll, FOV, and orbit radius. Free mode uses XYZ offsets; Orbit
+  mode uses the radius offset and retains the primary panel as its target.
+  Pitch, position, FOV and orbit radius remain bounded. Yaw and roll
+  offsets intentionally allow full turns rather than shortest-angle interpolation.
+  Time ping-pong uses the host shader clock (one configured duration per
+  leg); Musical bar ping-pong uses the existing four-beat bar phase, with
+  each leg lasting two beats. Cycle phase offset applies to those automatic
+  modes only. No additional clock worker is needed. With no confident
+  musical signal, the manual progress is the fallback. To follow Timeline,
+  enable **Follow Timeline musical clock**; pause and seek follow the
+  producer, and stale provider data falls back to local audio or manual
+  progress. This is a two-pose path, not a multi-keyframe spline editor.
 - **Panel:** independent position and orientation, height, corner rounding and
   opacity. Curved display arc 0 is flat; 1–150 degrees wraps a cylindrical
   display toward its local positive normal while preserving the center and arc
   length. UVs follow arc length rather than projecting onto a flat plane.
-- **Second Panel:** optional, independently transformed and curved live or
-  image source connected to Texture Input 1. Its aspect follows its own
-  texture. Enable explicitly; disconnecting or disabling it removes it.
+- **Second, Third and Fourth Panels:** optional, independently transformed
+  and curved live or image sources connected to Texture Inputs 1, 2 and 3
+  respectively. Each aspect follows its own texture. Enable each explicitly;
+  disconnecting or disabling a channel removes that panel.
   Input alpha can be interpreted as premultiplied (default for captured OBS
   sources) or straight, according to the input's actual representation.
-  Each ray sorts the two panel intersections by distance before compositing
-  back-to-front. Intersecting panels can therefore exchange foreground order
-  across the same frame. At equal distances the primary panel wins.
+  Each ray sorts up to four panel intersections by distance before compositing
+  back-to-front. Intersecting panels can exchange foreground order across
+  the same frame. At equal distances, the primary wins, followed by inputs
+  1, 2 and 3. The existing two-panel fast path remains when no extra panels
+  contribute. Shadow rays combine opacity without sorting.
 - **Environment:** procedural room with grid, smooth corner shading and optional
-  planar floor reflection of both panels. Alternatively connect a 2:1
+  planar floor reflection of all enabled panels. Alternatively connect a 2:1
   equirectangular panorama or a 3×2 cubemap atlas to Texture Input 0 and select
   the corresponding mode. If the channel is absent, the procedural room
   remains visible. Environment rotation is independent of camera rotation.
@@ -37,11 +55,11 @@ filtered image becomes a double-sided, aspect-matched panel inside a procedural
   the connected environment (or the procedural room color). This is an
   inexpensive artistic tint, not physically integrated irradiance. The
   directional light controls also drive optional five-ray feathered panel
-  shadows on room surfaces; both panels' coverage and opacity affect them.
+  shadows on room surfaces; all enabled panels' coverage and opacity affect them.
 - **Sight:** when the upstream Sight depth filter is available, the primary
   flat panel can use edge-aware relative-depth normals for lighting and
   bounded UV parallax. Missing depth restores the ordinary panel. No
-  depth model is bundled or separately invoked. The secondary and curved
+  depth model is bundled or separately invoked. The additional and curved
   panels do not use the primary source's depth map.
 - **Motion:** Audio FOV punch responds to the existing audio envelope/beat;
   Beat phase yaw sway follows the existing beat phase and confidence. Both
@@ -68,7 +86,7 @@ Coordinates: right-handed, +X right, +Y up, -Z forward; camera remains inside
 the room. Positive pitch looks upward; rotations apply roll, pitch, yaw.
 Panel UVs remain oriented top-to-bottom. The room blocks panel pixels behind
 walls; infinite environments have no finite walls. The reflection is one
-analytic bounce of the two panels, not general ray-traced lighting.
+analytic bounce of the enabled panels, not general ray-traced lighting.
 Camera and panel trigonometry and lens setup run in the vertex stage; the
 pixel stage performs ray intersections, sampling and compositing. Curved
 panels retain the nearest valid intersection per panel, not two independently
@@ -84,8 +102,8 @@ not HDR/PBR radiometry.
 
 Independently authored native effect inspired by the supplied skybox audit;
 no original shader source or assets were copied. SDR behavior is the
-qualification target. Remaining expansion: additional planes, richer spatial A/B modes,
-deeper camera-path automation, physical GPU budgets,
+qualification target. Remaining expansion: richer spatial A/B modes,
+multi-keyframe camera paths, physical GPU budgets,
 cross-platform and HDR qualification.
 
 ## Verification
@@ -98,7 +116,9 @@ The real native filter fixture checks exact zero-mix bypass, panel opacity
 and transparent/partial/opaque source pixels, independent camera translation
 and yaw, live panorama and six-face atlas sampling, disconnect fallback,
 floor reflection response, second-panel front/back and crossing-plane
-ordering, second-input alpha interpretation, centered orbit and curved
+ordering, second-input alpha interpretation, all 24 four-panel depth permutations,
+equal-depth ties, fourth-input loss and fourth-panel shadows/reflections,
+centered orbit and curved
 display response. It additionally checks shadows, environment tint,
 transparent environment alpha, missing Sight depth and a real PCM-driven
 FOV change. For controlled depth and beat-phase GPU checks:
@@ -118,8 +138,11 @@ Supply the module's normal runtime library search path if its ONNX runtime
 is not discoverable. This path exercises actual relative-depth inference,
 borrowed GPU texture consumption, lighting, parallax, disable/recover and
 zero mix on a synthetic video source. It is not a live camera or normal GUI
-test. The controlled phase fixture verifies shader response, not a new
-end-to-end Timeline integration. The isolated Linux software OpenGL render
+test. The controlled fixture verifies path endpoints, easing, time and bar
+ping-pong, phase offset, orbit radius/FOV and missing-clock fallback.
+The real Timeline GUI probe additionally tests Spatial Studio bar endpoints,
+paused position, wrap, stale clock fallback and recovery with the installed
+Timeline and hypershader modules (isolated OBS configuration). The isolated Linux software OpenGL render
 tests do not qualify physical GPU frame time, Windows/macOS, HDR or
 interactive OBS GUI.
 
