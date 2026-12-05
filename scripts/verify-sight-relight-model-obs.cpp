@@ -131,6 +131,13 @@ size_t delta(const Frame& a,const Frame& b){
 #include "verify-sight-shared-leases.hpp"
 int main(int argc,char**argv){
  if(argc!=7)return 2;
+ // These fixtures have incompatible capture contracts: the certified
+ // source is tick-latched, while the motion test directly uploads pixels.
+ // Reject ambiguous combinations before initializing OBS or models.
+ if(std::getenv("SIGHT_TEST_CONTENT_PROVENANCE")&&std::getenv("SIGHT_TEST_REFLECTION_MOTION")){
+  std::fputs("SIGHT_TEST_CONTENT_PROVENANCE and SIGHT_TEST_REFLECTION_MOTION are mutually exclusive; run separately.\n",stderr);
+  return 2;
+ }
  if(!obs_startup("en-US",nullptr,nullptr))return 3;
  obs_set_ui_task_handler(queue_ui);
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;

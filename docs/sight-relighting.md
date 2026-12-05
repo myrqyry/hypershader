@@ -237,7 +237,7 @@ SIGHT_TEST_REFLECTION_MOTION=1 scripts/verify-sight-relight-model.sh SIGHT_MODUL
 
 The isolated graph uses the actual Sight Depth Anything V2 and Spatial
 Motion (DIS) filters, a translated textured synthetic source with mild
-brightness variation, and the production HyperShader module. The test
+brightness variation, and the production hypershader module. The test
 requires real published displacement, nonzero history contribution in
 the preview and black output after disabling motion. Three consecutive
 runs on 2026-12-03 passed: each observed 31 moving flow publications;
@@ -253,13 +253,13 @@ flow/depth capture pairs and graph frames remains unqualified.
 
 The graph now exposes `hs_sight_flow_linked_step` separately from the
 existing `hs_sight_flow_step` used by artistic Flow Echo and Sparks
-effects. Reflections require the linked variant. HyperShader reads the
+effects. Reflections require the linked variant. hypershader reads the
 existing Sight `sight_flow_linked_v1` procedure when requested; a missing
 procedure, unavailable snapshot, unknown predecessor, repeat, rewind
 or predecessor mismatch cannot authorize reflection history. Numeric
 sequence adjacency is not required because sequence IDs are process-wide.
 The single-pass uniform binding is always false. A shader running on an
-older HyperShader runtime defaults the new uniform to zero.
+older hypershader runtime defaults the new uniform to zero.
 
 This verifies flow-snapshot continuity, not exact source-frame identity.
 In particular, a prior graph render may be newer than the capture named
@@ -269,7 +269,7 @@ synchronization remains a separate unresolved problem.
 
 Qualification: predecessor helper regression (including gaps and legacy
 providers), native libobs history resolve, and a fresh non-Qt, no-ML
-HyperShader module build passed. The actual Depth Anything V2 + DIS
+hypershader module build passed. The actual Depth Anything V2 + DIS
 moving-source test against that module observed 31 moving publications,
 one history-contributing sampled frame (peak five pixels), and zero
 history after disabling motion; all graph activation/recovery checks
@@ -293,7 +293,7 @@ The test verifies stable timing for repeated sequences, ordered
 timestamps, agreement between the measured flow interval and the
 two capture timestamps, and unavailable flow after disable. The red
 test with the old producer returned no timed pairs. The rebuilt
-producer and native HyperShader graph passed: 376 paired CPU snapshot
+producer and native hypershader graph passed: 376 paired CPU snapshot
 observations, 169 sharing an OBS video tick, 157 depth updates, 67 flow
 updates, median absolute capture skew 26 ms, median depth capture age
 53 ms and median flow capture age 72 ms. History contribution remained
@@ -311,7 +311,7 @@ infer that identity from timing proximity alone.
 ### Render-graph provenance
 
 Sight commit `7ac497a` exposes timing for an independently pinned depth
-texture via `sight_depth_gpu_timing_v1`. HyperShader records the actual
+texture via `sight_depth_gpu_timing_v1`. hypershader records the actual
 borrowed or private depth sequence, its capture tick when available,
 the bound flow sequence and both flow capture ticks, and the OBS video
 tick of the successful graph draw. These records rotate only on graph
@@ -334,7 +334,7 @@ With the moving-source and capture-timing flags also enabled, the
 probe compared graph-bound motion metadata to the producer only
 when their sequences matched.
 
-2026-12-03, freshly rebuilt Sight and headless HyperShader, CPU Depth
+2026-12-03, freshly rebuilt Sight and headless hypershader, CPU Depth
 Anything V2 and Mesa software GL: all tests passed. Of 370 sampled
 graph records with both capture ticks, 175 shared a depth/flow tick.
 284 observations matched the published flow sequence and verified both
@@ -504,7 +504,7 @@ scripts/verify-sight-reflection-budget.sh
 scripts/verify-sight-reflection-budget.sh 1080p
 ```
 
-Both real-model filter chains passed using the installed HyperShader
+Both real-model filter chains passed using the installed hypershader
 module with the updated repository shader data and actual CUDA Depth
 Anything V2 inference. The native quality controls, existing reflection
 history and three translated relighting acceptance tests passed. No
@@ -727,7 +727,7 @@ slightly; concurrent desktop work and readback prevent a claim of
 consistent hardware speedup or GPU-only timing.
 
 Both current effects passed native real-model integration with
-installed Sight/HyperShader modules, repository shader data, actual
+installed Sight/hypershader modules, repository shader data, actual
 CUDA Depth Anything V2 inference and NVIDIA GL. The first relight
 run failed its existing contact-shadow assertion (reflection, bounce,
 and other checks passed), then passed on retry. The installed baseline

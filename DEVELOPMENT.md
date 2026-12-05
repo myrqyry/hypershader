@@ -39,8 +39,8 @@ GPU timestamps surround the hits technique; retrieval may block
 and must not be moved into a live render-thread controller.
 
 For real model-backed integration, use compatible Sight and
-HyperShader modules, their data directories, and a local Depth Anything V2
-ONNX file. The effect must be within the registered HyperShader data
+hypershader modules, their data directories, and a local Depth Anything V2
+ONNX file. The effect must be within the registered hypershader data
 directory. The explicit six-argument harness isolates HOME/XDG:
 
 ```sh

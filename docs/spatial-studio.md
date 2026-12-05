@@ -142,7 +142,7 @@ test. The controlled fixture verifies path endpoints, easing, time and bar
 ping-pong, phase offset, orbit radius/FOV and missing-clock fallback.
 The real Timeline GUI probe additionally tests Spatial Studio bar endpoints,
 paused position, wrap, stale clock fallback and recovery with the installed
-Timeline and HyperShaderFX modules (isolated OBS configuration). The isolated Linux software OpenGL render
+Timeline and hypershader modules (isolated OBS configuration). The isolated Linux software OpenGL render
 tests do not qualify physical GPU frame time, Windows/macOS, HDR or
 interactive OBS GUI.
 

@@ -28,6 +28,17 @@ class BlockTextureTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 encode(source, out, "BC3")
 
+    def test_nested_destination_and_no_clobber(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, out = root / "in.png", root / "new" / "nested" / "out.bc1.dds"
+            Image.new("RGB", (4, 4), (0, 255, 0)).save(source)
+            self.assertEqual(encode(source, out, "BC1")["payload_bytes"], 8)
+            before = out.read_bytes()
+            with self.assertRaises(FileExistsError):
+                encode(source, out, "BC1")
+            self.assertEqual(out.read_bytes(), before)
+
     def test_grayscale_is_opaque_not_a_grayscale_alpha_mask(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

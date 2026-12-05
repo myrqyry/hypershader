@@ -39,6 +39,7 @@ def encode(source, output, mode):
     fourcc = b"DXT1" if mode == "BC1" else b"DXT5"
     payload = w*h//(2 if mode == "BC1" else 1)
     # Temporary files in destination directory enable atomic no-clobber publication.
+    output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".hs-dds-", dir=output.parent) as temp:
         png, dds = Path(temp)/"source.png", Path(temp)/"encoded.dds"
         Image.fromarray(rgba if mode == "BC3" else rgba[...,:3]).save(png)

@@ -138,7 +138,33 @@ static const Contract contracts[] = {
  {"template.effect",0,0,0,"0000",0,0},
  {"warp_tape.effect",0,0,0,"0000",0,0},
 };
+// Failed or partial readback must fail the assertion, not index an
+// absent frame or vacuously accept an empty reference.
+static bool patternOutsideAndAlphaUnchanged(const Frame& ref,const Frame& combined){
+ if(ref.size()!=size_t(W)*H*4||combined.size()!=ref.size())return false;
+ for(size_t i=0;i<ref.size();i+=4){
+   if(i/4%W>=W/3)for(int c=0;c<4;c++)if(combined[i+c]!=ref[i+c])return false;
+   if(combined[i+3]!=ref[i+3])return false;
+ }
+ return true;
+}
+static int testCaptureGuard(){
+ Frame ref(size_t(W)*H*4,128), short_frame(ref.size()-1,128), changed=ref;
+ bool ok=patternOutsideAndAlphaUnchanged(ref,ref)&&
+   !patternOutsideAndAlphaUnchanged(ref,{})&&
+   !patternOutsideAndAlphaUnchanged({}, {})&&
+   !patternOutsideAndAlphaUnchanged(ref,short_frame);
+ changed[0]=64;
+ ok &= patternOutsideAndAlphaUnchanged(ref,changed);
+ changed[3]=64;
+ ok &= !patternOutsideAndAlphaUnchanged(ref,changed);
+ changed=ref;changed[4*(W/3)]=64;
+ ok &= !patternOutsideAndAlphaUnchanged(ref,changed);
+ std::cout<<"PATTERN_STUDIO capture_guard="<<ok<<std::endl;
+ return ok?0:1;
+}
 int main(int argc,char**argv){
+ if(argc==2&&std::string(argv[1])=="--test-capture-guard")return testCaptureGuard();
  if((argc!=3&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queueUI);
  obs_audio_info audio{};audio.samples_per_sec=48000;audio.speakers=SPEAKERS_STEREO;
@@ -401,11 +427,7 @@ int main(int argc,char**argv){
    auto scroll0=motionFrame(0,0,0,0,0,1), scroll1=motionFrame(1,0,0,0,0,1), scroll2=motionFrame(2,0,0,0,0,1);
    bool motion=still.size()==ref.size()&&still==stillLater&&orbit!=still&&travel!=still&&zoom!=still&&spin!=still&&combined!=orbit&&combined!=travel&&combined==repeat;
    bool parity=scroll0!=scroll1&&scroll0==scroll2;
-   bool unchanged=true;
-   for(size_t i=0;i<ref.size();i+=4){
-     if(i/4%W>=W/3)for(int c=0;c<4;c++)unchanged&=combined[i+c]==ref[i+c];
-     unchanged&=combined[i+3]==ref[i+3];
-   }
+   bool unchanged=patternOutsideAndAlphaUnchanged(ref,combined);
    behavior=good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha&&motion&&parity&&unchanged;
    std::cout<<"PATTERN_STUDIO motion="<<motion<<" checker_period="<<parity<<" untouched="<<unchanged<<std::endl;
    std::cout<<"PATTERN_STUDIO selected="<<good<<" dry="<<(dry==ref)<<" absent="<<(absent==ref)<<" texture_alpha="<<alpha<<" third="<<third<<" feather="<<soft<<" hue="<<hue<<" live="<<live<<" PASS="<<behavior<<std::endl;

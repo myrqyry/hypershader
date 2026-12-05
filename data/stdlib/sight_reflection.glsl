@@ -1,4 +1,4 @@
-// Shared relative-depth geometry and reflection intersection; original HyperShader implementation.
+// Shared relative-depth geometry and reflection intersection; original hypershader implementation.
 float depthAt(float2 uv) { return saturate(hs_sight_depth.Sample(linearClamp,uv).r); }
 
 // Reject samples on the far side of depth discontinuities. Use one-sided

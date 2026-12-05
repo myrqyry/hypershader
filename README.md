@@ -127,7 +127,7 @@ native test accepts an isolated module data directory via
 Aftermarket reads these optional counters in its Plugin diagnostics
 dashboard; the combined production OBS test verified actual ONNX
 submissions and counter changes. Owned texture memory accounting for
-HyperShaderFX is not implemented by this checkpoint.
+hypershader is not implemented by this checkpoint.
 
 ### Shader runtime
 

@@ -329,7 +329,7 @@ class Workbench(QWidget):
     def make_block(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        notes = QLabel("Offline lossy compression for native HyperShader image channels. "
+        notes = QLabel("Offline lossy compression for native hypershader image channels. "
                        "BC1 requires opaque SDR; BC3 preserves approximate graduated alpha. "
                        "No resampling, HDR conversion or automatic overwrite.")
         notes.setWordWrap(True)
