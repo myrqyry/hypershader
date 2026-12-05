@@ -41,6 +41,11 @@ published binary release or a promise of platform parity.
   shading and exact scene endpoints. Both filter and transition
   regenerate from the same original convex geometry generator.
 
+- Voronoi Assembly: optional studio or texture-input panorama lighting,
+  five prefiltered directional bands, independent diffuse/specular
+  strength, environment rotation and GGX roughness/metalness response.
+  Missing input and disabled lighting retain exact previous output.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

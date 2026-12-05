@@ -64,10 +64,11 @@ int main(int argc,char** argv) {
    obs_data_set_double(cfg,"param_ambient_occlusion",profile?1:0);
    obs_data_set_int(cfg,"param_lighting_model",profile?1:0);
    obs_data_set_int(cfg,"param_antialias",profile==2?1:0);
+   obs_data_set_int(cfg,"param_environment_mode",profile==3?1:0);
    obs_source_update(filter,cfg);drain_ui();
  };
  auto median=[](std::vector<double> a){std::sort(a.begin(),a.end());return (a[a.size()/2-1]+a[a.size()/2])*0.5;};
- for(int profile=0;profile<3;profile++){
+ for(int profile=0;profile<4;profile++){
    Frame a,b;configure(profile,true);draw(false,nullptr);draw(false,&a);
    configure(profile,false);draw(false,nullptr);draw(false,&b);
    CHECK(a==b&&a.size()==size_t(width)*height*4);

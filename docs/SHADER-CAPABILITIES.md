@@ -135,7 +135,9 @@ It renders finite convex prisms using local-space ray intersections,
 with orthographic or perspective orbit, optional inter-shard shadows,
 bounded local AO and direct GGX lighting. A fixed 48x2 receiver mask
 accelerates surface visibility, and a five-direction shadow estimate
-uses conservative bounds for the complete sample set.
+uses conservative bounds for the complete sample set. An optional
+64x160 live environment table provides cosine diffuse and approximate
+GGX roughness bands from procedural studio lighting or a panorama.
 The native binned and unbinned paths are byte-identical in tested phases,
 light angles and antialiasing modes. This is analytical fullscreen
 geometry, not a general mesh pipeline, and not a frame-time benchmark.

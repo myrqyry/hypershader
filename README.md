@@ -188,7 +188,8 @@ primary/shadow bins, manual or musical/time motion, four materials
 (including live source), adjustable geometry and lighting, and optional
 four-sample antialiasing, perspective orbit, optional GGX lighting,
 inter-shard and five-tap soft shadows, receiver acceleration, bounded
-ambient occlusion and deterministic impact/settle motion. See [Voronoi Assembly](docs/voronoi-assembly.md).
+ambient occlusion, deterministic impact/settle motion and optional
+prefiltered studio/panorama environment lighting. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 

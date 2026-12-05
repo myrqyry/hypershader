@@ -15,6 +15,10 @@ its focused Mesa and NVIDIA OpenGL probes. The subsequent soft shadow,
 receiver-mask and landing extension passed those probes and the full
 56-effect corpus again; the offline 720p/1080p GPU benchmark also
 verified byte-exact acceleration parity in all six configurations.
+The optional studio/panorama environment extension passed the focused
+Mesa and NVIDIA tests with exact disabled and missing-input fallback,
+input swaps, independent lobes, roughness/metalness controls and mixed
+SDR alpha parity; the complete 56-effect corpus passed again.
 See [Voronoi Assembly](voronoi-assembly.md) for reproduction and limits.
 The full-float graph infrastructure also passed its focused native
 descriptor, allocation, bake and transition compatibility checks.

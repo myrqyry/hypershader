@@ -20,7 +20,9 @@ tumbling cells. It is not an infinite spiral port or a Shadertoy runtime.
   independent inter-shard shadows, five-tap soft directional shadows,
   four-direction local ambient occlusion,
   background source and effect mix are editable. GGX uses an artistic SDR
-  ambient term; no environment map, color-managed HDR or full PBR pipeline.
+  ambient term; optional studio or panorama environment lighting adds
+  diffuse and roughness-dependent specular contributions. No color-managed
+  HDR or full PBR pipeline.
 - Quality: 1 or 4 samples; primary/shadow acceleration can be disabled
   as a reference. Both render paths use the same intersections.
 - Mix zero returns the source; fully transparent pixels remain unchanged;
@@ -50,6 +52,30 @@ audio source and configure its analysis in the host controls. Audio lift
 is optional and defaults to zero. When the beat clock is absent or the
 time speed is zero, the Assembly slider still controls the pose.
 
+## Environment lighting
+
+Under Environment, select Studio lights for a built-in warm key, cool
+fill and rim, or Panorama (Input 0) and load a 2:1 equirectangular
+image in the first host texture slot. Longitude wraps; rotation is
+about the geometry's Z axis. Use GGX lighting to control reflection
+roughness and metallic response. Environment strength, diffuse and
+reflection contribution are independent. Off, zero strength, both
+contributions zero, or a missing panorama restore the previous
+lighting exactly. Source alpha is unchanged. The panorama is lighting
+data, not an opaque background or a projected scene reflection.
+
+The new 64x160 RGBA32F live pass packs five 64x32 directional bands:
+unfiltered radiance, three progressively rougher GGX estimates, and
+one cosine-weighted diffuse estimate. The latter four use 24
+deterministic samples each; runtime interpolates adjacent roughness
+bands and keeps sampling within each band's half-texel inset.
+The table is regenerated once per render for changing textures and
+controls, and returns zero when disabled. It is not a frozen bake,
+an HDR radiance pipeline, a BRDF LUT or a full split-sum integrator.
+Input RGB is interpreted as SDR artistic radiance (alpha is ignored);
+the final SDR output saturates. Additional local reflections and
+physically calibrated color/energy remain outside this implementation.
+
 ## Implementation
 
 The independent Python generator constructs a deterministic staggered
@@ -74,6 +100,7 @@ The named passes use:
   local AO. Each caster sphere expands by the receiver sphere radius
   plus origin bias. The direct mask covers the complete light sample set;
   the AO mask encloses every possible ray of the finite AO length.
+- 64x160 RGBA32F live environment lighting table (five directional bands).
 - Draw intersects local convex prisms analytically and shades the nearest
   hit. Backdrop shadows use the separate projected mask; inter-shard
   shadows and local AO use receiver masks plus per-ray sphere rejection
@@ -83,7 +110,7 @@ The named passes use:
   area-light integrator. Landing uses a disk-radius support bound to
   prevent tilted prisms penetrating the backdrop, not collision dynamics.
 
-Logical persistent pass payload is 2*16*(12*48 + 5*48 + 48*2 +
+Logical persistent pass payload is 2*16*(12*48 + 5*48 + 48*2 + 64*160 +
 2*ceil(width/8)*ceil(height/8)) bytes, excluding ordinary input/output
 surfaces and driver overhead. The pose is evaluated every frame, the
 immutable geometry is reused.
@@ -103,6 +130,9 @@ soft shadow and AO receiver-mask parity, deterministic landing hops,
 exact final settled pose and zero-softness restoration,
 missing musical clock fallback, time animation, exact dry and transparent
 input, mixed premultiplied SDR alpha parity, and baked/live pass counts.
+The environment probe uses two generated panoramic bitmap inputs, checks
+image swaps/removal, independent diffuse/specular controls, rotation,
+roughness/metalness response, alpha, determinism and exact disabled fallback.
 Optional `HS_ASSEMBLY_PREVIEW` points to an existing directory for native
 PPM captures. Hardware mode uses the existing local display and an isolated
 OBS profile; the default runner uses Xvfb and Mesa software rendering.
@@ -131,7 +161,21 @@ NVIDIA RTX 2070 SUPER, driver 620.73.04, December 5, 2026:
 | 1920x1080 | Advanced, single sample | 13.4085 | 4.5485 | 2.948x |
 | 1920x1080 | Advanced + four-sample AA | 57.3772 | 21.2049 | 2.706x |
 
-All six comparisons returned byte-identical pixels. The toggle compares
+All six comparisons above returned byte-identical pixels. These are
+the pre-environment checkpoint measurements. A subsequent 1080p run
+with the additional environment pass measured:
+
+| Profile | Unaccelerated median ms | Accelerated median ms | Speedup |
+|---|---:|---:|---:|
+| Classic | 3.1941 | 0.7842 | 4.073x |
+| Advanced | 13.3007 | 4.5332 | 2.934x |
+| Advanced + four-sample AA | 57.2226 | 21.2614 | 2.691x |
+| Advanced + procedural studio environment | 13.4211 | 4.6076 | 2.913x |
+
+All four additional comparisons had exact pixel parity. The small
+single-run difference between advanced and studio environment medians
+is not an isolated pass measurement or a guaranteed incremental cost.
+Panorama timing remains unmeasured. The toggle compares
 the complete acceleration system, not the incremental receiver mask
 alone. These are small-sample, single-device measurements with no
 guarantee for other scenes, resolutions, GPUs or concurrent workloads.
@@ -139,8 +183,8 @@ Full-quality 1080p AA exceeds a 16.67 ms 60 Hz frame budget even before
 other OBS work; use single-sample mode for tighter budgets. Timer
 retrieval is offline only and never added to the production render path.
 
-Remaining: infinite streaming topology, continuous area lights, image-based
-lighting, true collision simulation, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
+Remaining: infinite streaming topology, continuous area lights, calibrated HDR
+environment lighting, true collision simulation, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
 other graphics backends and representative live-scene performance. The native filter has a separate stateless A/B panel transition in
 [VFX Lab](VFX-LAB.md), sharing the original geometry generator. It does
 not share the filter's full prism renderer, lighting or acceleration.
