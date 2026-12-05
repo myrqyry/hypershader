@@ -180,6 +180,14 @@ relief. Optional Sight matte, relative depth and linked flow can excite
 or transport the chemical state; subject/background clipping is independent.
 See [Living Field](docs/living-field.md).
 
+### Voronoi Assembly
+
+An original finite radial mosaic of 48 beveled convex prisms, with a
+cached full-float geometry pass, compact poses, separate conservative
+primary/shadow bins, manual or musical/time motion, and live source
+materials. See [Voronoi Assembly](docs/voronoi-assembly.md).
+
+
 ### Shader library and standard library
 
 The standard library in `data/stdlib/`, native runtime effects, test fixtures,

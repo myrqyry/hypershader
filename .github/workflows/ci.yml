@@ -35,6 +35,8 @@ jobs:
         run: python3 -B scripts/test-shared-ci.py
       - name: Verify generated Living Pattern Studio
         run: python3 scripts/generate-pattern-studio-living.py --check
+      - name: Verify generated Voronoi Assembly geometry
+        run: python3 scripts/generate-voronoi-assembly.py --check
       - name: Verify candidate source export boundary
         run: python3 scripts/test-stage-release-source.py
       - name: Verify graph allocation budget

@@ -106,6 +106,7 @@ static const Contract contracts[] = {
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},
  {"filter.living_field.effect",0,1,1,"0000",0,0},
+ {"filter.voronoi_assembly.effect",0,1,0,"0000",0,0},
  {"filter.reactive_sprite.effect",0,1,0,"1110",1,0},
  {"filter.ripple_glass.effect",0,0,0,"0000",0,0},
  {"filter.sight_depth_glass.effect",0,1,1,"0000",1,0},
