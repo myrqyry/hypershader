@@ -46,6 +46,12 @@ published binary release or a promise of platform parity.
   strength, environment rotation and GGX roughness/metalness response.
   Missing input and disabled lighting retain exact previous output.
 
+- Voronoi Assembly: periodic Streaming mosaic topology with 48
+  additional baked cells, bidirectional manual/automatic travel,
+  periodic primary/shadow/AO queries and unchanged 48-row live pose
+  storage. Radial assembly stays the default. Streaming is orthographic
+  and periodic rather than an unbounded sequence of unique cells.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

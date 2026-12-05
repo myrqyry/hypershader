@@ -18,7 +18,7 @@ uniform float audio_beat_confidence;
 uniform float3 hs_graph_output_resolution;
 uniform int hs_pass_geometry_order = 0;
 uniform int hs_pass_geometry_width = 12;
-uniform int hs_pass_geometry_height = 48;
+uniform int hs_pass_geometry_height = 96;
 uniform int hs_pass_geometry_format = 2;
 uniform int hs_pass_geometry_bake = 1;
 uniform texture2d hs_pass_geometry;
@@ -47,6 +47,12 @@ uniform int hs_pass_receivers_height = 2;
 uniform int hs_pass_receivers_format = 2;
 uniform texture2d hs_pass_receivers;
 uniform texture2d hs_pass_receivers_previous;
+uniform int topology; // @label "Topology" @list "Radial assembly,Streaming mosaic" @default 0 @group "Geometry"
+uniform float stream_x; // @label "Travel X (periods)" @min 0 @max 1 @step 0.001 @default 0 @group "Streaming" @show_if "topology == 1"
+uniform float stream_y; // @label "Travel Y (periods)" @min 0 @max 1 @step 0.001 @default 0 @group "Streaming" @show_if "topology == 1"
+uniform bool stream_auto; // @label "Automatic travel" @default false @group "Streaming" @show_if "topology == 1"
+uniform float stream_speed_x; // @label "Horizontal periods/sec" @min -1 @max 1 @step 0.01 @default 0.15 @group "Streaming" @show_if "topology == 1"
+uniform float stream_speed_y; // @label "Vertical periods/sec" @min -1 @max 1 @step 0.01 @default 0 @group "Streaming" @show_if "topology == 1"
 uniform int motion_clock; // @label "Motion clock" @list "Manual,Time loop,Beat loop" @default 1 @group "Motion"
 uniform float assembly; // @label "Assembly / clock fallback" @min 0 @max 1 @step 0.001 @default 0.85 @group "Motion"
 uniform float motion_speed; // @label "Cycle speed" @min 0 @max 2 @step 0.01 @default 0.24 @group "Motion"
@@ -88,13 +94,28 @@ sampler_state environmentSampler { Filter=Linear; AddressU=Wrap; AddressV=Clamp;
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v) {VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
 float4 geometryRecord(int column,int row) {
-    if (row < 0 || row >= 48) return float4(0,0,0,0);
+    if (row < 0 || row >= 96) return float4(0,0,0,0);
 // GENERATED_GEOMETRY
 }
 float4 PSGeometry(VertData v):TARGET {
-    return geometryRecord(min(11,int(v.uv.x*12.0)),min(47,int(v.uv.y*48.0)));
+    return geometryRecord(min(11,int(v.uv.x*12.0)),min(95,int(v.uv.y*96.0)));
 }
-float4 geo(int col,int row) {return hs_pass_geometry.Sample(dataSampler,(float2(col,row)+0.5)/float2(12,48));}
+float4 geo(int col,int row) {
+    return hs_pass_geometry.Sample(dataSampler,(float2(col,row+(topology==1?48:0))+0.5)/float2(12,96));
+}
+bool perspectiveEnabled(){return topology!=1 && camera_mode==1;}
+float2 streamPeriod(){return float2(6.4,4.8);}
+float2 streamTravel(){
+    float2 travel=float2(stream_x,stream_y);
+    if(stream_auto)travel+=hs_time*clamp(float2(stream_speed_x,stream_speed_y),-1.0,1.0);
+    return frac(travel);
+}
+float2 nearestStream(float2 center,float2 reference){
+    return reference+(frac((center-reference)/streamPeriod()+0.5)-0.5)*streamPeriod();
+}
+float2 streamCenter(float2 center){
+    return (frac(center/streamPeriod()+0.5-streamTravel())-0.5)*streamPeriod();
+}
 float4 pose(int col,int row) {return hs_pass_pose.Sample(dataSampler,(float2(col,row)+0.5)/float2(5,48));}
 float phaseValue() {
     if(motion_clock==1 && motion_speed>0.0) return 0.5-0.5*cos(hs_time*motion_speed*6.2831853);
@@ -108,6 +129,31 @@ float3 rotateAround(float3 v,float3 a,float theta) {
 float4 PSPose(VertData v):TARGET {
     int row=min(47,int(v.uv.y*48.0)),col=min(4,int(v.uv.x*5.0));
     float4 g=geo(0,row);
+    if(topology==1){
+        // One row per periodic cell type. Primary and secondary rays
+        // select the nearest periodic image relative to their origin.
+        float phase=phaseValue();
+        float a=saturate((phase-stagger*(0.5+0.5*sin(float(row)*1.7)))/max(1.0-stagger,0.01));
+        float fly=1.0-a*a*(3.0-2.0*a);
+        float angle=0.18*saturate(tumble/3.0)*fly*sin(float(row)*2.39996323);
+        float3 axis=normalize(float3(cos(float(row)*1.3),sin(float(row)*1.3),0));
+        float3 bx=rotateAround(float3(1,0,0),axis,angle);
+        float3 by=rotateAround(float3(0,1,0),axis,angle);
+        float3 bz=rotateAround(float3(0,0,1),axis,angle);
+        float thick=clamp(thickness,0.005,0.12);
+        float lift=0.055*fly*saturate(scatter/2.0)+0.025*saturate(audio_lift)*saturate(audio_envelope);
+        if(landing_mode==1){
+            float t=saturate((a-0.8)/0.2);
+            lift+=0.035*abs(sin(t*6.2831853))*(1.0-t)*(1.0-t)*saturate(landing_bounce);
+        }
+        float support=g.z*sqrt(bx.z*bx.z+by.z*by.z)+thick*abs(bz.z);
+        float3 p=float3(streamCenter(g.xy),max(lift,-0.14+support));
+        if(col==0)return float4(p,sqrt(g.z*g.z+thick*thick));
+        if(col==1)return float4(bx,0);
+        if(col==2)return float4(by,0);
+        if(col==3)return float4(bz,0);
+        return float4(g.xy,g.w,thick);
+    }
     float r=max(length(g.xy),0.001);
     float delay=stagger*saturate(r/0.95);
     float a=saturate((phaseValue()-delay)/max(1.0-delay,0.01));
@@ -141,7 +187,8 @@ float4 PSPose(VertData v):TARGET {
 }
 float2 worldAt(float2 pixel) {
     float2 res=hs_graph_output_resolution.xy;
-    return (pixel-res*0.5)*(2.0/max(res.y,1.0))/max(zoom,0.01);
+    float2 world=(pixel-res*0.5)*(2.0/max(res.y,1.0));
+    return world/max(zoom,0.01);
 }
 // Camera centered on the origin. Projection coordinates are measured at
 // the focus plane; orbit angles are independent of zoom and distance.
@@ -209,10 +256,11 @@ float4 buildBins(float2 tile,bool shadows) {
             b.xy=center;
             b.z=-0.14;
         }
+        if(topology==1)b.xy=nearestStream(b.xy,(lo+hi)*0.5);
         float2 q=clamp(b.xy,lo,hi)-b.xy;
         radius+=0.0001;
         bool overlaps=dot(q,q)<=radius*radius;
-        if(camera_mode==1)overlaps=sphereInTile(b.xyz,radius,lo,hi,right,up,back,dist);
+        if(perspectiveEnabled())overlaps=sphereInTile(b.xyz,radius,lo,hi,right,up,back,dist);
         if(overlaps){
             int group=row/12;
             float bit=exp2(float(row-group*12));
@@ -250,11 +298,18 @@ float4 PSReceivers(VertData v):TARGET {
         if(row==receiver)continue;
         float4 caster=pose(0,row);
         float3 q=caster.xyz-source.xyz;
+        if(topology==1)q.xy=nearestStream(q.xy,float2(0,0));
         float radius=caster.w+source.w+0.001;
         bool possible=false;
         if(ao){
             float reach=radius+0.28;
             possible=dot(q,q)<=reach*reach;
+        }else if(topology==1){
+            // Surface origins may differ from the receiver center.
+            // Conservative distance bound includes every directional ray
+            // from any surface point; exact testing follows in shadowAt.
+            float reach=radius+2.0*0.52;
+            possible=dot(q.xy,q.xy)<=reach*reach;
         }else{
             possible=receiverRayPossible(q,radius,light);
             if(shadow_softness>0.0 && !possible){
@@ -314,6 +369,7 @@ float shadowAt(float3 p,float3 l,float2 tile,int skipRow,float maxDistance){
             int row=group*12+bit;
             if(row==skipRow)continue;
             float4 b=pose(0,row);
+            if(topology==1)b.xy=nearestStream(b.xy,p.xy);
             float3 q=b.xyz-p;float along=dot(q,l);
             if(along+b.w<=0.0||along-b.w>maxDistance||dot(q,q)-along*along>b.w*b.w)continue;
             float3 bx=pose(1,row).xyz,by=pose(2,row).xyz,bz=pose(3,row).xyz;
@@ -435,7 +491,7 @@ float3 renderSample(float2 pixel,float4 base) {
     pixel=clamp(pixel,float2(0.0001,0.0001),hs_graph_output_resolution.xy-float2(0.0001,0.0001));
     float2 world=worldAt(pixel);
     float3 ro=float3(world,3.0),rd=float3(0,0,-1);
-    if(camera_mode==1){
+    if(perspectiveEnabled()){
         float3 right,up,back;
         cameraBasis(right,up,back);
         ro=back*max(camera_distance,2.5);
@@ -453,8 +509,10 @@ float3 renderSample(float2 pixel,float4 base) {
             float next=floor(mask*0.5),activeBit=mask-next*2.0;mask=next;
             if(activeBit<0.5)continue;
             int row=group*12+bit;
-            float4 b=pose(0,row);float2 q=world-b.xy;
-            if(camera_mode==1){
+            float4 b=pose(0,row);
+            if(topology==1)b.xy=nearestStream(b.xy,world);
+            float2 q=world-b.xy;
+            if(perspectiveEnabled()){
                 float3 offset=b.xyz-ro;
                 float along=dot(offset,rd);
                 float radius=b.w+0.0001;
@@ -503,6 +561,7 @@ float3 renderSample(float2 pixel,float4 base) {
         float3 albedo=float3(0.83,0.86,0.90)*variation;
         if(material==1){
             float2 uv=(meta.xy+localHit.xy)*0.5+0.5;
+            if(topology==1)uv=frac((meta.xy+localHit.xy)/streamPeriod()+0.5);
             float4 src=image.Sample(sourceSampler,uv);
             albedo=src.a>0.0001?saturate(src.rgb/src.a):float3(0.08,0.08,0.08);
         }else if(material==2)albedo=float3(0.75,0.34,0.17)*variation;
@@ -516,7 +575,7 @@ float3 renderSample(float2 pixel,float4 base) {
         color=saturate(lit)*base.a;
     }else if(shadow_strength>0.0){
         float3 ground=float3(world,-0.14);
-        if(camera_mode==1){
+        if(perspectiveEnabled()){
             if(rd.z>=-0.000001)return color;
             float t=(-0.14-ro.z)/rd.z;
             if(t<=0.0)return color;

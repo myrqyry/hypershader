@@ -1,8 +1,9 @@
 # Voronoi Assembly
 
 Select **Voronoi Assembly** in the native hypershader filter catalog.
-The first-party effect is a finite radial 3D mosaic with 48 individually
-tumbling cells. It is not an infinite spiral port or a Shadertoy runtime.
+The first-party effect offers a finite radial 3D mosaic with 48 individually
+tumbling cells and an independently generated repeating streaming mosaic.
+It is not a port of the original infinite spiral or a Shadertoy runtime.
 
 - Motion: manual assembly (1 = settled, 0 = dispersed), time loop, or
   beat phase with manual fallback when confidence is absent. Speed zero
@@ -52,6 +53,32 @@ audio source and configure its analysis in the host controls. Audio lift
 is optional and defaults to zero. When the beat clock is absent or the
 time speed is zero, the Assembly slider still controls the pose.
 
+## Streaming mosaic
+
+Under Geometry, switch **Topology** to **Streaming mosaic**. The original
+radial assembly remains the default. The streaming world is a seamless
+periodic Voronoi tessellation: 48 jittered sites in an 8-by-6 lattice,
+repeated over a 6.4-by-4.8 world-unit period. Travel X/Y are normalized
+period offsets; 0 and 1 represent the same position. Automatic travel
+uses independent signed horizontal and vertical speeds in periods/sec,
+added to the manual offset. Turn it off to scrub a deterministic position.
+
+Zoom operates over the repeated world, including views wider than one
+period. Ceramic/copper/obsidian repeat with the cell geometry; Live
+source maps one source image across each period. The geometry animation
+uses the existing manual/time/beat assembly controls, with smaller
+bounded tilt (up to 0.18 radians), lift, thickness and optional landing
+hops to keep periodic visibility queries valid. Scatter controls lift
+rather than radial separation in this mode. Streaming is orthographic;
+the saved perspective controls apply only when returning to radial
+assembly. Environment lighting, backdrop/inter-shard shadows, soft
+shadows, AO and the existing AA option continue to work.
+
+This is infinite *repetition* of a fixed periodic topology, not infinite
+unique cells or the reference shader's spiral. The phase is reduced to
+one period in shader arithmetic; very long host-clock sessions may lose
+subpixel precision. No per-travel allocation, CPU upload or history grows.
+
 ## Environment lighting
 
 Under Environment, select Studio lights for a built-in warm key, cool
@@ -83,11 +110,15 @@ radial site set, plus a center and outer guard ring, and clips each
 rendered cell against all site bisectors. It validates every vertex
 against the original nearest-site inequalities, every local half-plane,
 and storage capacity. It emits a balanced lookup tree into the native
-effect. All generated geometry is original and finite; the private
+effect. A second bank of 48 periodic cells clips each site against the
+complete adjacent translated site set. The generator checks nearest-site
+inequalities, plane support, radius, total periodic area and the maximum
+ray reach. All geometry is independently authored; the private
 Vor∞noi experiment is not imported.
 
 The named passes use:
-- 12x48 RGBA32F local geometry, baked once per history slot.
+- 12x96 RGBA32F local geometry (48 radial + 48 periodic records), baked
+  once per history slot. Only 48 live rows are used at once.
 - 5x48 RGBA32F pose (bound, three basis vectors, geometry/material metadata).
 - Two 1/8-resolution RGBA32F masks, each carrying four exact 12-bit
   masks for 48 cells. The primary sphere/rectangle overlap is conservative;
@@ -110,7 +141,16 @@ The named passes use:
   area-light integrator. Landing uses a disk-radius support bound to
   prevent tilted prisms penetrating the backdrop, not collision dynamics.
 
-Logical persistent pass payload is 2*16*(12*48 + 5*48 + 48*2 + 64*160 +
+In streaming mode the primary and secondary rays choose the nearest
+periodic image of each cell relative to the ray origin. The primary
+and projected-shadow bin tests choose the nearest image relative to the
+tile center; receiver AO masks use periodic distance, and direct-light
+receiver masks use a conservative radial reach. The bounded geometry and
+light slope guarantee an intersecting image cannot be farther than half
+the shorter period on either axis. Thus even a view spanning multiple
+periods does not require additional poses, masks or scene history.
+
+Logical persistent pass payload is 2*16*(12*96 + 5*48 + 48*2 + 64*160 +
 2*ceil(width/8)*ceil(height/8)) bytes, excluding ordinary input/output
 surfaces and driver overhead. The pose is evaluated every frame, the
 immutable geometry is reused.
@@ -128,6 +168,9 @@ six perspective orbit/phase/light combinations, inter-shard shadow,
 GGX roughness/metalness and local AO response, fractional soft shadows,
 soft shadow and AO receiver-mask parity, deterministic landing hops,
 exact final settled pose and zero-softness restoration,
+periodic travel and zoom, automatic signed travel, full-period spatial
+parity in two axes, acceleration parity at extreme motion/shadow settings,
+and exact return to radial assembly,
 missing musical clock fallback, time animation, exact dry and transparent
 input, mixed premultiplied SDR alpha parity, and baked/live pass counts.
 The environment probe uses two generated panoramic bitmap inputs, checks
@@ -175,7 +218,27 @@ with the additional environment pass measured:
 All four additional comparisons had exact pixel parity. The small
 single-run difference between advanced and studio environment medians
 is not an isolated pass measurement or a guaranteed incremental cost.
-Panorama timing remains unmeasured. The toggle compares
+Panorama timing remains unmeasured.
+
+The periodic-topology checkpoint adds a fifth benchmark profile:
+streaming mosaic at zoom 0.4, advanced GGX/soft-shadow/AO lighting,
+single sample, no environment. At 1920x1080 on the same RTX 2070
+SUPER it measured 22.8083 ms unaccelerated and 13.5250 ms accelerated
+(1.686x), with byte-identical output. This wide view spans more than
+one period, so it fills substantially more of the frame with geometry
+than the finite radial profile. It is an isolated GPU-draw measurement,
+not a 60 FPS guarantee. The other four profiles also passed exact
+parity in that run (classic 4.2538 -> 2.4638 ms, advanced 14.7251 ->
+4.8080 ms, advanced 4AA 65.3549 -> 24.0241 ms, advanced studio
+14.8876 -> 4.9059 ms). These separate-session medians are not a controlled
+before/after measurement of the cost of adding periodic support.
+
+The native periodicity fixture compares constant-background ceramic
+renders at two screen positions separated by a complete world period.
+On both Mesa and NVIDIA, 6528 horizontal and 960 vertical pixel pairs
+matched within one 8-bit code value, with no outliers. The accelerated
+and unaccelerated output at each position was byte-identical.
+ The toggle compares
 the complete acceleration system, not the incremental receiver mask
 alone. These are small-sample, single-device measurements with no
 guarantee for other scenes, resolutions, GPUs or concurrent workloads.
@@ -183,7 +246,8 @@ Full-quality 1080p AA exceeds a 16.67 ms 60 Hz frame budget even before
 other OBS work; use single-sample mode for tighter budgets. Timer
 retrieval is offline only and never added to the production render path.
 
-Remaining: infinite streaming topology, continuous area lights, calibrated HDR
+Remaining: non-repeating streamed topology, perspective streaming,
+continuous area lights, calibrated HDR
 environment lighting, true collision simulation, real PCM/beat qualification, HDR and broader alpha/color-space qualification,
 other graphics backends and representative live-scene performance. The native filter has a separate stateless A/B panel transition in
 [VFX Lab](VFX-LAB.md), sharing the original geometry generator. It does

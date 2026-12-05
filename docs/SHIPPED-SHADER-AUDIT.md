@@ -19,6 +19,9 @@ The optional studio/panorama environment extension passed the focused
 Mesa and NVIDIA tests with exact disabled and missing-input fallback,
 input swaps, independent lobes, roughness/metalness controls and mixed
 SDR alpha parity; the complete 56-effect corpus passed again.
+The periodic streaming extension passed focused Mesa and NVIDIA tests,
+including full-period spatial parity, extreme-settings bin parity and
+exact return to radial mode, as well as the 56-effect catalog.
 See [Voronoi Assembly](voronoi-assembly.md) for reproduction and limits.
 The full-float graph infrastructure also passed its focused native
 descriptor, allocation, bake and transition compatibility checks.

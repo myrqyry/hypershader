@@ -138,6 +138,9 @@ accelerates surface visibility, and a five-direction shadow estimate
 uses conservative bounds for the complete sample set. An optional
 64x160 live environment table provides cosine diffuse and approximate
 GGX roughness bands from procedural studio lighting or a panorama.
+A second baked 48-cell bank supplies a repeating streamed topology;
+periodic nearest-image queries allow a view to span multiple periods
+without increasing the live pose count. Streaming is orthographic.
 The native binned and unbinned paths are byte-identical in tested phases,
 light angles and antialiasing modes. This is analytical fullscreen
 geometry, not a general mesh pipeline, and not a frame-time benchmark.

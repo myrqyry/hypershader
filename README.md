@@ -189,7 +189,9 @@ primary/shadow bins, manual or musical/time motion, four materials
 four-sample antialiasing, perspective orbit, optional GGX lighting,
 inter-shard and five-tap soft shadows, receiver acceleration, bounded
 ambient occlusion, deterministic impact/settle motion and optional
-prefiltered studio/panorama environment lighting. See [Voronoi Assembly](docs/voronoi-assembly.md).
+prefiltered studio/panorama environment lighting. The alternate Streaming
+mosaic mode repeats a seamless 48-cell periodic topology with bidirectional
+travel and bounded GPU storage. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 

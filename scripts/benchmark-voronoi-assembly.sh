@@ -12,4 +12,4 @@ mkdir "$work/home"
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/benchmark-voronoi-assembly.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" timeout 90 "$work/probe" "$module" "$data" "$effect" "$width" "$height") > "$work/log" 2>&1 || { tail -90 "$work/log"; exit 1; }
 grep -E '^info: Loading up OpenGL on adapter|^ASSEMBLY_GPU' "$work/log"
-test "$(grep -c '^ASSEMBLY_GPU' "$work/log")" = 4
+test "$(grep -c '^ASSEMBLY_GPU' "$work/log")" = 5
