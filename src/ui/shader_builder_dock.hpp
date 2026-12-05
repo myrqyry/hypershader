@@ -100,6 +100,9 @@ private:
 	void onApplyClicked();
 	void clearValidationSource();
 	void onGenerateAiClicked();
+	void onGenerateSomaClicked();
+	void pollSomaGeneration();
+	void cancelSomaGeneration();
 	void onPrepareRepairClicked();
 	void pollCompileFeedback();
 	void finishAiGeneration(const QString &generatedCode, const QString &errorMessage);
@@ -130,6 +133,10 @@ private:
 	QPlainTextEdit *m_codeEditor;
 	QPlainTextEdit *m_aiPrompt;
 	QPushButton *m_aiGenerateButton;
+	QPushButton *m_somaButton = nullptr;
+	QTimer *m_somaTimer = nullptr;
+	QString m_somaTicket;
+	int m_somaPolls = 0;
 	QLabel *m_aiStatusLabel;
 	struct llm_instance *m_llm;
 	std::thread m_llmThread;
