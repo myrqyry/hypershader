@@ -44,6 +44,12 @@ static void graph_release_targets(struct hypershader_data *s)
 	}
 }
 
+static enum gs_color_format graph_pass_format(const struct hypershader_data *s,
+                                              unsigned pass, enum gs_color_format base)
+{
+    return s->graph.float32[pass] ? GS_RGBA32F : s->graph.float16[pass] ? GS_RGBA16F : base;
+}
+
 static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t height,
                           enum gs_color_format format, bool capture_filter)
 {
@@ -64,7 +70,7 @@ static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t h
 		for (int frame = 0; frame < 2; frame++) {
 			if (!s->graph_history[buffer][frame]) {
 				s->graph_history[buffer][frame] =
-					gs_texrender_create(s->graph.float16[buffer] ? GS_RGBA16F : format, GS_ZS_NONE);
+					gs_texrender_create(graph_pass_format(s, buffer, format), GS_ZS_NONE);
 				if (!s->graph_history[buffer][frame])
 					goto failed;
 			}

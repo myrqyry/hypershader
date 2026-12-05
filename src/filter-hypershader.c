@@ -116,7 +116,7 @@ static bool graph_valid_id(const char *id, size_t len)
 		    !(id[i] >= '0' && id[i] <= '9') && id[i] != '_')
 			return false;
 	/* Prevent a resource name from colliding with another's companions. */
-	const char *suffixes[] = {"_order", "_previous", "_resolution", "_divisor", "_format", "_bake"};
+	const char *suffixes[] = {"_order", "_previous", "_resolution", "_divisor", "_format", "_bake", "_width", "_height"};
 	for (unsigned i = 0; i < sizeof(suffixes)/sizeof(suffixes[0]); ++i) {
 		size_t n = strlen(suffixes[i]);
 		if (len >= n && !memcmp(id + len - n, suffixes[i], n))
@@ -170,7 +170,7 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 		    gs_effect_get_technique(effect, "BufferB"))
 			return false;
 		/* Reject misspelled or orphaned reserved resource uniforms. */
-		const char *suffixes[] = {"", "_order", "_previous", "_resolution", "_divisor", "_format", "_bake"};
+		const char *suffixes[] = {"", "_order", "_previous", "_resolution", "_divisor", "_format", "_bake", "_width", "_height"};
 		for (size_t i = 0; i < nparams; ++i) {
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(gs_effect_get_param_by_idx(effect, i), &info);
@@ -210,16 +210,31 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 	plan->budget_mib = (uint32_t)budget;
 	for (unsigned i = 0; i < plan->count; ++i) {
 		char name[80];
-		int divisor, format;
+		int divisor, format, fixed_width, fixed_height;
 		snprintf(name, sizeof(name), "%s_divisor", plan->resource[i]);
 		if (!graph_read_descriptor(effect, name, 1, &divisor) ||
 		    (divisor != 1 && divisor != 2 && divisor != 4 && divisor != 8))
 			goto bad_descriptor;
 		snprintf(name, sizeof(name), "%s_format", plan->resource[i]);
-		if (!graph_read_descriptor(effect, name, 0, &format) || (format != 0 && format != 1))
+		if (!graph_read_descriptor(effect, name, 0, &format) || format < 0 || format > 2 ||
+            (format == 2 && (!plan->named || plan->transition)))
 			goto bad_descriptor;
+		snprintf(name, sizeof(name), "%s_width", plan->resource[i]);
+		const bool has_width = gs_effect_get_param_by_name(effect, name) != NULL;
+		if (!graph_read_descriptor(effect, name, 0, &fixed_width))
+		    goto bad_descriptor;
+		snprintf(name, sizeof(name), "%s_height", plan->resource[i]);
+		const bool has_height = gs_effect_get_param_by_name(effect, name) != NULL;
+		if (!graph_read_descriptor(effect, name, 0, &fixed_height) ||
+		    has_width != has_height ||
+		    (has_width && (!plan->named || plan->transition || fixed_width <= 0 || fixed_height <= 0)) ||
+		    !hs_graph_valid_size((uint32_t)divisor, (uint32_t)fixed_width, (uint32_t)fixed_height))
+		    goto bad_descriptor;
 		plan->divisor[i] = (uint32_t)divisor;
+		plan->fixed_width[i] = (uint32_t)fixed_width;
+		plan->fixed_height[i] = (uint32_t)fixed_height;
 		plan->float16[i] = format == 1;
+		plan->float32[i] = format == 2;
         // Only explicit named-pass declarations opt in. This is an author
         // assertion of immutable UV/resolution-only computation, not
         // automatic dependency inference from effect source.
@@ -274,8 +289,8 @@ static void graph_bind_resolutions(struct hypershader_data *s, uint32_t width, u
 {
 	for (unsigned i = 0; i < s->graph.count; ++i)
 		graph_set_resolution(s->graph.resolution[i],
-				     hs_graph_extent(width, s->graph.divisor[i]),
-				     hs_graph_extent(height, s->graph.divisor[i]));
+				     hs_graph_pass_extent(width, s->graph.divisor[i], s->graph.fixed_width[i]),
+				     hs_graph_pass_extent(height, s->graph.divisor[i], s->graph.fixed_height[i]));
 	graph_set_resolution(s->graph.output_resolution, width, height);
 }
 
@@ -5671,11 +5686,12 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
 	const uint32_t output_bpp = format == GS_RGBA16F ? 8 : 4;
 	uint32_t buffer_bpp[HS_GRAPH_MAX_PASSES];
 	for (unsigned i = 0; i < s->graph.count; ++i)
-		buffer_bpp[i] = s->graph.float16[i] ? 8 : output_bpp;
+		buffer_bpp[i] = s->graph.float32[i] ? 16 : s->graph.float16[i] ? 8 : output_bpp;
 	const uint64_t limit = (uint64_t)s->graph.budget_mib * HS_GRAPH_MIB;
 	uint64_t bytes = 0;
-	const bool valid = hs_graph_budget_bytes(width, height, output_bpp,
-						s->graph.divisor, buffer_bpp, s->graph.count, &bytes);
+	const bool valid = hs_graph_budget_bytes_sized(width, height, output_bpp,
+						s->graph.divisor, s->graph.fixed_width, s->graph.fixed_height,
+                                                buffer_bpp, s->graph.count, &bytes);
 	if (!valid || bytes > limit) {
 		if (!s->graph_budget_rejected) {
 			graph_release_targets(s);
@@ -5788,8 +5804,8 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 		for (unsigned i = 0; i < s->graph.count; ++i) {
 			gs_texrender_t *history = s->graph_history[i][read];
 			gs_texrender_reset(history);
-			if (!gs_texrender_begin(history, hs_graph_extent(width, s->graph.divisor[i]),
-						hs_graph_extent(height, s->graph.divisor[i])))
+			if (!gs_texrender_begin(history, hs_graph_pass_extent(width, s->graph.divisor[i], s->graph.fixed_width[i]),
+						hs_graph_pass_extent(height, s->graph.divisor[i], s->graph.fixed_height[i])))
 				return false;
 			gs_clear(GS_CLEAR_COLOR, &black, 0.0f, 0);
 			gs_texrender_end(history);
@@ -5799,23 +5815,23 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	gs_texture_t *current[HS_GRAPH_MAX_PASSES] = {0};
 	for (unsigned i = 0; i < s->graph.count; ++i) {
 		previous[i] = gs_texrender_get_texture(s->graph_history[i][read]);
-		if (!previous[i] || gs_texture_get_width(previous[i]) != hs_graph_extent(width, s->graph.divisor[i]) ||
-		    gs_texture_get_height(previous[i]) != hs_graph_extent(height, s->graph.divisor[i]) ||
-		    gs_texture_get_color_format(previous[i]) != (s->graph.float16[i] ? GS_RGBA16F : format))
+		if (!previous[i] || gs_texture_get_width(previous[i]) != hs_graph_pass_extent(width, s->graph.divisor[i], s->graph.fixed_width[i]) ||
+		    gs_texture_get_height(previous[i]) != hs_graph_pass_extent(height, s->graph.divisor[i], s->graph.fixed_height[i]) ||
+		    gs_texture_get_color_format(previous[i]) != graph_pass_format(s, i, format))
 			return false;
 	}
 	gs_eparam_t *image = gs_effect_get_param_by_name(s->effect, "image");
 	for (unsigned pass = 0; pass < s->graph.count; pass++) {
 		gs_texrender_t *destination = s->graph_history[pass][write];
-		const uint32_t pass_width = hs_graph_extent(width, s->graph.divisor[pass]);
-		const uint32_t pass_height = hs_graph_extent(height, s->graph.divisor[pass]);
+		const uint32_t pass_width = hs_graph_pass_extent(width, s->graph.divisor[pass], s->graph.fixed_width[pass]);
+		const uint32_t pass_height = hs_graph_pass_extent(height, s->graph.divisor[pass], s->graph.fixed_height[pass]);
         const bool bake=bake_context&&s->graph.bake[pass];
         const unsigned bit=1U<<pass;
         if(bake && s->graph_valid && (baked_slots&bit)) {
             gs_texture_t *retained=gs_texrender_get_texture(destination);
             if(retained && gs_texture_get_width(retained)==pass_width &&
                gs_texture_get_height(retained)==pass_height &&
-               gs_texture_get_color_format(retained)==(s->graph.float16[pass]?GS_RGBA16F:format)) {
+               gs_texture_get_color_format(retained)==graph_pass_format(s, pass, format)) {
                 current[pass]=retained;
                 atomic_fetch_add(&s->graph_baked_hits,1);
                 continue;
@@ -5862,7 +5878,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 		gs_texture_t *output = gs_texrender_get_texture(destination);
 		if (!output || gs_texture_get_width(output) != pass_width ||
 		    gs_texture_get_height(output) != pass_height ||
-		    gs_texture_get_color_format(output) != (s->graph.float16[pass] ? GS_RGBA16F : format))
+		    gs_texture_get_color_format(output) != graph_pass_format(s, pass, format))
 			return false;
 		current[pass] = output;
         if(bake) {

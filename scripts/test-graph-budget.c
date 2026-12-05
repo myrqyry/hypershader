@@ -28,6 +28,15 @@ int main(void)
     assert(bytes == UINT64_C(237)*133*12 + UINT64_C(119)*67*16 + UINT64_C(60)*34*16 + UINT64_C(30)*17*16 + 4);
     assert(!hs_graph_budget_bytes(240,136,4,d3,b3,0,&bytes));
     assert(!hs_graph_budget_bytes(240,136,4,d3,b3,9,&bytes));
+    const uint32_t fixed_w[] = {37,5,0}, fixed_h[] = {160,141,0};
+    const uint32_t fixed_d[] = {1,1,8}, float_bpp[] = {16,16,16};
+    assert(hs_graph_budget_bytes_sized(1920,1080,4,fixed_d,fixed_w,fixed_h,float_bpp,3,&bytes));
+    assert(bytes == UINT64_C(1920)*1080*12 + (UINT64_C(37)*160+UINT64_C(5)*141+UINT64_C(240)*135)*32 + 4);
+    assert(!hs_graph_budget_bytes_sized(1920,1080,4,fixed_d,fixed_w,NULL,float_bpp,3,&bytes));
+    const uint32_t bad_h[] = {0,141,0}, bad_d[] = {2,1,8}, huge_w[] = {8193,5,0};
+    assert(!hs_graph_budget_bytes_sized(1920,1080,4,fixed_d,fixed_w,bad_h,float_bpp,3,&bytes));
+    assert(!hs_graph_budget_bytes_sized(1920,1080,4,bad_d,fixed_w,fixed_h,float_bpp,3,&bytes));
+    assert(!hs_graph_budget_bytes_sized(1920,1080,4,fixed_d,huge_w,fixed_h,float_bpp,3,&bytes));
     puts("GRAPH_BUDGET_UNIT_PASS");
     return 0;
 }

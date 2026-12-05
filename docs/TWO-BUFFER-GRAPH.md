@@ -31,13 +31,45 @@ uniform float3 hs_pass_integrate_resolution;
 
 Use lowercase identifiers starting with a letter (up to 24 characters,
 letters, digits and underscores). Resource companion suffixes
-`_order`, `_previous`, `_resolution`, `_divisor`, `_format`, `_bake` are
+`_order`, `_previous`, `_resolution`, `_divisor`, `_format`, `_bake`, `_width`, `_height` are
 reserved at the end of pass identifiers. Orders must be unique and
 contiguous from zero, regardless of declaration or technique order.
 For each id, declare a matching `Pass_<id>` technique, the two texture2d
 bindings, and optionally the float3 resolution binding. Use divisor 1,
 2, 4 or 8 and format 0 (source format) or 1 (RGBA16F), as for A/B.
 The final Draw technique renders at full source resolution.
+
+Named **filter** passes additionally support `_format = 2` (RGBA32F)
+and paired immutable `_width` / `_height` descriptors for compact data
+textures independent of the source dimensions. Both dimensions must be
+positive integers at most 8192; fixed dimensions cannot be combined
+with a divisor other than 1. Omit both to retain relative sizing.
+For example:
+
+```hlsl
+uniform int hs_pass_geometry_order = 0;
+uniform int hs_pass_geometry_width = 37;
+uniform int hs_pass_geometry_height = 160;
+uniform int hs_pass_geometry_format = 2;
+uniform int hs_pass_geometry_bake = 1;
+uniform texture2d hs_pass_geometry;
+uniform texture2d hs_pass_geometry_previous;
+uniform float3 hs_pass_geometry_resolution;
+```
+
+Use point sampling at texel centers for numeric records. The pass's
+`hs_resolution` and named resolution report its actual dimensions;
+`hs_graph_output_resolution` remains the full source size. The ordinary
+budget preflight counts two surfaces at 16 bytes/texel for RGBA32F.
+Fixed descriptors and format 2 are not enabled for legacy A/B or
+transition graphs. Existing graph reset/reload/resize semantics remain:
+even a fixed baked resource is invalidated when the graph resets.
+No silent precision downgrade occurs.
+
+Qualification: `HS_BAKE_FIXED=1 bash scripts/verify-baked-graph.sh MODULE`
+checks actual libobs fixed-size rendering, precision beyond half-float,
+previous/current parity, baked cache hits, reload and resize.
+
 
 Before each pass, the unsuffixed resource represents the most recently
 completed result: current-frame output for earlier stages, previous

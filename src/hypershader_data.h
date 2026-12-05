@@ -67,7 +67,8 @@ struct hs_graph_plan {
     char technique[HS_GRAPH_MAX_PASSES][48];
     char resource[HS_GRAPH_MAX_PASSES][48];
     uint32_t divisor[HS_GRAPH_MAX_PASSES];
-    bool float16[HS_GRAPH_MAX_PASSES];
+    uint32_t fixed_width[HS_GRAPH_MAX_PASSES], fixed_height[HS_GRAPH_MAX_PASSES];
+    bool float16[HS_GRAPH_MAX_PASSES], float32[HS_GRAPH_MAX_PASSES];
     bool bake[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *current[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *previous[HS_GRAPH_MAX_PASSES];
