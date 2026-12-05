@@ -118,6 +118,63 @@ int main(int argc,char** argv) {
  if(!source||!filter){obs_shutdown();return 1;}
  obs_source_filter_add(source,filter);
  obs_source_inc_showing(source);
+ if(argc==5 && std::string(argv[4])=="living"){
+  auto frames=[&](int count){
+   Frame out;
+   for(int i=0;i<count;i++){out=render(source);std::this_thread::sleep_for(35ms);}
+   return out;
+  };
+  frames(28);
+  auto* props=obs_source_properties(filter);
+  bool controls=props && obs_properties_get(props,"param_pattern_model") &&
+                obs_properties_get(props,"param_effect_mix") &&
+                obs_properties_get(props,"param_audio_seed");
+  if(props)obs_properties_destroy(props);
+  Frame initial=frames(2), later=frames(65);
+  auto select=[&](int model,double mix){
+   auto* settings=obs_source_get_settings(filter);
+   obs_data_set_int(settings,"param_pattern_model",model);
+   obs_data_set_double(settings,"param_effect_mix",mix);
+   obs_source_update(filter,settings);obs_data_release(settings);
+  };
+  select(1,1.0);
+  Frame cells=frames(22);
+  select(2,1.0);
+  Frame maze=frames(22);
+  auto* paused=obs_source_get_settings(filter);
+  obs_data_set_double(paused,"param_rate",0.0);
+  obs_source_update(filter,paused);obs_data_release(paused);
+  Frame held=frames(10), held_later=frames(12);
+  auto* running=obs_source_get_settings(filter);
+  obs_data_set_double(running,"param_rate",1.0);
+  obs_source_update(filter,running);obs_data_release(running);
+  Frame resumed=frames(22);
+  select(3,1.0);
+  Frame wave=frames(25), wave_later=frames(40);
+  select(4,1.0);
+  Frame nerve=frames(35);
+  select(4,0.0);
+  Frame dry=frames(12);
+  const auto baseline=make_frame(10);
+  auto alpha_ok=[&](const Frame& f){
+   if(f.size()!=baseline.size())return false;
+   for(size_t i=3;i<f.size();i+=4)if(f[i]!=baseline[i])return false;
+   return true;
+  };
+  const bool ok=controls && diff(initial,later)>150 && diff(wave,wave_later)>150 &&
+   diff(later,wave)>1000 && diff(wave_later,nerve)>1000 &&
+   diff(cells,maze)>100 && held==held_later && diff(held_later,resumed)>100 &&
+   dry==baseline && alpha_ok(later) && alpha_ok(wave_later) && alpha_ok(nerve);
+  std::cout<<"LIVING_FIELD controls="<<controls<<" growth="<<diff(initial,later)
+   <<" wave_motion="<<diff(wave,wave_later)<<" model_change="<<diff(later,wave)
+   <<" nerve_change="<<diff(wave_later,nerve)<<" preset_change="<<diff(cells,maze)
+   <<" pause="<<diff(held,held_later)<<" resume="<<diff(held_later,resumed)<<" dry="<<diff(dry,baseline)
+   <<" alpha="<<(alpha_ok(later)&&alpha_ok(wave_later)&&alpha_ok(nerve))
+   <<" PASS="<<ok<<"\n";
+  obs_source_dec_showing(source);obs_source_filter_remove(source,filter);
+  obs_source_release(filter);obs_source_release(source);obs_shutdown();
+  return ok?0:1;
+ }
  const bool slit_mode=argc==5 && std::string(argv[4])=="slit";
  bool slit_ui=true;
  Frame baseline=make_frame(16), early,late,peak,muted;

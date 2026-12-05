@@ -172,6 +172,12 @@ Three independent color-keyed material slots with soft mattes, RGB/YCbCr/HSV
 matching, procedural or live patterns, alpha-preserving blending, shading and
 aspect-aware animation. See [Pattern Studio](docs/pattern-studio.md).
 
+### Living Field
+
+Five persistent organic materials based on three reaction-diffusion equations,
+with optional audio and source excitation, adjustable palettes and surface
+relief. See [Living Field](docs/living-field.md).
+
 ### Shader library and standard library
 
 The standard library in `data/stdlib/`, native runtime effects, test fixtures,

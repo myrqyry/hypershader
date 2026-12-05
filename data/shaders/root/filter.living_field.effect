@@ -1,0 +1,99 @@
+// @label "Living Field"
+// @description "Persistent reaction-diffusion material with Gray-Scott growth, excitable Barkley waves and FitzHugh-Nagumo pulses."
+// Independently authored GPU discretization of published reaction equations;
+// preset inspiration: https://github.com/pmontalb/TuringPatterns (MIT).
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform int hs_graph_frame;
+uniform float audio_envelope;
+uniform int hs_pass_field_order = 0;
+uniform int hs_pass_field_divisor = 2;
+uniform int hs_pass_field_format = 1;
+uniform texture2d hs_pass_field;
+uniform texture2d hs_pass_field_previous;
+uniform float3 hs_pass_field_resolution;
+uniform int pattern_model; // @label "Pattern" @list "Coral growth,Cell division,Labyrinth,Spiral waves,Nerve pulses" @default 0 @group "Simulation"
+uniform float rate; // @label "Simulation rate" @min 0 @max 1 @step 0.01 @default 1 @group "Simulation"
+uniform float seed_scale; // @label "Seed spacing (on reset)" @min 2 @max 14 @step 1 @default 6 @group "Simulation"
+uniform float source_seed; // @label "Source luminance injection" @min 0 @max 1 @step 0.01 @default 0 @group "Input"
+uniform float audio_seed; // @label "Audio excitation" @min 0 @max 1 @step 0.01 @default 0.4 @group "Input"
+uniform float4 dark_color; // @label "Background" @default "0.035,0.025,0.10,1" @group "Palette"
+uniform float4 light_color; // @label "Growth color" @default "0.25,0.85,0.68,1" @group "Palette"
+uniform float relief; // @label "Surface relief" @min 0 @max 1 @step 0.01 @default 0.35 @group "Appearance"
+uniform float effect_mix; // @label "Effect mix" @min 0 @max 1 @step 0.01 @default 0.9 @group "Output"
+sampler_state fieldSampler { Filter=Point; AddressU=Wrap; AddressV=Wrap; };
+sampler_state colorSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+
+float hashCell(float2 cell){return frac(sin(dot(cell,float2(127.1,311.7)))*43758.5453);}
+float seed(float2 uv){
+    float2 grid=uv*float2(hs_pass_field_resolution.z,1.0)*clamp(seed_scale,2.0,14.0);
+    float2 cell=floor(grid);
+    float2 offset=float2(hashCell(cell),hashCell(cell+float2(19,7)))*0.38-0.19;
+    return 1.0-smoothstep(0.12,0.29,length(frac(grid)-0.5-offset));
+}
+float2 initialState(float2 uv,int model){
+    float s=seed(uv);
+    if(model<3)return float2(1.0-0.5*s,0.65*s);
+    if(model==3)return float2(uv.x<0.5?0.9:0.0,uv.y<0.5?0.4:0.0);
+    return float2(uv.x<0.5?0.9:-0.8,uv.y<0.5?0.5:-0.3);
+}
+float4 PSField(VertData v):TARGET{
+    float2 uv=v.uv;
+    int model=clamp(pattern_model,0,4);
+    float tag=float(model)+1.0;
+    float4 old=hs_pass_field_previous.Sample(fieldSampler,uv);
+    // Model switches must never reinterpret concentrations from another model.
+    if(hs_graph_frame==0||abs(old.b-tag)>0.1)return float4(initialState(uv,model),tag,1.0);
+    float speed=saturate(rate);
+    if(speed<=0.0)return old;
+    float2 px=1.0/max(hs_pass_field_resolution.xy,float2(1,1));
+    float2 c=old.rg;
+    float2 lap=hs_pass_field_previous.Sample(fieldSampler,uv+float2(px.x,0)).rg+
+               hs_pass_field_previous.Sample(fieldSampler,uv-float2(px.x,0)).rg+
+               hs_pass_field_previous.Sample(fieldSampler,uv+float2(0,px.y)).rg+
+               hs_pass_field_previous.Sample(fieldSampler,uv-float2(0,px.y)).rg-4.0*c;
+    float4 src=image.Sample(colorSampler,uv);
+    float injection=saturate(source_seed)*dot(src.rgb,float3(0.2126,0.7152,0.0722))*0.025;
+    injection+=saturate(audio_seed)*saturate(audio_envelope)*seed(uv)*0.045;
+    float u=c.x, w=c.y;
+    if(model<3){
+        // Gray-Scott: Pearson 1993; F/k correspond to the three upstream presets.
+        float f=model==0?0.0545:(model==1?0.0367:0.029);
+        float k=model==0?0.062:(model==1?0.0649:0.057);
+        float reaction=u*w*w;
+        float2 rhs=float2(0.16*lap.x-reaction+f*(1.0-u),
+                           0.08*lap.y+reaction-(f+k)*w);
+        return float4(saturate(c+speed*(rhs+float2(-injection,injection))),tag,1.0);
+    }
+    if(model==3){
+        // Barkley 1991: cubic excitation with a slow recovery variable.
+        float excitation=u*(1.0-u)*(u-(w+0.05)/0.75)/0.05;
+        float2 rhs=float2(0.65*lap.x+excitation,u-w);
+        return float4(saturate(c+speed*(0.04*rhs+float2(injection,0))),tag,1.0);
+    }
+    // FitzHugh-Nagumo: signed excitation and recovery, explicit small time step.
+    float2 rhs=float2(0.6*lap.x+u*(1.0-u*u)-w,0.05*(u-0.5*w));
+    return float4(clamp(c+speed*(0.12*rhs+float2(injection,0)),-1.5,1.5),tag,1.0);
+}
+float displayValue(float2 uv){
+    float2 field=hs_pass_field.Sample(colorSampler,uv).rg;
+    if(clamp(pattern_model,0,4)<3)return saturate(field.y*2.5);
+    if(clamp(pattern_model,0,4)==3)return saturate(field.x);
+    return saturate(0.5+0.38*field.x);
+}
+float4 PSComposite(VertData v):TARGET{
+    float4 src=image.Sample(colorSampler,v.uv);
+    if(effect_mix<=0.0||src.a<=0.0001)return src;
+    float2 px=1.0/max(hs_pass_field_resolution.xy,float2(1,1));
+    float a=displayValue(v.uv);
+    float gx=displayValue(v.uv+float2(px.x,0))-displayValue(v.uv-float2(px.x,0));
+    float gy=displayValue(v.uv+float2(0,px.y))-displayValue(v.uv-float2(0,px.y));
+    float light=clamp(1.0+relief*(gx-gy),0.25,1.75);
+    float3 color=saturate(lerp(dark_color.rgb,light_color.rgb,smoothstep(0.05,0.95,a))*light);
+    return float4(lerp(src.rgb,color*src.a,saturate(effect_mix)),src.a);
+}
+technique Pass_field {pass {vertex_shader=VSDefault(v);pixel_shader=PSField(v);}}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSComposite(v);}}
