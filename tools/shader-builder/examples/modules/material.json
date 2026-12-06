@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "kind": "module",
+  "functions": [
+    {"name":"lib_fresnel","returns":"float3","parameters":[{"name":"f0","type":"float3"},{"name":"cosine","type":"float"}],"expression":"f0 + (1.0-f0)*pow(1.0-saturate(cosine),5.0)"},
+    {"name":"lib_ggx","returns":"float","parameters":[{"name":"ndoth","type":"float"},{"name":"roughness","type":"float"}],"expression":"pow(max(roughness,0.08),4.0)/(3.14159265*pow(max(1.0+saturate(ndoth)*saturate(ndoth)*(pow(max(roughness,0.08),4.0)-1.0),0.0001),2.0))"},
+    {"name":"lib_schlick_visibility","returns":"float","parameters":[{"name":"ndotx","type":"float"},{"name":"roughness","type":"float"}],"expression":"saturate(ndotx)/max(saturate(ndotx)*(1.0-pow(roughness+1.0,2.0)/8.0)+pow(roughness+1.0,2.0)/8.0,0.0001)"},
+    {"name":"lib_material","returns":"float3","parameters":[{"name":"uv","type":"float2"}],"expression":"saturate(float3(0.08,0.05,0.035)+float3(0.45,0.25,0.13)*(0.2+0.6*uv.y)+lib_fresnel(float3(0.7,0.4,0.2),0.6+0.3*uv.x)*lib_ggx(0.2+0.7*uv.x,0.3+0.5*uv.y)*lib_schlick_visibility(0.2+0.7*uv.y,0.3+0.5*uv.y)*0.4)"}
+  ]
+}

@@ -151,6 +151,57 @@ convertible. The shipped Etched Glass effect is an example of a
 deliberately rejected effect: it has custom helpers and metadata.
 No shipped shader is rewritten automatically.
 
+## Typed inspection, numerical debugging and quality variants
+
+The [NZSL AST reflection and transformations](https://github.com/NazaraEngine/ShaderLang/tree/main/include/NZSL/Ast)
+and [Lux interpreter](https://github.com/rudybear/lux/tree/master/luxc/debug)
+inspire the following independent, local implementations. DreamShader's
+custom-pass contract remains the scheduling model. No upstream compiler
+code or new graphics backend is imported.
+
+The CLI accepts a JSON request object (not just the pipeline document)
+for these operations, with the same optional --root directory:
+
+- pipeline-inspect: source, width, height, sourceBytesPerPixel (4 or 8).
+  Returns a typed AST for each module helper, reflected parameters,
+  pass nodes and current/previous edges, resource sizes, history bytes,
+  logical payload including capture/compositor reserve, default 512 MiB
+  budget status and potential numerical risk warnings.
+- pipeline-evaluate: source, function (a lib_ name), args (typed JSON
+  scalar/vector arguments). Returns float32-approximate output, trace,
+  step count and source-located nonfinite events. NaN/Inf values
+  serialize as null with explicit events; trace and event counts are
+  bounded and function execution has a 100,000-node visit limit.
+- pipeline-variant: source and overrides, mapping live relative-size
+  pass IDs to {"size":{"divisor":4}} (1/2/4/8). Returns a new editable
+  source document, leaving the input untouched. Fixed/baked resources,
+  pass ordering, formats, bodies and dependencies cannot be overridden.
+
+The typed analysis is opt-in for the expression module subset: scalar
+and vector arithmetic, constructors, swizzles, comparisons, conditionals,
+supported math functions and already resolved helper calls. It does not
+interpret arbitrary HLSL pass bodies or sample textures, emulate shader
+derivatives, or replace libobs semantic validation. CPU rounding,
+integer overflow, floating-point domain behavior, conditional evaluation,
+and math-library approximations may differ from a driver. Risk warnings
+are deliberately conservative, not proofs of invalid output. Resource
+inspection matches the native logical payload formula for the supplied
+source format; it excludes driver overhead and independent resources.
+Changing resolution can change visual output; quality variants are
+explicit alternatives, not automatic optimizations.
+
+The material-lab example imports reusable Fresnel, GGX distribution and
+Schlick visibility helpers, bakes a fixed 8x8 RGBA32F grid and displays
+it using point sampling. These are illustrative material terms, not
+full OpenPBR or a physically validated BRDF renderer. CPU evaluation of
+64 texel centers was compared to native 240x136 rendering on Mesa and
+NVIDIA: maximum 8-bit channel difference 0 and 1 respectively, zero
+outliers above one code value. Run:
+
+    node scripts/test-pipeline-analysis.cjs
+    bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
+    HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
+
 ## Source contract
 
 - Root: version 1, kind "pipeline", optional parameters and imports, one to eight

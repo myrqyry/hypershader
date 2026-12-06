@@ -10,14 +10,29 @@ try {
         process.stdout.write(JSON.stringify(doc,null,2)+'\n');
         return;
     }
-    if(['pipeline-check','pipeline-compile','pipeline-bundle','pipeline-diagnose'].includes(op)){
+    if(['pipeline-check','pipeline-compile','pipeline-bundle','pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant'].includes(op)){
         const raw=fs.readFileSync(0,'utf8');
         if(raw.length>2_000_000) throw Error('Pipeline document exceeds size limit');
         const args=process.argv.slice(3);
         if(args.length!==0&&(args.length!==2||args[0]!=='--root'))throw Error('Expected optional --root DIRECTORY');
         const input=JSON.parse(raw);
-        const {ir,generated}=require('./engine/pass_modules.cjs').prepare(op==='pipeline-diagnose'?input.source:input,args[1]);
-        if(op==='pipeline-diagnose'){
+        const {ir,generated}=require('./engine/pass_modules.cjs').prepare(['pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant'].includes(op)?input.source:input,args[1]);
+        if(op==='pipeline-variant'){
+            const source=structuredClone(input.source);
+            const overrides=input.overrides;
+            if(!overrides||typeof overrides!=='object'||Array.isArray(overrides))throw Error('Variant overrides must be an object');
+            for(const [id,value] of Object.entries(overrides)){
+                const p=source.passes.find(p=>p.id===id);
+                if(!p||p.bake||p.size.divisor===undefined||!value||Object.keys(value).length!==1||!value.size||Object.keys(value.size).length!==1||![1,2,4,8].includes(value.size.divisor))throw Error('Variant can only change the divisor of a live relative-size pass: '+id);
+                p.size={divisor:value.size.divisor};
+            }
+            require('./engine/pass_modules.cjs').prepare(source,args[1]);
+            process.stdout.write(JSON.stringify(source,null,2)+'\n');
+        } else if(op==='pipeline-inspect'||op==='pipeline-evaluate'){
+            const analysis=require('./engine/pass_analysis.cjs');
+            const report=op==='pipeline-inspect'?analysis.inspect(ir,generated,input.width,input.height,input.sourceBytesPerPixel):analysis.evaluate(analysis.analyze(ir.modules).functions,input.function,input.args);
+            process.stdout.write(JSON.stringify(report,null,2)+'\n');
+        } else if(op==='pipeline-diagnose'){
             const report=require('./engine/pass_diagnostics.cjs').diagnose(generated,input.log,input.exitCode);
             process.stdout.write(JSON.stringify(report,null,2)+'\n');
         } else if(op==='pipeline-bundle')process.stdout.write(JSON.stringify(generated,null,2)+'\n');

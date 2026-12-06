@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "kind": "pipeline",
+  "imports": ["modules/material.json"],
+  "passes": [
+    {"id":"material","size":{"width":8,"height":8},"format":"rgba32f","bake":true,"reads":[],"body":"return float4(lib_material(v.uv),1.0);"}
+  ],
+  "draw":{"reads":[{"pass":"material","frame":"current"}],"body":"return hs_pass_material.Sample(dataSampler,v.uv);"}
+}

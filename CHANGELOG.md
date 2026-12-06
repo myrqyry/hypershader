@@ -72,6 +72,11 @@ published binary release or a promise of platform parity.
   regenerated fixtures matched byte-for-byte across 13 frames each on
   Mesa and NVIDIA; arbitrary helper-heavy effects remain unsupported.
 
+- Typed module AST inspection, reflected pass graph and allocation budget,
+  bounded CPU expression evaluation with nonfinite traces, explicit
+  resolution-only quality variants and a reusable GGX material lab.
+  CPU/native material comparison qualified on Mesa and NVIDIA.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
