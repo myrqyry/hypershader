@@ -6,6 +6,12 @@
 #include <QMenu>
 #include <QAction>
 #include <QTimer>
+#include <QTabWidget>
+#include <QTabBar>
+#include <QToolButton>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTest>
 OBS_DECLARE_MODULE()
 static void check(const char *name,bool ok){blog(ok?LOG_INFO:LOG_ERROR,"DOCKCHECK %s=%d",name,ok);}
 static void probe(){
@@ -28,7 +34,22 @@ static void probe(){
      if(dock->isHidden())action->trigger();
      check("can_reopen",!dock->isHidden());
      if(mode=="closed"){action->trigger();check("can_hide",dock->isHidden());}
-     if(mode=="fresh"){dock->setFloating(false);w->addDockWidget(Qt::RightDockWidgetArea,dock);}
+     if(mode=="fresh"){
+         auto *tabs=dock->findChild<QTabWidget*>("shaderBuilderTabs");
+         auto *disclosure=dock->findChild<QToolButton*>("shaderBuilderAiDisclosure");
+         auto *prompt=dock->findChild<QPlainTextEdit*>("shaderBuilderAiPrompt");
+         auto *editor=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
+         if(tabs)for(int i=0;i<tabs->count();++i)if(tabs->tabText(i)=="Builder")tabs->setCurrentIndex(i);
+         dock->setFloating(true);dock->resize(360,700);QTest::qWait(100);
+         check("scrollable_tabs",tabs&&tabs->tabBar()->usesScrollButtons()&&tabs->tabBar()->elideMode()==Qt::ElideRight);
+         check("ai_collapsed_default",disclosure&&prompt&&!disclosure->isChecked()&&!prompt->isVisible());
+         const int editorHeight=editor?editor->height():0;
+         if(disclosure)disclosure->click();QTest::qWait(100);
+         check("ai_reopens",disclosure&&prompt&&disclosure->isChecked()&&prompt->isVisible());
+         if(disclosure)disclosure->click();QTest::qWait(100);
+         check("editor_space_restored",disclosure&&editor&&editor->isVisible()&&editor->height()>=editorHeight);
+         dock->setFloating(false);w->addDockWidget(Qt::RightDockWidgetArea,dock);
+     }
  }else{
      if(!dock->isHidden())action->trigger();
      check("can_hide",dock->isHidden());

@@ -41,6 +41,7 @@ extern "C" bool scan_shaders_dir(void);
 #include <QStyle>
 #include <QTabWidget>
 #include <QTabBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QDir>
 #include <QFile>
@@ -421,9 +422,11 @@ void ShaderBuilderDock::setupUI()
 	m_tabs = new QTabWidget(mainWidget);
 	m_tabs->setObjectName("shaderBuilderTabs");
 	m_tabs->tabBar()->setExpanding(false);
-	m_tabs->tabBar()->setMinimumHeight(28);
-	// Keep the active OBS theme's palette, but restore a usable tab hit target.
-	m_tabs->tabBar()->setStyleSheet("QTabBar::tab { min-height: 28px; padding: 3px 10px; }");
+	// Native theme geometry, with overflow available on narrow docks.
+	m_tabs->tabBar()->setUsesScrollButtons(true);
+	m_tabs->tabBar()->setElideMode(Qt::ElideRight);
+	m_tabs->tabBar()->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+	m_tabs->tabBar()->setMinimumWidth(0);
 	setupManagerUI();
 
 	QWidget *builderWidget = new QWidget(m_tabs);
@@ -501,7 +504,18 @@ void ShaderBuilderDock::setupUI()
 	m_compilePollTimer->setInterval(250);
 	connect(m_compilePollTimer, &QTimer::timeout, this, &ShaderBuilderDock::pollCompileFeedback);
 
-	QGroupBox *aiGroup = new QGroupBox(obs_module_text("AIShaderGenerator"), builderWidget);
+	// Like Unscene's inspector, keep the secondary workspace out of the way
+	// until requested. Native tool-button styling follows the OBS theme.
+	auto *aiDisclosure = new QToolButton(builderWidget);
+	aiDisclosure->setObjectName("shaderBuilderAiDisclosure");
+	aiDisclosure->setText(obs_module_text("AIShaderGenerator"));
+	aiDisclosure->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	aiDisclosure->setArrowType(Qt::RightArrow);
+	aiDisclosure->setCheckable(true);
+	aiDisclosure->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	aiDisclosure->setToolTip("Expand or collapse AI authoring controls");
+	builderLayout->addWidget(aiDisclosure);
+	QGroupBox *aiGroup = new QGroupBox(builderWidget);
 	QVBoxLayout *aiLayout = new QVBoxLayout(aiGroup);
 	aiLayout->setContentsMargins(8, 8, 8, 8);
 	aiLayout->setSpacing(6);
@@ -550,6 +564,11 @@ void ShaderBuilderDock::setupUI()
 	aiLayout->addWidget(m_aiStatusLabel);
 
 	builderLayout->addWidget(aiGroup);
+	aiGroup->hide();
+	connect(aiDisclosure, &QToolButton::toggled, aiGroup, [aiDisclosure, aiGroup](bool expanded) {
+		aiDisclosure->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+		aiGroup->setVisible(expanded);
+	});
 
 	m_codeEditor = new QPlainTextEdit(builderWidget);
 	m_codeEditor->setObjectName("shaderBuilderCodeEditor");
@@ -643,8 +662,8 @@ void ShaderBuilderDock::setupManagerUI()
 {
     m_managerWidget = new QWidget(m_tabs);
     auto *layout = new QVBoxLayout(m_managerWidget);
-    layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(6);
+    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setSpacing(4);
 
     auto *managerActions = new QHBoxLayout();
     managerActions->setSpacing(6);
