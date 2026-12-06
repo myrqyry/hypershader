@@ -54,6 +54,7 @@ jobs:
           node scripts/test-pipeline-pbr.cjs
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
+          node scripts/verify-dock.js
       - name: Verify graph allocation budget
         run: |
           cc -std=c17 -Wall -Wextra -Werror -Isrc scripts/test-graph-budget.c -o "$RUNNER_TEMP/hs-graph-budget-test"
