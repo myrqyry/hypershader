@@ -364,6 +364,68 @@ not arbitrary floating-point transformations.
     bash scripts/verify-pipeline-optimization.sh /path/to/hypershader.so
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-optimization.sh /path/to/hypershader.so
 
+## Reusable physically based material helpers
+
+The independent modules/pbr.json library extends the original material
+lab without changing its existing helper behavior. It provides twelve
+typed functions for a direct-light isotropic GGX metallic/roughness
+BRDF: perceptual roughness squared to microfacet alpha, stable GGX
+normal distribution, height-correlated Smith visibility, Schlick
+Fresnel, a dielectric F0 of 0.04 blended toward base color for metals,
+and a Lambert diffuse lobe attenuated by metalness and Fresnel.
+Roughness is clamped to 0.12..1 to bound the specular peak; normalized
+cosines and material controls are clamped to 0..1. The visibility
+denominator has a 1e-6 floor. The clearcoat approximation adds a
+fixed-roughness (0.2) dielectric lobe and attenuates the base lobe by
+incident and outgoing coat Fresnel. Coat weight zero reproduces the
+uncoated base. The display helper uses component-wise x/(1+x) for
+nonnegative radiance. No upstream material implementation is copied.
+
+Call lib_pbr_base(color,metal,rough,nl,nv,nh,vh) or lib_pbr_coated
+with the additional coat argument. These return BRDF values, not
+radiance; use consistent unit normal, view, light and half vectors,
+restrict light/view to the upper hemisphere, and multiply by incident
+light radiance and N dot L. The lower-level distribution/visibility
+helpers require valid alpha-squared from lib_pbr_alpha2. RGB inputs
+are interpreted as working-space linear values; callers own color-space
+conversion. The example works in the OBS filter's supplied sample
+space and is not a calibrated color-management pipeline.
+
+Two ready-to-compile local examples (open their JSON in Pipeline Studio):
+
+- pbr-lab.pipeline.json: fixed 8x8 baked RGBA32F material swatch
+  varying roughness, metalness and coat; point-sampled Draw.
+- pbr-sphere.pipeline.json: live full-resolution RGBA16F direct-lit
+  sphere over the input, using unpremultiplied source RGB as albedo,
+  with grouped Mix, Metalness, Roughness, Clearcoat, Light Angle and
+  Light Intensity controls. The result retains source alpha and
+  preserves the input outside the sphere. Mix zero is the dry path.
+  It is a procedural surface visualization, not scene geometry.
+
+    node tools/shader-builder/native_cli.cjs pipeline-compile --root tools/shader-builder/examples < tools/shader-builder/examples/pbr-sphere.pipeline.json
+    node scripts/test-pipeline-pbr.cjs
+    bash scripts/verify-pipeline-pbr.sh /path/to/hypershader.so
+    HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-pbr.sh /path/to/hypershader.so
+
+The CPU tests compare base and coat against independent double-
+precision formulas, verify reciprocity of the base, coat-zero
+identity, finite boundary values, and normal-view white-furnace
+quadrature (12 uncoated reference configurations, 8192 midpoint
+samples each; maximum integrated reflectance 0.999633, with actual
+typed-evaluator spot checks). The full coated model is not furnace-
+qualified. The native lab compares 64 texel centers expanded to
+32,640 output pixels per backend: Mesa max channel delta 0 and NVIDIA
+1, no outliers above one 8-bit code. The native sphere test checks six
+registered controls with observable changes, exact dry and transparent
+frames, and premultiplied partial alpha within one code value.
+
+This is a bounded direct-light material library, not full OpenPBR
+conformance or a complete BSDF. It does not yet implement anisotropy,
+sheen, transmission, subsurface, thin-film interference, multi-
+scattering compensation or environment-light integration. The coat
+model is an approximate layering heuristic. No physical correctness
+claim is made outside the tested configurations.
+
 ## Editable typed expression graphs
 
 The Expressions tab uses the same typed module AST as the CPU inspector

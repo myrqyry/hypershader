@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "kind": "pipeline",
+  "imports": [
+    "modules/pbr.json"
+  ],
+  "parameters": [
+    {
+      "name": "pbr_mix",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "label": "Mix",
+      "group": "Material"
+    },
+    {
+      "name": "pbr_metal",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "label": "Metalness",
+      "group": "Material"
+    },
+    {
+      "name": "pbr_rough",
+      "type": "float",
+      "default": 0.32,
+      "min": 0.12,
+      "max": 1,
+      "step": 0.01,
+      "label": "Roughness",
+      "group": "Material"
+    },
+    {
+      "name": "pbr_coat",
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "label": "Clearcoat",
+      "group": "Material"
+    },
+    {
+      "name": "pbr_angle",
+      "type": "float",
+      "default": 30,
+      "min": -75,
+      "max": 75,
+      "step": 1,
+      "label": "Light Angle",
+      "group": "Lighting"
+    },
+    {
+      "name": "pbr_intensity",
+      "type": "float",
+      "default": 3.2,
+      "min": 0,
+      "max": 8,
+      "step": 0.05,
+      "label": "Light Intensity",
+      "group": "Lighting"
+    }
+  ],
+  "passes": [
+    {
+      "id": "surface",
+      "size": {
+        "divisor": 1
+      },
+      "format": "rgba16f",
+      "reads": [],
+      "body": "float4 src=image.Sample(dataSampler,v.uv);\nif(pbr_mix<=0.0||src.a<=0.000001) return src;\nfloat2 p=(v.uv-0.5)*2.35;\np.x*=hs_resolution.x/max(hs_resolution.y,1.0);\nfloat rr=dot(p,p);\nif(rr>=1.0) return src;\nfloat3 n=float3(p.x,-p.y,sqrt(max(0.0,1.0-rr)));\nfloat ang=pbr_angle*0.017453292519943295;\nfloat3 light=normalize(float3(sin(ang),0.35,cos(ang)));\nfloat3 halfv=normalize(light+float3(0.0,0.0,1.0));\nfloat nl=saturate(dot(n,light));\nfloat nv=saturate(n.z);\nfloat nh=saturate(dot(n,halfv));\nfloat vh=saturate(halfv.z);\nfloat3 albedo=saturate(src.rgb/src.a);\nfloat3 lit=lib_pbr_coated(albedo,pbr_metal,pbr_rough,nl,nv,nh,vh,pbr_coat);\nfloat3 rgb=lib_pbr_display(lit*nl*pbr_intensity)*src.a;\nfloat weight=pbr_mix*(1.0-smoothstep(0.96,1.0,rr));\nreturn float4(lerp(src.rgb,rgb,weight),src.a);"
+    }
+  ],
+  "draw": {
+    "reads": [
+      {
+        "pass": "surface",
+        "frame": "current"
+      }
+    ],
+    "body": "return hs_pass_surface.Sample(dataSampler,v.uv);"
+  }
+}

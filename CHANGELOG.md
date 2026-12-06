@@ -102,6 +102,11 @@ published binary release or a promise of platform parity.
   overrides, unchanged shared module files, override source mapping,
   derivative regeneration and native CPU/GPU output checks.
 
+- Reusable metallic/roughness GGX/Smith material library with Schlick
+  Fresnel, approximate dielectric clearcoat, material swatch and
+  interactive source-alpha-preserving PBR sphere pipeline examples.
+  Independent BRDF reference and focused Mesa/NVIDIA native tests.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
