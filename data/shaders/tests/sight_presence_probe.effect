@@ -1,0 +1,12 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float hs_sight_presence_available;
+uniform float hs_sight_presence_score;
+sampler_state s { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION;float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET {
+    if(hs_sight_presence_available<.5)return image.Sample(s,v.uv);
+    return float4(hs_sight_presence_score,0,1,1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

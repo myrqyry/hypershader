@@ -1,0 +1,20 @@
+// @label "Sight: Presence Wash"
+// @description "Apply a color wash as the source-local Micro Person Presence score rises. Without fresh presence data, preserve the original image."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float hs_sight_presence_available;
+uniform float hs_sight_presence_score;
+uniform float presence_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 0.35 @group "Look"
+uniform float presence_threshold; // @label "Activation Score" @min 0 @max 0.9 @step 0.01 @default 0.5 @group "Presence"
+uniform float4 presence_color; // @label "Wash Color" @default "0.35,0.65,1.0,1.0" @group "Look"
+sampler_state s { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(s,v.uv);
+    if(hs_sight_presence_available<.5||presence_mix<=0.0)return c;
+    float t=clamp(presence_threshold,0.0,0.9);
+    float a=smoothstep(t,min(t+0.2,1.0),hs_sight_presence_score);
+    return float4(lerp(c.rgb,presence_color.rgb,saturate(a*presence_mix*presence_color.a)),c.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
