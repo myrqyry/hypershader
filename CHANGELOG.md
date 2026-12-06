@@ -82,6 +82,11 @@ published binary release or a promise of platform parity.
   resolution variants, supported native conversion and private Builder
   validation; isolated OBS frontend regression.
 
+- Forward-mode automatic differentiation for typed float module helpers,
+  scalar/vector Jacobians, conservative source-located domain failures,
+  native Pipeline Differentiate action and gradient-lab CPU/native
+  finite-difference comparison on Mesa/NVIDIA.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

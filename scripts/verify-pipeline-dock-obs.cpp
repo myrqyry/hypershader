@@ -12,6 +12,9 @@
 #include <QTreeWidget>
 #include <QGraphicsView>
 #include <QGraphicsItem>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <QTimer>
 #include <QTest>
 #include <QElapsedTimer>
@@ -39,7 +42,9 @@ static void run(){
  auto*trace=panel->findChild<QPlainTextEdit*>("hsPipelineTrace");
  auto*build=panel->findChild<QPushButton*>("hsPipelineBuild");
  auto*variant=panel->findChild<QPushButton*>("hsPipelineVariant");
- bool widgets=edit&&status&&tree&&inspect&&evaluate&&fn&&args&&trace&&build&&variant&&canvas;
+ auto*differentiate=panel->findChild<QPushButton*>("hsPipelineDifferentiate");
+ auto*parameter=panel->findChild<QLineEdit*>("hsPipelineParameter");
+ bool widgets=edit&&status&&tree&&inspect&&evaluate&&fn&&args&&trace&&build&&variant&&canvas&&differentiate&&parameter;
  check("controls",widgets);if(!widgets){main->close();return;}
  dock->show();tabs->setCurrentWidget(panel);
  QTemporaryDir tmp;
@@ -61,6 +66,15 @@ static void run(){
  check("quality_variant",until([&]{return status->text().startsWith("Variant")&&edit->toPlainText().contains("\"divisor\": 4");}));
  fn->setText("lib_square");args->setText("[0.5]");evaluate->click();
  check("cpu_trace",until([&]{return status->text().startsWith("Evaluated")&&trace->toPlainText().contains("0.25");}));
+ parameter->setText("x");args->setText("[0.75]");differentiate->click();
+ check("jacobian",until([&]{
+  if(!status->text().startsWith("Differentiated"))return false;
+  const auto result=QJsonDocument::fromJson(trace->toPlainText().toUtf8()).object();
+  const auto jac=result["jacobian"].toArray();
+  return jac.size()==1&&jac.at(0).toArray().size()==1&&jac.at(0).toArray().at(0).toDouble()==1.5;
+ }));
+ parameter->setText("unknown");differentiate->click();
+ check("invalid_gradient",until([&]{return status->text().startsWith("Compiler:")&&trace->toPlainText().isEmpty();}));
  auto original=edit->toPlainText();edit->setPlainText("{");inspect->click();
  check("invalid",until([&]{return status->text().startsWith("Compiler:")&&tree->topLevelItemCount()==0;})&&edit->toPlainText()=="{");
  edit->setPlainText(original);build->click();

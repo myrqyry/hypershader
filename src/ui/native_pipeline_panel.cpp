@@ -70,7 +70,7 @@ class PipelinePanel final : public QWidget {
         auto dir=std::make_unique<QTemporaryDir>();
         if(!dir->isValid())throw std::runtime_error("Cannot create private compiler directory");
         for(const auto *name:{"native_cli.cjs","engine/pass_authoring.cjs","engine/pass_modules.cjs",
-                              "engine/pass_analysis.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
+                              "engine/pass_analysis.cjs","engine/pass_differentiation.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
             QFile resource(QString(":/hypershader/native-graph/")+name);
             if(!resource.open(QIODevice::ReadOnly))throw std::runtime_error("Bundled pipeline compiler resource missing");
             const auto dest=dir->filePath(name);
@@ -223,6 +223,12 @@ public:
         arguments=new QLineEdit(controls);arguments->setObjectName("hsPipelineArguments");arguments->setPlaceholderText("JSON arguments: [0.5]");arguments->setMaxLength(8192);
         evalRow->addWidget(functionName);evalRow->addWidget(arguments);
         auto *evaluate=button("Evaluate","hsPipelineEvaluate",evalRow);
+        auto *gradientRow=new QHBoxLayout;controlLayout->addLayout(gradientRow);
+        auto *parameter=new QLineEdit(controls);parameter->setObjectName("hsPipelineParameter");
+        parameter->setPlaceholderText("Differentiate by parameter");parameter->setMaxLength(24);gradientRow->addWidget(parameter);
+        auto *differentiate=button("Differentiate","hsPipelineDifferentiate",gradientRow);
+        differentiate->setToolTip("Compute the Jacobian of the chosen helper with respect to a named float parameter, using the arguments above.");
+
         layout->addWidget(controls);
         pathLabel=new QLabel(this);pathLabel->setWordWrap(true);layout->addWidget(pathLabel);setPath({});
         auto *split=new QSplitter(Qt::Vertical,this);
@@ -291,6 +297,14 @@ public:
             run("pipeline-evaluate",json({{"source",source()},{"function",functionName->text()},{"args",a.array()}}),[this](const QByteArray &b){
                 const auto r=parseObject(b);trace->setPlainText(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Indented)));
                 status->setText(r["finite"].toBool()?"Evaluated · finite CPU result":"Evaluated · nonfinite operation detected");
+            });
+        });});
+        connect(differentiate,&QPushButton::clicked,this,[this,parameter]{action([&]{
+            trace->clear();
+            const auto a=QJsonDocument::fromJson(arguments->text().toUtf8());if(!a.isArray())throw std::runtime_error("Arguments must be a JSON array");
+            run("pipeline-differentiate",json({{"source",source()},{"function",functionName->text()},{"args",a.array()},{"parameter",parameter->text()}}),[this](const QByteArray &b){
+                const auto r=parseObject(b);trace->setPlainText(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Indented)));
+                status->setText("Differentiated · CPU analytic Jacobian");
             });
         });});
         connect(build,&QPushButton::clicked,this,[this]{

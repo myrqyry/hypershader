@@ -461,7 +461,7 @@ precision, baked passes and current/previous dependencies. See
 [Pipeline authoring](docs/PIPELINE-AUTHORING.md) for a runnable example.
 The optional native **Pipeline** tab (Graph Studio build) adds editable
 source, reflected pass connections, memory inspection, CPU helper
-traces, quality variants and managed native validation. The existing
+traces and analytic Jacobians, quality variants and managed native validation. The existing
 single-pass visual graph compiler is unchanged.
 
 ## Build and install

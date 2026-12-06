@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "kind": "module",
+  "functions": [
+    {"name":"lib_height","returns":"float","parameters":[{"name":"uv","type":"float2"}],"expression":"0.25*sin(6.0*uv.x)*cos(5.0*uv.y)+0.1*dot(uv,uv)"}
+  ]
+}

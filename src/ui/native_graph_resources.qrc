@@ -10,6 +10,7 @@
     <file alias="engine/pass_authoring.cjs">../../tools/shader-builder/engine/pass_authoring.cjs</file>
     <file alias="engine/pass_modules.cjs">../../tools/shader-builder/engine/pass_modules.cjs</file>
     <file alias="engine/pass_analysis.cjs">../../tools/shader-builder/engine/pass_analysis.cjs</file>
+    <file alias="engine/pass_differentiation.cjs">../../tools/shader-builder/engine/pass_differentiation.cjs</file>
     <file alias="engine/pass_diagnostics.cjs">../../tools/shader-builder/engine/pass_diagnostics.cjs</file>
     <file alias="engine/pass_migration.cjs">../../tools/shader-builder/engine/pass_migration.cjs</file>
     <file alias="particle_fountain.effect">../../data/shaders/root/filter.particle_fountain.effect</file>

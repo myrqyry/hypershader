@@ -172,6 +172,10 @@ for these operations, with the same optional --root directory:
   step count and source-located nonfinite events. NaN/Inf values
   serialize as null with explicit events; trace and event counts are
   bounded and function execution has a 100,000-node visit limit.
+- pipeline-differentiate: source, function, args and parameter (the name
+  of a float or float-vector argument). Returns the value, named input
+  and output components, and a Jacobian with output components as rows
+  and selected input components as columns.
 - pipeline-variant: source and overrides, mapping live relative-size
   pass IDs to {"size":{"divisor":4}} (1/2/4/8). Returns a new editable
   source document, leaving the input untouched. Fixed/baked resources,
@@ -202,6 +206,42 @@ outliers above one code value. Run:
     bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
 
+## Analytic gradients and Jacobians
+
+Inspired by [Lux's forward differentiation](https://github.com/rudybear/lux/tree/master/luxc/autodiff),
+the independent differentiator walks our typed expression AST with
+dual numbers. It propagates all components of one selected parameter
+in a single traversal, including nested helper calls, vector
+constructors and swizzles, arithmetic, dot/cross/length/normalize,
+reflect, trigonometry, exponential/log/power functions, and supported
+piecewise math (min/max/clamp/saturate/lerp/smoothstep). For example:
+
+    node -e 'const fs=require("fs");console.log(JSON.stringify({source:JSON.parse(fs.readFileSync("tools/shader-builder/examples/gradient-lab.pipeline.json")),function:"lib_height",args:[[0.25,0.5]],parameter:"uv"}))' | node tools/shader-builder/native_cli.cjs pipeline-differentiate --root tools/shader-builder/examples
+
+The result is an analytic real-valued float64 approximation, not a
+derivative of GPU floating-point rounding. All helper inputs and
+outputs must be float scalars/vectors; integer literals are allowed
+as constants in floating expressions. Discrete operations, conditional
+branches, integer arithmetic, unsupported builtins, singularities,
+min/max/clamp/abs kinks, nonpositive power bases, and nonfinite
+intermediate results fail explicitly. Errors identify the helper,
+module JSON pointer and expression column when available. Execution
+is bounded to 100,000 AST node visits. This is not automatic derivative
+HLSL emission, a full shader debugger, or an optimizer.
+
+The gradient-lab example bakes an 8x8 RGBA32F grid encoding the
+procedural height and its two UV partial derivatives. The actual GPU
+shader computes central finite differences with epsilon 0.001;
+the CPU reference uses analytic differentiation. At 64 texel centers,
+expanded to 32,640 RGBA pixel positions per backend, Mesa matched
+exactly after 8-bit conversion and NVIDIA differed by at most one
+channel code. This verifies the specific smooth height fixture, not
+all possible expressions or arbitrary shader programs.
+
+    node scripts/test-pipeline-differentiation.cjs
+    bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
+    HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
+
 ## Native OBS Pipeline tab
 
 Build with ENABLE_QT=ON, ENABLE_FRONTEND_API=ON and
@@ -221,7 +261,8 @@ private temporary directory only on request.
 - Select a live relative-size pass, choose a divisor and Create variant
   to update the unsaved source draft. Inspect again after edits.
 - Evaluate a lib_ helper with JSON arguments to view the CPU result
-  and trace.
+  and trace. Enter a parameter name and click Differentiate to inspect
+  the analytic Jacobian; invalid requests clear the prior trace.
 - Convert a supported .effect into a new unsaved source document.
   The input effect remains untouched.
 - Build + validate transfers generated code to the existing managed
@@ -242,7 +283,7 @@ Linux Qt/OBS frontend test:
     bash scripts/verify-pipeline-dock-obs.sh /path/to/hypershader.so
 
 The isolated OBS probe exercises module load, reflection, connection
-canvas and feedback, selection-driven variants, CPU traces, invalid
+canvas and feedback, selection-driven variants, CPU traces, analytic Jacobians, invalid
 source preservation, and actual managed native validation. The existing
 Graph and Particle Studio probe is also run as a regression.
 
