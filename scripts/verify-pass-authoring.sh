@@ -26,3 +26,8 @@ grep -q 'Named pass graph enabled: 2 passes' "$work/log"
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-pass-authoring-example.cpp" -o "$work/example-probe" $(pkg-config --libs libobs)
 "${runner[@]}" "$work/example-probe" "$module" "$work/data" "$work/data/shaders/persistent-glow.effect" > "$work/example.log" 2>&1 || { tail -90 "$work/example.log"; exit 1; }
 grep '^PIPELINE_EXAMPLE_PASS' "$work/example.log"
+
+# The modular example has the same visual contract as the inline one.
+node "$repo/tools/shader-builder/native_cli.cjs" pipeline-compile --root "$repo/tools/shader-builder/examples" < "$repo/tools/shader-builder/examples/modular-glow.pipeline.json" > "$work/data/shaders/modular-glow.effect"
+"${runner[@]}" "$work/example-probe" "$module" "$work/data" "$work/data/shaders/modular-glow.effect" > "$work/modular.log" 2>&1 || { tail -90 "$work/modular.log"; exit 1; }
+grep '^PIPELINE_EXAMPLE_PASS' "$work/modular.log" | sed 's/^/MODULAR /'

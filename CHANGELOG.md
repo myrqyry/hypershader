@@ -61,6 +61,11 @@ published binary release or a promise of platform parity.
   compile checks, SHA-256 receipts, stage/JSON-pointer attribution,
   backend-vs-effect coordinate distinction and contract error locations.
 
+- Local pipeline modules: reusable typed expression helpers, transitive
+  import validation and deduplication, module source maps and deterministic
+  dependency SHA-256 build keys. Modular glow rendered on Mesa/NVIDIA.
+  No native compilation cache or new runtime.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

@@ -6,14 +6,15 @@ try {
     if(['pipeline-check','pipeline-compile','pipeline-bundle','pipeline-diagnose'].includes(op)){
         const raw=fs.readFileSync(0,'utf8');
         if(raw.length>2_000_000) throw Error('Pipeline document exceeds size limit');
-        const authoring=require('./engine/pass_authoring.cjs');
+        const args=process.argv.slice(3);
+        if(args.length!==0&&(args.length!==2||args[0]!=='--root'))throw Error('Expected optional --root DIRECTORY');
         const input=JSON.parse(raw);
-        const ir=authoring.normalize(op==='pipeline-diagnose'?input.source:input);
+        const {ir,generated}=require('./engine/pass_modules.cjs').prepare(op==='pipeline-diagnose'?input.source:input,args[1]);
         if(op==='pipeline-diagnose'){
-            const report=require('./engine/pass_diagnostics.cjs').diagnose(authoring.bundle(ir),input.log,input.exitCode);
+            const report=require('./engine/pass_diagnostics.cjs').diagnose(generated,input.log,input.exitCode);
             process.stdout.write(JSON.stringify(report,null,2)+'\n');
-        } else if(op==='pipeline-bundle')process.stdout.write(JSON.stringify(authoring.bundle(ir),null,2)+'\n');
-        else process.stdout.write(op==='pipeline-check'?JSON.stringify(ir,null,2)+'\n':authoring.compile(ir));
+        } else if(op==='pipeline-bundle')process.stdout.write(JSON.stringify(generated,null,2)+'\n');
+        else process.stdout.write(op==='pipeline-check'?JSON.stringify(ir,null,2)+'\n':generated.effect);
         return;
     }
     if(!['catalog','validate','compile'].includes(op)) throw Error('Unknown operation');

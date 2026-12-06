@@ -3,7 +3,7 @@
 // originate from the same invocation. Never writes to a user's effect.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
-const {normalize,bundle}=require('./engine/pass_authoring.cjs');
+const {prepare}=require('./engine/pass_modules.cjs');
 const {diagnose}=require('./engine/pass_diagnostics.cjs');
 function emit(report){process.stdout.write(JSON.stringify(report,null,2)+'\n');process.exitCode=report.ok?0:1;}
 function failure(code,message,extra={},location={}){
@@ -16,7 +16,7 @@ try{
     try{
         const raw=fs.readFileSync(sourcePath,'utf8');
         if(raw.length>2_000_000)throw Error('Pipeline document exceeds size limit');
-        generated=bundle(normalize(JSON.parse(raw)));
+        generated=prepare(JSON.parse(raw),path.dirname(sourcePath)).generated;
     }catch(error){
         const where=error.where??null;
         const match=where?.match(/^(passes|parameters)\[(\d+)\](?: \(([^)]+)\))?(?:\.reads\[(\d+)\])?$/);
@@ -34,5 +34,5 @@ try{
     const exitCode=result.status??(result.error?.code==='ETIMEDOUT'?124:2);
     const receipt=diagnose(generated,log.slice(0,1_000_000),exitCode);
     if(result.error){receipt.ok=false;receipt.diagnostics.push({code:'HS_NATIVE_INFRASTRUCTURE',severity:'error',message:String(result.error.message),coordinateSpace:null,line:null,column:null,stage:null,pointer:null,bodyLine:null});}
-    emit({...receipt,effectSha256:digest,adapter:log.match(/^info: Loading up OpenGL on adapter (.*)$/m)?.[1]??null});
+    emit({...receipt,effectSha256:digest,buildKey:generated.buildKey,dependencies:generated.dependencies,adapter:log.match(/^info: Loading up OpenGL on adapter (.*)$/m)?.[1]??null});
 }catch(error){failure('HS_NATIVE_INFRASTRUCTURE',String(error.message));}

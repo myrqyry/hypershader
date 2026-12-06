@@ -5,10 +5,11 @@ function diagnose(bundle,log,exitCode){
     if(typeof log!=='string'||log.length>1_000_000||!Number.isInteger(exitCode))throw Error('Invalid native compiler receipt');
     const diagnostics=[],seen=new Set();
     const stages=bundle.sourceMap.stages;
+    const modules=bundle.sourceMap.modules??[];
     let stage=null,inBackend=false;
     const add=(code,message,space,line,column,at,severity='error')=>{
         const bodyLine=space==='effect'&&at&&line>=at.bodyStart&&line<=at.bodyEnd?line-at.bodyStart+1:null;
-        const record={code,severity,message,coordinateSpace:space,line,column,stage:at?.stage??null,pointer:at?.pointer??null,bodyLine};
+        const record={code,severity,message,coordinateSpace:space,line,column,stage:at?.stage??null,pointer:at?.pointer??null,bodyLine,...(at?.path?{sourceFile:at.path,function:at.function}:{})};
         const key=JSON.stringify(record);
         if(!seen.has(key)){seen.add(key);diagnostics.push(record);}
     };
@@ -20,7 +21,7 @@ function diagnose(bundle,log,exitCode){
         const context=line.match(/^debug: Compiler warnings\/errors for .* \((Pixel|Vertex) shader, technique ([A-Za-z0-9_]+), pass \d+\):$/);
         if(context){
             stage=stages.find(s=>s.technique===context[2])??null;
-            if(stage&&context[1]==='Vertex')stage={...stage,pointer:null};
+            if(stage&&(context[1]==='Vertex'||modules.length))stage={...stage,pointer:null};
             inBackend=true;continue;
         }
         const native=line.match(/^FAIL: native OBS effect compilation\s+(.*?\.effect) \((\d+),\s*(\d+)\):\s*(.*)$/);
@@ -30,7 +31,7 @@ function diagnose(bundle,log,exitCode){
             // wrapping a driver error. The nested number is not HLSL.
             if(/^Error creating shader:/i.test(native[4]))continue;
             const n=Number(native[2]),c=Number(native[3]);
-            add('HS_NATIVE_EFFECT',native[4],'effect',n,c,stages.find(s=>n>=s.start&&n<=s.end)??null);
+            add('HS_NATIVE_EFFECT',native[4],'effect',n,c,[...stages,...modules].find(s=>n>=s.start&&n<=s.end)??null);
             continue;
         }
         if(line.startsWith('FAIL: native OBS effect compilation')){failed=true;inBackend=false;continue;}

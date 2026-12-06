@@ -67,9 +67,58 @@ This is an offline compile check, not automatic Apply, resource
 admission or actual rendering verification. Native compilation can
 emit warnings; passing does not mean arbitrary shader code is safe.
 
+## Reusable local modules
+
+    node tools/shader-builder/native_cli.cjs pipeline-bundle --root tools/shader-builder/examples < tools/shader-builder/examples/modular-glow.pipeline.json
+    bash scripts/check-native-pipeline.sh tools/shader-builder/examples/modular-glow.pipeline.json
+
+A pipeline may declare an optional imports array of root-relative JSON
+module paths. Stdin commands require an explicit --root directory;
+the file-based native checker uses the pipeline file's directory.
+Modules may import further modules relative to that same root, not
+their own directory. Dependencies are emitted once in depth-first
+dependency order; cyclic, missing, duplicate function, traversal and
+symlink paths are rejected. The selected root itself may be resolved
+to its real path. This is a trusted local authoring format, not a
+filesystem sandbox against a concurrently modified project.
+
+A version 1 module has kind "module", optional imports and a functions
+array. Each function declares a unique lib_ name, return type,
+parameters (name/type) and a single expression. For example:
+
+    {"name":"lib_luma","returns":"float","parameters":[{"name":"rgb","type":"float3"}],"expression":"dot(rgb,float3(0.2126,0.7152,0.0722))"}
+
+Types are float, float2/3/4, int and bool. Expressions may use arguments,
+math builtins, constructors, vector swizzles, arithmetic/comparison,
+conditional expressions, and previously declared or imported helpers.
+No statements, resource declarations, uniforms, preprocessor, global
+references, recursion or arbitrary include text. The lexical subset
+keeps helpers independent of live state, including when called from
+baked passes; actual HLSL types and syntax are checked by libobs.
+Arguments supplied by a pass remain subject to its existing resource
+and bake contract. Limits: 32 files, depth 16, 64 KiB per module,
+512 KiB total module bytes, 128 functions, eight arguments per function.
+
+The bundle and native receipt carry ordered dependency paths and
+SHA-256 hashes plus a buildKey derived from the generator ABI tag,
+generated effect hash and dependency hashes. It is independent of
+the project's absolute path, changes on imported file byte changes,
+and ignores unreferenced files. The normalized check output for a
+modular source also includes the resolved modules and dependency key.
+This is an artifact fingerprint, not a persistent native compiler
+cache or permission to skip native validation after an OBS/driver
+change. The compiler always resolves and validates imports anew.
+
+The source map includes module function ranges and JSON pointers;
+original effect coordinates can identify a module file/expression.
+Translated backend errors retain the failing technique but deliberately
+omit the exact body pointer when imported helpers could be responsible.
+Module expressions emit on one line; bodyLine=1 denotes the generated
+expression, not a physical line of the module JSON.
+
 ## Source contract
 
-- Root: version 1, kind "pipeline", optional parameters, one to eight
+- Root: version 1, kind "pipeline", optional parameters and imports, one to eight
   ordered passes and one draw object.
 - Each pass: unique lowercase id (1–24 characters), size (divisor
   1/2/4/8 OR paired width and height 1–8192), format (source, rgba16f,
@@ -85,8 +134,8 @@ emit warnings; passing does not mean arbitrary shader code is safe.
   audio_beat_phase and audio_beat_confidence. Every named pass exposes
   hs_pass_ID, hs_pass_ID_previous and hs_pass_ID_resolution. Texture
   reads must correspond to explicit dependencies. dataSampler is point
-  clamp; textureSampler is linear clamp. There are no imports, custom
-  globals, preprocessor directives or quoted literals in body strings.
+  clamp; textureSampler is linear clamp. Use explicit module imports at the document root; no custom globals,
+  preprocessor directives or quoted literals in body strings.
 - Baked passes cannot read graph textures or reference source, time,
   frame, audio or editable controls. This is a conservative lexical
   check on the supported body subset, not general semantic analysis.
@@ -97,7 +146,7 @@ dynamic bake dependencies before native emission. It is not an HLSL
 parser, a sandbox, or a proof that arbitrary shader code terminates.
 Use trusted source only. Native compilation, runtime resource admission
 and actual pixel tests remain necessary. This first slice targets
-filters only; transition pipelines, visual editing, imports, automatic
+filters only; transition pipelines, visual editing, automatic
 sorting, graph-to-text migration and shader reflection are not yet
 implemented. Existing visual graph documents and their compiler remain
 unchanged. The new commands are repository CLI tools, not embedded
@@ -107,6 +156,7 @@ native dock actions.
 
     node scripts/test-pass-authoring.cjs
     node scripts/test-pipeline-diagnostics.cjs
+    node scripts/test-pipeline-modules.cjs
     bash scripts/verify-pipeline-diagnostics.sh
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-diagnostics.sh
     bash scripts/verify-pass-authoring.sh /path/to/hypershader.so
@@ -125,3 +175,8 @@ The diagnostic probe deliberately compiles broken blur and Draw stages,
 checks correct pass attribution and repairs the blur source before
 recompiling. Mesa and NVIDIA return real, distinct backend error formats.
 The structural invalid-read case is rejected before the native compiler.
+
+The modular glow example imports two dependent helpers and passes the
+same actual native bright/trail/fade/dry/transparent fixture on both
+Mesa and NVIDIA. Static tests check dependency invalidation, root
+relocation, cycles, symlinks, missing imports and expression restrictions.
