@@ -7,6 +7,7 @@
 #ifdef HS_NATIVE_GRAPH
 #include "native_graph_panel.hpp"
 #include "native_particle_panel.hpp"
+#include "native_pipeline_panel.hpp"
 #endif
 #include "shader_reload_request.hpp"
 #include "shader_catalog.hpp"
@@ -629,6 +630,7 @@ void ShaderBuilderDock::setupUI()
 	};
 	m_tabs->addTab(createNativeGraphPanel(m_tabs, generatedGraph), "Graph");
 	m_tabs->addTab(createNativeParticlePanel(m_tabs, generatedGraph), "Particles");
+	m_tabs->addTab(createNativePipelinePanel(m_tabs, generatedGraph), "Pipeline");
 #endif
 
 	mainLayout->addWidget(m_tabs);

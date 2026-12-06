@@ -37,6 +37,18 @@ revision/rollback and feedback mechanism is reused. Use Save graph for
 persistent editable graph documents; the recovered code draft is not a
 replacement for the graph document.
 
+### Multipass Pipeline tab
+
+The same optional OBS build adds a separate **Pipeline** tab for
+declarative filter pipelines. It uses the shared repository CLI in a
+bounded asynchronous local subprocess: open/edit/save pipeline JSON,
+inspect pass dependencies and buffer budgets, select a live pass to
+create a resolution variant, evaluate typed module helpers on CPU,
+convert supported effects, and build into the existing private native
+validation workflow. It does not replace the single-pass Graph editor
+or apply automatically. See [Pipeline authoring](../../docs/PIPELINE-AUTHORING.md).
+The standalone application remains the single-pass editor.
+
 ### Native live preview
 
 Click **Preview** to compile the current graph into a private 320 × 180

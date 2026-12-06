@@ -77,6 +77,11 @@ published binary release or a promise of platform parity.
   resolution-only quality variants and a reusable GGX material lab.
   CPU/native material comparison qualified on Mesa and NVIDIA.
 
+- Native Pipeline tab: editable source, local module resolution, pass
+  dependency diagram and table, memory/risk inspection, CPU trace,
+  resolution variants, supported native conversion and private Builder
+  validation; isolated OBS frontend regression.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

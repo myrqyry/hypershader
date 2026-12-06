@@ -459,7 +459,10 @@ The repository CLI can validate and generate native named-pass filter
 effects from versioned pipeline JSON with explicit buffer sizes,
 precision, baked passes and current/previous dependencies. See
 [Pipeline authoring](docs/PIPELINE-AUTHORING.md) for a runnable example.
-The existing visual shader compiler is unchanged.
+The optional native **Pipeline** tab (Graph Studio build) adds editable
+source, reflected pass connections, memory inspection, CPU helper
+traces, quality variants and managed native validation. The existing
+single-pass visual graph compiler is unchanged.
 
 ## Build and install
 

@@ -6,6 +6,12 @@
     <file alias="nodes/catalog_extended.js">../../tools/shader-builder/nodes/catalog_extended.js</file>
     <file alias="nodes/colormap-kernels.js">../../tools/shader-builder/nodes/colormap-kernels.js</file>
     <file alias="native_bridge.js">../../tools/shader-builder/native_bridge.js</file>
+    <file alias="native_cli.cjs">../../tools/shader-builder/native_cli.cjs</file>
+    <file alias="engine/pass_authoring.cjs">../../tools/shader-builder/engine/pass_authoring.cjs</file>
+    <file alias="engine/pass_modules.cjs">../../tools/shader-builder/engine/pass_modules.cjs</file>
+    <file alias="engine/pass_analysis.cjs">../../tools/shader-builder/engine/pass_analysis.cjs</file>
+    <file alias="engine/pass_diagnostics.cjs">../../tools/shader-builder/engine/pass_diagnostics.cjs</file>
+    <file alias="engine/pass_migration.cjs">../../tools/shader-builder/engine/pass_migration.cjs</file>
     <file alias="particle_fountain.effect">../../data/shaders/root/filter.particle_fountain.effect</file>
   </qresource>
 </RCC>

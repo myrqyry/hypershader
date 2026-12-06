@@ -202,6 +202,50 @@ outliers above one code value. Run:
     bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
 
+## Native OBS Pipeline tab
+
+Build with ENABLE_QT=ON, ENABLE_FRONTEND_API=ON and
+HYPERSHADER_NATIVE_GRAPH=ON. The optional Pipeline tab lives in the
+existing Shader Builder dock beside Graph and Particles. No separate
+renderer or service is required. Node.js 20+ must be on the OBS process
+PATH; all compiler source is embedded in the plugin and staged in a
+private temporary directory only on request.
+
+- Open an existing pipeline JSON (its directory becomes the import root)
+  or edit the starter JSON. Save explicitly to preserve source.
+- Inspect at a chosen output extent and source precision: pass table,
+  connection diagram, typed IR, numerical risk warnings and logical
+  graph memory. Solid connections are current-frame dependencies;
+  dashed connections are previous-frame feedback. Selecting a pass
+  in the diagram selects its table row.
+- Select a live relative-size pass, choose a divisor and Create variant
+  to update the unsaved source draft. Inspect again after edits.
+- Evaluate a lib_ helper with JSON arguments to view the CPU result
+  and trace.
+- Convert a supported .effect into a new unsaved source document.
+  The input effect remains untouched.
+- Build + validate transfers generated code to the existing managed
+  Builder draft and private filter compiler; only explicit Apply in
+  Builder changes a scene instance.
+
+The JSON source is authoritative. The connection diagram is a reflected
+view with selection, not an arbitrary rewiring/expression graph editor.
+Results clear on edits. Compilation uses a bounded asynchronous
+subprocess, disables editing until it completes, and cannot transfer
+a late result into Builder after the user leaves the tab. Imported
+module files remain separate; the tab does not edit or save them.
+The standalone Native Graph Studio continues to use its existing
+single-pass graph document model.
+
+Linux Qt/OBS frontend test:
+
+    bash scripts/verify-pipeline-dock-obs.sh /path/to/hypershader.so
+
+The isolated OBS probe exercises module load, reflection, connection
+canvas and feedback, selection-driven variants, CPU traces, invalid
+source preservation, and actual managed native validation. The existing
+Graph and Particle Studio probe is also run as a regression.
+
 ## Source contract
 
 - Root: version 1, kind "pipeline", optional parameters and imports, one to eight
@@ -232,11 +276,10 @@ dynamic bake dependencies before native emission. It is not an HLSL
 parser, a sandbox, or a proof that arbitrary shader code terminates.
 Use trusted source only. Native compilation, runtime resource admission
 and actual pixel tests remain necessary. This first slice targets
-filters only; transition pipelines, visual editing, automatic
+filters only; transition pipelines, arbitrary graph rewiring, automatic
 sorting, general graph-to-text migration and shader reflection are not yet
 implemented. Existing visual graph documents and their compiler remain
-unchanged. The new commands are repository CLI tools, not embedded
-native dock actions.
+unchanged. The repository CLI is also used by the optional embedded Pipeline tab.
 
 ## Verification
 
