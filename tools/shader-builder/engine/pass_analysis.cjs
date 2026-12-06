@@ -118,11 +118,11 @@ function analyze(modules=[]){
         let ast;
         try{ast=parse(f.expression,f.parameters,functions);if(!fits(ast.type,f.returns))throw Error('return type '+ast.type+' does not match '+f.returns);}
         catch(e){throw Error(where+': '+e.message);}
-        const pointer='/functions/'+index+'/expression';
-        const entry={...f,ast,sourceFile:mod.path,pointer};functions.set(f.name,entry);
+        const pointer=f.overridePointer??('/functions/'+index+'/expression');
+        const entry={...f,ast,modulePath:mod.path,sourceFile:f.overridePointer?"<pipeline>":mod.path,pointer};functions.set(f.name,entry);
         function walk(n){
             const op=n.op??n.name;
-            if(risky.has(op))warnings.push({function:f.name,sourceFile:mod.path,pointer,column:n.column,operation:op,message:'Potential domain, singularity or overflow risk; inspect representative inputs'});
+            if(risky.has(op))warnings.push({function:f.name,sourceFile:f.overridePointer?"<pipeline>":mod.path,pointer,column:n.column,operation:op,message:'Potential domain, singularity or overflow risk; inspect representative inputs'});
             for(const a of n.args??[])walk(a);
         }
         walk(ast);

@@ -97,6 +97,11 @@ published binary release or a promise of platform parity.
   invalidation, corruption recovery, bounded storage, native dock
   cache controls and native optimized/unoptimized pixel parity.
 
+- Editable typed helper expression graphs in Pipeline Studio: validated
+  token edits and compatible subtree copies, revision-checked draft
+  overrides, unchanged shared module files, override source mapping,
+  derivative regeneration and native CPU/GPU output checks.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

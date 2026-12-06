@@ -142,7 +142,7 @@ function bundle(ir,modules=[],derivatives=[]){
             lines.push('// @pipeline_module '+mod.path+' '+f.name,
                 f.returns+' '+f.name+'('+f.parameters.map(p=>p.type+' '+p.name).join(', ')+') {',
                 'return ('+f.expression.replace(/\r\n|\r|\n/g,' ')+');','}');
-            moduleMap.push({path:mod.path,function:f.name,pointer:'/functions/'+i+'/expression',start,end:lines.length,bodyStart:start+2,bodyEnd:start+2});
+            moduleMap.push({path:f.overridePointer?'<pipeline>':mod.path,function:f.name,pointer:f.overridePointer??('/functions/'+i+'/expression'),start,end:lines.length,bodyStart:start+2,bodyEnd:start+2});
         }
     }
     for(const d of derivatives){

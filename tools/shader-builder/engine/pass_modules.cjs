@@ -47,7 +47,22 @@ function expression(value,allowed,where){
     if(depth!==0)fail(where,'unbalanced expression parentheses');
     return value;
 }
+function readOverrides(doc){
+    const items=doc?.expressionOverrides;
+    const result=new Map();
+    if(items===undefined)return result;
+    if(!Array.isArray(items)||items.length>128)fail('expressionOverrides','expected at most 128 entries');
+    for(const [i,o] of items.entries()){
+        const where='expressionOverrides['+i+']';
+        fields(o,['function','sourceSha256','expression'],where);
+        if(typeof o.function!=='string'||!name.test(o.function)||typeof o.sourceSha256!=='string'||!/^[a-f0-9]{64}$/.test(o.sourceSha256))fail(where,'invalid function or source digest');
+        if(result.has(o.function))fail(where,'duplicate override');
+        result.set(o.function,{...o,pointer:"/expressionOverrides/"+i+"/expression"});
+    }
+    return result;
+}
 function resolve(doc,root){
+    const overrides=readOverrides(doc);
     const list=imports(doc?.imports,'imports');
     if(list.length&&!root)fail('imports','explicit local --root required');
     const dependencies=[],modules=[],active=new Set(),loaded=new Map(),names=new Set();
@@ -65,7 +80,7 @@ function resolve(doc,root){
         }
         const stat=fs.statSync(file);
         if(!stat.isFile()||stat.size>65536)fail(rel,'module must be a regular file of at most 64 KiB');
-        const raw=fs.readFileSync(file);
+        const raw=fs.readFileSync(file),digest=hash(raw);
         total+=raw.length;if(raw.length>65536||total>524288)fail(rel,'module byte budget exceeded');
         let mod;try{mod=JSON.parse(raw.toString('utf8'));}catch(e){fail(rel,'invalid JSON module');}
         fields(mod,['version','kind','imports','functions'],rel);
@@ -87,20 +102,28 @@ function resolve(doc,root){
                 if(typeof p.name!=='string'||!argName.test(p.name)||/^(hs_|audio_|lib_|pipeline_)/.test(p.name)||keyword.has(p.name)||allowed.has(p.name)||args.has(p.name)||!types.has(p.type))fail(where,'invalid or duplicate parameter');
                 args.add(p.name);allowed.add(p.name);
             }
-            const expr=expression(f.expression,allowed,where);
+            let expr=expression(f.expression,allowed,where);
+            const override=overrides.get(f.name);
+            if(override){
+                if(override.sourceSha256!==digest)fail(where,'stale expression override; imported module changed');
+                expr=expression(override.expression,allowed,where+' override');
+                overrides.delete(f.name);
+            }
             names.add(f.name);visible.add(f.name);
-            functions.push({name:f.name,returns:f.returns,parameters:f.parameters.map(p=>({name:p.name,type:p.type})),expression:expr});
+            functions.push({name:f.name,returns:f.returns,parameters:f.parameters.map(p=>({name:p.name,type:p.type})),expression:expr,...(override?{overridePointer:override.pointer}:{})});
         }
         active.delete(rel);loaded.set(rel,visible);
-        dependencies.push({path:rel,sha256:hash(raw)});modules.push({path:rel,functions});
+        dependencies.push({path:rel,sha256:digest});modules.push({path:rel,functions});
         return visible;
     }
     for(const rel of list)visit(rel);
+    if(overrides.size)fail("expressionOverrides","unknown imported function "+overrides.keys().next().value);
+    if(doc?.expressionOverrides?.length)require("./pass_analysis.cjs").analyze(modules);
     return {dependencies,modules};
 }
 function prepareInputs(doc,root){
     const {dependencies,modules}=resolve(doc,root);
-    const input={...doc};delete input.imports;delete input.derivatives;delete input.optimization;
+    const input={...doc};delete input.imports;delete input.derivatives;delete input.optimization;delete input.expressionOverrides;
     const ir=normalize(input);
     return {ir,modules,dependencies,derivativeRequests:doc.derivatives,optimizationMode:doc.optimization};
 }

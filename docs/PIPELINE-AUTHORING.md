@@ -364,6 +364,65 @@ not arbitrary floating-point transformations.
     bash scripts/verify-pipeline-optimization.sh /path/to/hypershader.so
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-optimization.sh /path/to/hypershader.so
 
+## Editable typed expression graphs
+
+The Expressions tab uses the same typed module AST as the CPU inspector
+and derivative generator. Enter an imported lib_ helper in the function
+field, then Load expression. Each node displays its kind and type.
+Connections represent ordered AST inputs, not render-pass resources.
+Select a node to change a literal, variable, call name, operator or
+swizzle using Change node. Copy into node replaces that subtree with
+a copy of another compatible subtree (not a mutable shared reference).
+Ancestor-to-descendant copies are rejected. Reset override restores
+the original library expression.
+
+The pipeline JSON owns all visual edits:
+
+    "expressionOverrides": [
+      {"function":"lib_height","sourceSha256":"<original module SHA-256>","expression":"uv.x*0.5"}
+    ]
+
+The CLI operations pipeline-expression-graph (source, function) and
+pipeline-expression-edit (source, function, revision, edit) accept
+the usual --root. The graph receipt includes stable per-revision AST
+path IDs, types, tokens, edges and original source ranges. Edits use
+{node,value}, {node,copyFrom}, or {reset:true}. The revision is a
+canonical hash of the current pipeline and resolved dependencies.
+The compiler verifies it before editing, validates the entire
+candidate module set, and compares the reparsed AST against the
+intended edited tree, including types. Invalid requests never return
+an edited source document.
+
+The original module bytes are never changed. Overrides are bound to
+their module's original byte digest and rejected when that file
+changes. To recover a stale override, remove its entry from the JSON,
+then reload the graph (review the changed library before reapplying).
+Other imports are resolved and type-checked on every edit. The
+effective expression participates in code generation, differentiation,
+optimization, cache identity and CPU evaluation. Generated source
+maps and diagnostics for overrides use the <pipeline> source label
+and /expressionOverrides/N/expression pointer.
+
+The current canvas is an editable expression tree, not a free-form
+DAG editor: it supports token changes and compatible subtree copies
+but not arbitrary node insertion, function signature editing, texture
+sampling graphs or dragging render-pass connections. Edits update the
+unsaved pipeline draft; explicit Save persists them. Native Build +
+validate remains required before applying any generated shader.
+
+The isolated OBS probe checks load, literal edit, invalid edit
+rejection, copy, reset, unchanged library and native compilation of
+the changed draft (including its generated derivative, optimization
+and cache). The native analysis fixture edits the procedural height
+coefficient from 0.25 to 0.2 via the expression graph API, regenerates
+the derivative and compares against CPU evaluation at 64 texel
+centers. Mesa and NVIDIA rendered 32,640 pixels each with maximum
+8-bit difference zero and one respectively. The edited reference
+differs from the original.
+
+    node scripts/test-pipeline-expression-graph.cjs
+    bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
+
 ## Native OBS Pipeline tab
 
 Build with ENABLE_QT=ON, ENABLE_FRONTEND_API=ON and
@@ -392,7 +451,8 @@ private temporary directory only on request.
   Builder changes a scene instance.
 
 The JSON source is authoritative. The connection diagram is a reflected
-view with selection, not an arbitrary rewiring/expression graph editor.
+view with selection, not arbitrary render-pass rewiring. The separate
+Expressions tab edits typed helper trees in the pipeline draft.
 Results clear on edits. Compilation uses a bounded asynchronous
 subprocess, disables editing until it completes, and cannot transfer
 a late result into Builder after the user leaves the tab. Imported
@@ -405,13 +465,14 @@ Linux Qt/OBS frontend test:
     bash scripts/verify-pipeline-dock-obs.sh /path/to/hypershader.so
 
 The isolated OBS probe exercises module load, reflection, connection
-canvas and feedback, selection-driven variants, CPU traces, analytic Jacobians, invalid
+canvas and feedback, selection-driven variants, CPU traces, analytic Jacobians,
+expression editing, invalid
 source preservation, and actual managed native validation. The existing
 Graph and Particle Studio probe is also run as a regression.
 
 ## Source contract
 
-- Root: version 1, kind "pipeline", optional parameters, imports, derivatives and optimization, one to eight
+- Root: version 1, kind "pipeline", optional parameters, imports, derivatives, optimization and expressionOverrides, one to eight
   ordered passes and one draw object.
 - Each pass: unique lowercase id (1–24 characters), size (divisor
   1/2/4/8 OR paired width and height 1–8192), format (source, rgba16f,

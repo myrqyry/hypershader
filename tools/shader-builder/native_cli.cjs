@@ -10,7 +10,7 @@ try {
         process.stdout.write(JSON.stringify(doc,null,2)+'\n');
         return;
     }
-    if(['pipeline-check','pipeline-compile','pipeline-bundle','pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant','pipeline-differentiate'].includes(op)){
+    if(['pipeline-check','pipeline-compile','pipeline-bundle','pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant','pipeline-differentiate','pipeline-expression-graph','pipeline-expression-edit'].includes(op)){
         const raw=fs.readFileSync(0,'utf8');
         if(raw.length>2_000_000) throw Error('Pipeline document exceeds size limit');
         const args=process.argv.slice(3),options={};
@@ -24,6 +24,11 @@ try {
             const generated=require('./engine/pass_cache.cjs').prepareCached(input,root,options['--cache']);
             process.stdout.write(op==='pipeline-bundle'?JSON.stringify(generated,null,2)+'\n':generated.effect);
             return;
+        }
+        if(op==='pipeline-expression-graph'||op==='pipeline-expression-edit'){
+            const engine=require('./engine/pass_expression_graph.cjs');
+            const result=op==='pipeline-expression-graph'?engine.graph(input.source,root,input.function):engine.editGraph(input.source,root,input.function,input.revision,input.edit);
+            process.stdout.write(JSON.stringify(result,null,2)+'\n');return;
         }
         const {ir,generated}=require('./engine/pass_modules.cjs').prepare(['pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant','pipeline-differentiate'].includes(op)?input.source:input,root);
         if(op==='pipeline-differentiate'){

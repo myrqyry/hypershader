@@ -51,7 +51,14 @@ class PipelinePanel final : public QWidget {
     QPlainTextEdit *editor,*trace;
     QTreeWidget *tree;
     QGraphicsView *canvas;
-    QGraphicsScene *diagram;
+    QGraphicsScene *diagram,*expressionScene;
+    QGraphicsView *expressionView;
+    QWidget *expressionPane;
+    QLineEdit *expressionValue;
+    QComboBox *expressionCopyFrom;
+    QLabel *expressionInfo;
+    QPushButton *expressionEdit,*expressionCopy,*expressionReset;
+    QJsonObject expressionReport;
     QLabel *status,*pathLabel;
     QLineEdit *functionName,*arguments;
     QSpinBox *widthBox,*heightBox;
@@ -65,13 +72,18 @@ class PipelinePanel final : public QWidget {
     Result completion;
     bool transferAllowed=false;
 
-    void clearResults(){tree->clear();diagram->clear();trace->clear();}
+    void clearExpression(){
+        expressionReport={};expressionScene->clear();expressionValue->clear();expressionCopyFrom->clear();
+        expressionInfo->setText("Enter a helper name above, then Load expression.");
+        expressionEdit->setEnabled(false);expressionCopy->setEnabled(false);expressionReset->setEnabled(false);
+    }
+    void clearResults(){tree->clear();diagram->clear();trace->clear();clearExpression();}
     void prepareCompiler(){
         if(compiler)return;
         auto dir=std::make_unique<QTemporaryDir>();
         if(!dir->isValid())throw std::runtime_error("Cannot create private compiler directory");
         for(const auto *name:{"native_cli.cjs","engine/pass_authoring.cjs","engine/pass_modules.cjs",
-                              "engine/pass_analysis.cjs","engine/pass_optimization.cjs","engine/pass_cache.cjs","engine/pass_differentiation.cjs","engine/pass_derivative_emission.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
+                              "engine/pass_analysis.cjs","engine/pass_expression_graph.cjs","engine/pass_optimization.cjs","engine/pass_cache.cjs","engine/pass_differentiation.cjs","engine/pass_derivative_emission.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
             QFile resource(QString(":/hypershader/native-graph/")+name);
             if(!resource.open(QIODevice::ReadOnly))throw std::runtime_error("Bundled pipeline compiler resource missing");
             const auto dest=dir->filePath(name);
@@ -87,7 +99,7 @@ class PipelinePanel final : public QWidget {
         deadline.stop();auto *p=process;process=nullptr;p->disconnect(this);
         if(p->state()!=QProcess::NotRunning)p->kill();
         p->deleteLater();
-        controls->setEnabled(true);editor->setReadOnly(false);
+        controls->setEnabled(true);expressionPane->setEnabled(true);editor->setReadOnly(false);
         auto done=std::move(completion);
         if(!error.isEmpty()){status->setText(error);return;}
         try{done(output);}
@@ -105,7 +117,7 @@ class PipelinePanel final : public QWidget {
         if(!cacheRoot.isEmpty())args<<"--cache"<<cacheRoot;
         auto *p=new QProcess(this);process=p;output.clear();errors.clear();completion=std::move(done);
         auto env=QProcessEnvironment::systemEnvironment();env.remove("NODE_OPTIONS");env.remove("NODE_PATH");p->setProcessEnvironment(env);
-        controls->setEnabled(false);editor->setReadOnly(true);status->setText("Compiler: "+op+"…");
+        controls->setEnabled(false);expressionPane->setEnabled(false);editor->setReadOnly(true);status->setText("Compiler: "+op+"…");
         connect(p,&QProcess::started,this,[p,input]{p->write(input);p->closeWriteChannel();});
         connect(p,&QProcess::readyReadStandardOutput,this,[this,p]{
             if(process!=p)return;output+=p->readAllStandardOutput();if(output.size()>2000000)finish("Compiler: output exceeds limit");
@@ -163,6 +175,77 @@ class PipelinePanel final : public QWidget {
         }
         diagram->setSceneRect(diagram->itemsBoundingRect().adjusted(-15,-15,15,15));
         canvas->centerOn(diagram->sceneRect().center());
+    }
+    QString selectedExpressionNode() const {
+        const auto selected=expressionScene->selectedItems();
+        return selected.isEmpty()?QString():selected.front()->data(1).toString();
+    }
+    void updateExpressionSelection(){
+        const auto id=selectedExpressionNode();
+        expressionCopyFrom->clear();expressionValue->clear();
+        expressionEdit->setEnabled(false);expressionCopy->setEnabled(false);
+        if(id.isEmpty())return;
+        const auto nodes=expressionReport["nodes"].toArray();
+        QJsonObject chosen;
+        for(const auto v:nodes){const auto n=v.toObject();if(n["id"].toString()==id){chosen=n;break;}}
+        if(chosen.isEmpty())return;
+        expressionValue->setText(chosen["text"].toString());
+        expressionEdit->setEnabled(chosen["editable"].toBool());
+        for(const auto v:nodes){
+            const auto n=v.toObject();const auto other=n["id"].toString();
+            if(other==id||id.startsWith(other+".")||n["type"]!=chosen["type"])continue;
+            expressionCopyFrom->addItem(n["text"].toString()+" · "+other,other);
+        }
+        expressionCopy->setEnabled(expressionCopyFrom->count()>0);
+    }
+    void showExpression(const QJsonObject &report){
+        clearExpression();expressionReport=report;
+        const auto nodes=report["nodes"].toArray(),edges=report["edges"].toArray();
+        const auto pal=palette();
+        QHash<QString,QRectF> boxes;
+        QHash<int,int> rows;int maxDepth=0;
+        for(const auto v:nodes)maxDepth=qMax(maxDepth,int(v.toObject()["id"].toString().count('.')));
+        for(const auto v:nodes){
+            const auto n=v.toObject();const auto id=n["id"].toString();
+            const int depth=id.count('.');
+            QRectF rect(20+(maxDepth-depth)*190,20+rows[depth]++*75,160,52);
+            boxes.insert(id,rect);
+            auto *item=expressionScene->addRect(rect,QPen(pal.color(QPalette::Mid),1.5),QBrush(pal.color(QPalette::AlternateBase)));
+            item->setData(0,"expression-node");item->setData(1,id);item->setFlag(QGraphicsItem::ItemIsSelectable);item->setZValue(1);
+            auto *label=new QGraphicsSimpleTextItem(n["text"].toString(),item);
+            label->setBrush(pal.color(QPalette::Text));label->setPos(rect.x()+10,rect.y()+5);
+            auto *detail=new QGraphicsSimpleTextItem(n["kind"].toString()+" · "+n["type"].toString(),item);
+            detail->setBrush(pal.color(QPalette::Text));detail->setPos(rect.x()+10,rect.y()+28);
+            item->setToolTip(id+" · "+n["type"].toString()+" · column "+QString::number(n["column"].toInt()));
+        }
+        for(const auto v:edges){
+            const auto e=v.toObject();const auto from=e["from"].toString(),to=e["to"].toString();
+            if(!boxes.contains(from)||!boxes.contains(to))continue;
+            const auto a=boxes.value(from),b=boxes.value(to);
+            const QPointF p(a.right(),a.center().y()),q(b.left(),b.top()+12+e["input"].toInt()*13);
+            QPainterPath path;path.moveTo(p);const double mid=(p.x()+q.x())*.5;
+            path.cubicTo(mid,p.y(),mid,q.y(),q.x(),q.y());
+            auto *edge=expressionScene->addPath(path,QPen(pal.color(QPalette::Highlight),1.6));
+            edge->setData(0,"expression-edge");edge->setToolTip(from+" → "+to+" input "+QString::number(e["input"].toInt()));
+        }
+        expressionScene->setSceneRect(expressionScene->itemsBoundingRect().adjusted(-10,-10,10,10));
+        expressionView->centerOn(expressionScene->sceneRect().center());
+        expressionInfo->setText(report["function"].toString()+" · "+report["returnType"].toString()+" · "+report["sourceFile"].toString());
+        expressionReset->setEnabled(true);
+        trace->setPlainText(report["expression"].toString());
+    }
+    void submitExpressionEdit(const QJsonObject &edit){
+        if(expressionReport.isEmpty())throw std::runtime_error("Load an expression graph first");
+        const auto req=QJsonObject{{"source",source()},{"function",expressionReport["function"]},{"revision",expressionReport["revision"]},{"edit",edit}};
+        run("pipeline-expression-edit",json(req),[this,edit](const QByteArray&b){
+            auto result=parseObject(b);
+            const auto draft=result.take("source").toObject();
+            if(draft.isEmpty())throw std::runtime_error("Missing edited pipeline");
+            // The source draft owns all changes. Do not write imported files.
+            editor->setPlainText(QString::fromUtf8(QJsonDocument(draft).toJson(QJsonDocument::Indented)));
+            showExpression(result);
+            status->setText(edit["reset"].toBool()?"Expression reset · source library unchanged":"Expression edited · draft only, validate before use");
+        });
     }
     void showReport(const QByteArray &raw){
         const auto report=parseObject(raw),graph=report["graph"].toObject();
@@ -250,6 +333,42 @@ public:
         canvas->setRenderHint(QPainter::Antialiasing);canvas->setDragMode(QGraphicsView::ScrollHandDrag);
         canvas->setToolTip("Solid edges: current frame. Dashed edges: previous frame. Select a pass to create a quality variant.");
         resourceTabs->addTab(canvas,"Connections");
+        expressionPane=new QWidget(resourceTabs);
+        auto *expressionLayout=new QVBoxLayout(expressionPane);expressionLayout->setContentsMargins(2,2,2,2);
+        auto *exprTop=new QHBoxLayout;expressionLayout->addLayout(exprTop);
+        auto *loadExpression=new QPushButton("Load expression",expressionPane);loadExpression->setObjectName("hsExpressionLoad");exprTop->addWidget(loadExpression);
+        expressionReset=new QPushButton("Reset override",expressionPane);expressionReset->setObjectName("hsExpressionReset");exprTop->addWidget(expressionReset);
+        expressionInfo=new QLabel(expressionPane);expressionInfo->setWordWrap(true);expressionLayout->addWidget(expressionInfo);
+        expressionView=new QGraphicsView(expressionPane);expressionView->setObjectName("hsExpressionCanvas");
+        expressionScene=new QGraphicsScene(expressionView);expressionView->setScene(expressionScene);
+        expressionView->setRenderHint(QPainter::Antialiasing);expressionView->setDragMode(QGraphicsView::ScrollHandDrag);
+        expressionLayout->addWidget(expressionView,1);
+        auto *editRow=new QHBoxLayout;expressionLayout->addLayout(editRow);
+        expressionValue=new QLineEdit(expressionPane);expressionValue->setObjectName("hsExpressionValue");expressionValue->setMaxLength(64);
+        expressionValue->setPlaceholderText("Selected node token");editRow->addWidget(expressionValue);
+        expressionEdit=new QPushButton("Change node",expressionPane);expressionEdit->setObjectName("hsExpressionEdit");editRow->addWidget(expressionEdit);
+        auto *copyRow=new QHBoxLayout;expressionLayout->addLayout(copyRow);
+        expressionCopyFrom=new QComboBox(expressionPane);expressionCopyFrom->setObjectName("hsExpressionCopyFrom");copyRow->addWidget(expressionCopyFrom,1);
+        expressionCopy=new QPushButton("Copy into node",expressionPane);expressionCopy->setObjectName("hsExpressionCopy");copyRow->addWidget(expressionCopy);
+        expressionCopy->setToolTip("Replace the selected subtree with a copy of a compatible node. No shared mutation or cycles.");
+        resourceTabs->addTab(expressionPane,"Expressions");
+        clearExpression();
+        connect(expressionScene,&QGraphicsScene::selectionChanged,this,[this]{updateExpressionSelection();});
+        connect(functionName,&QLineEdit::textChanged,this,[this]{clearExpression();});
+        connect(loadExpression,&QPushButton::clicked,this,[this]{action([&]{
+            clearExpression();
+            run("pipeline-expression-graph",json({{"source",source()},{"function",functionName->text()}}),[this](const QByteArray &b){
+                showExpression(parseObject(b));status->setText("Expression graph · select a node");
+            });
+        });});
+        connect(expressionEdit,&QPushButton::clicked,this,[this]{action([&]{
+            submitExpressionEdit({{"node",selectedExpressionNode()},{"value",expressionValue->text()}});
+        });});
+        connect(expressionCopy,&QPushButton::clicked,this,[this]{action([&]{
+            submitExpressionEdit({{"node",selectedExpressionNode()},{"copyFrom",expressionCopyFrom->currentData().toString()}});
+        });});
+        connect(expressionReset,&QPushButton::clicked,this,[this]{action([&]{submitExpressionEdit({{"reset",true}});});});
+
         connect(diagram,&QGraphicsScene::selectionChanged,this,[this]{
             const auto selected=diagram->selectedItems();if(selected.isEmpty())return;
             const auto id=selected.front()->data(1).toString();

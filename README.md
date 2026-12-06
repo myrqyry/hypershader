@@ -462,7 +462,8 @@ precision, baked passes and current/previous dependencies. See
 The optional native **Pipeline** tab (Graph Studio build) adds editable
 source, reflected pass connections, memory inspection, CPU helper
 traces, analytic Jacobians and generated derivative helpers, exact constant
-folding, optional generated-artifact caching, quality variants and managed native validation. The existing
+folding, editable typed expression graphs, optional generated-artifact
+caching, quality variants and managed native validation. The existing
 single-pass visual graph compiler is unchanged.
 
 ## Build and install

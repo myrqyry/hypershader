@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QTreeWidget>
 #include <QGraphicsView>
 #include <QGraphicsItem>
@@ -46,7 +47,14 @@ static void run(){
  auto*differentiate=panel->findChild<QPushButton*>("hsPipelineDifferentiate");
  auto*parameter=panel->findChild<QLineEdit*>("hsPipelineParameter");
  auto*cache=panel->findChild<QCheckBox*>("hsPipelineCache");
- bool widgets=edit&&status&&tree&&inspect&&evaluate&&fn&&args&&trace&&build&&variant&&canvas&&differentiate&&parameter&&cache;
+ auto*expr=panel->findChild<QGraphicsView*>("hsExpressionCanvas");
+ auto*loadExpr=panel->findChild<QPushButton*>("hsExpressionLoad");
+ auto*editExpr=panel->findChild<QPushButton*>("hsExpressionEdit");
+ auto*copyExpr=panel->findChild<QPushButton*>("hsExpressionCopy");
+ auto*resetExpr=panel->findChild<QPushButton*>("hsExpressionReset");
+ auto*nodeValue=panel->findChild<QLineEdit*>("hsExpressionValue");
+ auto*copyFrom=panel->findChild<QComboBox*>("hsExpressionCopyFrom");
+ bool widgets=edit&&status&&tree&&inspect&&evaluate&&fn&&args&&trace&&build&&variant&&canvas&&differentiate&&parameter&&cache&&expr&&loadExpr&&editExpr&&copyExpr&&resetExpr&&nodeValue&&copyFrom;
  check("controls",widgets);if(!widgets){main->close();return;}
  dock->show();tabs->setCurrentWidget(panel);
  QTemporaryDir tmp;
@@ -76,13 +84,40 @@ static void run(){
   return jac.size()==1&&jac.at(0).toArray().size()==1&&jac.at(0).toArray().at(0).toDouble()==1.5;
  }));
  parameter->setText("unknown");differentiate->click();
- check("invalid_gradient",until([&]{return status->text().startsWith("Compiler:")&&trace->toPlainText().isEmpty();}));
+ check("invalid_gradient",until([&]{return differentiate->isEnabled()&&status->text().startsWith("Compiler:")&&trace->toPlainText().isEmpty();}));
+ // Display the actual expression tab, and ensure the preceding async error has settled.
+ for(auto*t:panel->findChildren<QTabWidget*>())for(int i=0;i<t->count();i++)if(t->tabText(i)=="Expressions")t->setCurrentIndex(i);
+ loadExpr->click();
+ check("expression_graph",until([&]{return status->text().startsWith("Expression graph")&&expr->scene()->items().size()>10;}));
+ auto selectNode=[&](const QString&id){
+   expr->scene()->clearSelection();
+   for(auto*item:expr->scene()->items())if(item->data(0)=="expression-node"&&item->data(1)==id){item->setSelected(true);return true;}
+   return false;
+ };
+ const auto untouched=edit->toPlainText();
+ bool selected=selectNode("0.1.0");nodeValue->setText("4.0");editExpr->click();
+ check("expression_literal",selected&&until([&]{return status->text().startsWith("Expression edited")&&edit->toPlainText().contains("expressionOverrides");}));
+ auto updated=edit->toPlainText();
+ selected=selectNode("0.1.0");nodeValue->setText("hs_time");editExpr->click();
+ check("expression_reject",selected&&until([&]{return loadExpr->isEnabled()&&status->text().startsWith("Compiler:")&&edit->toPlainText()==updated;}));
+ selected=selectNode("0.1.1");
+ const int from=copyFrom->findData(QStringLiteral("0.1.0"));copyFrom->setCurrentIndex(from);copyExpr->click();
+ bool copied=selected&&from>=0&&until([&]{return loadExpr->isEnabled()&&status->text().startsWith("Expression edited")&&edit->toPlainText()!=updated;},4000);
+ blog(LOG_INFO,"EXPRESSION_COPY_DETAIL selected=%d from=%d enabled=%d status=%s",selected,from,copyExpr->isEnabled(),status->text().toUtf8().constData());
+ check("expression_copy",copied);
+ resetExpr->click();
+ check("expression_reset",until([&]{return status->text().startsWith("Expression reset")&&!edit->toPlainText().contains("expressionOverrides");},4000));
+ blog(LOG_INFO,"EXPRESSION_RESET_DETAIL status=%s",status->text().toUtf8().constData());
+ check("expression_library_unchanged",mod.open(QIODevice::ReadOnly)&&mod.readAll().contains("x*x*(2.0/2.0)"));mod.close();
+ // Leave a meaningful literal edit in the draft for the native compile test.
+ selected=selectNode("0.1.0");nodeValue->setText("4.0");editExpr->click();
+ check("expression_final_edit",selected&&until([&]{return status->text().startsWith("Expression edited")&&edit->toPlainText().contains("expressionOverrides");}));
  auto original=edit->toPlainText();edit->setPlainText("{");inspect->click();
- check("invalid",until([&]{return status->text().startsWith("Compiler:")&&tree->topLevelItemCount()==0;})&&edit->toPlainText()=="{");
+ check("invalid",until([&]{return inspect->isEnabled()&&status->text().startsWith("Compiler:")&&tree->topLevelItemCount()==0;})&&edit->toPlainText()=="{");
  edit->setPlainText(original);cache->setChecked(true);build->click();
  auto*builderStatus=dock->findChild<QLabel*>("shaderBuilderCompileStatus");
  auto*builderEdit=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
- check("builder_validation",builderStatus&&builderEdit&&until([&]{return builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText().contains("float lib_d_square(")&&builderEdit->toPlainText().contains("return (x*x*(1.0));");},15000));
+ check("builder_validation",builderStatus&&builderEdit&&until([&]{return builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText().contains("float lib_d_square(")&&builderEdit->toPlainText().contains("return (x*x*(2.0));");},15000));
  check("cache_cold",status->text().contains("cache miss"));
  const auto effect=builderEdit?builderEdit->toPlainText():QString();
  tabs->setCurrentWidget(panel);build->click();
