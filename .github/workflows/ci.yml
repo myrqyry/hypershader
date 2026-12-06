@@ -42,6 +42,7 @@ jobs:
       - name: Verify declarative pipeline and native graph compiler
         run: |
           node scripts/test-pass-authoring.cjs
+          node scripts/test-pipeline-diagnostics.cjs
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
       - name: Verify graph allocation budget

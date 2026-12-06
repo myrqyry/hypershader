@@ -57,6 +57,10 @@ published binary release or a promise of platform parity.
   validation, deterministic native effect generation and a persistent
   glow example. Headless CLI only; existing graph editor unchanged.
 
+- Pipeline diagnostics: generated source-map bundles, isolated real libobs
+  compile checks, SHA-256 receipts, stage/JSON-pointer attribution,
+  backend-vs-effect coordinate distinction and contract error locations.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
