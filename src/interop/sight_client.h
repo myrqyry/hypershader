@@ -125,6 +125,7 @@ static inline bool hs_sight_analysis_only(obs_source_t *source)
     const char *key=NULL;
     int expected=0;
     if(!strcmp(id,"lll.sight.u2net_filter")){key="matte_view";expected=4;}
+    else if(!strcmp(id,"lll.sight.micro_presence_filter"))return true;
     else if(!strcmp(id,"lll.sight.spatial_motion_filter")){key="flow_view";expected=0;}
     else if(!strcmp(id,"lll.sight.text_obfuscation_filter")){key="ocr_view";expected=3;}
     else if(!strcmp(id,"lll.sight.depth_filter")){key="view_mode";expected=2;}
@@ -196,6 +197,26 @@ static inline obs_source_t *hs_sight_local_producer(obs_source_t *consumer,const
 static inline obs_source_t *hs_sight_map_producer(obs_source_t *consumer,const char *id)
 {
     return hs_sight_local_producer_impl(consumer,id,true);
+}
+
+/* Source-local, opt-in scalar observation. No model or texture ownership. */
+static inline bool hs_sight_presence_read(obs_source_t *consumer,float *score)
+{
+    *score=0.f;
+    obs_source_t *producer=hs_sight_local_producer(consumer,"lll.sight.micro_presence_filter");
+    if(!producer)return false;
+    uint8_t storage[256];calldata_t args;
+    calldata_init_fixed(&args,storage,sizeof(storage));
+    calldata_set_int(&args,"max_age_ms",500);
+    bool available=false;
+    long long raw=0,sequence=0;
+    bool ok=proc_handler_call(obs_source_get_proc_handler(producer),"sight_micro_presence_read_v1",&args)&&
+        calldata_get_bool(&args,"available",&available)&&available&&
+        calldata_get_int(&args,"person_raw",&raw)&&raw>=-128&&raw<=127&&
+        calldata_get_int(&args,"sequence",&sequence)&&sequence>0;
+    if(ok)*score=(float)(raw+128)/256.f;
+    obs_source_release(producer);
+    return ok;
 }
 
 static inline obs_source_t *hs_sight_subject_producer(obs_source_t *consumer)

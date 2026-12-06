@@ -371,6 +371,30 @@ debug/other scalar-only shaders. Real OBS still/change/still and
 foreground pulse checks run via sibling Sight's shared-matte test script.
 Audio-reactive combination itself has not been verified with live audio.
 
+### Source-local Micro person presence
+
+| Uniform | Type | Meaning |
+|---|---|---|
+| `hs_sight_presence_available` | float | 1 for a valid observation, otherwise 0 |
+| `hs_sight_presence_score` | float | Model-domain person score (raw INT8 + 128) / 256; 0 if unavailable |
+
+Add exactly one enabled Sight Micro Person Presence (experimental) filter
+upstream on the same source and opt in to Use Sight in HyperShader.
+The existing analysis-only chain resolver rejects ambiguous or unrelated
+producers and unknown intervening transforms. The new filter is also
+recognized as analysis-only for existing source-local readers.
+Age limit 500 ms. No additional model or texture in HyperShader.
+The score is advisory, not a calibrated probability or localization mask.
+Availability means the observation is valid, not that a person is present.
+Both ordinary and native graph parameter binding paths support the scalar;
+each binding reads a fresh snapshot, not a graph-wide synchronized sample.
+
+`root/filter.sight_presence_wash.effect` smoothly mixes a configurable
+full-frame tint as the score exceeds Activation Score. Mix 0, below-threshold
+scores and unavailable observations preserve the original image; alpha
+is retained. This is a full-frame treatment, not subject segmentation.
+Use the real OBS paired-module test in scripts/verify-sight-presence-obs.sh.
+
 ### Source-local Sight OCR text geometry
 
 Put exactly one enabled **Sight: Text Obfuscation (OCR)** filter

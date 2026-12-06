@@ -12,8 +12,8 @@ include b7c38fb7c19ab7389dc606b6bc5ef1e1291613aa data/locale/en-US.ini
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include 0e912aa1a67527127465a80e99363da5d8f1c8e0 data/shaders/PFRAME_DRIFT.md
-include abd2f601dcfcf811729203c6784e51f484e8699b data/shaders/README.md
-include fc212be58c9f9017670e49978101af6e0f7c7eb5 data/shaders/SHADERS.md
+include e7194dbfb1775f46b75402f1369ce77c50f7d723 data/shaders/README.md
+include acd3d9dd44df59f2165dec1a41f190c29e4910e3 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
 include 5087cee1e59c42d5f1fdc3137b75421843bee8c5 data/shaders/root/filter.baked_etched_glass.effect
@@ -208,3 +208,5 @@ include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living
 include ebb47e9a2cecf15f63fc792a2c337e81c9db4698 data/shaders/root/vfx-lab/transition.vfx_organic_dissolve.effect
 include ad57ad464405e49daaa0024cff10293036ec82eb data/shaders/root/filter.pattern_studio_living.effect
 include 2b5c68e7817161774c681fc5597611906527f037 data/shaders/root/vfx-lab/transition.vfx_voronoi_assembly.effect
+include ea5129db3c4e0fa2daecc7ae9eb53916e8bcce0b data/shaders/root/filter.sight_presence_wash.effect
+exclude 59b2341688f34d1f7883710421bd727f6a9791ff data/shaders/tests/sight_presence_probe.effect

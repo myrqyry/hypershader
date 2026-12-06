@@ -3681,6 +3681,15 @@ static void sight_semantic_bind(struct hypershader_data *s,bool selected)
     if(s->ep_sight_semantic_mask)gs_effect_set_texture(s->ep_sight_semantic_mask,present?s->sight_semantic_mask:s->dummy_texture);
 }
 
+static void sight_presence_bind(struct hypershader_data *s,bool enabled)
+{
+    if(!s->ep_sight_presence_available&&!s->ep_sight_presence_score)return;
+    float score=0.f;
+    const bool available=enabled&&hs_sight_presence_read(s->context,&score);
+    if(s->ep_sight_presence_available)gs_effect_set_float(s->ep_sight_presence_available,available?1.f:0.f);
+    if(s->ep_sight_presence_score)gs_effect_set_float(s->ep_sight_presence_score,available?score:0.f);
+}
+
 /* Only copies Sight's current immutable channel snapshot, never starts a model. */
 static void sight_tick(struct hypershader_data *s)
 {
@@ -4093,6 +4102,8 @@ static void shader_load_complete_task(void *param)
         s->ep_sight_text_count = gs_effect_get_param_by_name(s->effect, "hs_sight_text_count");
         s->ep_sight_text_mask = gs_effect_get_param_by_name(s->effect, "hs_sight_text_mask");
         s->ep_sight_text_bounds = gs_effect_get_param_by_name(s->effect, "hs_sight_text_bounds");
+        s->ep_sight_presence_available=gs_effect_get_param_by_name(s->effect,"hs_sight_presence_available");
+        s->ep_sight_presence_score=gs_effect_get_param_by_name(s->effect,"hs_sight_presence_score");
         s->ep_sight_motion_present = gs_effect_get_param_by_name(s->effect, "hs_sight_motion_present");
         s->ep_sight_motion_energy = gs_effect_get_param_by_name(s->effect, "hs_sight_motion_energy");
         s->ep_sight_subject_present = gs_effect_get_param_by_name(s->effect, "hs_sight_subject_present");
@@ -4986,6 +4997,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     if(s->ep_sight_flow_linked_step)gs_effect_set_float(s->ep_sight_flow_linked_step,0.f);
     sight_surface_bind(s,sight_selected);
     sight_semantic_bind(s,sight_selected);
+    sight_presence_bind(s,sight_selected);
     const bool text = sight_selected && s->sight_text_present;
     if(s->ep_sight_text_present)gs_effect_set_float(s->ep_sight_text_present,text?1.f:0.f);
     if(s->ep_sight_text_count)gs_effect_set_int(s->ep_sight_text_count,text?(int)s->sight_text_count:0);
@@ -5365,6 +5377,7 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     if(s->ep_sight_depth_present)gs_effect_set_float(s->ep_sight_depth_present,depth?1.f:0.f);
     sight_surface_bind(s,sight_selected);
     sight_semantic_bind(s,sight_selected);
+    sight_presence_bind(s,sight_selected);
     gs_texture_t *matte_tex=s->sight_matte_borrowed?s->sight_matte_borrowed:
         (s->sight_matte_present?s->sight_matte_tex:NULL);
     const bool matte=sight_selected&&matte_tex;

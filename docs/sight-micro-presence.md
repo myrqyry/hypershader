@@ -1,0 +1,38 @@
+# Sight Micro Presence interop — 2026-12-06
+
+Sight b3fcd05 provides the opt-in local CPU person classifier.
+HyperShader consumes its source-local read-only procedure without
+starting a model or owning a texture. Two shader floats distinguish
+availability and normalized raw score. Existing Use Sight opt-in,
+same-source unique upstream analysis path, maximum 500 ms age,
+strict signed score range and positive sequence validation apply.
+Missing data returns zero. No new modulation-matrix route ID.
+The shipped Presence Wash has controllable color, mix and activation
+score and uses a smooth transition across 0.2 score units.
+
+RED: previous installed HyperShader with actual Sight producer failed
+high, low, and recovery pixel assertions. GREEN: isolated new module
+compiled with frontend/Qt and ONNX/LiteRT backends off. On actual
+libobs 32.0.1 with Mesa llvmpipe under Xvfb, the raw shader probe mapped
+real scores 113 and -57 to red values 240 and 71 (one-byte tolerance),
+blue 255 and green 0. Production Presence Wash with test mix 1, magenta
+color and threshold .5 produced the expected magenta pixel at the
+positive score and pixel-exact negative baseline. Both runs passed
+disabled, recovered, consumer opt-out, opt-in restoration and detached
+tests. Opt-out and detachment compared all 147456 RGBA bytes against
+baseline. Initial harness lacked UI task dispatch and logged a teardown
+error; fixed with existing queued dispatcher pattern, subsequent tests
+show neither error. The isolated build logs no native MediaPipe backend
+on opt-out; this was intentional and no fallback model was used.
+
+Reproduce with the pinned native TFLM fixture objects and qualified
+Sight candidate:
+```sh
+scripts/verify-sight-presence-obs.sh "$TFLM_ROOT" "$SIGHT_MODULE" \
+ "$SIGHT_DATA" "$HYPERSHADER_MODULE" "$WORK_DIR"
+```
+
+New shader release asset pinned; test probe excluded. Graph uniform
+binding implemented but not independently exercised through multiple
+passes. No full shader suite, real camera, performance/accelerated GPU
+test, UI build/installation or push. Existing OBS installation unchanged.

@@ -559,6 +559,7 @@ struct hypershader_data {
     uint64_t sight_semantic_sequence;
     uint32_t sight_semantic_count;
     bool sight_semantic_present;
+	gs_eparam_t *ep_sight_presence_available, *ep_sight_presence_score;
 	gs_eparam_t *ep_sight_motion_present;
 	gs_eparam_t *ep_sight_motion_energy;
 	float sight_motion_energy;
