@@ -2,10 +2,18 @@
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const context = vm.createContext({window:{},console:{warn(){},error(){},log(){}}});
 try {
+    const op=process.argv[2];
+    if(op==='pipeline-check'||op==='pipeline-compile'){
+        const raw=fs.readFileSync(0,'utf8');
+        if(raw.length>2_000_000) throw Error('Pipeline document exceeds size limit');
+        const authoring=require('./engine/pass_authoring.cjs');
+        const ir=authoring.normalize(JSON.parse(raw));
+        process.stdout.write(op==='pipeline-check'?JSON.stringify(ir,null,2)+'\n':authoring.compile(ir));
+        return;
+    }
+    if(!['catalog','validate','compile'].includes(op)) throw Error('Unknown operation');
     for(const name of ['engine/graph.js','nodes/colormap-kernels.js','engine/codegen.js','nodes/catalog.js','nodes/catalog_extended.js','native_bridge.js'])
         vm.runInContext(fs.readFileSync(path.join(__dirname,name),'utf8'),context,{filename:name,timeout:2000});
-    const op=process.argv[2];
-    if(!['catalog','validate','compile'].includes(op)) throw Error('Unknown operation');
     const raw=op==='catalog'?'':fs.readFileSync(0,'utf8');
     if(raw.length>2_000_000) throw Error('Graph document exceeds size limit');
     const result=context.window.nativeGraph[op](raw);

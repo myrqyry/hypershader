@@ -453,6 +453,14 @@ At `593a4a1`, the [verified Actions run](https://github.com/myrqyry/hypershader/
 
 Generated platform variants are currently local-only pending review. Their previously documented direct-load include limitations remain unresolved.
 
+## Declarative multipass authoring
+
+The repository CLI can validate and generate native named-pass filter
+effects from versioned pipeline JSON with explicit buffer sizes,
+precision, baked passes and current/previous dependencies. See
+[Pipeline authoring](docs/PIPELINE-AUTHORING.md) for a runnable example.
+The existing visual shader compiler is unchanged.
+
 ## Build and install
 
 ### Linux prerequisites

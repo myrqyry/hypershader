@@ -39,6 +39,11 @@ jobs:
         run: python3 scripts/generate-voronoi-assembly.py --check
       - name: Verify candidate source export boundary
         run: python3 scripts/test-stage-release-source.py
+      - name: Verify declarative pipeline and native graph compiler
+        run: |
+          node scripts/test-pass-authoring.cjs
+          node scripts/verify-native-graph-bridge.js
+          node scripts/verify-shader-builder.js
       - name: Verify graph allocation budget
         run: |
           cc -std=c17 -Wall -Wextra -Werror -Isrc scripts/test-graph-budget.c -o "$RUNNER_TEMP/hs-graph-budget-test"

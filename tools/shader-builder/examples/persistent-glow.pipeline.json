@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "kind": "pipeline",
+  "parameters": [
+    {"name": "feedback", "type": "float", "default": 0.85, "min": 0, "max": 0.98, "step": 0.01},
+    {"name": "glow", "type": "float", "default": 0.4, "min": 0, "max": 1, "step": 0.01}
+  ],
+  "passes": [
+    {
+      "id": "trail",
+      "format": "rgba16f",
+      "size": {"divisor": 2},
+      "reads": [{"pass": "trail", "frame": "previous"}],
+      "body": "float4 src=image.Sample(textureSampler,v.uv); float3 previous=hs_pass_trail_previous.Sample(textureSampler,v.uv).rgb; float luma=dot(src.rgb,float3(0.2126,0.7152,0.0722)); return float4(max(previous*feedback,src.rgb*smoothstep(0.3,0.75,luma)),1.0);"
+    },
+    {
+      "id": "blur",
+      "format": "rgba16f",
+      "size": {"divisor": 4},
+      "reads": [{"pass": "trail", "frame": "current"}],
+      "body": "float2 p=2.0/max(hs_pass_trail_resolution.xy,float2(1.0,1.0)); float3 c=hs_pass_trail.Sample(textureSampler,v.uv).rgb*0.4; c+=hs_pass_trail.Sample(textureSampler,v.uv+float2(p.x,0)).rgb*0.15; c+=hs_pass_trail.Sample(textureSampler,v.uv-float2(p.x,0)).rgb*0.15; c+=hs_pass_trail.Sample(textureSampler,v.uv+float2(0,p.y)).rgb*0.15; c+=hs_pass_trail.Sample(textureSampler,v.uv-float2(0,p.y)).rgb*0.15; return float4(c,1.0);"
+    }
+  ],
+  "draw": {
+    "reads": [{"pass": "blur", "frame": "current"}],
+    "body": "float4 src=image.Sample(textureSampler,v.uv); float3 halo=hs_pass_blur.Sample(textureSampler,v.uv).rgb*glow*src.a; return float4(min(src.rgb+halo,float3(src.a,src.a,src.a)),src.a);"
+  }
+}

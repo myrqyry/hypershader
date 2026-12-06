@@ -52,6 +52,11 @@ published binary release or a promise of platform parity.
   storage. Radial assembly stays the default. Streaming is orthographic
   and periodic rather than an unbounded sequence of unique cells.
 
+- Declarative pipeline authoring: versioned JSON schedule, explicit
+  current/previous reads, fixed/relative sizing, formats, baked-pass
+  validation, deterministic native effect generation and a persistent
+  glow example. Headless CLI only; existing graph editor unchanged.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
