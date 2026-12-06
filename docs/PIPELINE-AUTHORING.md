@@ -116,6 +116,41 @@ omit the exact body pointer when imported helpers could be responsible.
 Module expressions emit on one line; bodyLine=1 denotes the generated
 expression, not a physical line of the module JSON.
 
+## Conservative native effect conversion
+
+    node tools/shader-builder/native_cli.cjs pipeline-decompile < data/shaders/tests/baked_pass_graph.effect > /tmp/baked.pipeline.json
+    node tools/shader-builder/native_cli.cjs pipeline-compile < /tmp/baked.pipeline.json > /tmp/baked.effect
+    bash scripts/check-native-pipeline.sh /tmp/baked.pipeline.json
+
+The decompiler accepts the representable native named-pass filter subset:
+canonical vertex layout/transform, single pixel function per technique,
+one to eight ordered passes, current/previous textures, optional pass
+resolution, supported immutable sizing/format/bake descriptors, and
+fully specified float slider metadata (including optional label and group).
+Linear and point clamp samplers can be renamed to the canonical sampler
+names. A read of the current texture of a not-yet-executed pass (or of
+the same pass) is rewritten to the explicit previous-frame binding;
+the native scheduler gives these references identical semantics.
+
+The importer consumes the complete top-level declaration set, rejects
+unknown or unused functions/techniques, unsupported uniforms,
+annotations, sampler addressing, noncanonical vertex transforms,
+resource omissions, ambiguous sampler references and invalid pass
+descriptors. It preserves shader bodies except token-level sampler and
+resource rewrites, and does not overwrite input files. Comments outside
+pixel bodies and declaration formatting are not retained. The canonical
+generated effect is byte-stable after decompile/recompile. This is
+strict structural conversion, not a general HLSL decompiler or proof
+of equivalence for arbitrary source. Always validate and test the
+generated candidate before replacing an effect.
+
+Arbitrary helper functions, module-backed generated effects, global
+declarations outside the supported subset, includes/macros, transition
+and legacy A/B techniques, and richer native metadata are not yet
+convertible. The shipped Etched Glass effect is an example of a
+deliberately rejected effect: it has custom helpers and metadata.
+No shipped shader is rewritten automatically.
+
 ## Source contract
 
 - Root: version 1, kind "pipeline", optional parameters and imports, one to eight
@@ -147,7 +182,7 @@ parser, a sandbox, or a proof that arbitrary shader code terminates.
 Use trusted source only. Native compilation, runtime resource admission
 and actual pixel tests remain necessary. This first slice targets
 filters only; transition pipelines, visual editing, automatic
-sorting, graph-to-text migration and shader reflection are not yet
+sorting, general graph-to-text migration and shader reflection are not yet
 implemented. Existing visual graph documents and their compiler remain
 unchanged. The new commands are repository CLI tools, not embedded
 native dock actions.
@@ -157,6 +192,9 @@ native dock actions.
     node scripts/test-pass-authoring.cjs
     node scripts/test-pipeline-diagnostics.cjs
     node scripts/test-pipeline-modules.cjs
+    node scripts/test-pipeline-migration.cjs
+    bash scripts/verify-pipeline-migration.sh /path/to/hypershader.so
+    HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-migration.sh /path/to/hypershader.so
     bash scripts/verify-pipeline-diagnostics.sh
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-diagnostics.sh
     bash scripts/verify-pass-authoring.sh /path/to/hypershader.so
@@ -180,3 +218,12 @@ The modular glow example imports two dependent helpers and passes the
 same actual native bright/trail/fade/dry/transparent fixture on both
 Mesa and NVIDIA. Static tests check dependency invalidation, root
 relocation, cycles, symlinks, missing imports and expression restrictions.
+
+Migration tests compare original and regenerated effects through the
+real filter scheduler: baked, fixed RGBA32F, ordered three-pass, and
+persistent glow fixtures, 13 frames each per backend (1,697,280 RGBA
+pixel positions per backend), including moving input, mixed alpha,
+resize, slider changes where applicable, exact baked/live/hit counts,
+and original slider label. Mesa and NVIDIA OpenGL returned byte-identical
+pixels across these comparisons. Static negative tests reject unsupported
+forms. This qualification is limited to these fixtures and tested states.

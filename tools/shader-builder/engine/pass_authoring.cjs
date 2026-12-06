@@ -15,12 +15,17 @@ const numeric=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e9;
 const builtins=['ViewProj','image','hs_resolution','hs_graph_output_resolution','hs_graph_frame','hs_time','hs_delta_time','audio_envelope','audio_beat_phase','audio_beat_confidence','dataSampler','textureSampler','VertData','VSDefault','v'];
 function parameter(p,i){
     const where='parameters['+i+']';
-    fields(p,['name','type','default','min','max','step'],where);
+    fields(p,['name','type','default','min','max','step','label','group'],where);
     if(typeof p.name!=='string'||!identifier.test(p.name)||/^(hs_|audio_|pipeline_|lib_)/.test(p.name)||builtins.includes(p.name)||reservedWords.has(p.name))fail(where,'invalid or reserved parameter name');
     if(p.type!=='float')fail(where,'only float parameters supported');
     for(const k of ['default','min','max','step'])if(!numeric(p[k]))fail(where,'invalid '+k);
     if(p.max<=p.min||p.default<p.min||p.default>p.max||p.step<=0||p.step>p.max-p.min)fail(where,'invalid parameter range');
-    return {name:p.name,type:p.type,default:p.default,min:p.min,max:p.max,step:p.step};
+    const result={name:p.name,type:p.type,default:p.default,min:p.min,max:p.max,step:p.step};
+    for(const key of ['label','group'])if(p[key]!==undefined){
+        if(typeof p[key]!=='string'||!p[key].length||p[key].length>100||/["\\@\r\n\x00-\x1f]/.test(p[key]))fail(where,'invalid '+key);
+        result[key]=p[key];
+    }
+    return result;
 }
 function size(s,where){
     fields(s,['width','height','divisor'],where);
@@ -118,7 +123,7 @@ function bundle(ir,modules=[]){
         'uniform float3 hs_graph_output_resolution;','uniform int hs_graph_frame;',
         'uniform float hs_time;','uniform float hs_delta_time;','uniform float audio_envelope;',
         'uniform float audio_beat_phase;','uniform float audio_beat_confidence;'];
-    for(const p of ir.parameters)lines.push('uniform float '+p.name+'; // @default '+number(p.default)+' @min '+number(p.min)+' @max '+number(p.max)+' @step '+number(p.step));
+    for(const p of ir.parameters)lines.push('uniform float '+p.name+'; // @default '+number(p.default)+' @min '+number(p.min)+' @max '+number(p.max)+' @step '+number(p.step)+['label','group'].filter(k=>p[k]!==undefined).map(k=>' @'+k+' "'+p[k]+'"').join(''));
     for(const p of ir.passes){
         const n='hs_pass_'+p.id;
         lines.push('uniform int '+n+'_order = '+p.order+';');

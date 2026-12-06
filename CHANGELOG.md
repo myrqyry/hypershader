@@ -66,6 +66,12 @@ published binary release or a promise of platform parity.
   dependency SHA-256 build keys. Modular glow rendered on Mesa/NVIDIA.
   No native compilation cache or new runtime.
 
+- Conservative native effect-to-pipeline conversion: named-pass subset,
+  canonical sampler mapping, explicit previous-frame aliases, slider
+  labels/groups, rejection of unsupported constructs. Four original vs
+  regenerated fixtures matched byte-for-byte across 13 frames each on
+  Mesa and NVIDIA; arbitrary helper-heavy effects remain unsupported.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

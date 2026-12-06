@@ -44,6 +44,7 @@ jobs:
           node scripts/test-pass-authoring.cjs
           node scripts/test-pipeline-diagnostics.cjs
           node scripts/test-pipeline-modules.cjs
+          node scripts/test-pipeline-migration.cjs
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
       - name: Verify graph allocation budget
