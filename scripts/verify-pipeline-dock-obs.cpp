@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QPushButton>
+#include <QCheckBox>
 #include <QTreeWidget>
 #include <QGraphicsView>
 #include <QGraphicsItem>
@@ -44,18 +45,19 @@ static void run(){
  auto*variant=panel->findChild<QPushButton*>("hsPipelineVariant");
  auto*differentiate=panel->findChild<QPushButton*>("hsPipelineDifferentiate");
  auto*parameter=panel->findChild<QLineEdit*>("hsPipelineParameter");
- bool widgets=edit&&status&&tree&&inspect&&evaluate&&fn&&args&&trace&&build&&variant&&canvas&&differentiate&&parameter;
+ auto*cache=panel->findChild<QCheckBox*>("hsPipelineCache");
+ bool widgets=edit&&status&&tree&&inspect&&evaluate&&fn&&args&&trace&&build&&variant&&canvas&&differentiate&&parameter&&cache;
  check("controls",widgets);if(!widgets){main->close();return;}
  dock->show();tabs->setCurrentWidget(panel);
  QTemporaryDir tmp;
  QFile mod(tmp.filePath("math.json"));
- mod.open(QIODevice::WriteOnly);mod.write(R"({"version":1,"kind":"module","functions":[{"name":"lib_square","returns":"float","parameters":[{"name":"x","type":"float"}],"expression":"x*x"}]})");mod.close();
+ mod.open(QIODevice::WriteOnly);mod.write(R"json({"version":1,"kind":"module","functions":[{"name":"lib_square","returns":"float","parameters":[{"name":"x","type":"float"}],"expression":"x*x*(2.0/2.0)"}]})json");mod.close();
  QFile source(tmp.filePath("test.pipeline.json"));
- source.open(QIODevice::WriteOnly);source.write(R"({"version":1,"kind":"pipeline","imports":["math.json"],"derivatives":[{"name":"lib_d_square","function":"lib_square","parameter":"x"}],"passes":[{"id":"field","size":{"width":8,"height":8},"format":"rgba32f","bake":true,"reads":[],"body":"return float4(lib_d_square(v.uv.x)*0.5,v.uv.y,0.0,1.0);"},{"id":"live","size":{"divisor":2},"format":"rgba16f","reads":[{"pass":"field","frame":"current"},{"pass":"live","frame":"previous"}],"body":"return lerp(hs_pass_field.Sample(dataSampler,v.uv),hs_pass_live_previous.Sample(dataSampler,v.uv),0.1);"}],"draw":{"reads":[{"pass":"live","frame":"current"}],"body":"return hs_pass_live.Sample(dataSampler,v.uv);"}})");source.close();
+ source.open(QIODevice::WriteOnly);source.write(R"({"version":1,"kind":"pipeline","imports":["math.json"],"optimization":"exact-constants","derivatives":[{"name":"lib_d_square","function":"lib_square","parameter":"x"}],"passes":[{"id":"field","size":{"width":8,"height":8},"format":"rgba32f","bake":true,"reads":[],"body":"return float4(lib_d_square(v.uv.x)*0.5,v.uv.y,0.0,1.0);"},{"id":"live","size":{"divisor":2},"format":"rgba16f","reads":[{"pass":"field","frame":"current"},{"pass":"live","frame":"previous"}],"body":"return lerp(hs_pass_field.Sample(dataSampler,v.uv),hs_pass_live_previous.Sample(dataSampler,v.uv),0.1);"}],"draw":{"reads":[{"pass":"live","frame":"current"}],"body":"return hs_pass_live.Sample(dataSampler,v.uv);"}})");source.close();
  bool loaded=false;bool invoked=QMetaObject::invokeMethod(panel,"loadConfirmedPipelineFile",Q_RETURN_ARG(bool,loaded),Q_ARG(QString,source.fileName()));
  check("load",invoked&&loaded&&edit->toPlainText().contains("lib_square"));
  inspect->click();
- check("inspect",until([&]{return status->text().startsWith("Inspected")&&tree->topLevelItemCount()==3;})&&tree->topLevelItem(0)->text(0)=="field");
+ check("inspect",until([&]{return status->text().startsWith("Inspected")&&tree->topLevelItemCount()==3;})&&tree->topLevelItem(0)->text(0)=="field"&&status->text().contains("1 exact constant folds"));
  int nodes=0,edges=0,previous=0;
  for(auto*item:canvas->scene()->items()){
   if(item->data(0)=="node"){nodes++;if(item->data(1)=="live")item->setSelected(true);}
@@ -77,10 +79,14 @@ static void run(){
  check("invalid_gradient",until([&]{return status->text().startsWith("Compiler:")&&trace->toPlainText().isEmpty();}));
  auto original=edit->toPlainText();edit->setPlainText("{");inspect->click();
  check("invalid",until([&]{return status->text().startsWith("Compiler:")&&tree->topLevelItemCount()==0;})&&edit->toPlainText()=="{");
- edit->setPlainText(original);build->click();
+ edit->setPlainText(original);cache->setChecked(true);build->click();
  auto*builderStatus=dock->findChild<QLabel*>("shaderBuilderCompileStatus");
  auto*builderEdit=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
- check("builder_validation",builderStatus&&builderEdit&&until([&]{return builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText().contains("float lib_d_square(");},15000));
+ check("builder_validation",builderStatus&&builderEdit&&until([&]{return builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText().contains("float lib_d_square(")&&builderEdit->toPlainText().contains("return (x*x*(1.0));");},15000));
+ check("cache_cold",status->text().contains("cache miss"));
+ const auto effect=builderEdit?builderEdit->toPlainText():QString();
+ tabs->setCurrentWidget(panel);build->click();
+ check("cache_warm",until([&]{return status->text().contains("cache hit")&&tabs->currentWidget()!=panel&&builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText()==effect;},15000));
  dock->hide();QTest::qWait(100);main->close();
 }
 static void event(obs_frontend_event e,void*){if(e==OBS_FRONTEND_EVENT_FINISHED_LOADING)QTimer::singleShot(2000,qApp,run);}

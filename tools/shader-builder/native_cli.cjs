@@ -13,10 +13,19 @@ try {
     if(['pipeline-check','pipeline-compile','pipeline-bundle','pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant','pipeline-differentiate'].includes(op)){
         const raw=fs.readFileSync(0,'utf8');
         if(raw.length>2_000_000) throw Error('Pipeline document exceeds size limit');
-        const args=process.argv.slice(3);
-        if(args.length!==0&&(args.length!==2||args[0]!=='--root'))throw Error('Expected optional --root DIRECTORY');
-        const input=JSON.parse(raw);
-        const {ir,generated}=require('./engine/pass_modules.cjs').prepare(['pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant','pipeline-differentiate'].includes(op)?input.source:input,args[1]);
+        const args=process.argv.slice(3),options={};
+        for(let i=0;i<args.length;i+=2){
+            if(!['--root','--cache'].includes(args[i])||!args[i+1]||args[i+1].startsWith('--')||Object.hasOwn(options,args[i]))throw Error('Expected optional --root DIRECTORY and --cache DIRECTORY');
+            options[args[i]]=args[i+1];
+        }
+        const input=JSON.parse(raw),root=options['--root'];
+        if(options['--cache']){
+            if(!['pipeline-bundle','pipeline-compile'].includes(op))throw Error('Cache only supports pipeline-bundle and pipeline-compile');
+            const generated=require('./engine/pass_cache.cjs').prepareCached(input,root,options['--cache']);
+            process.stdout.write(op==='pipeline-bundle'?JSON.stringify(generated,null,2)+'\n':generated.effect);
+            return;
+        }
+        const {ir,generated}=require('./engine/pass_modules.cjs').prepare(['pipeline-diagnose','pipeline-inspect','pipeline-evaluate','pipeline-variant','pipeline-differentiate'].includes(op)?input.source:input,root);
         if(op==='pipeline-differentiate'){
             const {analyze}=require('./engine/pass_analysis.cjs');
             const {differentiate}=require('./engine/pass_differentiation.cjs');
@@ -30,7 +39,7 @@ try {
                 if(!p||p.bake||p.size.divisor===undefined||!value||Object.keys(value).length!==1||!value.size||Object.keys(value.size).length!==1||![1,2,4,8].includes(value.size.divisor))throw Error('Variant can only change the divisor of a live relative-size pass: '+id);
                 p.size={divisor:value.size.divisor};
             }
-            require('./engine/pass_modules.cjs').prepare(source,args[1]);
+            require('./engine/pass_modules.cjs').prepare(source,root);
             process.stdout.write(JSON.stringify(source,null,2)+'\n');
         } else if(op==='pipeline-inspect'||op==='pipeline-evaluate'){
             const analysis=require('./engine/pass_analysis.cjs');

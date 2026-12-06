@@ -4,6 +4,7 @@
 #include <QHBoxLayout>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QCheckBox>
 #include <QLineEdit>
 #include <QLabel>
 #include <QSpinBox>
@@ -70,7 +71,7 @@ class PipelinePanel final : public QWidget {
         auto dir=std::make_unique<QTemporaryDir>();
         if(!dir->isValid())throw std::runtime_error("Cannot create private compiler directory");
         for(const auto *name:{"native_cli.cjs","engine/pass_authoring.cjs","engine/pass_modules.cjs",
-                              "engine/pass_analysis.cjs","engine/pass_differentiation.cjs","engine/pass_derivative_emission.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
+                              "engine/pass_analysis.cjs","engine/pass_optimization.cjs","engine/pass_cache.cjs","engine/pass_differentiation.cjs","engine/pass_derivative_emission.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
             QFile resource(QString(":/hypershader/native-graph/")+name);
             if(!resource.open(QIODevice::ReadOnly))throw std::runtime_error("Bundled pipeline compiler resource missing");
             const auto dest=dir->filePath(name);
@@ -92,7 +93,7 @@ class PipelinePanel final : public QWidget {
         try{done(output);}
         catch(const std::exception&e){status->setText("Compiler: "+QString::fromUtf8(e.what()));}
     }
-    void run(const QString &op,const QByteArray &input,Result done){
+    void run(const QString &op,const QByteArray &input,Result done,const QString &cacheRoot={}){
         if(process)return;
         if(input.size()>2000000){status->setText("Compiler: document exceeds size limit");return;}
         try{prepareCompiler();}
@@ -101,6 +102,7 @@ class PipelinePanel final : public QWidget {
         if(node.isEmpty()){status->setText("Compiler: Node.js 20+ required on OBS PATH");return;}
         QStringList args{compiler->filePath("native_cli.cjs"),op};
         if(!sourcePath.isEmpty()&&op!="pipeline-decompile")args<< "--root"<<QFileInfo(sourcePath).absolutePath();
+        if(!cacheRoot.isEmpty())args<<"--cache"<<cacheRoot;
         auto *p=new QProcess(this);process=p;output.clear();errors.clear();completion=std::move(done);
         auto env=QProcessEnvironment::systemEnvironment();env.remove("NODE_OPTIONS");env.remove("NODE_PATH");p->setProcessEnvironment(env);
         controls->setEnabled(false);editor->setReadOnly(true);status->setText("Compiler: "+op+"…");
@@ -182,8 +184,10 @@ class PipelinePanel final : public QWidget {
         drawDiagram(graph);
         trace->setPlainText(QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Indented)));
         const double mib=report["logicalBytes"].toDouble()/1048576.0;
+        const auto opt=report["optimization"].toObject();
+        const auto detail=opt.isEmpty()?QString():QString(" · %1 exact constant folds").arg(opt["folds"].toInt());
         status->setText(QString("Inspected · %1 MiB logical payload · %2 · %3 potential math risks")
-            .arg(mib,0,'f',2).arg(report["withinBudget"].toBool()?"within budget":"over budget").arg(report["warnings"].toArray().size()));
+            .arg(mib,0,'f',2).arg(report["withinBudget"].toBool()?"within budget":"over budget").arg(report["warnings"].toArray().size())+detail);
     }
 public:
     Q_INVOKABLE bool loadConfirmedPipelineFile(const QString &path){
@@ -202,6 +206,10 @@ public:
         auto button=[&](const QString &label,const char*id,QHBoxLayout *row){auto*b=new QPushButton(label,controls);b->setObjectName(id);row->addWidget(b);return b;};
         auto *open=button("Open","hsPipelineOpen",buttons),*save=button("Save","hsPipelineSave",buttons),*convert=button("Convert .effect","hsPipelineConvert",buttons);
         auto *build=button("Build + validate","hsPipelineBuild",buttons);
+        auto *cache=new QCheckBox("Reuse generated code (local cache)",controls);cache->setObjectName("hsPipelineCache");
+        cache->setToolTip("Cache generated effect text only. Native OBS validation still runs every time.");
+        controlLayout->addWidget(cache);
+
         auto *options=new QHBoxLayout;controlLayout->addLayout(options);
         widthBox=new QSpinBox(controls);heightBox=new QSpinBox(controls);
         for(auto *b:{widthBox,heightBox}){b->setRange(1,16384);options->addWidget(b);}
@@ -307,12 +315,36 @@ public:
                 status->setText("Differentiated · CPU analytic Jacobian");
             });
         });});
-        connect(build,&QPushButton::clicked,this,[this]{
+        connect(build,&QPushButton::clicked,this,[this,cache]{
             transferAllowed=true;
-            run("pipeline-compile",editor->toPlainText().toUtf8(),[this](const QByteArray &b){
-                status->setText("Generated · review native validation in Builder");
-                if(transferAllowed&&isVisible())generated(QString::fromUtf8(b),sourcePath.isEmpty()?"Pipeline":QFileInfo(sourcePath).completeBaseName());
-            });
+            const auto deliver=[this](const QString &code,const QString &detail){
+                status->setText("Generated"+detail+" · review native validation in Builder");
+                if(transferAllowed&&isVisible())generated(code,sourcePath.isEmpty()?"Pipeline":QFileInfo(sourcePath).completeBaseName());
+            };
+            QString cacheRoot;
+            if(cache->isChecked()){
+                const auto base=QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
+                if(!base.isEmpty()&&QDir().mkpath(base)){
+                    QDir dir(base);
+                    const auto path=dir.filePath("hypershader-pipeline");
+                    // Set permissions only on a newly created dedicated directory.
+                    if(dir.mkdir("hypershader-pipeline")){
+                        if(QFile::setPermissions(path,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner))
+                            cacheRoot=path;
+                    }else if(QFileInfo(path).isDir()&&!QFileInfo(path).isSymLink())cacheRoot=path;
+                }
+            }
+            if(cacheRoot.isEmpty()){
+                const auto detail=cache->isChecked()?QString(" · cache bypass"):QString();
+                run("pipeline-compile",editor->toPlainText().toUtf8(),[deliver,detail](const QByteArray &b){deliver(QString::fromUtf8(b),detail);});
+            }else{
+                run("pipeline-bundle",editor->toPlainText().toUtf8(),[deliver](const QByteArray &b){
+                    const auto bundle=parseObject(b),receipt=bundle["cache"].toObject();
+                    const auto code=bundle["effect"].toString();
+                    if(code.isEmpty())throw std::runtime_error("Generated bundle is missing effect text");
+                    deliver(code," · cache "+receipt["status"].toString());
+                },cacheRoot);
+            }
         });
         deadline.setSingleShot(true);connect(&deadline,&QTimer::timeout,this,[this]{finish("Compiler: timed out");});
     }

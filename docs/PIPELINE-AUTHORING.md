@@ -299,6 +299,71 @@ The native Pipeline tab uses the same source contract; edit the
 derivatives array and Build + validate. The actual isolated OBS dock
 probe builds and validates an effect using a generated derivative.
 
+## Exact constant folding and generated-artifact caching
+
+Set the root field "optimization": "exact-constants" to opt into
+constant folding of typed local module expressions. The optimizer
+uses the original AST source ranges and replaces only closed scalar
+float arithmetic (+, -, *, / and unary sign) with nonzero, normal
+binary32 operands/results. It checks exact arithmetic using integer
+multiples of the smallest binary32 subnormal, not merely a rounded
+JavaScript result. Integer arithmetic, transcendental intrinsics,
+zero/signed-zero results, subnormals, overflow, inexact calculations,
+NaN/Inf and variable-dependent identities are left untouched. No
+reassociation, fast-math identities or arbitrary native HLSL rewrites
+are performed. Module source files and derivative generation inputs
+are unchanged. The candidate module is reparsed and native
+validation remains necessary. Inspect and bundle report fold counts
+per helper. Default generation has no constant folding.
+
+The optional --cache DIRECTORY argument on pipeline-compile and
+pipeline-bundle reuses generated text and source maps across runs.
+Choose an existing, trusted, owner-controlled local directory:
+
+    mkdir -m 700 /tmp/my-private-pipeline-cache
+    node tools/shader-builder/native_cli.cjs pipeline-bundle --root tools/shader-builder/examples --cache /tmp/my-private-pipeline-cache < tools/shader-builder/examples/optimized-glow.pipeline.json
+
+The cache uses a dedicated hypershader-pipeline-v1 subdirectory.
+Every request first resolves and validates current source/pass
+contracts and transitive imports. The lookup key includes normalized
+inputs, original dependency hashes, derivative requests, optimization
+policy, generation-engine source hashes and Node/V8 identity.
+Generated code and maps are stored in a single checksummed receipt
+using a private temporary file and atomic replacement. An invalid
+or corrupt receipt is regenerated; unsafe paths/permissions and
+unwritable storage bypass caching. Cache hit/miss/bypass status is
+available in bundle output. Entries are limited to 4 MiB each;
+best-effort pruning keeps the latest 32 entries within 64 MiB.
+Only owned, regular cache-key files in the dedicated subdirectory
+are pruned. Unrelated files and symlinks are not modified.
+
+This cache is for trusted local storage, not a security boundary
+against malicious same-user writers or concurrent directory changes.
+Checksums detect accidental corruption, not authenticated provenance.
+The POSIX ownership/permission checks and frontend path are qualified
+on Linux. This is NOT a native GPU binary cache: it never stores a
+native validation receipt or skips native OBS compilation. For small
+pipelines hashing/IO may cost more than regeneration; no speedup
+is claimed without benchmarking.
+
+In the native Pipeline tab, enable Reuse generated code (local cache)
+to use the per-user cache directory. It is unchecked by default.
+The Build + validate action reports cache status and still submits
+a new private native validation even on a cache hit. Source documents
+and installed effects are not overwritten by the cache.
+
+The optimized-glow fixture compares an uncached unoptimized native
+effect against the cache-hit optimized effect across 13 frames per
+backend with moving input, feedback, parameter changes, resize and
+mixed alpha. Mesa and NVIDIA matched all RGBA bytes and runtime
+pass counts. These tests qualify the fixture and the cache contract,
+not arbitrary floating-point transformations.
+
+    node scripts/test-pipeline-optimization.cjs
+    node scripts/test-pipeline-cache.cjs
+    bash scripts/verify-pipeline-optimization.sh /path/to/hypershader.so
+    HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-optimization.sh /path/to/hypershader.so
+
 ## Native OBS Pipeline tab
 
 Build with ENABLE_QT=ON, ENABLE_FRONTEND_API=ON and
@@ -346,7 +411,7 @@ Graph and Particle Studio probe is also run as a regression.
 
 ## Source contract
 
-- Root: version 1, kind "pipeline", optional parameters, imports and derivatives, one to eight
+- Root: version 1, kind "pipeline", optional parameters, imports, derivatives and optimization, one to eight
   ordered passes and one draw object.
 - Each pass: unique lowercase id (1–24 characters), size (divisor
   1/2/4/8 OR paired width and height 1–8192), format (source, rgba16f,

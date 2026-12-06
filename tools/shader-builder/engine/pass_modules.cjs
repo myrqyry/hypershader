@@ -98,13 +98,18 @@ function resolve(doc,root){
     for(const rel of list)visit(rel);
     return {dependencies,modules};
 }
-function prepare(doc,root){
+function prepareInputs(doc,root){
     const {dependencies,modules}=resolve(doc,root);
-    const input={...doc};delete input.imports;delete input.derivatives;
+    const input={...doc};delete input.imports;delete input.derivatives;delete input.optimization;
     const ir=normalize(input);
-    const derivatives=require('./pass_derivative_emission.cjs').emitDerivatives(doc.derivatives,modules);
-    const generated=bundle(ir,modules,derivatives);
-    const buildKey=hash(JSON.stringify({abi:'hs-pipeline-modules-1',effect:hash(generated.effect),dependencies}));
-    return {ir:modules.length||derivatives.length?{...ir,modules,dependencies,buildKey,...(derivatives.length?{derivatives:derivatives.map(d=>d.request)}:{})}:ir,generated:{...generated,dependencies,buildKey}};
+    return {ir,modules,dependencies,derivativeRequests:doc.derivatives,optimizationMode:doc.optimization};
 }
-module.exports={prepare};
+function generateFromInputs({ir,modules,dependencies,derivativeRequests,optimizationMode}){
+    const derivatives=require('./pass_derivative_emission.cjs').emitDerivatives(derivativeRequests,modules);
+    const optimized=require('./pass_optimization.cjs').optimize(modules,optimizationMode);
+    const generated=bundle(ir,optimized.modules,derivatives);
+    const buildKey=hash(JSON.stringify({abi:'hs-pipeline-modules-1',effect:hash(generated.effect),dependencies}));
+    return {ir:modules.length||derivatives.length||optimized.optimization?{...ir,modules,dependencies,buildKey,...(optimized.optimization?{optimization:optimized.optimization}:{}),...(derivatives.length?{derivatives:derivatives.map(d=>d.request)}:{})}:ir,generated:{...generated,dependencies,buildKey,...(optimized.optimization?{optimization:optimized.optimization}:{})}};
+}
+function prepare(doc,root){return generateFromInputs(prepareInputs(doc,root));}
+module.exports={prepare,prepareInputs,generateFromInputs};

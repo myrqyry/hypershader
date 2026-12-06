@@ -15,6 +15,6 @@ timeout 60s xvfb-run -a -s '-screen 0 1600x1000x24' env HOME="$root/home" XDG_CO
 rc=$?
 set -e
 grep '^info: PIPELINE_DOCK_CHECK' "$root/obs.log" || true
-if [[ "$rc" != 0 ]] || [[ $(grep -c 'PIPELINE_DOCK_CHECK .*=1$' "$root/obs.log") != 11 ]] || grep -q 'PIPELINE_DOCK_CHECK .*=0$' "$root/obs.log"; then
+if [[ "$rc" != 0 ]] || [[ $(grep -c 'PIPELINE_DOCK_CHECK .*=1$' "$root/obs.log") != 13 ]] || grep -q 'PIPELINE_DOCK_CHECK .*=0$' "$root/obs.log"; then
  tail -60 "$root/obs.log"; exit 1
 fi

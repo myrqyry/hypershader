@@ -82,12 +82,13 @@ function parse(text,parameters,functions){
             if(!env.has(s))throw Error('unknown identifier '+s);
             n={kind:'variable',name:s,type:env.get(s),column:token.column};
         }
+        n={...n,start:token.column-1,end:tokens[i-1].column-1+tokens[i-1].s.length};
         while(peek()==='.'){
             take();const sw=take(),alphabet=/^[xyzw]+$/.test(sw.s)?'xyzw':'rgba';
             if(scalar(n.type)||!(/^[xyzw]{1,4}$|^[rgba]{1,4}$/.test(sw.s))||[...sw.s].some(c=>alphabet.indexOf(c)>=width(n.type)))throw Error('invalid swizzle at '+sw.column);
-            n={kind:'swizzle',type:floatType(sw.s.length),indices:[...sw.s].map(c=>alphabet.indexOf(c)),args:[n],column:sw.column};
+            n={kind:'swizzle',type:floatType(sw.s.length),indices:[...sw.s].map(c=>alphabet.indexOf(c)),args:[n],column:sw.column,start:n.start,end:sw.column-1+sw.s.length};
         }
-        return n;
+        return {...n,start:token.column-1,end:tokens[i-1].column-1+tokens[i-1].s.length};
     }
     function expr(min){
         if(++depth>64)throw Error('expression nesting limit exceeded');
@@ -99,12 +100,12 @@ function parse(text,parameters,functions){
             }else if(['==','!=','<','>','<=','>='].includes(tok.s)){
                 if(!(scalar(a.type)&&scalar(b.type))||!(numeric(a.type)&&numeric(b.type)||a.type===b.type&&a.type==='bool'&&['==','!='].includes(tok.s)))throw Error('comparison requires compatible scalars');type='bool';
             }else type=binaryTypes(a.type,b.type);
-            a={kind:'binary',op:tok.s,type,args:[a,b],column:tok.column};
+            a={kind:'binary',op:tok.s,type,args:[a,b],column:tok.column,start:a.start,end:b.end};
         }
         if(min===0&&peek()==='?'){
             const tok=take(),yes=expr(0);requireToken(':');const no=expr(0);
             if(a.type!=='bool'||!(fits(yes.type,no.type)||fits(no.type,yes.type)))throw Error('conditional type mismatch');
-            a={kind:'conditional',type:fits(yes.type,no.type)?no.type:yes.type,args:[a,yes,no],column:tok.column};
+            a={kind:'conditional',type:fits(yes.type,no.type)?no.type:yes.type,args:[a,yes,no],column:tok.column,start:a.start,end:no.end};
         }
         depth--;return a;
     }
@@ -191,6 +192,6 @@ function inspect(ir,generated,w,h,bpp){
     const nodes=[...ir.passes.map(p=>({id:p.id,kind:'pass',order:p.order,size:p.size,format:p.format,bake:p.bake})),{id:'draw',kind:'draw',order:ir.passes.length}];
     const edges=[...ir.passes.map(p=>[p.id,p.reads]),['draw',ir.draw.reads]].flatMap(([id,reads])=>reads.map(r=>({from:r.pass,to:id,frame:r.frame})));
     const historyBytes=resources.reduce((s,r)=>s+r.historyBytes,0),logicalBytes=historyBytes+3*w*h*bpp+4,budgetBytes=512*1024*1024;
-    return {version:1,buildKey:generated.buildKey,parameters:ir.parameters,...(ir.derivatives?{derivatives:ir.derivatives}:{}),graph:{nodes,edges},resources,historyBytes,logicalBytes,budgetBytes,withinBudget:logicalBytes<=budgetBytes,functions:[...a.functions.values()].map(f=>({name:f.name,returnType:f.returns,parameters:f.parameters,sourceFile:f.sourceFile,pointer:f.pointer,ast:f.ast})),warnings:a.warnings};
+    return {version:1,buildKey:generated.buildKey,...(generated.optimization?{optimization:generated.optimization}:{}),parameters:ir.parameters,...(ir.derivatives?{derivatives:ir.derivatives}:{}),graph:{nodes,edges},resources,historyBytes,logicalBytes,budgetBytes,withinBudget:logicalBytes<=budgetBytes,functions:[...a.functions.values()].map(f=>({name:f.name,returnType:f.returns,parameters:f.parameters,sourceFile:f.sourceFile,pointer:f.pointer,ast:f.ast})),warnings:a.warnings};
 }
 module.exports={analyze,evaluate,inspect};

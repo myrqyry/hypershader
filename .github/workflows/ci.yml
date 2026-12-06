@@ -48,6 +48,8 @@ jobs:
           node scripts/test-pipeline-analysis.cjs
           node scripts/test-pipeline-differentiation.cjs
           node scripts/test-pipeline-derivative-emission.cjs
+          node scripts/test-pipeline-optimization.cjs
+          node scripts/test-pipeline-cache.cjs
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
       - name: Verify graph allocation budget

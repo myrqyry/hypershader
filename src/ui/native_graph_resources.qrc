@@ -9,6 +9,8 @@
     <file alias="native_cli.cjs">../../tools/shader-builder/native_cli.cjs</file>
     <file alias="engine/pass_authoring.cjs">../../tools/shader-builder/engine/pass_authoring.cjs</file>
     <file alias="engine/pass_modules.cjs">../../tools/shader-builder/engine/pass_modules.cjs</file>
+    <file alias="engine/pass_cache.cjs">../../tools/shader-builder/engine/pass_cache.cjs</file>
+    <file alias="engine/pass_optimization.cjs">../../tools/shader-builder/engine/pass_optimization.cjs</file>
     <file alias="engine/pass_analysis.cjs">../../tools/shader-builder/engine/pass_analysis.cjs</file>
     <file alias="engine/pass_derivative_emission.cjs">../../tools/shader-builder/engine/pass_derivative_emission.cjs</file>
     <file alias="engine/pass_differentiation.cjs">../../tools/shader-builder/engine/pass_differentiation.cjs</file>

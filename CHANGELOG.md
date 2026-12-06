@@ -92,6 +92,11 @@ published binary release or a promise of platform parity.
   removal, source-mapped generated helpers, and CPU/native comparisons
   for scalar and vector outputs. Runtime domains remain caller-owned.
 
+- Opt-in exact binary32 constant folding in typed module helpers;
+  content-addressed generated-artifact cache with compiler/dependency
+  invalidation, corruption recovery, bounded storage, native dock
+  cache controls and native optimized/unoptimized pixel parity.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
