@@ -57,3 +57,12 @@ real installed-Sight presence render cases, Voronoi assembly render
 suite, three native optional-dock lifecycle phases and all 20 Pipeline
 Studio GUI checks passed. This is local software OpenGL acceptance,
 not a new accelerated-GPU or cross-platform qualification.
+
+Installed reconciled Qt/native-graph module from 545f700 into both
+supported OBS plugin layouts while OBS was closed. Six staged file
+changes were hash-verified with backups of replaced files. Both real
+presence render tests passed again against the installed module and
+installed Sight; modern and legacy module bytes match. Removed the
+redundant staging directory and retired the merged local feature branch.
+Rollback receipt is retained on the Windows storage volume. No scenes
+or user dock settings changed.
