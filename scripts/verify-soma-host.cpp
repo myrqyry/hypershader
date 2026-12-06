@@ -1,4 +1,4 @@
-// Test-only companion module, never distributed. Real OBS/Soma/HyperShader UI,
+// Test-only companion module, never distributed. Real OBS/Soma/hypershader UI,
 // deterministic local HTTP fixture; this is not a model-quality test.
 #include "../src/interop/soma_client.hpp"
 #include <obs-module.h>

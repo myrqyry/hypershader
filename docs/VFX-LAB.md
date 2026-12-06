@@ -1,7 +1,7 @@
 # VFX Lab — independently authored scene transitions
 
 Open Scene Transitions > hypershader Transition > Category > Vfx Lab.
-The six stateless effects consume the live A/B textures and OBS transition
+The seven stateless effects consume the live A/B textures and OBS transition
 progress. They require neither Unreal Engine nor downloaded Fab assets.
 The references below document visual goals; algorithms are our own
 reconstructions, not claims about the publishers' source code.
@@ -15,23 +15,49 @@ reconstructions, not claims about the publishers' source code.
 | Prism Fracture | [Random Screen Shatter](https://www.fab.com/listings/195ed931-4575-4933-8a82-8f155714da5e), [publisher's documentation](https://market.jinou.ovh/documentation/show?id=47): captured screen slices, delayed crack, shine, independent linear/angular impulses and damping | Sixteen deterministically jittered Voronoi sites; crack-distance band followed by independent analytic inverse rigid transforms, bounded membership testing, spin, gravity, damping, scaling and fading. Samples live A rather than capturing a frozen screen. |
 | Spatial Gallery | [Spatial Studio](spatial-studio.md) | Two live A/B panels, perspective camera dolly, independently angled displays, procedural gallery floor and depth-sorted reflections, deterministic progress. |
 | Ember Disintegration | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), detached material in gallery | Shared erosion field, persistent boundary-crossing birth records with sampled scene color, reduced-resolution debris rendering; see [transition graphs](TRANSITION-GRAPHS.md). |
+| Voronoi Assembly | [Voronoi Assembly filter](voronoi-assembly.md) | 48 original radial convex panels, staggered edge-on turnover, independent scatter and depth ordering, live A/B textures and exact endpoints. Stateless analytic projection; no fixed data-pass dependency. |
 | Organic Dissolve | [TuringPatterns](https://github.com/pmontalb/TuringPatterns) | Persistent Gray–Scott reaction-diffusion field with monotonic reveal coverage, three chemistries and optional frontier glow; see [transition graphs](TRANSITION-GRAPHS.md). |
 
-The six stateless presets use strength and timing bias plus effect-specific geometry,
+The seven stateless presets use strength and timing bias plus effect-specific geometry,
 motion and color controls. Progress endpoints return the respective input
 directly. Aspect correction uses pixel-space metric. Effect light is
 weighted by coverage; input alpha is retained/interpolated, and shard
 compositing uses coverage. The current transition host is not qualified
 for HDR or partially transparent inputs by these tests. The stateless presets need no wall-clock
 animation or frame history. Ember Disintegration retains bounded GPU
-birth records; neither path needs CPU readback or a new graphics backend. The fracture has a bounded but comparatively expensive
-per-fragment loop; its 16 cells are an interim design, not a substitute
+birth records; neither path needs CPU readback or a new graphics backend. The fracture and Voronoi Assembly have bounded but comparatively expensive
+per-fragment loops; their 16 and 48 cells are interim designs, not a substitute
 for a high-count batched geometry path.
+
+## Voronoi Assembly
+
+Select **VFX: Voronoi Assembly** for a radial mosaic scene change.
+Tiles lift, scatter, turn edge-on and return to the plane, switching
+from outgoing to incoming scene imagery at the edge-on point. The
+background crossfades where there is no panel. This is a two-sided
+panel illusion (not a full 3D prism transition or a frozen scene
+capture). Ring stagger, scatter, flip direction, tile separation,
+mosaic scale, edge shading, strength and timing bias are editable.
+Set flip direction to -1 or 1 to reverse the depth tilt. The endpoint
+envelope eliminates seams from the panel overlay, returning the
+original live texture exactly at progress <=0.001 or >=0.999.
+
+The same deterministic first-party 48-cell geometry generator produces
+the filter and transition effects. The transition uses an analytic
+orthographic inverse transform, convex half-plane membership, local
+edge smoothing and nearest-depth selection. Its 48-cell loop is
+bounded but not the filter's GPU-binned renderer. There is no frame
+history, so repeated progress and backward seeks are reproducible.
+The focused native probe checks live A/B endpoints, near-endpoints,
+catalog discovery, interior motion, repeatability and control response.
+Linux software landscape and portrait, plus NVIDIA landscape, passed.
+Full-HD timing, HDR and translucent scene behavior remain unqualified.
 
 ## Verification
 
 ```sh
 scripts/verify-vfx-lab.sh /path/to/hypershader.so /path/to/data
+HS_TFX_ONLY=voronoi_assembly HS_TFX_HARDWARE=1 scripts/verify-vfx-lab.sh /path/to/hypershader.so /path/to/data
 HS_TFX_WIDTH=96 HS_TFX_HEIGHT=160 scripts/verify-vfx-lab.sh /path/to/hypershader.so /path/to/data
 scripts/verify-transitionfx.sh /path/to/hypershader.so /path/to/data
 scripts/verify-transition-graph.sh /path/to/hypershader.so /path/to/data
@@ -45,7 +71,7 @@ and catalog discovery, repeatability after seeking, portal radii and
 scene reveal, star stretch, localized edge, both scan modes and rigid
 fracture's crack phase, revealed area and seed variation. Spatial Gallery additionally checks projected source samples, the room gap, localized floor reflection, tilt, and near-endpoint color/alpha continuity. Tests run
 software OpenGL on Linux. Test dimensions include 160x96, 96x160,
-216x96 and 128x96. Physical GPU timing and other platforms are unmeasured. The dedicated stateful probes additionally verify birth-time color retention, exact endpoints, held-progress parity, seek/reset, reversed ownership, budget fallback/recovery and zero-debris parity.
+216x96 and 128x96. Voronoi Assembly also passed its focused NVIDIA OpenGL correctness probe; GPU timing and other platforms are unmeasured. The dedicated stateful probes additionally verify birth-time color retention, exact endpoints, held-progress parity, seek/reset, reversed ownership, budget fallback/recovery and zero-debris parity.
 
 ## Continuation from the reference research
 

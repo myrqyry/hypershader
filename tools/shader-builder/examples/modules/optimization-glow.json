@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "kind": "module",
+  "imports": ["modules/color.json"],
+  "functions": [
+    {"name": "lib_bright", "returns": "float3", "parameters": [{"name": "rgb", "type": "float3"}], "expression": "rgb * smoothstep(0.3,(0.5+0.25),lib_luma(rgb)) * (2.0/2.0)"}
+  ]
+}

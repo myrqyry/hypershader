@@ -16,7 +16,17 @@ const repair = source.split('void ShaderBuilderDock::onPrepareRepairClicked()')[
 const deferredRemove = source.split('static void remove_deferred_dock_callback(void)')[1]?.split('static void deferred_dock_callback')[0] || '';
 const registration = source.split('extern "C" void register_shader_builder_dock(void)')[1]?.split('extern "C" void shader_builder_dock_show')[0] || '';
 
+const pluginMain = fs.readFileSync('src/plugin-main.c', 'utf8');
+const createDock = source.split('static bool create_shader_builder_dock()')[1]?.split('static void deferred_dock_callback')[0] || '';
+const registerDock = source.split('extern "C" void register_shader_builder_dock(void)')[1]?.split('extern "C" void unregister_shader_builder_dock')[0] || '';
 const checks = [
+    {
+        name: 'optional dock registers before OBS layout restoration and starts hidden',
+        ok: /void obs_module_post_load\(void\)\s*\{[\s\S]*?register_shader_builder_dock\(\);/.test(pluginMain) &&
+            createDock.includes('shaderBuilderDock->hide();') &&
+            registerDock.indexOf('if (create_shader_builder_dock())') >= 0 &&
+            registerDock.indexOf('if (create_shader_builder_dock())') < registerDock.indexOf('obs_frontend_add_event_callback('),
+    },
     {
         name: 'deferred frontend callback is removed only while registered',
         ok: /if\s*\(!deferredDockCallbackRegistered\)\s*return;/.test(deferredRemove) &&
@@ -29,8 +39,8 @@ const checks = [
     {
         name: 'restores View > Docks toggle for the custom QDockWidget with unload cleanup',
         ok: source.includes('findChild<QMenu *>("menuDocks")') &&
-            source.includes('menu->addAction(shaderBuilderDock->toggleViewAction())') &&
-            source.includes('shaderDockMenu->removeAction(shaderBuilderDock->toggleViewAction())'),
+            source.includes('menu->addAction(toggle)') && source.includes('hypershader-dock-toggle') && source.includes('dock->setVisible(visible)') &&
+            source.includes('shaderDockMenu->removeAction(shaderDockToggle)'),
     },
     {
         name: 'registers a QDockWidget through OBS custom-dock API, not as nested dock content',

@@ -15,6 +15,11 @@ scheduler as the named pass form below.
 
 ## Named ordered passes
 
+For a text-first alternative to writing the descriptors by hand, see
+[Declarative native pipeline authoring](PIPELINE-AUTHORING.md).
+The compiler emits the same named-pass contract; it adds no runtime.
+
+
 For new effects, declare one to eight named persistent passes. The order
 uniform is immutable metadata, not a slider. For example, the following
 is one pass declaration (a complete effect also needs its vertex/pixel

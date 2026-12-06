@@ -1,0 +1,65 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {spawnSync}=require('node:child_process');
+const cli=path.join(__dirname,'../tools/shader-builder/native_cli.cjs');
+const source=JSON.parse(fs.readFileSync(path.join(__dirname,'../tools/shader-builder/examples/persistent-glow.pipeline.json')));
+source.passes[1].body='float4 c=hs_pass_trail.Sample(textureSampler,v.uv);\r\nreturn float4(c.rgb * missing_symbol, 1.0);';
+const run=(op,input)=>spawnSync(process.execPath,[cli,op],{input:JSON.stringify(input),encoding:'utf8'});
+const result=run('pipeline-bundle',source);
+assert.equal(result.status,0,result.stderr);
+const bundle=JSON.parse(result.stdout);
+assert.equal(bundle.version,1);
+assert.equal(bundle.effect,run('pipeline-compile',source).stdout);
+const blur=bundle.sourceMap.stages.find(x=>x.stage==='blur');
+assert.equal(blur.pointer,'/passes/1/body');
+const lines=bundle.effect.split('\n');
+assert.equal(lines[blur.bodyStart-1].trim(),'float4 c=hs_pass_trail.Sample(textureSampler,v.uv);');
+assert.equal(blur.bodyEnd-blur.bodyStart,1);
+assert.match(lines[blur.bodyEnd-1],/missing_symbol/);
+assert.equal(bundle.sourceMap.stages.find(x=>x.stage==='draw').pointer,'/draw/body');
+// Stage attribution must use the native technique context, NOT a
+// translated GLSL line mistaken for an original effect line.
+function report(log,exitCode=1){
+ const r=run('pipeline-diagnose',{source,log,exitCode});
+ assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+}
+const driver='debug: Compiler warnings/errors for /tmp/generated.effect (Pixel shader, technique Pass_blur, pass 0):\n0:37(21): error: missing_symbol undeclared\nerror: device_pixelshader_create (GL) failed\nFAIL: native OBS effect compilation /tmp/generated.effect (48, 1): Error creating shader: 0:37(21): error: missing_symbol undeclared';
+const a=report(driver);
+assert.equal(a.ok,false);
+assert.equal(a.diagnostics.length,1);
+assert.equal(a.diagnostics[0].stage,'blur');
+assert.equal(a.diagnostics[0].pointer,'/passes/1/body');
+assert.equal(a.diagnostics[0].coordinateSpace,'backend');
+assert.equal(a.diagnostics[0].line,37);
+assert.equal(a.diagnostics[0].bodyLine,null);
+const vertex=report(driver.replace('Pixel shader','Vertex shader'));
+assert.equal(vertex.diagnostics[0].stage,'blur');
+assert.equal(vertex.diagnostics[0].pointer,null);
+assert.equal(vertex.diagnostics[0].bodyLine,null);
+const warn=report('debug: Compiler warnings/errors for /tmp/generated.effect (Pixel shader, technique Draw, pass 0):\n0:12(1): warning: unused\nPASS: native OBS effect compilation',0);
+assert.equal(warn.ok,true);
+assert.equal(warn.diagnostics[0].severity,'warning');
+assert.equal(warn.diagnostics[0].stage,'draw');
+const parser=report('FAIL: native OBS effect compilation /tmp/generated.effect ('+blur.bodyEnd+', 9): unexpected token');
+assert.equal(parser.diagnostics[0].coordinateSpace,'effect');
+assert.equal(parser.diagnostics[0].bodyLine,2);
+assert.equal(parser.diagnostics[0].stage,'blur');
+const orphan=report('FAIL: native OBS effect compilation /tmp/generated.effect (999, 1): Error creating shader: 0:37(21): error: broken');
+assert.equal(orphan.diagnostics[0].stage,null);
+assert.equal(orphan.diagnostics[0].bodyLine,null);
+const ok=report('PASS: native OBS effect compilation',0);
+assert.equal(ok.ok,true);
+assert.equal(ok.diagnostics.length,0);
+assert.equal(report('timeout',124).ok,false);
+assert.equal(report('startup failed',2).diagnostics[0].code,'HS_NATIVE_INFRASTRUCTURE');
+assert.equal(report('PASS: native OBS effect compilation',1).ok,false);
+assert.equal(report('',0).ok,false);
+// Comments cannot forge diagnostic attribution or emitted source-map boundaries.
+const poison=structuredClone(source);
+poison.passes[0].body='// @pipeline_stage blur\n'+poison.passes[0].body;
+const b=JSON.parse(run('pipeline-bundle',poison).stdout);
+assert.equal(b.sourceMap.stages.length,3);
+assert.equal(b.sourceMap.stages[0].stage,'trail');
+console.log('PASS pipeline source maps, native diagnostic attribution and conservative fallback');

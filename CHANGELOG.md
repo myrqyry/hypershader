@@ -23,6 +23,90 @@ published binary release or a promise of platform parity.
 - Optional Soma generation in the native shader builder: explicit model
   sharing, recoverable draft delivery and cancellation without automatic Apply.
 
+- Voronoi Assembly: optional perspective orbit camera, conservative
+  perspective primary/backdrop shadow bins, inter-shard shadows, direct
+  GGX roughness/metalness and four-ray local ambient occlusion.
+  Existing orthographic/classic defaults remain. Native Mesa and
+  NVIDIA RTX 2070 SUPER probes passed; no frame-rate claim.
+
+- Voronoi Assembly: optional five-tap soft shadows with conservative
+  projected bounds, a compact 48x2 direct/AO receiver mask pass, and
+  deterministic landing with damped hops and a backdrop support bound.
+  Zero softness and classic motion retain existing behavior. Offline
+  NVIDIA timing at 720p/1080p measured 2.57–4.20x acceleration
+  across six byte-identical comparisons; not a streaming FPS claim.
+
+- VFX Lab: Voronoi Assembly, a stateless 48-cell radial A/B panel
+  turnover with independent scatter, stagger, depth selection, edge
+  shading and exact scene endpoints. Both filter and transition
+  regenerate from the same original convex geometry generator.
+
+- Voronoi Assembly: optional studio or texture-input panorama lighting,
+  five prefiltered directional bands, independent diffuse/specular
+  strength, environment rotation and GGX roughness/metalness response.
+  Missing input and disabled lighting retain exact previous output.
+
+- Voronoi Assembly: periodic Streaming mosaic topology with 48
+  additional baked cells, bidirectional manual/automatic travel,
+  periodic primary/shadow/AO queries and unchanged 48-row live pose
+  storage. Radial assembly stays the default. Streaming is orthographic
+  and periodic rather than an unbounded sequence of unique cells.
+
+- Declarative pipeline authoring: versioned JSON schedule, explicit
+  current/previous reads, fixed/relative sizing, formats, baked-pass
+  validation, deterministic native effect generation and a persistent
+  glow example. Headless CLI only; existing graph editor unchanged.
+
+- Pipeline diagnostics: generated source-map bundles, isolated real libobs
+  compile checks, SHA-256 receipts, stage/JSON-pointer attribution,
+  backend-vs-effect coordinate distinction and contract error locations.
+
+- Local pipeline modules: reusable typed expression helpers, transitive
+  import validation and deduplication, module source maps and deterministic
+  dependency SHA-256 build keys. Modular glow rendered on Mesa/NVIDIA.
+  No native compilation cache or new runtime.
+
+- Conservative native effect-to-pipeline conversion: named-pass subset,
+  canonical sampler mapping, explicit previous-frame aliases, slider
+  labels/groups, rejection of unsupported constructs. Four original vs
+  regenerated fixtures matched byte-for-byte across 13 frames each on
+  Mesa and NVIDIA; arbitrary helper-heavy effects remain unsupported.
+
+- Typed module AST inspection, reflected pass graph and allocation budget,
+  bounded CPU expression evaluation with nonfinite traces, explicit
+  resolution-only quality variants and a reusable GGX material lab.
+  CPU/native material comparison qualified on Mesa and NVIDIA.
+
+- Native Pipeline tab: editable source, local module resolution, pass
+  dependency diagram and table, memory/risk inspection, CPU trace,
+  resolution variants, supported native conversion and private Builder
+  validation; isolated OBS frontend regression.
+
+- Forward-mode automatic differentiation for typed float module helpers,
+  scalar/vector Jacobians, conservative source-located domain failures,
+  native Pipeline Differentiate action and gradient-lab CPU/native
+  finite-difference comparison on Mesa/NVIDIA.
+
+- Native analytic derivative generation from typed module functions,
+  selected Jacobian rows, exact-expression reuse and dead temporary
+  removal, source-mapped generated helpers, and CPU/native comparisons
+  for scalar and vector outputs. Runtime domains remain caller-owned.
+
+- Opt-in exact binary32 constant folding in typed module helpers;
+  content-addressed generated-artifact cache with compiler/dependency
+  invalidation, corruption recovery, bounded storage, native dock
+  cache controls and native optimized/unoptimized pixel parity.
+
+- Editable typed helper expression graphs in Pipeline Studio: validated
+  token edits and compatible subtree copies, revision-checked draft
+  overrides, unchanged shared module files, override source mapping,
+  derivative regeneration and native CPU/GPU output checks.
+
+- Reusable metallic/roughness GGX/Smith material library with Schlick
+  Fresnel, approximate dielectric clearcoat, material swatch and
+  interactive source-alpha-preserving PBR sphere pipeline examples.
+  Independent BRDF reference and focused Mesa/NVIDIA native tests.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed

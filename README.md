@@ -58,7 +58,7 @@ hypershader registers three OBS-facing effect types:
 - **hypershader Transition** — render shader-driven A/B scene transitions with native transition progress and audio mixing.
 
 The same authoring model and most host controls are shared across those lanes.
-The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds eight independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery, Ember Disintegration and Organic Dissolve. Organic Dissolve evolves a chemical reveal field; Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
+The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native A/B scene effects with adjustable strength and timing. The [VFX Lab collection](docs/VFX-LAB.md) adds nine independently authored transitions: Rift Portal, Hyperspace, Ember Erosion, Contour Scanner, Prism Fracture, Spatial Gallery, Ember Disintegration, Organic Dissolve and Voronoi Assembly. Organic Dissolve evolves a chemical reveal field; Ember Disintegration uses [persistent transition graphs](docs/TRANSITION-GRAPHS.md) to capture outgoing scene colors at particle birth. The [Temporal Ghosts filter](docs/TEMPORAL-GHOSTS.md) adds four genuine time-spaced afterimages.
 
 **Qualification:** earlier Linux software OpenGL runs covered 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks. The transition graph probe also passed with the headless build. These are historical test counts, not a current full-catalog pass. The newer Sight reflection probes also passed on NVIDIA OpenGL; HDR transition graphs and other platforms remain unqualified.
 
@@ -186,7 +186,12 @@ An original finite radial mosaic of 48 beveled convex prisms, with a
 cached full-float geometry pass, compact poses, separate conservative
 primary/shadow bins, manual or musical/time motion, four materials
 (including live source), adjustable geometry and lighting, and optional
-four-sample antialiasing. See [Voronoi Assembly](docs/voronoi-assembly.md).
+four-sample antialiasing, perspective orbit, optional GGX lighting,
+inter-shard and five-tap soft shadows, receiver acceleration, bounded
+ambient occlusion, deterministic impact/settle motion and optional
+prefiltered studio/panorama environment lighting. The alternate Streaming
+mosaic mode repeats a seamless 48-cell periodic topology with bidirectional
+travel and bounded GPU storage. See [Voronoi Assembly](docs/voronoi-assembly.md).
 
 ### Shader library and standard library
 
@@ -278,7 +283,7 @@ Current builder work includes:
 
 The native Shader Builder offers **Generate with Soma** alongside its existing
 local Qwen generator. In Soma, configure an authenticated loopback llama-server
-model, enable shared inference and apply the shared model settings. HyperShader
+model, enable shared inference and apply the shared model settings. hypershader
 then submits its shader authoring or compiler-repair prompt to that explicitly
 selected model. The response becomes a recoverable draft; native validation
 and Apply remain separate user actions.
@@ -447,6 +452,20 @@ installation, activation, or model transfer is performed.
 At `593a4a1`, the [verified Actions run](https://github.com/myrqyry/hypershader/actions/runs/45915623946) produced four downloadable Linux/Windows test packages across OBS 32.2.0 and 33.0.3. All four macOS jobs failed. These packages are preview artifacts, not fully qualified interactive runtimes.
 
 Generated platform variants are currently local-only pending review. Their previously documented direct-load include limitations remain unresolved.
+
+## Declarative multipass authoring
+
+The repository CLI can validate and generate native named-pass filter
+effects from versioned pipeline JSON with explicit buffer sizes,
+precision, baked passes and current/previous dependencies. See
+[Pipeline authoring](docs/PIPELINE-AUTHORING.md) for a runnable example.
+The optional native **Pipeline** tab (Graph Studio build) adds editable
+source, reflected pass connections, memory inspection, CPU helper
+traces, analytic Jacobians and generated derivative helpers, exact constant
+folding, editable typed expression graphs, optional generated-artifact
+caching, quality variants, reusable GGX/Smith material helpers and
+managed native validation. The existing
+single-pass visual graph compiler is unchanged.
 
 ## Build and install
 

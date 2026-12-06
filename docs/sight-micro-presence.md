@@ -46,3 +46,14 @@ real paired-module fixture tests passed all seven checks. Resolved
 the release inventory conflict by retaining main's inventory and
 pinning the four changed/new assets. The feature branch and its
 other worktrees remain intact.
+
+## Full mainline reconciliation
+
+Merged the retained Voronoi/Pipeline Studio branch into main. Preserved
+main's presence qualification notes and reconciled all 211 tracked data
+asset decisions against the merged index. Full Qt/frontend/native graph
+build passed. Ten pipeline unit scripts, 26 dock wiring checks, both
+real installed-Sight presence render cases, Voronoi assembly render
+suite, three native optional-dock lifecycle phases and all 20 Pipeline
+Studio GUI checks passed. This is local software OpenGL acceptance,
+not a new accelerated-GPU or cross-platform qualification.

@@ -77,12 +77,15 @@ bool obs_module_load(void)
 	obs_register_source(&hypershader_transition_info);
 	log_runtime_status();
 
+	return true;
+}
+
+void obs_module_post_load(void)
+{
 #ifdef HAVE_SHADER_BUILDER_DOCK
 	register_shader_builder_dock();
 	blog(LOG_INFO, "[hypershader] └─ Dock bridge    : online");
 #endif
-
-	return true;
 }
 
 void obs_module_unload(void)
