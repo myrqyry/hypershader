@@ -8,6 +8,7 @@ mkdir -p "$work/data/shaders" "$work/home" "$work/config"
 cp -a "$repo/data/locale" "$work/data/"
 node "$repo/scripts/test-pipeline-analysis.cjs"
 node "$repo/scripts/test-pipeline-differentiation.cjs"
+node "$repo/scripts/test-pipeline-derivative-emission.cjs"
 node - "$repo" "$work" <<'JS'
 const fs=require('fs'),path=require('path');const [repo,work]=process.argv.slice(2);
 const {prepare}=require(path.join(repo,'tools/shader-builder/engine/pass_modules.cjs'));
@@ -34,6 +35,23 @@ for(let y=0;y<8;y++)for(let x=0;x<8;x++){
 }
 fs.writeFileSync(path.join(work,'gradient.rgba'),Buffer.from(pixels));
 fs.writeFileSync(path.join(work,'data/shaders/gradient.effect'),gradient.generated.effect);
+const analytic=prepare(JSON.parse(fs.readFileSync(path.join(root,'analytic-gradient-lab.pipeline.json'))),root);
+fs.writeFileSync(path.join(work,'data/shaders/analytic.effect'),analytic.generated.effect);
+console.log('DERIVATIVE_TEMPORARIES '+JSON.stringify(analytic.generated.sourceMap.derivatives));
+const vector=prepare(JSON.parse(fs.readFileSync(path.join(root,'vector-gradient-lab.pipeline.json'))),root);
+const vf=analyze(vector.ir.modules).functions,vectorPixels=[];
+for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+ const uv=[(x+.5)/8,(y+.5)/8],args=[uv,1.3];
+ const g=differentiate(vf,'lib_vector_field',args,'uv').jacobian[0];
+ const s=differentiate(vf,'lib_vector_field',args,'scale').jacobian[1][0];
+ const channels=[.5+g[0]*.25,.5+g[1]*.25,.5+s*.25];
+ if(!channels.every(v=>v>=0&&v<=1))throw Error('vector gradient encoding outside range');
+ vectorPixels.push(...channels.map(v=>Math.round(v*255)),255);
+}
+fs.writeFileSync(path.join(work,'vector.rgba'),Buffer.from(vectorPixels));
+fs.writeFileSync(path.join(work,'data/shaders/vector.effect'),vector.generated.effect);
+
+
 
 JS
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-pipeline-material.cpp" -o "$work/probe" $(pkg-config --libs libobs)
@@ -51,3 +69,9 @@ grep '^MATERIAL_COMPARE' "$work/log"
 
 "${runner[@]}" "$work/probe" "$module" "$work/data" "$work/data/shaders/gradient.effect" "$work/gradient.rgba" >"$work/gradient.log" 2>&1 || { tail -90 "$work/gradient.log"; exit 1; }
 grep '^MATERIAL_COMPARE' "$work/gradient.log" | sed 's/^MATERIAL_COMPARE/GRADIENT_COMPARE/'
+
+"${runner[@]}" "$work/probe" "$module" "$work/data" "$work/data/shaders/analytic.effect" "$work/gradient.rgba" >"$work/analytic.log" 2>&1 || { tail -90 "$work/analytic.log"; exit 1; }
+grep '^MATERIAL_COMPARE' "$work/analytic.log" | sed 's/^MATERIAL_COMPARE/ANALYTIC_GPU_COMPARE/'
+
+"${runner[@]}" "$work/probe" "$module" "$work/data" "$work/data/shaders/vector.effect" "$work/vector.rgba" >"$work/vector.log" 2>&1 || { tail -90 "$work/vector.log"; exit 1; }
+grep '^MATERIAL_COMPARE' "$work/vector.log" | sed 's/^MATERIAL_COMPARE/VECTOR_GPU_COMPARE/'

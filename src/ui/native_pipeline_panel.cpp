@@ -70,7 +70,7 @@ class PipelinePanel final : public QWidget {
         auto dir=std::make_unique<QTemporaryDir>();
         if(!dir->isValid())throw std::runtime_error("Cannot create private compiler directory");
         for(const auto *name:{"native_cli.cjs","engine/pass_authoring.cjs","engine/pass_modules.cjs",
-                              "engine/pass_analysis.cjs","engine/pass_differentiation.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
+                              "engine/pass_analysis.cjs","engine/pass_differentiation.cjs","engine/pass_derivative_emission.cjs","engine/pass_diagnostics.cjs","engine/pass_migration.cjs"}){
             QFile resource(QString(":/hypershader/native-graph/")+name);
             if(!resource.open(QIODevice::ReadOnly))throw std::runtime_error("Bundled pipeline compiler resource missing");
             const auto dest=dir->filePath(name);

@@ -5,11 +5,11 @@ function diagnose(bundle,log,exitCode){
     if(typeof log!=='string'||log.length>1_000_000||!Number.isInteger(exitCode))throw Error('Invalid native compiler receipt');
     const diagnostics=[],seen=new Set();
     const stages=bundle.sourceMap.stages;
-    const modules=bundle.sourceMap.modules??[];
+    const modules=[...(bundle.sourceMap.modules??[]),...(bundle.sourceMap.derivatives??[])];
     let stage=null,inBackend=false;
     const add=(code,message,space,line,column,at,severity='error')=>{
         const bodyLine=space==='effect'&&at&&line>=at.bodyStart&&line<=at.bodyEnd?line-at.bodyStart+1:null;
-        const record={code,severity,message,coordinateSpace:space,line,column,stage:at?.stage??null,pointer:at?.pointer??null,bodyLine,...(at?.path?{sourceFile:at.path,function:at.function}:{})};
+        const record={code,severity,message,coordinateSpace:space,line,column,stage:at?.stage??null,pointer:at?.pointer??null,bodyLine,...(at?.path?{sourceFile:at.path,function:at.function}:{}),...(at?.generated?{generatedFunction:at.function}:{})};
         const key=JSON.stringify(record);
         if(!seen.has(key)){seen.add(key);diagnostics.push(record);}
     };

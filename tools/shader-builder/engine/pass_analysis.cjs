@@ -191,6 +191,6 @@ function inspect(ir,generated,w,h,bpp){
     const nodes=[...ir.passes.map(p=>({id:p.id,kind:'pass',order:p.order,size:p.size,format:p.format,bake:p.bake})),{id:'draw',kind:'draw',order:ir.passes.length}];
     const edges=[...ir.passes.map(p=>[p.id,p.reads]),['draw',ir.draw.reads]].flatMap(([id,reads])=>reads.map(r=>({from:r.pass,to:id,frame:r.frame})));
     const historyBytes=resources.reduce((s,r)=>s+r.historyBytes,0),logicalBytes=historyBytes+3*w*h*bpp+4,budgetBytes=512*1024*1024;
-    return {version:1,buildKey:generated.buildKey,parameters:ir.parameters,graph:{nodes,edges},resources,historyBytes,logicalBytes,budgetBytes,withinBudget:logicalBytes<=budgetBytes,functions:[...a.functions.values()].map(f=>({name:f.name,returnType:f.returns,parameters:f.parameters,sourceFile:f.sourceFile,pointer:f.pointer,ast:f.ast})),warnings:a.warnings};
+    return {version:1,buildKey:generated.buildKey,parameters:ir.parameters,...(ir.derivatives?{derivatives:ir.derivatives}:{}),graph:{nodes,edges},resources,historyBytes,logicalBytes,budgetBytes,withinBudget:logicalBytes<=budgetBytes,functions:[...a.functions.values()].map(f=>({name:f.name,returnType:f.returns,parameters:f.parameters,sourceFile:f.sourceFile,pointer:f.pointer,ast:f.ast})),warnings:a.warnings};
 }
 module.exports={analyze,evaluate,inspect};

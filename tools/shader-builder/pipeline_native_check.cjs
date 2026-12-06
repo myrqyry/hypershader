@@ -19,7 +19,7 @@ try{
         generated=prepare(JSON.parse(raw),path.dirname(sourcePath)).generated;
     }catch(error){
         const where=error.where??null;
-        const match=where?.match(/^(passes|parameters)\[(\d+)\](?: \(([^)]+)\))?(?:\.reads\[(\d+)\])?$/);
+        const match=where?.match(/^(passes|parameters|derivatives)\[(\d+)\](?: \(([^)]+)\))?(?:\.reads\[(\d+)\])?$/);
         const pointer=match?'/'+match[1]+'/'+match[2]+(match[4]===undefined?'':'/reads/'+match[4]):where==='draw'?'/draw':null;
         failure('HS_PIPELINE_CONTRACT',String(error.message),{},{where,pointer,stage:match?.[3]??(where==='draw'?'draw':null)});return;
     }

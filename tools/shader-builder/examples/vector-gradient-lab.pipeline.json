@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kind": "pipeline",
+  "imports": ["modules/vector-gradient.json"],
+  "derivatives": [
+    {"name":"lib_d_vector_u","function":"lib_vector_field","parameter":"uv","component":0},
+    {"name":"lib_d_vector_scale","function":"lib_vector_field","parameter":"scale","component":1}
+  ],
+  "passes": [
+    {"id":"gradient","size":{"width":8,"height":8},"format":"rgba32f","bake":true,"reads":[],"body":"float2 g=lib_d_vector_u(v.uv,1.3); float s=lib_d_vector_scale(v.uv,1.3); return float4(0.5+g.x*0.25,0.5+g.y*0.25,0.5+s*0.25,1.0);"}
+  ],
+  "draw":{"reads":[{"pass":"gradient","frame":"current"}],"body":"return hs_pass_gradient.Sample(dataSampler,v.uv);"}
+}

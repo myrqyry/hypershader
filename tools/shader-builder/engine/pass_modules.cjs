@@ -100,10 +100,11 @@ function resolve(doc,root){
 }
 function prepare(doc,root){
     const {dependencies,modules}=resolve(doc,root);
-    const input={...doc};delete input.imports;
+    const input={...doc};delete input.imports;delete input.derivatives;
     const ir=normalize(input);
-    const generated=bundle(ir,modules);
+    const derivatives=require('./pass_derivative_emission.cjs').emitDerivatives(doc.derivatives,modules);
+    const generated=bundle(ir,modules,derivatives);
     const buildKey=hash(JSON.stringify({abi:'hs-pipeline-modules-1',effect:hash(generated.effect),dependencies}));
-    return {ir:modules.length?{...ir,modules,dependencies,buildKey}:ir,generated:{...generated,dependencies,buildKey}};
+    return {ir:modules.length||derivatives.length?{...ir,modules,dependencies,buildKey,...(derivatives.length?{derivatives:derivatives.map(d=>d.request)}:{})}:ir,generated:{...generated,dependencies,buildKey}};
 }
 module.exports={prepare};

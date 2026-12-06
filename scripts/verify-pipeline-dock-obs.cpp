@@ -51,7 +51,7 @@ static void run(){
  QFile mod(tmp.filePath("math.json"));
  mod.open(QIODevice::WriteOnly);mod.write(R"({"version":1,"kind":"module","functions":[{"name":"lib_square","returns":"float","parameters":[{"name":"x","type":"float"}],"expression":"x*x"}]})");mod.close();
  QFile source(tmp.filePath("test.pipeline.json"));
- source.open(QIODevice::WriteOnly);source.write(R"({"version":1,"kind":"pipeline","imports":["math.json"],"passes":[{"id":"field","size":{"width":8,"height":8},"format":"rgba32f","bake":true,"reads":[],"body":"return float4(lib_square(v.uv.x),v.uv.y,0.0,1.0);"},{"id":"live","size":{"divisor":2},"format":"rgba16f","reads":[{"pass":"field","frame":"current"},{"pass":"live","frame":"previous"}],"body":"return lerp(hs_pass_field.Sample(dataSampler,v.uv),hs_pass_live_previous.Sample(dataSampler,v.uv),0.1);"}],"draw":{"reads":[{"pass":"live","frame":"current"}],"body":"return hs_pass_live.Sample(dataSampler,v.uv);"}})");source.close();
+ source.open(QIODevice::WriteOnly);source.write(R"({"version":1,"kind":"pipeline","imports":["math.json"],"derivatives":[{"name":"lib_d_square","function":"lib_square","parameter":"x"}],"passes":[{"id":"field","size":{"width":8,"height":8},"format":"rgba32f","bake":true,"reads":[],"body":"return float4(lib_d_square(v.uv.x)*0.5,v.uv.y,0.0,1.0);"},{"id":"live","size":{"divisor":2},"format":"rgba16f","reads":[{"pass":"field","frame":"current"},{"pass":"live","frame":"previous"}],"body":"return lerp(hs_pass_field.Sample(dataSampler,v.uv),hs_pass_live_previous.Sample(dataSampler,v.uv),0.1);"}],"draw":{"reads":[{"pass":"live","frame":"current"}],"body":"return hs_pass_live.Sample(dataSampler,v.uv);"}})");source.close();
  bool loaded=false;bool invoked=QMetaObject::invokeMethod(panel,"loadConfirmedPipelineFile",Q_RETURN_ARG(bool,loaded),Q_ARG(QString,source.fileName()));
  check("load",invoked&&loaded&&edit->toPlainText().contains("lib_square"));
  inspect->click();
@@ -80,7 +80,7 @@ static void run(){
  edit->setPlainText(original);build->click();
  auto*builderStatus=dock->findChild<QLabel*>("shaderBuilderCompileStatus");
  auto*builderEdit=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
- check("builder_validation",builderStatus&&builderEdit&&until([&]{return builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText().contains("lib_square");},15000));
+ check("builder_validation",builderStatus&&builderEdit&&until([&]{return builderStatus->text().startsWith("Native validation passed")&&builderEdit->toPlainText().contains("float lib_d_square(");},15000));
  dock->hide();QTest::qWait(100);main->close();
 }
 static void event(obs_frontend_event e,void*){if(e==OBS_FRONTEND_EVENT_FINISHED_LOADING)QTimer::singleShot(2000,qApp,run);}

@@ -226,8 +226,9 @@ branches, integer arithmetic, unsupported builtins, singularities,
 min/max/clamp/abs kinks, nonpositive power bases, and nonfinite
 intermediate results fail explicitly. Errors identify the helper,
 module JSON pointer and expression column when available. Execution
-is bounded to 100,000 AST node visits. This is not automatic derivative
-HLSL emission, a full shader debugger, or an optimizer.
+is bounded to 100,000 AST node visits. This CPU inspector is not a
+full shader debugger or an optimizer. The separate native emission
+path below generates derivative shader functions.
 
 The gradient-lab example bakes an 8x8 RGBA32F grid encoding the
 procedural height and its two UV partial derivatives. The actual GPU
@@ -241,6 +242,62 @@ all possible expressions or arbitrary shader programs.
     node scripts/test-pipeline-differentiation.cjs
     bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
     HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-analysis.sh /path/to/hypershader.so
+
+## Generated analytic shader functions
+
+The optional root derivatives array declares native gradient helpers
+from imported typed functions. For example:
+
+    "derivatives": [
+      {"name":"lib_d_height","function":"lib_height","parameter":"uv"}
+    ]
+
+For a scalar return, the generated function returns a float or float
+vector matching the selected parameter width. For a vector return,
+specify a zero-based component (the Jacobian row). The signature keeps
+all original arguments in order. Use the generated name in native
+pass bodies, e.g. float2 g=lib_d_height(v.uv). The helper is emitted
+before the pass techniques and has no implicit uniforms or resources.
+The original module remains unchanged. Generated names start with
+lib_d_ and must not collide with other imported/generated functions.
+Generated helpers are not importable by another module in this version.
+
+The compiler lowers supported typed ASTs using forward dual propagation
+and scalar temporaries. It supports nested float helpers, constructors,
+swizzles, +, -, *, /, sin/cos/tan, exp/exp2/log/log2, sqrt/rsqrt,
+pow, atan2, dot/cross/length/normalize, reflect and lerp. Identical
+pure temporary expressions are reused and unreachable temporaries
+removed. It does not reassociate expressions, assume fast math, fold
+arbitrary HLSL, or automatically replace native finite differences.
+Unsupported operations (including discrete operations, conditionals
+and piecewise min/max/clamp) fail before emission. As with ordinary
+shader math, callers must ensure valid runtime domains: nonzero
+denominators/norms, positive log/power/sqrt inputs and avoidance of
+atan2 branch cuts. The CPU differentiator can check representative
+inputs, but emission does not insert runtime domain guards or prove
+the domain. Bounds: 16 declarations, 8192 AST visits and 2048
+constructed temporaries per helper, 512 KiB total generated code.
+
+Inspect includes the derivative declarations; bundles map generated
+ranges back to /derivatives/N without inventing original body line
+numbers, and include constructed/retained temporary counts. Build
+keys incorporate the resulting effect and transitive module bytes.
+
+The analytic-gradient-lab and vector-gradient-lab examples compare
+generated native derivatives against the independent CPU Jacobian
+evaluator on 64 texel centers each. Both baked RGBA32F fixtures
+render through libobs; maximum 8-bit error on Mesa was zero and on
+NVIDIA one code value over 32,640 output pixels per fixture/backend.
+The original finite-difference and material fixtures remain tested.
+These are bounded numerical comparisons, not speed benchmarks or
+proof of correctness for all input domains.
+
+    node tools/shader-builder/native_cli.cjs pipeline-compile --root tools/shader-builder/examples < tools/shader-builder/examples/analytic-gradient-lab.pipeline.json
+    node scripts/test-pipeline-derivative-emission.cjs
+
+The native Pipeline tab uses the same source contract; edit the
+derivatives array and Build + validate. The actual isolated OBS dock
+probe builds and validates an effect using a generated derivative.
 
 ## Native OBS Pipeline tab
 
@@ -289,7 +346,7 @@ Graph and Particle Studio probe is also run as a regression.
 
 ## Source contract
 
-- Root: version 1, kind "pipeline", optional parameters and imports, one to eight
+- Root: version 1, kind "pipeline", optional parameters, imports and derivatives, one to eight
   ordered passes and one draw object.
 - Each pass: unique lowercase id (1–24 characters), size (divisor
   1/2/4/8 OR paired width and height 1–8192), format (source, rgba16f,

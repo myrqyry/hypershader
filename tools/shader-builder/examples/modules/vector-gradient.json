@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "kind": "module",
+  "functions": [
+    {"name":"lib_warp","returns":"float3","parameters":[{"name":"uv","type":"float2"},{"name":"scale","type":"float"}],"expression":"float3(sin(uv.x*scale),uv.x*uv.y*scale,cos(uv.y*scale))"},
+    {"name":"lib_vector_field","returns":"float3","parameters":[{"name":"uv","type":"float2"},{"name":"scale","type":"float"}],"expression":"normalize(lib_warp(uv,scale)+float3(0.1,0.2,1.5))"}
+  ]
+}

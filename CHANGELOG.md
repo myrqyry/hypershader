@@ -87,6 +87,11 @@ published binary release or a promise of platform parity.
   native Pipeline Differentiate action and gradient-lab CPU/native
   finite-difference comparison on Mesa/NVIDIA.
 
+- Native analytic derivative generation from typed module functions,
+  selected Jacobian rows, exact-expression reuse and dead temporary
+  removal, source-mapped generated helpers, and CPU/native comparisons
+  for scalar and vector outputs. Runtime domains remain caller-owned.
+
 ### Verification and limits
 
 - Fixed-size full-float native graph tests: 11 runtime modes, 11 malformed
