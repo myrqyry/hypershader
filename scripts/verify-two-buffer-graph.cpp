@@ -5,6 +5,7 @@
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <util/platform.h>
+#include "../src/interop/graphics_budget_v1.h"
 #include <vector>
 #include <cstdio>
 #include <string>
@@ -136,6 +137,8 @@ int main(int argc,char** argv) {
  obs_module_t* module=nullptr;
  int open=obs_open_module(&module,argv[1],argv[2]);
  if(open!=MODULE_SUCCESS||!obs_init_module(module)){obs_shutdown();return 1;}
+ auto graphBytes=reinterpret_cast<synapse_graph_bytes_v1>(os_dlsym(obs_get_module_lib(module),SYNAPSE_HYPERSHADER_GRAPH_BYTES_V1));
+ if(!graphBytes||graphBytes()!=0){obs_shutdown();return 1;}
  auto* source=obs_source_create("hyper_pframe_test_source","Buffer fixture",nullptr,nullptr);
  auto* primary=active;
  obs_source_t* live=nullptr;
@@ -437,7 +440,7 @@ int main(int argc,char** argv) {
   if(mode=="default"){
    auto first=graphReservation(filter,"reserved_bytes"),second=graphReservation(filter2,"reserved_bytes");
    auto total=graphReservation(filter2,"module_reserved_bytes");
-   bool accounted=first>0&&second==first&&total==first+second;
+   bool accounted=first>0&&second==first&&total==first+second&&graphBytes()==uint64_t(total);
    std::cout<<"TWO_BUFFER_RESERVATION_PAIR first="<<first<<" second="<<second<<" total="<<total<<" PASS="<<accounted<<"\n";
    pass=pass&&accounted;
   }
@@ -454,7 +457,7 @@ int main(int argc,char** argv) {
    std::this_thread::sleep_for(20ms);
   }
   auto first=graphReservation(filter,"reserved_bytes"),total=graphReservation(filter,"module_reserved_bytes");
-  bool released=first>0&&first==total;
+  bool released=first>0&&first==total&&graphBytes()==uint64_t(total);
   std::cout<<"TWO_BUFFER_RESERVATION_DESTROY remaining="<<first<<" total="<<total<<" PASS="<<released<<"\n";
   pass=pass&&released;
  }

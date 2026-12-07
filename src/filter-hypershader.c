@@ -64,6 +64,13 @@ static inline int hs_access_exists(const char *path)
 #include <inttypes.h>
 
 #include "shader/graph-targets.h"
+#include "interop/graphics_budget_v1.h"
+
+MODULE_EXPORT uint64_t hypershader_graph_reserved_bytes_v1(void)
+{
+    return atomic_load_explicit(&graph_reserved_total,memory_order_relaxed);
+}
+
 
 static void hs_graph_budget_stats(void *data, calldata_t *args)
 {
