@@ -30,7 +30,7 @@ int main(int argc,char** argv){
     }
     auto* input=texture(source);auto* map=texture(depth);auto* mask=texture(matte);
     auto* target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto* stage=gs_stagesurface_create(W,H,GS_RGBA);
-    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f,float bounce=0.f,float reflection=0.f,float roughness=0.f,float reach=32.f,int fillMode=0,float fillX=.8f,float fillRadius=.8f){
+    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f,float bounce=0.f,float reflection=0.f,float roughness=0.f,float reach=32.f,int fillMode=0,float fillX=.8f,float fillRadius=.8f,float fillShadow=0.f,float fillHeight=.35f){
         Frame result;if(!e||!input||!map||!mask||!stage||!target)return result;
         gs_texrender_reset(target);if(!gs_texrender_begin(target,W,H))return result;
         gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,float(W),0,float(H),-100,100);
@@ -48,7 +48,7 @@ int main(int argc,char** argv){
         i("reflection_quality",0);i("light_mode",mode);f("light_x",x);f("light_y",.5f);f("light_height",height);
         f("light_radius",radius);f("key_strength",gain);f("ambient",ambient);
         rgb("key_color",1,color?0.15f:1.0f,color?0.1f:1.0f);rgb("fill_color",1,1,1);rgb("rim_color",1,1,1);
-        f("fill_strength",fill);i("fill_mode",fillMode);f("fill_x",fillX);f("fill_y",.5f);f("fill_height",.35f);f("fill_radius",fillRadius);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
+        f("fill_strength",fill);i("fill_mode",fillMode);f("fill_x",fillX);f("fill_y",.5f);f("fill_height",fillHeight);f("fill_shadow_strength",fillShadow);f("fill_radius",fillRadius);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
         f("shadow_strength",shadow);f("shadow_radius",24);f("shadow_softness",.035f);f("shadow_bias",.015f);
         f("reflection_strength",reflection);f("reflection_roughness",roughness);f("reflection_reach",reach);f("reflection_thickness",.06f);f("bounce_strength",bounce);f("ao_strength",ao);f("ao_radius",12);f("ao_bias",.015f);
         f("relief",.55f);f("normal_radius",2);f("edge_tolerance",.10f);
@@ -135,6 +135,26 @@ int main(int argc,char** argv){
     bool shadow_receiver=equal(right_dry,right_shadow,31,24)&&equal(right_dry,right_shadow,4,24);
     auto point_dry=cast(.42f,0,0,0,1),point_shadow=cast(.42f,1,0,0,1);
     bool point_limit=equal(point_dry,point_shadow,23,24);
+    // Separate fill trace: key remains dark, opposing fill remains compatible,
+    // and the point trace cannot shadow a receiver from beyond its light.
+    auto fillCast=[&](float x,int mode,float shadow,float strength=1.f,int debug=0,float key=0.f){
+        return draw(true,.5f,0,0,true,1,debug,key,.8f,.2f,.15f,0,.5f,1,0,strength,0,0,0,0,0,0,32,mode,x,1.1f,shadow,.15f);
+    };
+    auto fillRDry=fillCast(1,1,0),fillRShadow=fillCast(1,1,1);
+    auto fillLDry=fillCast(0,1,0),fillLShadow=fillCast(0,1,1);
+    bool fillShadowDirection=pixel(fillRDry,23,24)-pixel(fillRShadow,23,24)>20 &&
+        equal(fillRDry,fillRShadow,41,24) &&
+        pixel(fillLDry,41,24)-pixel(fillLShadow,41,24)>20 &&
+        equal(fillLDry,fillLShadow,23,24);
+    bool fillPointLimit=equal(fillCast(.42f,2,0),fillCast(.42f,2,1),23,24);
+    bool fillLegacy=fillCast(1,0,0)==fillCast(1,0,1);
+    bool fillDisabled=fillCast(1,1,0,0,0,1)==fillCast(1,1,1,0,0,1);
+    auto fillPreview=fillCast(1,1,0,0,8);
+    bool fillPreviewValid=pixel(fillPreview,23,24)<200&&pixel(fillPreview,41,24)>245;
+    bool fillShadowAlpha=fillRShadow.size()==source.size();
+    if(fillShadowAlpha)for(size_t j=3;j<source.size();j+=4)fillShadowAlpha&=fillRShadow[j]==source[j];
+    bool fillShadowChecks=fillShadowDirection&&fillPointLimit&&fillLegacy&&fillDisabled&&fillPreviewValid&&fillShadowAlpha;
+    printf("SIGHT_RELIGHT_FILL_SHADOW direction=%d point_limit=%d legacy=%d disabled=%d preview=%d alpha=%d PASS=%d\n",fillShadowDirection,fillPointLimit,fillLegacy,fillDisabled,fillPreviewValid,fillShadowAlpha,fillShadowChecks);
     auto ao_only=cast(.5f,0,1),ao_dry=cast(.5f,0,0);
     bool ao_local=pixel(ao_dry,26,24)-pixel(ao_only,26,24)>5 &&
         pixel(ao_dry,37,24)-pixel(ao_only,37,24)>5 &&
@@ -330,7 +350,7 @@ int main(int argc,char** argv){
     gs_stagesurface_destroy(stage);gs_texrender_destroy(target);
     gs_texture_destroy(mask);gs_texture_destroy(map);gs_texture_destroy(input);if(e)gs_effect_destroy(e);
     obs_leave_graphics();obs_shutdown();
-    bool pass=independent_checks&&direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&bounce_checks&&reflection_checks&&sequence_ok;
+    bool pass=fillShadowChecks&&independent_checks&&direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&bounce_checks&&reflection_checks&&sequence_ok;
     printf("SIGHT_RELIGHT_GPU direction=%d alpha=%d absent=%d dry=%d normals=%d falloff=%d regions=%d missing_matte=%d edge=%d tint=%d fill=%d rim=%d spec=%d band=%d PASS=%d\n",
         direction,alpha,absent,dry,normals,falloff,regions,missing_matte,edge_protected,tint,fill,rim,spec,band,pass);
     return pass?0:1;

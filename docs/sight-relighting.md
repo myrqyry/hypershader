@@ -85,8 +85,8 @@ position the fill independently, including off-frame placement, elevation,
 and point falloff radius. In Play, the separate Fill light position pad
 appears only for independent modes. Its drag and Undo use the existing
 revision-guarded settings path; changing fill position does not change
-the key. Fill remains diffuse and ambient-occlusion-modulated; only the
-key has the existing contact-shadow trace. Rim still follows the key.
+the key. Fill remains diffuse and ambient-occlusion-modulated; rim still follows
+the key. Independent fill can now cast its own contact shadows.
 No additional model, render pass, texture or lighting preset is required.
 
 Qualification (2026-12-07): native OpenGL fixture initially failed
@@ -99,6 +99,30 @@ all existing key pad, stale-target, modulation, PCM and look checks
 passed. These are software-GL tests, not live neural depth or production
 GPU throughput qualification. See /tmp/hs-independent-fill-red.log,
  /tmp/hs-independent-fill-green.log and /tmp/hs-independent-fill-panel.log.
+
+### Independent fill shadows
+
+Fill Contact Shadow Strength is available in independent directional and
+point modes; it defaults to zero. The original opposing-key mode ignores
+this setting. Key and fill have separate strengths but share the existing
+reach, softness and bias controls, which remain visible for fill-only
+lighting. The Fill visibility debug view shows the estimated visibility,
+independent of fill intensity. The original debug indices are preserved.
+The trace reuses the key's bounded height-field algorithm, including the
+point-light projection limit; an active fill trace adds at most 12 depth
+samples per pixel. Disabled fill skips this work except in its visibility
+preview. No additional texture or rendering pass.
+
+2026-12-07 qualification: the native OpenGL fixture failed the new
+direction and visibility checks before implementation, then passed
+direction, point limit, legacy mode invariance, disabled fill invariance,
+visibility and alpha checks plus all prior relighting checks. Actual native
+performance panel confirmed independent fill-shadow adjustment and
+conditional visibility, with key shadow and the other filter unchanged;
+previous spatial, modulation, PCM and look controls passed. Software GL
+and synthetic depth fixtures, not live neural depth or hardware timing.
+Logs /tmp/hs-fill-shadow-red.log, /tmp/hs-fill-shadow-green.log and
+/tmp/hs-fill-shadow-panel.log.
 
 ## Contact shadows and ambient occlusion
 

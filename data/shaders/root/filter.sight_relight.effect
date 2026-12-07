@@ -31,10 +31,11 @@ uniform float specular_power; // @label "Specular Tightness" @min 2 @max 128 @st
 uniform float relief; // @label "Depth Relief" @min 0 @max 2 @step 0.01 @default 0.55 @group "Surface"
 uniform float normal_radius; // @label "Normal Sample Radius (px)" @min 1 @max 48 @step 1 @default 12 @group "Surface"
 uniform float edge_tolerance; // @label "Depth Edge Tolerance" @min 0.01 @max 0.4 @step 0.005 @default 0.10 @group "Surface"
-uniform float shadow_strength; // @label "Contact Shadow Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
-uniform float shadow_radius; // @label "Shadow Reach (px)" @min 4 @max 192 @step 1 @default 48 @group "Occlusion" @show_if "shadow_strength > 0"
-uniform float shadow_softness; // @label "Shadow Softness" @min 0.005 @max 0.15 @step 0.005 @default 0.035 @group "Occlusion" @show_if "shadow_strength > 0"
-uniform float shadow_bias; // @label "Shadow Bias" @min 0.002 @max 0.1 @step 0.002 @default 0.015 @group "Occlusion" @show_if "shadow_strength > 0"
+uniform float fill_shadow_strength; // @label "Fill Contact Shadow Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion" @show_if "fill_mode > 0"
+uniform float shadow_strength; // @label "Key Contact Shadow Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
+uniform float shadow_radius; // @label "Shadow Reach (px)" @min 4 @max 192 @step 1 @default 48 @group "Occlusion"
+uniform float shadow_softness; // @label "Shadow Softness" @min 0.005 @max 0.15 @step 0.005 @default 0.035 @group "Occlusion"
+uniform float shadow_bias; // @label "Shadow Bias" @min 0.002 @max 0.1 @step 0.002 @default 0.015 @group "Occlusion"
 uniform float ao_strength; // @label "Ambient Occlusion Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
 uniform float bounce_strength; // @label "Colour Bounce Strength" @min 0 @max 1 @step 0.01 @default 0 @group "Occlusion"
 uniform float ao_radius; // @label "Occlusion / Bounce Radius (px)" @min 2 @max 96 @step 1 @default 24 @group "Occlusion"
@@ -48,7 +49,7 @@ uniform int region; // @label "Light Region" @list "Entire image,Subject only,Ba
 uniform float depth_center; // @label "Depth Center (0 Far, 1 Near)" @min 0 @max 1 @step 0.01 @default 0.5 @group "Region"
 uniform float depth_width; // @label "Depth Band Half Width" @min 0.05 @max 1 @step 0.01 @default 1 @group "Region"
 uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 0.75 @group "Output"
-uniform int debug_view; // @label "Preview" @list "Relit image,Surface normals,Depth,Region mask,Key visibility,Ambient visibility,Colour bounce,Reflection confidence" @default 0 @group "Output"
+uniform int debug_view; // @label "Preview" @list "Relit image,Surface normals,Depth,Region mask,Key visibility,Ambient visibility,Colour bounce,Reflection confidence,Fill visibility" @default 0 @group "Output"
 
 sampler_state linearClamp { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 sampler_state pointClamp { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
@@ -56,15 +57,15 @@ struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v) { VertData o; o.pos=mul(float4(v.pos.xyz,1),ViewProj); o.uv=v.uv; return o; }
 #include "../../stdlib/sight_reflection.glsl"
 
-// Trace the visible height field toward the key. Use the same screen-space
+// Trace the visible height field toward an authored light. Use the same screen-space
 // units and height scale as surfaceNormal and the light direction. Point
 // rays stop at the light projection, not at a blocker beyond the light.
-float keyVisibility(float2 uv,float d,float2 res,float3 direction) {
+float lightVisibility(float2 uv,float d,float2 res,float3 direction,bool pointLight) {
     float horizontal=length(direction.xy);
     if(horizontal<0.0001||relief<=0.0)return 1.0;
     float2 axis=float2(direction.x,-direction.y)/horizontal;
     float reach=max(shadow_radius,4.0);
-    if(light_mode==1)reach=min(reach,horizontal*res.y);
+    if(pointLight)reach=min(reach,horizontal*res.y);
     float hit=0.0;
     for(int i=1;i<=12;i++) {
         float travel=reach*float(i)/12.0;
@@ -154,7 +155,7 @@ float4 PSMain(VertData v):TARGET {
     }
     float3 L=normalize(direction);
     float keyVis=1.0;
-    if(shadow_strength>0.0||debug_view==4)keyVis=keyVisibility(uv,d,res,direction);
+    if(shadow_strength>0.0||debug_view==4)keyVis=lightVisibility(uv,d,res,direction,light_mode==1);
     float4 localLight=float4(0.0,0.0,0.0,1.0);
     bool bounceEnabled=bounce_strength>0.0||debug_view==6;
     if(ao_strength>0.0||debug_view==5||bounceEnabled)
@@ -168,7 +169,7 @@ float4 PSMain(VertData v):TARGET {
     float diffuse=saturate(dot(N,L))*attenuation*keyShadow;
     // Mode 0 retains the original opposing-key fill for saved scenes.
     float fill=0.0;
-    if(fill_strength>0.0) {
+    if(fill_strength>0.0||debug_view==8) {
         float3 fillDirection=float3(-L.x,-L.y,max(L.z,0.25));
         float fillAttenuation=1.0;
         if(fill_mode==1) {
@@ -179,7 +180,12 @@ float4 PSMain(VertData v):TARGET {
             float radius=max(fill_radius,0.05);
             fillAttenuation=1.0/(1.0+dot(fillDirection,fillDirection)/(radius*radius));
         }
-        fill=saturate(dot(N,normalize(fillDirection)))*fillAttenuation;
+        float fillVis=1.0;
+        if(fill_mode>0&&(fill_shadow_strength>0.0||debug_view==8))
+            fillVis=lightVisibility(uv,d,res,fillDirection,fill_mode==2);
+        if(debug_view==8)return float4(float3(fillVis,fillVis,fillVis)*src.a,src.a);
+        fill=saturate(dot(N,normalize(fillDirection)))*fillAttenuation*
+            lerp(1.0,fillVis,saturate(fill_shadow_strength));
     }
     float rim=pow(saturate(1.0-N.z),0.75)*saturate(dot(N,normalize(float3(-L.x,-L.y,0.3))));
     float3 H=normalize(L+float3(0,0,1));

@@ -145,6 +145,18 @@ int main(int argc,char**argv){
    bool fillMode=!currentFill()&&get(light,"param_fill_mode")==0;
    auto *fillCfg=obs_source_get_settings(light);obs_data_set_int(fillCfg,"param_fill_mode",2);
    obs_source_update(light,fillCfg);obs_data_release(fillCfg);settle();
+   auto visibleControl=[&](const QString &name)->QWidget*{
+    for(auto*w:panel.findChildren<QWidget*>(name))if(w->isVisible())return w;
+    return nullptr;
+   };
+   bool fillShadowUi=false;
+   if(auto*row=visibleControl("hsLive_param_fill_shadow_strength")){
+    auto*spin=row->findChild<QDoubleSpinBox*>();
+    if(spin&&visibleControl("hsLive_param_shadow_radius")){
+     spin->setValue(.65);QMetaObject::invokeMethod(spin,"editingFinished");drain();
+     fillShadowUi=std::abs(get(light,"param_fill_shadow_strength")-.65)<.001&&get(light,"param_shadow_strength")==0&&get(otherLight,"param_fill_shadow_strength")==0;
+    }
+   }
    bool fillMove=false;
    if(auto*f=currentFill()){
     const auto keyX=get(light,"param_light_x"),keyY=get(light,"param_light_y");
@@ -159,9 +171,11 @@ int main(int argc,char**argv){
    fillCfg=obs_source_get_settings(light);obs_data_set_int(fillCfg,"param_fill_mode",0);
    obs_source_update(light,fillCfg);obs_data_release(fillCfg);settle();
    fillMode=fillMode&&!currentFill();
+   fillShadowUi=fillShadowUi&&!visibleControl("hsLive_param_fill_shadow_strength");
+   std::cout<<"LIGHT_PAD_FILL_SHADOW controls="<<fillShadowUi<<" PASS="<<fillShadowUi<<std::endl;
    std::cout<<"LIGHT_PAD_FILL mode="<<fillMode<<" independent="<<fillMove<<" PASS="<<(fillMode&&fillMove)<<std::endl;
    target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
-   lightPad=fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
+   lightPad=fillShadowUi&&fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
    std::cout<<"LIGHT_PAD_EXTRA keyboard="<<keyboard<<" stale_drag="<<staleDrag<<std::endl;
    std::cout<<"LIGHT_PAD pending="<<pending<<" moved="<<moved<<" isolated="<<isolated<<" undo="<<restored<<" PASS="<<lightPad<<std::endl;
   }
