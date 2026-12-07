@@ -1,5 +1,6 @@
 #include "ui/shader_performance_panel.hpp"
 #include <QApplication>
+#include <QTest>
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <graphics/vec4.h>
@@ -89,6 +90,61 @@ int main(int argc,char**argv){
  calldata_t cd;calldata_init(&cd);bool telemetry=proc_handler_call(obs_source_get_proc_handler(a),"hypershader_live_status",&cd)&&calldata_bool(&cd,"rendering");calldata_free(&cd);
  target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
  bool switchWorks=!morph->isEnabled()&&get(b,"param_audio_gain")==other&&panel.findChild<QWidget*>("hsLive_param_audio_gain");
+ // Real installed relighting schema, two actual filters; only selected target changes.
+ auto makeLight=[&](const char*name,obs_source_t*parent){
+  auto*d=obs_data_create();obs_data_set_string(d,"shader_file","shaders/root/filter.sight_relight.effect");
+  obs_data_set_bool(d,"sight_use_tracking",true);obs_data_set_double(d,"param_light_x",.18);obs_data_set_double(d,"param_light_y",.22);
+  auto*f=obs_source_create("hypershader_filter",name,d,nullptr);obs_data_release(d);
+  if(f)obs_source_filter_add(parent,f);return f;
+ };
+ auto*light=makeLight("Key light A",a),*otherLight=makeLight("Key light B",b);
+ bool lightPad=false;
+ if(light&&otherLight){
+  target=QString::fromUtf8(obs_source_get_uuid(light));settle();
+  auto*pad=panel.findChild<QWidget*>("hsLightPositionPad");
+  if(pad){
+   // A position inside the frame maps through the off-frame -1..2 range.
+   QPoint pos(qRound(pad->width()*.70),qRound(pad->height()*.35));
+   const double beforeX=get(light,"param_light_x"),beforeY=get(light,"param_light_y");
+   QTest::mousePress(pad,Qt::LeftButton,Qt::NoModifier,pos);
+   panel.refresh(false); // periodic refresh must not replace the in-flight editor
+   bool pending=get(light,"param_light_x")==beforeX&&get(light,"param_light_y")==beforeY;
+   QTest::mouseRelease(pad,Qt::LeftButton,Qt::NoModifier,pos);drain();
+   bool moved=get(light,"param_light_x")>1.0&&get(light,"param_light_x")<1.4&&get(light,"param_light_y")>-.15&&get(light,"param_light_y")<.25;
+   bool isolated=get(otherLight,"param_light_x")==.18&&get(otherLight,"param_light_y")==.22;
+   undo->click();drain();
+   bool restored=std::abs(get(light,"param_light_x")-beforeX)<.001&&std::abs(get(light,"param_light_y")-beforeY)<.001;
+   auto currentPad=[&]()->QWidget*{
+    for(auto*w:panel.findChildren<QWidget*>("hsLightPositionPad"))if(w->isVisible())return w;
+    return nullptr;
+   };
+   bool keyboard=false,staleDrag=false;
+   if(auto*current=currentPad()){
+    current->setFocus();
+    QTest::keyClick(current,Qt::Key_Right,Qt::ShiftModifier);drain();
+    if(auto*next=currentPad()){
+     QTest::keyClick(next,Qt::Key_Down);drain();
+     keyboard=std::abs(get(light,"param_light_x")-(beforeX+.1))<.001&&std::abs(get(light,"param_light_y")-(beforeY+.01))<.001;
+    }
+   }
+   if(auto*current=currentPad()){
+    const double oldX=get(light,"param_light_x"),oldY=get(light,"param_light_y");
+    QPointer<QWidget> old(current);
+    QPoint p(qRound(current->width()*.9),qRound(current->height()*.9));
+    QTest::mousePress(current,Qt::LeftButton,Qt::NoModifier,p);
+    target=QString::fromUtf8(obs_source_get_uuid(otherLight));panel.refresh(true);
+    if(old)QTest::mouseRelease(old,Qt::LeftButton,Qt::NoModifier,p);
+    drain();
+    staleDrag=get(light,"param_light_x")==oldX&&get(light,"param_light_y")==oldY&&get(otherLight,"param_light_x")==.18&&get(otherLight,"param_light_y")==.22;
+   }
+   target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
+   lightPad=pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
+   std::cout<<"LIGHT_PAD_EXTRA keyboard="<<keyboard<<" stale_drag="<<staleDrag<<std::endl;
+   std::cout<<"LIGHT_PAD pending="<<pending<<" moved="<<moved<<" isolated="<<isolated<<" undo="<<restored<<" PASS="<<lightPad<<std::endl;
+  }
+  obs_source_filter_remove(a,light);obs_source_filter_remove(b,otherLight);
+ }
+ if(light)obs_source_release(light);if(otherLight)obs_source_release(otherLight);
  // Actual plugin draw: modulated float must differ from saved base; stale
  // PCM and wrong shader identity must preserve the unmodulated value.
  auto*c=make("Modulation fixture","shaders/tests/performance_modulation_probe.effect");
@@ -129,7 +185,7 @@ int main(int argc,char**argv){
  bool modulated=pcmWorks&&baseline>55&&baseline<75&&lfo>baseline+80&&std::abs(absentAudio-baseline)<3&&std::abs(wrong-baseline)<3&&get(c,"param_amount")==.25&&modPicker;
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=lightPad&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

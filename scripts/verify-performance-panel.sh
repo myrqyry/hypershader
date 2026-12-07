@@ -9,7 +9,7 @@ export MESA_SHADER_CACHE_DISABLE=true
 inc="$(pkg-config --variable=includedir libobs)/obs"
 g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Core) "$repo/scripts/verify-performance-controls.cpp" -o "$work/model" $(pkg-config --libs Qt6Core libobs)
 "$work/model"
-g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-performance-panel.cpp" -o "$work/panel" $(pkg-config --libs Qt6Widgets libobs)
+g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets Qt6Test) "$repo/scripts/verify-performance-panel.cpp" -o "$work/panel" $(pkg-config --libs Qt6Widgets Qt6Test libobs)
 mkdir "$work/home"
 cp -a "$data" "$work/data"
 mkdir -p "$work/data/shaders/tests"
@@ -22,4 +22,4 @@ SHADER
 if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 35 "$work/panel" "$module" "$work/data") >"$work/result.log" 2>&1; then
  tail -65 "$work/result.log";exit 1
 fi
-grep -E '^PERFORMANCE_(PANEL|MODULATION|PCM)' "$work/result.log"
+grep -E '^(PERFORMANCE_(PANEL|MODULATION|PCM)|LIGHT_PAD)' "$work/result.log"

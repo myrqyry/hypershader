@@ -47,6 +47,36 @@ Sight Subject Cutout producer in analysis-only Original source mode, on
 the same source and upstream. Entire image needs depth only. A soft depth
 band limits illumination by relative near/far depth.
 
+## Spatial key-light control
+
+In Shader Builder → Play, select a ready **Sight: Depth Relighting**
+filter. The Key light position pad shows a schematic image rectangle
+(0–1) and the existing extended coordinate range (-1–2) for off-frame
+lighting. Drag the marker and release to commit both coordinates in one
+native OBS settings update. Arrow keys move by 0.01; Shift+arrow by 0.1.
+The existing Undo button restores the prior bounded numeric look.
+The other sliders, modulation routes and A/B morph remain available.
+The pad does not capture the source image, introduce another renderer,
+or change the lighting shader. During dragging only the widget repaints.
+Updates are guarded by the selected source UUID and compiled shader
+revision; changing target or revision invalidates an outstanding drag.
+
+2026-12-07 qualification: existing native performance-panel test
+extended with two actual relighting filter instances. The original
+build failed the new test because the pad did not exist. The rebuilt
+module passed pending drag, atomic coordinate update, target isolation,
+undo, keyboard nudges, stale drag after target switch and removal of the
+pad on unrelated effects. Existing numeric looks, modulation, real PCM,
+bypass and time controls passed. Existing relight OpenGL fixture passed
+direction, depth/matte absence, region, alpha, normal, falloff, tint,
+fill, rim, specular, occlusion, bounce and reflection checks.
+These are isolated native OBS/software-GL tests, not a combined test
+with a live neural depth producer. No video thumbnail, independent
+multi-light placement, eyedropper, or new relighting model implemented.
+The pad commits on release, not continuously during drag.
+Evidence: /tmp/hs-light-pad-red.log, /tmp/hs-light-pad-final.log,
+and /tmp/hs-light-pad-relight-regression.log.
+
 ## Contact shadows and ambient occlusion
 
 Both are optional, default to zero, and use the existing height field.

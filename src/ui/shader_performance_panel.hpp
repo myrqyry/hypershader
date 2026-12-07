@@ -1,5 +1,6 @@
 #pragma once
 #include "shader_performance_model.hpp"
+#include "light_position_pad.hpp"
 #include "../interop/modulation_matrix.h"
 #include <QWidget>
 #include <QVBoxLayout>
@@ -102,6 +103,7 @@ public:
   if(next!=identity){identity=next;modulationSelection.clear();clearLooks();signature.clear();force=true;}
   if(!ready){if(formReady){replaceForm(nullptr,nullptr);formReady=false;}setReady(false);return;}
   if(!force&&formReady&&sig==signature)return;
+  if(!force&&lightPad&&lightPad->dragging())return;
   // Do not replace a control while its editor has focus or a drag is active.
   auto*focus=QApplication::focusWidget();
   if(!force&&focus&&scroll->isAncestorOf(focus)&&(qobject_cast<QAbstractSpinBox*>(focus)||qobject_cast<QLineEdit*>(focus)))return;
@@ -118,6 +120,7 @@ private:
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
+ QPointer<LightPositionPad> lightPad;
  static QString string(obs_data_t*s,const char*k){return s?QString::fromUtf8(obs_data_get_string(s,k)):QString();}
  Source resolve(){return Source(obs_get_source_by_uuid(targetUuid().toUtf8().constData()),obs_source_release);}
  static Data settings(obs_source_t*s){return Data(obs_source_get_settings(s),obs_data_release);}
@@ -163,7 +166,35 @@ private:
  void replaceForm(obs_properties_t*p,obs_data_t*s){
   int y=scroll->verticalScrollBar()->value();
   auto*body=new QWidget;auto*l=new QVBoxLayout(body);l->setContentsMargins(0,0,0,0);l->setSpacing(5);
+  lightPad=nullptr;
   if(p&&s){
+   if(string(s,"shader_file")=="shaders/root/filter.sight_relight.effect"){
+    const auto has=[&](const QString &key){return std::any_of(fields.begin(),fields.end(),[&](const auto &f){return f.key==key&&f.min==-1.&&f.max==2.;});};
+    if(has("param_light_x")&&has("param_light_y")){
+     auto*box=new QGroupBox("Key light position",body);auto*bl=new QVBoxLayout(box);
+     const QString token=identity;
+     lightPad=new LightPositionPad(obs_data_get_double(s,"param_light_x"),obs_data_get_double(s,"param_light_y"),[this,token](double x,double y){
+      if(token!=identity)return;
+      bool changed=false;
+      withTarget([&](obs_source_t*src,obs_data_t*cfg){
+       if(obs_data_get_double(cfg,"param_light_x")==x&&obs_data_get_double(cfg,"param_light_y")==y)return;
+       undo=hsCaptureLook(fields,cfg);
+       obs_data_set_double(cfg,"param_light_x",x);obs_data_set_double(cfg,"param_light_y",y);
+       obs_source_update(src,cfg);changed=true;
+      });
+      if(changed){
+       const bool focused=lightPad&&lightPad->hasFocus();
+       QTimer::singleShot(0,this,[this,token,focused]{
+        if(token!=identity)return;
+        refresh(true);
+        if(focused&&lightPad&&token==identity)lightPad->setFocus(Qt::OtherFocusReason);
+       });
+      }
+     },box);
+     bl->addWidget(lightPad);auto*hint=new QLabel("Inner rectangle = image · drag to place light · release to apply",box);
+     hint->setWordWrap(true);bl->addWidget(hint);l->addWidget(box);
+    }
+   }
    auto*inputs=new QGroupBox("Requested inputs",body);auto*il=new QFormLayout(inputs);
    for(auto*v=obs_properties_first(p);v;obs_property_next(&v)){
     QString key=QString::fromUtf8(obs_property_name(v));
