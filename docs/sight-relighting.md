@@ -1022,3 +1022,14 @@ Initial qualification: actual 64×48 OBS/OpenGL fixture on Mesa llvmpipe,
 six frames, all five transitions qualified, mean effect strength 0.01906,
 unaligned change 0.00672, aligned change 0.0, median follow 0.99945
 (2026-12-03). Not a hardware throughput or live-model temporal claim.
+
+Combined native frontend verification (2026-12-07):
+`scripts/verify-program-color-obs.sh HYPERSHADER_SO AFTERMARKET_SO`
+loads both actual modules in a disposable OBS profile. All six checks
+passed: controls ready, real red program sample, unchanged lights before
+apply, key update isolated to selected filter, reuse for fill, and black
+sample applied to rim. No mock provider. X11/software GL, synthetic
+color source and no neural depth. The live OBS process was untouched.
+Two outstanding allocations were reported at isolated OBS shutdown;
+their origin is not established. Evidence:
+ /tmp/hs-program-color.4U0mZG/obs.log.
