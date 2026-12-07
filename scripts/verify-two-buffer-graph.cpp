@@ -6,6 +6,9 @@
 #include <graphics/graphics.h>
 #include <util/platform.h>
 #include "../src/interop/graphics_budget_v1.h"
+#include "../src/interop/gpu_frame_v1.h"
+#include <graphics/vec4.h>
+#include <atomic>
 #include <vector>
 #include <cstdio>
 #include <string>
@@ -19,6 +22,9 @@ constexpr unsigned W=240,H=136;
 using Frame=std::vector<uint8_t>;
 struct TestSource {gs_texture_t* texture=nullptr;uint32_t width=W,height=H;};
 TestSource* active=nullptr;
+static bool gpu_fixture=false;
+static std::atomic<bool> gpu_available{true},gpu_invalid{false};
+static std::atomic<unsigned> gpu_visits{0},gpu_draws{0};
 Frame make_frame(int x){
  Frame pixels(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned z=0;z<W;z++){
@@ -34,13 +40,26 @@ Frame make_frame(int x){
 const char* source_name(void*){return "Temporary moving video fixture";}
 uint32_t source_width(void* data){return static_cast<TestSource*>(data)->width;}
 uint32_t source_height(void* data){return static_cast<TestSource*>(data)->height;}
-void* source_create(obs_data_t*,obs_source_t*){
+void* source_create(obs_data_t*,obs_source_t* source){
  auto* s=new TestSource;
  auto frame=make_frame(10);
  const uint8_t* pixels=frame.data();
  obs_enter_graphics();
  s->texture=gs_texture_create(W,H,GS_RGBA,1,&pixels,GS_DYNAMIC);
- obs_leave_graphics(); active=s;return s;
+ obs_leave_graphics(); active=s;
+ if(gpu_fixture)proc_handler_add(obs_source_get_proc_handler(source),SYNAPSE_GPU_FRAME_DECL_V1,
+ [](void*ctx,calldata_t*a){
+    auto*p=static_cast<synapse_gpu_frame_provider_v1*>(calldata_ptr(a,"provider"));
+    if(p&&p->abi==SYNAPSE_GPU_FRAME_ABI_V1&&p->size==sizeof(*p)){
+        p->context=ctx;p->visit=[](void*opaque,synapse_gpu_frame_visitor_v1 visitor,void*data)->int{
+            if(!gpu_available||gs_get_effect()||gs_get_color_space()!=GS_CS_SRGB)return 0;
+            auto*s=static_cast<TestSource*>(opaque);
+            synapse_gpu_frame_v1 f{sizeof(f),SYNAPSE_GPU_FRAME_ABI_V1,s->texture,W,H,gpu_invalid?0u:1u,1};
+            const int ok=visitor(data,&f);if(ok)++gpu_visits;return ok;
+        };
+    }
+ },s);
+ return s;
 }
 void source_destroy(void* data){
  auto* s=(TestSource*)data;
@@ -49,6 +68,7 @@ void source_destroy(void* data){
  obs_leave_graphics();active=nullptr;delete s;
 }
 void source_render(void* data,gs_effect_t*){
+ ++gpu_draws;
  auto* s=(TestSource*)data;
  if(s->texture)obs_source_draw(s->texture,0,0,s->width,s->height,false);
 }
@@ -133,6 +153,7 @@ int main(int argc,char** argv) {
  info.base_width=W;info.base_height=H;info.output_width=W;info.output_height=H;
  info.output_format=VIDEO_FORMAT_RGBA;info.scale_type=OBS_SCALE_DISABLE;
  if(obs_reset_video(&info)!=OBS_VIDEO_SUCCESS){obs_shutdown();return 1;}
+ gpu_fixture=mode=="gpu-frame";
  obs_register_source(&source_info);
  obs_module_t* module=nullptr;
  int open=obs_open_module(&module,argv[1],argv[2]);
@@ -180,6 +201,59 @@ int main(int argc,char** argv) {
  if(mode!="live-source")obs_source_filter_add(source,filter);
  obs_source_inc_showing(mode=="live-source"?filter:source);
  auto fixed=make_frame(30);
+ if(mode=="gpu-frame"){
+    auto sample=[&](int n){
+        Frame out;
+        for(int i=0;i<n;++i){out=render(source);drain_ui();std::this_thread::sleep_for(35ms);}
+        return out;
+    };
+    // Asymmetric RGB oracle proves that the graph really executes.
+    auto expected=make_frame(10);
+    for(size_t i=0;i<expected.size();i+=4){const auto r=expected[i];expected[i]=expected[i+1];expected[i+1]=expected[i+2];expected[i+2]=r;}
+    auto borrowed=sample(40);
+    const unsigned accepted=gpu_visits.load(),draws=gpu_draws.load();
+    bool good=accepted>=4&&borrowed==expected&&draws<=2;
+    gpu_available=false;
+    auto fallback=sample(10);
+    const bool fallback_ok=fallback==borrowed&&gpu_draws.load()>draws&&gpu_visits.load()==accepted;
+    gpu_available=true;gpu_invalid=true;
+    auto malformed=sample(10);
+    const bool malformed_ok=malformed==borrowed&&gpu_visits.load()==accepted;
+    gpu_invalid=false;
+    const bool recovered=sample(10)==borrowed&&gpu_visits.load()>accepted;
+    static obs_source_info blocker{};
+    blocker.id="hyper_gpu_frame_blocker";blocker.type=OBS_SOURCE_TYPE_FILTER;
+    blocker.output_flags=OBS_SOURCE_VIDEO|OBS_SOURCE_CUSTOM_DRAW;
+    blocker.get_name=[](void*)->const char*{return "GPU frame blocker";};
+    blocker.create=[](obs_data_t*,obs_source_t*s)->void*{return s;};
+    blocker.destroy=[](void*){};
+    blocker.video_render=[](void*,gs_effect_t*){
+        vec4 c;vec4_set(&c,0,1,0,1);
+        auto*effect=obs_get_base_effect(OBS_EFFECT_SOLID);
+        gs_effect_set_vec4(gs_effect_get_param_by_name(effect,"color"),&c);
+        while(gs_effect_loop(effect,"Solid"))gs_draw_sprite(nullptr,0,W,H);
+    };
+    obs_register_source(&blocker);
+    auto* intermediate=obs_source_create_private(blocker.id,"Intermediate",nullptr);
+    if(!intermediate)return 1;
+    obs_source_filter_remove(source,filter);
+    obs_source_filter_add(source,intermediate);
+    obs_source_filter_add(source,filter);
+    const auto before=gpu_visits.load();
+    const auto filtered=sample(10);
+    bool filtered_ok=filtered.size()==W*H*4&&gpu_visits.load()==before;
+    for(size_t i=0;i<filtered.size();i+=4)
+        filtered_ok &= filtered[i]==255&&filtered[i+1]==0&&filtered[i+2]==0&&filtered[i+3]==255;
+    obs_source_filter_remove(source,intermediate);
+    const bool restored=sample(10)==borrowed&&gpu_visits.load()>before;
+    good &= fallback_ok&&malformed_ok&&recovered&&filtered_ok&&restored;
+    std::printf("TWO_BUFFER_GPU_FRAME accepted=%u equal=%d fallback=%d malformed=%d recovered=%d filtered=%d restored=%d PASS=%d\n",
+        accepted,borrowed==expected,fallback_ok,malformed_ok,recovered,filtered_ok,restored,good);
+    obs_source_filter_remove(source,filter);obs_source_release(intermediate);
+    obs_source_dec_showing(source);obs_source_release(filter);obs_source_release(source);
+    drain_ui();obs_shutdown();
+    std::printf("TWO_BUFFER_RUNTIME_PASS=%d\n",good);return good?0:1;
+ }
  if(mode=="channels"||mode=="named"||mode=="live"||mode=="live-source"){
   auto check=[&](int expected){
    size_t valid=0;

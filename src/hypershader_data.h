@@ -45,6 +45,7 @@
 #include "interop/audience_driver.h"
 
 #include "interop/content_revision.h"
+#include "interop/gpu_frame_v1.h"
 
 /* Graphics-owned metadata for each completed graph, not producer head state. */
 struct hs_graph_provenance {
@@ -360,6 +361,8 @@ struct hypershader_data {
 	 * the actual effect output. All resources belong to the graphics thread. */
 	gs_texrender_t *history[2];
 	gs_texrender_t *feedback_input;
+    obs_weak_source_t *graph_gpu_owner;
+    synapse_gpu_frame_provider_v1 graph_gpu_provider;
 	int history_idx;
 	uint32_t feedback_width, feedback_height;
 	bool feedback_first_render_logged;

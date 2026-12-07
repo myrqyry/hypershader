@@ -1697,6 +1697,7 @@ static void filter_destroy(void *data)
 		}
 	}
 	graph_release_targets(s);
+    if(s->graph_gpu_owner)obs_weak_source_release(s->graph_gpu_owner);
     if (s->output_compositor) {
         gs_effect_destroy(s->output_compositor);
         s->output_compositor = NULL;
@@ -6111,6 +6112,70 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	return true;
 }
 
+/* The owned graph input remains valid after the scoped visit. Never
+ * retain a borrowed texture or invoke shader/source rendering in a visitor. */
+struct graph_gpu_copy {
+    gs_texture_t *destination;
+    uint32_t width,height;
+    bool copied;
+};
+static int graph_copy_frame(void *opaque,const synapse_gpu_frame_v1 *frame)
+{
+    struct graph_gpu_copy *copy=opaque;
+    if(copy->copied||!frame||frame->size!=sizeof(*frame)||frame->abi!=SYNAPSE_GPU_FRAME_ABI_V1||
+       !frame->texture||!frame->sequence||!frame->published_ns||
+       frame->width!=copy->width||frame->height!=copy->height||
+       gs_texture_get_width(frame->texture)!=copy->width||
+       gs_texture_get_height(frame->texture)!=copy->height||
+       gs_texture_get_color_format(frame->texture)!=GS_RGBA||
+       frame->texture==copy->destination)return 0;
+    gs_copy_texture(copy->destination,frame->texture);
+    copy->copied=true;
+    return 1;
+}
+
+static bool graph_try_gpu_input(struct hypershader_data *s,obs_source_t *target,uint32_t w,uint32_t h)
+{
+    if(!gs_get_context()||gs_get_effect()||gs_get_color_space()!=GS_CS_SRGB||
+       obs_filter_get_parent(s->context)!=target||obs_filter_get_target(s->context)!=target||
+       obs_source_get_type(target)!=OBS_SOURCE_TYPE_INPUT)return false;
+    obs_source_t *held=obs_source_get_ref(target);
+    if(!held)return false;
+    bool ok=false;
+    const enum gs_color_space spaces[]={GS_CS_SRGB,GS_CS_SRGB_16F,GS_CS_709_EXTENDED};
+    if(!obs_source_enabled(held)||obs_source_removed(held)||
+       obs_source_get_color_space(held,3,spaces)!=GS_CS_SRGB||
+       obs_source_get_base_width(held)!=w||obs_source_get_base_height(held)!=h)goto done;
+    if(!s->graph_gpu_owner||!obs_weak_source_references_source(s->graph_gpu_owner,held)){
+        if(s->graph_gpu_owner)obs_weak_source_release(s->graph_gpu_owner);
+        s->graph_gpu_owner=obs_source_get_weak_source(held);
+        s->graph_gpu_provider=(synapse_gpu_frame_provider_v1){.size=sizeof(synapse_gpu_frame_provider_v1),.abi=SYNAPSE_GPU_FRAME_ABI_V1};
+        uint8_t storage[128];calldata_t args;
+        calldata_init_fixed(&args,storage,sizeof(storage));
+        calldata_set_ptr(&args,"provider",&s->graph_gpu_provider);
+        if(!proc_handler_call(obs_source_get_proc_handler(held),SYNAPSE_GPU_FRAME_PROC_V1,&args)||
+           s->graph_gpu_provider.size!=sizeof(s->graph_gpu_provider)||
+           s->graph_gpu_provider.abi!=SYNAPSE_GPU_FRAME_ABI_V1)
+            s->graph_gpu_provider=(synapse_gpu_frame_provider_v1){0};
+    }
+    if(!s->graph_gpu_provider.visit)goto done;
+    gs_texrender_reset(s->feedback_input);
+    if(!gs_texrender_begin(s->feedback_input,w,h))goto done;
+    gs_texrender_end(s->feedback_input);
+    gs_texture_t *destination=gs_texrender_get_texture(s->feedback_input);
+    if(!destination||gs_texture_get_width(destination)!=w||gs_texture_get_height(destination)!=h||
+       gs_texture_get_color_format(destination)!=GS_RGBA)goto done;
+    struct graph_gpu_copy copy={destination,w,h,false};
+    if(obs_filter_get_target(s->context)==held&&obs_filter_get_parent(s->context)==held){
+        const int accepted=s->graph_gpu_provider.visit(s->graph_gpu_provider.context,graph_copy_frame,&copy);
+        ok=accepted==1&&copy.copied&&obs_filter_get_target(s->context)==held&&
+            obs_filter_get_parent(s->context)==held;
+    }
+done:
+    obs_source_release(held);
+    return ok;
+}
+
 static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target,
                                 uint32_t width, uint32_t height, enum gs_color_format format, uint64_t reserved_bytes)
 {
@@ -6121,6 +6186,12 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
     struct hs_content_path before={0};
     if(s->ep_sight_flow_linked_step&&format==GS_RGBA)
         before=hs_content_path_read(s->context,target,width,height);
+    // A borrowed publication is not a tick-stable content certificate.
+    // Preserve the established provenance path for certified content.
+    if(format==GS_RGBA&&!before.root&&graph_try_gpu_input(s,target,width,height)){
+        hs_content_path_release(&before);
+        return graph_execute(s,gs_texrender_get_texture(s->feedback_input),width,height,format,NULL,NULL);
+    }
 	gs_texrender_reset(s->feedback_input);
 	if (!gs_texrender_begin(s->feedback_input, width, height)){
         hs_content_path_release(&before);

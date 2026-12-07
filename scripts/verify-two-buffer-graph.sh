@@ -129,6 +129,7 @@ else
     run_case "$data/shaders/tests/two_buffer_channel_graph.effect" channels
     run_case "$data/shaders/tests/two_buffer_named_graph.effect" named
     run_case "$data/shaders/tests/two_buffer_live_channel_graph.effect" live
+    run_case "$data/shaders/tests/gpu_frame_graph.effect" gpu-frame
     run_case "$data/shaders/tests/live_channel_source.effect" live-source
     run_case "$data/shaders/tests/named_live_channel_source.effect" named-live-source
 fi

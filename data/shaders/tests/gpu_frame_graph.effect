@@ -1,0 +1,29 @@
+// Native same-size input pass qualification; no persistent visual history.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_buffer_a;
+uniform texture2d hs_buffer_b;
+uniform texture2d hs_buffer_a_previous;
+uniform texture2d hs_buffer_b_previous;
+sampler_state simSampler { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v) {
+ VertData o; o.pos=mul(float4(v.pos.xyz,1.0),ViewProj);o.uv=v.uv;return o;
+}
+float4 PSA(VertData v):TARGET {
+ float4 c=image.Sample(simSampler,v.uv);
+ // Keep declared history bound, without making the output time dependent.
+ float4 p=hs_buffer_a_previous.Sample(simSampler,v.uv);
+ return float4(c.rgb,p.a);
+}
+float4 PSB(VertData v):TARGET {
+ float4 c=hs_buffer_a.Sample(simSampler,v.uv);
+ float4 p=hs_buffer_b_previous.Sample(simSampler,v.uv);
+ return float4(c.gbr,p.a);
+}
+float4 PSFinal(VertData v):TARGET {
+ return hs_buffer_b.Sample(simSampler,v.uv);
+}
+technique BufferA { pass {vertex_shader=VSDefault(v);pixel_shader=PSA(v);} }
+technique BufferB { pass {vertex_shader=VSDefault(v);pixel_shader=PSB(v);} }
+technique Draw { pass {vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);} }

@@ -349,3 +349,42 @@ profile with isolated network/display and a deterministic loopback HTTP
 fixture. It checks disabled refusal, draft delivery, private compiler
 success, revocation and shutdown; it does not prove real model shader
 quality or visual correctness. The fixture does not alter live scenes.
+
+## Synapse scoped GPU input for graph filters
+
+A graph filter immediately adjacent to a cooperating opaque SDR input
+can copy the completed native-size RGBA texture into its existing
+budgeted feedback input target through Synapse's scoped visitor. No
+extra GPU allocation, borrowed pointer retention, CPU staging, mapping,
+or source draw in the visitor. Graph execution happens after the
+callback using the owned input; existing graph budget, history and
+composition remain unchanged. Discovery is cached by weak source
+identity, with a strong reference through the callback. Missing,
+malformed, non-SDR or nonadjacent providers retain ordinary capture.
+A certified exact-revision content path takes precedence; a publication
+sequence is not a content certificate. This only optimizes adjacent
+graph filters, not independent live channels, single-pass filters or
+transitions.
+
+Verification:
+```sh
+bash scripts/verify-two-buffer-graph.sh /path/to/hypershader.so "$PWD/data"
+```
+
+All 12 graph cases passed, including the new native fixture:
+RED old module zero accepted visits, correct ordinary rendering;
+GREEN 39 accepted visits, byte-exact asymmetric RGB graph output,
+at most two ordinary warmup draws, unavailable/malformed fallback,
+intermediate filter respected, direct recovery. The build's optional
+MediaPipe backend was unavailable; no inference claims.
+
+AppBridge private physical RTX 2070 SUPER test loads this actual module,
+production FrameCapture and actual traced capture provider. Green source
+becomes red through the real graph, then returns to green after removal.
+146 accepted graph-input visits, 47/48 red snapshots, 12 direct visits
+after removal, 11/12 green snapshots. 984 publications, six input drops,
+zero rejects, 8/8 A/V markers before attaching the graph. Both exits 0.
+See AppBridge build/display-timing-0.K8XXJW and its
+adapters/linux-display/qualify_gpu_hyper.sh. The GPU copy eliminates
+source draw work, not all texture copies, and no performance or
+real-gameplay claim is established. No installation or push.
