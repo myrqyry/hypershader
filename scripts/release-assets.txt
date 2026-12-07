@@ -32,6 +32,7 @@ include 0da0253a4d9209b64c40f467c5ecef0fac1a90d0 data/shaders/root/filter.channe
 include 4bdb7aab073e9cc8badecb237dc1d2b770a84ac8 data/shaders/root/filter.contact_filaments.effect
 include 6d586123b441b59191d694c91eee4436280a98d7 data/shaders/root/filter.contour_glyphs.effect
 include 235e5d7415f7eff815c7d2add4e8237631a8757e data/shaders/root/filter.corner_pin.effect
+include ef62d8a9014bcb4135c8e4e97bd5e1c4927dee1c data/shaders/root/filter.crowd_glow.effect
 include 29e45ca231f63276bc017ae4e56af7bb6b4e5f11 data/shaders/root/filter.despill.effect
 include 49b30323a9c035e8532ee6341b0c41b85a60c3a8 data/shaders/root/filter.face_mesh_wireframe.effect
 include 21d70576cf3d43c8c24a226f79d6ce169c840680 data/shaders/root/filter.hdr_scope.effect

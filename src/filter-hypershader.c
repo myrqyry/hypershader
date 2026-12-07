@@ -1517,6 +1517,8 @@ static void filter_destroy(void *data)
     hs_channel_worker_destroy(s->channel_worker);
     s->channel_worker = NULL;
 
+    if (s->audience_acquired) hs_audience_release();
+    s->audience_acquired = false;
 	hs_transport_driver_destroy(s->transport_driver);
     s->transport_driver = NULL;
     hs_data_driver_destroy(s->data_driver);
@@ -3153,6 +3155,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		"void hypershader_live_status(out bool rendering, out bool audio, out int level, out int signals)",
 		hs_live_status, s);
 
+    s->audience_acquired = hs_audience_acquire();
+
 	/* Ensure sound settings follow any updated 'audio_mix' setting as default */
 	if (settings) {
 		s->sound_mix = (int)obs_data_get_int(settings, "sound_mix");
@@ -4213,6 +4217,16 @@ static void shader_load_complete_task(void *param)
 		/* Cache the beat timing parameters (absent in shaders that ignore them) */
 		s->ep_audio_beat = gs_effect_get_param_by_name(s->effect, "audio_beat");
 		s->ep_audio_envelope = gs_effect_get_param_by_name(s->effect, "audio_envelope");
+        s->ep_audience_level = gs_effect_get_param_by_name(s->effect, "hs_audience_level");
+        s->ep_audience_present = gs_effect_get_param_by_name(s->effect, "hs_audience_present");
+        gs_eparam_t **audience_params[] = {&s->ep_audience_level, &s->ep_audience_present};
+        for (size_t i=0; i<2; ++i) {
+            if (!*audience_params[i]) continue;
+            struct gs_effect_param_info info;
+            gs_effect_get_param_info(*audience_params[i], &info);
+            if (info.type != GS_SHADER_PARAM_FLOAT) *audience_params[i] = NULL;
+        }
+
         static const char *music_names[HS_MUSIC_FIELDS]={
             "audio_kick","audio_snare","audio_flux","audio_bpm",
             "audio_beat_phase","audio_bar_phase","audio_beat_confidence"};
@@ -4715,6 +4729,11 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     float music_snap[HS_MUSIC_FIELDS]={0};
 	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap);
     hs_transport_driver_apply_with_intent(s->transport_driver,music_snap,&beat_snap);
+    s->render_audience_level = 0.f;
+    s->render_audience_present = 0.f;
+    if ((s->ep_audience_level || s->ep_audience_present) && s->audience_acquired)
+        s->render_audience_present = hs_audience_sample(&s->render_audience_level) ? 1.f : 0.f;
+
     memcpy(s->render_audio_music,music_snap,sizeof(music_snap));
 	s->render_audio_level = level_snap;
 	s->render_audio_peak = peak_snap;
@@ -4915,6 +4934,9 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     for(int i=0;i<HS_MUSIC_FIELDS;++i)
         if(s->ep_audio_music[i])
             gs_effect_set_float(s->ep_audio_music[i],music_snap[i]);
+    if (s->ep_audience_level) gs_effect_set_float(s->ep_audience_level, s->render_audience_level);
+    if (s->ep_audience_present) gs_effect_set_float(s->ep_audience_present, s->render_audience_present);
+
 
 	/* Scene Data */
 	if (s->use_scene_data) {
@@ -5387,6 +5409,9 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
     for(int i=0;i<HS_MUSIC_FIELDS;++i)
         if(s->ep_audio_music[i])
             gs_effect_set_float(s->ep_audio_music[i],s->render_audio_music[i]);
+    if (s->ep_audience_level) gs_effect_set_float(s->ep_audience_level, s->render_audience_level);
+    if (s->ep_audience_present) gs_effect_set_float(s->ep_audience_present, s->render_audience_present);
+
 	if (s->ep_graph_frame)
 		gs_effect_set_int(s->ep_graph_frame, (int)s->graph_frame);
     /* Native effect loops clear parameters between techniques. Rebind

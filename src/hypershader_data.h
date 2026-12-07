@@ -41,6 +41,7 @@
 #include "interop/data_driver.h"
 #include "interop/modulation_matrix.h"
 #include "interop/transport_driver.h"
+#include "interop/audience_driver.h"
 
 #include "interop/content_revision.h"
 
@@ -278,6 +279,7 @@ struct hypershader_data {
     hs_mod_matrix render_mod_matrix;
     hs_data_snapshot render_mod_snapshot;
     hs_transport_driver *transport_driver;
+    bool audience_acquired;
 	char *shader_error; /* Last compilation error message */
 	struct vec2 mouse_pos;
 	struct vec2 mouse_click;
@@ -335,6 +337,7 @@ struct hypershader_data {
 	gs_eparam_t *ep_audio_beat;
 	gs_eparam_t *ep_audio_envelope;
     gs_eparam_t *ep_audio_music[HS_MUSIC_FIELDS];
+    gs_eparam_t *ep_audience_level, *ep_audience_present;
 	gs_eparam_t *ep_audio_band[8];   /* Cached handles for audio_band0-7 */
 	gs_eparam_t *ep_audio_band_array; /* Optional float array uniform audio_band[8] */
 
@@ -409,6 +412,7 @@ struct hypershader_data {
     hs_music_timing music_timing;
     float audio_music[HS_MUSIC_FIELDS];
     float render_audio_music[HS_MUSIC_FIELDS];
+    float render_audience_level, render_audience_present;
 	float render_audio_level; /* render-thread snapshot shared by graph passes */
 	float render_audio_peak;
 	float render_audio_bands[8];
@@ -764,6 +768,8 @@ static inline bool is_builtin_uniform(const char *name)
 	if (strncmp(name, "hs_input", 8) == 0)
 		return true; /* hs_inputX, hs_input_time, hs_input_resolution */
 	if (hs_audio_uniform(name))
+		return true;
+	if (strcmp(name, "hs_audience_level") == 0 || strcmp(name, "hs_audience_present") == 0)
 		return true;
 	if (strcmp(name, "ViewProj") == 0)
 		return true;
