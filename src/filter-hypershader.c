@@ -1683,6 +1683,7 @@ static void filter_destroy(void *data)
         gs_effect_destroy(s->output_compositor);
         s->output_compositor = NULL;
     }
+    if(s->exact_composition.owner)obs_weak_source_release(s->exact_composition.owner);
     if (s->output_composite_fx) {
         gs_texrender_destroy(s->output_composite_fx);
         s->output_composite_fx = NULL;
@@ -3124,6 +3125,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->sight_prefer_gpu_maps,1u);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
+    atomic_init(&s->exact_composition_draws,0);
+    atomic_init(&s->exact_composition_hits,0);
     atomic_init(&s->graph_baked_draws,0);
     atomic_init(&s->graph_baked_hits,0);
     atomic_init(&s->graph_live_draws,0);
@@ -3159,11 +3162,20 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	return s;
 }
 
+static void hs_exact_stats(void *data,calldata_t *args)
+{
+    struct hypershader_data *s=data;
+    calldata_set_int(args,"shader_draws",atomic_load(&s->exact_composition_draws));
+    calldata_set_int(args,"cache_hits",atomic_load(&s->exact_composition_hits));
+}
+
 static void *filter_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
 	struct hypershader_data *s = hypershader_create(settings, context, HYPER_KIND_FILTER);
 	if (s)
 		s->effect_hotkeys = effect_hotkeys_register(context);
+    if(s)proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_exact_stats_v1(out int shader_draws, out int cache_hits)",hs_exact_stats,s);
 	return s;
 }
 
@@ -4209,6 +4221,7 @@ static void shader_load_complete_task(void *param)
 
 		/* Cache param views for UI (avoids gs_effect inspection in properties callback) */
 		cache_effect_params(s);
+        s->exact_composition.valid=false;
 
 		/* A newly compiled effect must not inherit an unrelated shader's
 		 * damaged reference frames, even if both use hs_history. */
@@ -5254,13 +5267,25 @@ static float performance_modulated_value(struct hypershader_data *s,
 		base + signal * fminf(depth, 1.f) * (m->max - m->min)));
 }
 
+static void hs_exact_record(struct hypershader_data *s,const struct shader_param_meta *m,uint32_t word)
+{
+    struct hs_exact_composition *c=&s->exact_composition;
+    if(!c->requested||m->audio_tag||m->is_text||m->dynamics_type)return;
+    if(c->count>=HS_EXACT_MAX_CONTROLS){c->overflow=true;return;}
+    c->params[c->count]=m->cached_param;c->words[c->count++]=word;
+}
+
 static void graph_bind_controls(struct hypershader_data *s)
 {
-	if (!s->metadata_rc)
+	s->exact_composition.requested=false;
+    s->exact_composition.count=0;
+    s->exact_composition.overflow=false;
+    if (!s->metadata_rc)
 		return;
 	obs_data_t *settings = obs_source_get_settings(s->context);
 	if (!settings)
-		return;
+        return;
+    s->exact_composition.requested=obs_data_get_bool(settings,"exact_static_composition");
 	for (size_t i = 0; i < s->metadata_rc->meta.num; i++) {
 		struct shader_param_meta *m = &s->metadata_rc->meta.array[i];
 		if (!m->name || !m->cached_param || hs_runtime_uniform(s, m->name))
@@ -5278,20 +5303,26 @@ static void graph_bind_controls(struct hypershader_data *s)
 		case GS_SHADER_PARAM_FLOAT: {
 			float base = (float)(obs_data_has_user_value(settings, prop) ||
 				!m->has_default ? obs_data_get_double(settings, prop) : m->default_val);
-			gs_effect_set_float(m->cached_param,
-				performance_modulated_value(s, &s->render_mod_matrix, &s->render_mod_snapshot, m, prop, base));
+			float value=performance_modulated_value(s,&s->render_mod_matrix,&s->render_mod_snapshot,m,prop,base);
+            gs_effect_set_float(m->cached_param,value);
+            uint32_t word;memcpy(&word,&value,sizeof(word));
+            if(isfinite(value))hs_exact_record(s,m,word);
 			break;
 		}
-		case GS_SHADER_PARAM_INT:
-			gs_effect_set_int(m->cached_param,
-				(int)(obs_data_has_user_value(settings, prop) ||
-					!m->has_default ? obs_data_get_int(settings, prop) : (int)m->default_val));
-			break;
-		case GS_SHADER_PARAM_BOOL:
-			gs_effect_set_bool(m->cached_param,
-				obs_data_has_user_value(settings, prop) || !m->has_default ?
-				obs_data_get_bool(settings, prop) : m->default_val != 0.0f);
-			break;
+		case GS_SHADER_PARAM_INT: {
+            int value=(int)(obs_data_has_user_value(settings,prop)||!m->has_default?
+                obs_data_get_int(settings,prop):(int)m->default_val);
+            gs_effect_set_int(m->cached_param,value);
+            hs_exact_record(s,m,(uint32_t)value);
+            break;
+        }
+		case GS_SHADER_PARAM_BOOL: {
+            bool value=obs_data_has_user_value(settings,prop)||!m->has_default?
+                obs_data_get_bool(settings,prop):m->default_val!=0.0f;
+            gs_effect_set_bool(m->cached_param,value);
+            hs_exact_record(s,m,value?1u:0u);
+            break;
+        }
 		case GS_SHADER_PARAM_VEC3:
 		case GS_SHADER_PARAM_VEC4:
 			if (obs_data_has_user_value(settings, prop)) {
@@ -5534,9 +5565,13 @@ static gs_texture_t *output_capture_filter_base(struct hypershader_data *s,
     struct vec4 clear;
     vec4_zero(&clear);
     gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
-    gs_effect_t *base = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-    while (gs_effect_loop(base, "Draw"))
+    if(obs_source_get_type(target)==OBS_SOURCE_TYPE_FILTER||
+       (obs_source_get_output_flags(target)&OBS_SOURCE_CUSTOM_DRAW))
         obs_source_video_render(target);
+    else {
+        gs_effect_t *base=obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        while(gs_effect_loop(base,"Draw"))obs_source_video_render(target);
+    }
     gs_matrix_pop();
     gs_projection_pop();
     gs_texrender_end(s->output_composite_base);
@@ -5677,18 +5712,80 @@ static void process_mediapipe_frame(struct hypershader_data *s,
 
 }
 
+static bool hs_exact_uniforms(struct hypershader_data *s)
+{
+    struct hs_exact_composition *c=&s->exact_composition;
+    if(!s->effect||!s->metadata_rc||c->overflow||s->graph.enabled||s->ep_history||
+       s->metadata_rc->capabilities.audio_required||s->metadata_rc->capabilities.mediapipe_enabled)
+        return false;
+    bool image=false;
+    for(size_t i=0;i<gs_effect_get_num_params(s->effect);++i){
+        gs_eparam_t *p=gs_effect_get_param_by_idx(s->effect,i);
+        if(!p)return false;
+        struct gs_effect_param_info info;gs_effect_get_param_info(p,&info);
+        if(!info.name)return false;
+        if(!strcmp(info.name,"image")&&info.type==GS_SHADER_PARAM_TEXTURE){image=true;continue;}
+        if(!strcmp(info.name,"ViewProj")&&info.type==GS_SHADER_PARAM_MATRIX4X4)continue;
+        if(!strcmp(info.name,"hs_resolution")&&info.type==GS_SHADER_PARAM_VEC3)continue;
+        if(hs_runtime_uniform(s,info.name))return false;
+        bool found=false;
+        for(size_t j=0;j<c->count;++j)if(c->params[j]==p){found=true;break;}
+        if(!found)return false;
+    }
+    return image&&gs_effect_get_technique(s->effect,"Draw")!=NULL;
+}
+
 static bool output_render_composited_filter(struct hypershader_data *s,
                                              obs_source_t *target,
                                              uint32_t width, uint32_t height,
                                              enum gs_color_format format)
 {
-    gs_texture_t *base = output_capture_filter_base(s, target, width, height, format);
-    if (!base)
-        return false;
-    /* Preserve the real MediaPipe capture path in composited filters. */
-    process_mediapipe_frame(s, base);
-    gs_texture_t *fx = output_render_effect(s, base, width, height, format);
-    return fx && output_draw_composited(s, base, fx, width, height, format);
+    struct hs_exact_composition *c=&s->exact_composition;
+    bool eligible=c->requested&&format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&
+        !gs_get_effect()&&target==obs_filter_get_parent(s->context)&&
+        !(s->mp_runner&&s->mp_enabled)&&!s->render_mod_matrix.count&&
+        width<=4096&&height<=2160&&hs_exact_uniforms(s);
+    for(int i=0;eligible&&i<AUDIO_MAP_SLOTS;++i)if(s->audio_map_enabled[i])eligible=false;
+    struct hs_content_path before={0},after={0};
+    if(eligible)before=hs_content_path_read(s->context,target,width,height);
+    eligible=eligible&&before.root!=NULL;
+    obs_weak_source_t *owner=eligible?obs_source_get_weak_source(before.root):NULL;
+    if(owner!=c->owner){
+        if(c->owner)obs_weak_source_release(c->owner);
+        c->owner=owner;c->valid=false;
+    }else if(owner)obs_weak_source_release(owner);
+    bool linear=gs_get_linear_srgb(),srgb=gs_framebuffer_srgb_enabled();
+    enum gs_cull_mode cull=gs_get_cull_mode();
+    graphics_t *graphics=gs_get_context();
+    if(eligible&&c->valid&&c->effect==s->effect&&c->graphics==graphics&&
+       c->generation==before.revision.generation&&c->revision==before.revision.revision&&
+       c->width==width&&c->height==height&&c->linear_srgb==linear&&c->framebuffer_srgb==srgb&&c->cull==cull&&
+       c->count==c->cached_count&&!memcmp(c->words,c->cached_words,c->count*sizeof(uint32_t))&&
+       s->output_composite_base&&s->output_composite_fx&&s->output_composite_format==format){
+        gs_texture_t *base=gs_texrender_get_texture(s->output_composite_base);
+        gs_texture_t *fx=gs_texrender_get_texture(s->output_composite_fx);
+        if(base&&fx&&output_draw_composited(s,base,fx,width,height,format)){
+            atomic_fetch_add(&s->exact_composition_hits,1);hs_content_path_release(&before);return true;
+        }
+    }
+    c->valid=false;
+    if(eligible){gs_blend_state_push();gs_reset_blend_state();}
+    gs_texture_t *base=output_capture_filter_base(s,target,width,height,format);
+    if(base)process_mediapipe_frame(s,base);
+    gs_texture_t *fx=base?output_render_effect(s,base,width,height,format):NULL;
+    if(fx)atomic_fetch_add(&s->exact_composition_draws,1);
+    if(eligible)gs_blend_state_pop();
+    if(eligible&&base&&fx){
+        after=hs_content_path_read(s->context,target,width,height);
+        if(hs_content_path_equal(&before,&after)){
+            c->generation=before.revision.generation;c->revision=before.revision.revision;
+            c->width=width;c->height=height;c->graphics=graphics;c->effect=s->effect;
+            c->linear_srgb=linear;c->framebuffer_srgb=srgb;c->cull=cull;
+            c->cached_count=c->count;memcpy(c->cached_words,c->words,c->count*sizeof(uint32_t));c->valid=true;
+        }
+    }
+    hs_content_path_release(&before);hs_content_path_release(&after);
+    return fx&&output_draw_composited(s,base,fx,width,height,format);
 }
 
 /* Preflight the complete logical allocation before touching the GPU graph.
@@ -6064,12 +6161,14 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 
 	obs_source_t *target = obs_filter_get_target(s->context);
 	if (!target) {
+        s->exact_composition.valid=false;
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
 
 	/* pthread_mutex_lock(&s->mutex); - REMOVED (High Contention) */
 	if (!s->effect) {
+        s->exact_composition.valid=false;
 		/* pthread_mutex_unlock(&s->mutex); - REMOVED */
 		obs_source_skip_video_filter(s->context);
 		return;
@@ -6079,6 +6178,7 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	uint32_t height = obs_source_get_base_height(target);
 
 	if (width == 0 || height == 0) {
+        s->exact_composition.valid=false;
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
@@ -6095,6 +6195,7 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	}
 
 	if (s->graph.enabled) {
+        s->exact_composition.valid=false;
 		if (!s->graph.valid || !graph_budget_allows(s, width, height, format)) {
 			obs_source_skip_video_filter(s->context);
 			return;
@@ -6116,6 +6217,7 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	 * MediaPipe-aware shaders remain on the existing non-feedback route. */
 	if (s->ep_history && s->effect && s->metadata_rc &&
 	    !s->metadata_rc->capabilities.mediapipe_enabled) {
+        s->exact_composition.valid=false;
 		if (s->feedback_width != width || s->feedback_height != height) {
 			for (int i=0;i<2;i++) {
 				if (s->history[i]) {
@@ -6207,7 +6309,8 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
         return;
     }
 
-	if (!obs_source_process_filter_begin_with_color_space(s->context, format, space, OBS_NO_DIRECT_RENDERING)) {
+	s->exact_composition.valid=false;
+    if (!obs_source_process_filter_begin_with_color_space(s->context, format, space, OBS_NO_DIRECT_RENDERING)) {
 		obs_source_skip_video_filter(s->context);
 		return;
 	}
@@ -6484,6 +6587,23 @@ static void filter_mouse_click(void *data, const struct obs_mouse_event *event, 
 	}
 }
 
+static obs_properties_t *hs_exact_filter_properties(void *data)
+{
+    obs_properties_t *p=hyper_ui_get_properties(data);
+    if(p){
+        obs_property_t *g=obs_properties_get(p,"global_overrides_group");
+        obs_properties_t *section=g?obs_property_group_content(g):NULL;
+        obs_property_t *opt=obs_properties_add_bool(section?section:p,"exact_static_composition","Reuse certified static composition");
+        obs_property_set_long_description(opt,"Reuse static scalar effects on a cooperating opaque SDR source. Dynamic or unknown dependencies always render normally.");
+    }
+    return p;
+}
+static void hs_exact_filter_defaults(obs_data_t *settings)
+{
+    hyper_ui_get_defaults(settings);
+    obs_data_set_default_bool(settings,"exact_static_composition",false);
+}
+
 struct obs_source_info hypershader_filter_info = {
 	.id = "hypershader_filter",
 	.type = OBS_SOURCE_TYPE_FILTER,
@@ -6494,8 +6614,8 @@ struct obs_source_info hypershader_filter_info = {
 	.update = filter_update,
 	.video_tick = filter_tick,
 	.video_render = filter_video_render,
-	.get_properties = hyper_ui_get_properties,
-	.get_defaults = hyper_ui_get_defaults,
+	.get_properties = hs_exact_filter_properties,
+	.get_defaults = hs_exact_filter_defaults,
 	.mouse_move = filter_mouse_move,
 	.mouse_click = filter_mouse_click,
 	.video_get_color_space = filter_get_color_space,

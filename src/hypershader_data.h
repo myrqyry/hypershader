@@ -214,6 +214,20 @@ struct include_guard {
 	size_t capacity; /* Allocated capacity */
 };
 
+#define HS_EXACT_MAX_CONTROLS 32
+struct hs_exact_composition {
+    obs_weak_source_t *owner;
+    gs_eparam_t *params[HS_EXACT_MAX_CONTROLS];
+    uint32_t words[HS_EXACT_MAX_CONTROLS], cached_words[HS_EXACT_MAX_CONTROLS];
+    size_t count,cached_count;
+    bool requested,overflow,valid;
+    uint64_t generation,revision;
+    uint32_t width,height;
+    graphics_t *graphics;
+    gs_effect_t *effect;
+    bool linear_srgb,framebuffer_srgb;
+    enum gs_cull_mode cull;
+};
 struct hypershader_data {
 	/* Instance kind: filter, source, or transition */
 	enum hypershader_instance_kind kind;
@@ -235,6 +249,8 @@ struct hypershader_data {
     gs_effect_t *output_compositor;
     gs_texrender_t *output_composite_fx;
     gs_texrender_t *output_composite_base;
+    struct hs_exact_composition exact_composition;
+    atomic_uint_fast64_t exact_composition_draws,exact_composition_hits;
     gs_texture_t *output_transparent;
     enum gs_color_format output_composite_format;
 	float last_tick_delta;

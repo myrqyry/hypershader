@@ -33,6 +33,7 @@ static void graph_reset(struct hypershader_data *s)
  * non-graph assets have independent lifetimes. */
 static void graph_release_targets(struct hypershader_data *s)
 {
+    s->exact_composition.valid=false;
 	graph_reset(s);
 	gs_texrender_t **targets[] = {&s->feedback_input, &s->output_composite_fx,
 				       &s->output_composite_base};
