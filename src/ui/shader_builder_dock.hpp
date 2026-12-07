@@ -26,6 +26,7 @@ class QComboBox;
 class QPushButton;
 class QTimer;
 class ShaderCatalogWatch;
+class NativeGraphPreview;
 struct llm_instance;
 
 class ShaderBuilderDock : public QDockWidget {
@@ -65,7 +66,11 @@ public slots:
 	void onFrontendEvent(obs_frontend_event event);
 	void onHotkeyTriggered(bool pressed);
 
+protected:
+	bool eventFilter(QObject *, QEvent *) override;
 private:
+	void stopLibraryPreview();
+	void queueLibraryPreview(QListWidgetItem *);
 	void setupUI();
 	void setupManagerUI();
 	void setupCallbacks();
@@ -119,6 +124,14 @@ private:
 	QLabel *m_shaderFileCount;
 	QLabel *m_shaderSelectionInfo;
 	QLabel *m_shaderPreviewImage;
+    NativeGraphPreview *m_libraryPreview = nullptr;
+    QLabel *m_libraryPreviewStatus = nullptr;
+    QTimer *m_libraryHoverTimer = nullptr;
+    QTimer *m_libraryPreviewLimit = nullptr;
+    QTimer *m_libraryPressureTimer = nullptr;
+    QString m_libraryHoverPath;
+    bool m_libraryHoverFilter = false;
+
 	QLabel *m_applyTargetLabel;
 	QLabel *m_compileStatusLabel;
 	QPlainTextEdit *m_compileDiagnostics;

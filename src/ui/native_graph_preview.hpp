@@ -162,23 +162,47 @@ public:
         if(!file.open(QIODevice::WriteOnly)||file.write(utf8)!=utf8.size()||!file.commit()){
             fail("Cannot stage preview shader");return;
         }
+        launch(filterLane,spriteFile,false);
+    }
+
+    // Native library files keep their original include/asset resolution.
+    void submitLibrary(const QString &path,bool filterLane) {
+        stop();
+#if defined(__linux__)
+        if(obs_get_nix_platform()!=OBS_NIX_PLATFORM_X11_EGL||QGuiApplication::platformName()!="xcb"){
+            status->setText("Live preview unavailable on this display backend");return;
+        }
+#elif !defined(_WIN32)
+        status->setText("Live preview unavailable on this platform");return;
+#endif
+        if(!path.startsWith("shaders/root/")||path.contains("/../"))return;
+        logicalPath=path;
+        launch(filterLane,{},true);
+    }
+
+private:
+    void launch(bool filterLane,const QString &spriteFile,bool library) {
         // Mark the exact revision pending before submitting the asynchronous load.
         auto *initial=obs_data_create();
         obs_data_set_int(initial,"source_width",320);
         obs_data_set_int(initial,"source_height",180);
         obs_data_set_bool(initial,"enable_sound",false);
+        if(library)obs_data_set_bool(initial,"hs_library_preview",true);
         if(filterLane){
             // Native built-in Color Source supplies a private opaque canvas.
             // The production filter graph runs on it; no live scene is captured.
             obs_data_set_int(initial,"width",320);
             obs_data_set_int(initial,"height",180);
-            obs_data_set_int(initial,"color",0xff000000);
+            obs_data_set_int(initial,"color",library?0xffb0b0b0:0xff000000);
             source=obs_source_create_private("color_source_v3","Particle private canvas",initial);
         }else source=obs_source_create_private("hypershader_source","Graph private preview",initial);
         obs_data_release(initial);
         if(!source){fail("Cannot create private preview source");return;}
         if(filterLane){
-            previewFilter=obs_source_create_private("hypershader_filter","Particle private preview",nullptr);
+            auto *filterInitial=obs_data_create();
+            if(library){obs_data_set_bool(filterInitial,"hs_library_preview",true);obs_data_set_bool(filterInitial,"enable_sound",false);}
+            previewFilter=obs_source_create_private("hypershader_filter","Private preview filter",filterInitial);
+            obs_data_release(filterInitial);
             if(!previewFilter){fail("Cannot create private particle filter");return;}
             obs_source_filter_add(source,previewFilter);
         }
@@ -197,6 +221,14 @@ public:
         if(filterLane&&!spriteFile.isEmpty()){
             obs_data_set_int(settings,"channel0_type",1);
             obs_data_set_string(settings,"channel0_file",spriteFile.toUtf8().constData());
+        }
+        if(library){
+            obs_data_set_bool(settings,"enable_sound",false);
+            obs_data_set_int(settings,"input_mode",0);
+            // No native tracking model or live tracking source selected.
+            obs_data_set_bool(settings,"hs_library_preview",true);
+            obs_data_set_bool(settings,"sight_use_tracking",false);
+            obs_data_set_int(settings,"channel0_type",0);
         }
         obs_data_set_int(settings,"preset",1);
         obs_data_set_int(settings,"preset_schema",2);

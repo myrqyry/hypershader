@@ -204,6 +204,17 @@ Ink Currents, Ripple Glass, Vidicon Afterglow, Optical Halation, P-Frame Drift,
 Warp Tape, and independently implemented procedural sources. Existing credits
 and technical references within retained shaders are preserved.
 
+The native Library tab retains digest-matched still images and now also
+previews installed native Source and Filter effects on hover. After a short
+dwell, one private 320 × 180 preview renders with default parameters; filters
+use a neutral gray sample, not your scene. It stops on pointer exit, search,
+tab/dock hide, six seconds of preview activity or broadcast render pressure.
+No automatic Apply, audio capture, tracking or native model startup. Native
+display support currently follows the Graph preview (X11 on Linux and the
+Windows backend); other platforms retain the still previews. Transitions,
+quarantined files and editor drafts do not start on hover. See
+[Library preview verification](docs/library-hover-preview.md).
+
 See [included presets and review status](data/shaders/README.md). Tests or
 historical documentation involving excluded effects may require the local
 review collection. Do not publish packages from a checkout containing

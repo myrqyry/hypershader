@@ -2383,7 +2383,8 @@ static void filter_update(void *data, obs_data_t *settings)
     hs_transport_driver_configure_modes(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"),
         hs_mod_uses(&matrix,HS_MOD_INTENT_FIRST,HS_MOD_INTENT_LAST));
 	hs_source_audio_defaults(s, settings);
-	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
+	const bool library_preview = obs_data_get_bool(settings, "hs_library_preview");
+	const bool sight_requested = !library_preview && obs_data_get_bool(settings, "sight_use_tracking");
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
 	if (!channel || !*channel) channel = "face";
 	pthread_mutex_lock(&s->mutex);
@@ -2392,9 +2393,9 @@ static void filter_update(void *data, obs_data_t *settings)
 	pthread_mutex_unlock(&s->mutex);
 	/* A Sight-only instance does not even initialize native models.
 	 * Native graph remains available if the user switches back. */
-	if (!sight_requested && !s->mp_runner)
+	if (!library_preview && !sight_requested && !s->mp_runner)
 		hs_ensure_native_mediapipe(s);
-	if (s->mp_runner && !sight_requested) {
+	if (!library_preview && s->mp_runner && !sight_requested) {
 		int graph = (int)obs_data_get_int(settings, "mp_controlnet_model");
 		if (graph == 0)
 			graph = MP_GRAPH_FACE_MESH; // Start default
@@ -3099,7 +3100,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	s->mp_sync_ready = true;
 	s->mp_thread_run = false;
 	s->mp_pending_task_active = false;
-	if (!settings || !obs_data_get_bool(settings, "sight_use_tracking"))
+	if(settings && obs_data_get_bool(settings,"hs_library_preview"))
+        blog(LOG_INFO,"[hypershader] Library preview: tracking and native model startup disabled");
+    else if (!settings || !obs_data_get_bool(settings, "sight_use_tracking"))
 		hs_ensure_native_mediapipe(s);
 	else
 		blog(LOG_INFO, "[hypershader] Sight selected: skipping redundant native MediaPipe models");

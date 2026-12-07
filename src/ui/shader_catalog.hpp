@@ -128,3 +128,19 @@ inline QString shaderPreviewFilePath(const QString &shaderPath)
                                            "-" + QString::fromLatin1(digest) + ".png");
     return QFileInfo(candidate).isFile() ? candidate : QString();
 }
+
+// Only native installed library effects may start implicitly on hover.
+// Keep relative includes and reject drafts, quarantined and external paths.
+inline QString shaderLibraryPreviewPath(const QString &folder,const QString &path,const QString &category)
+{
+    if(category=="Quarantined"||category=="Applied"||category=="Applied revisions")return {};
+    const QFileInfo file(path);
+    const QString root=QFileInfo(folder).canonicalFilePath();
+    const QString absolute=file.canonicalFilePath();
+    if(root.isEmpty()||absolute.isEmpty()||!file.isFile()||file.isSymLink()||
+       !absolute.startsWith(root+"/root/")||
+       file.suffix().compare("effect",Qt::CaseInsensitive)!=0)return {};
+    const QString role=shaderCatalogDisplayLabel(absolute,category).section(" / ",0,0);
+    if(role!="Source"&&role!="Filter")return {};
+    return "shaders/"+QDir(root).relativeFilePath(absolute);
+}

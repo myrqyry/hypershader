@@ -37,6 +37,11 @@ int main(int argc, char **argv)
         !makeFile(base+"/root/ignored.txt"))
         return 5;
 
+    if(shaderLibraryPreviewPath(base,base+"/root/portrait.effect","Library")!="shaders/root/portrait.effect" ||
+       !shaderLibraryPreviewPath(base,base+"/root/visual-experiments/space.frag","Collection / visual-experiments").isEmpty() ||
+       !shaderLibraryPreviewPath(base,d.filePath("data/quarantined_shaders/root/unsafe.effect"),"Quarantined").isEmpty() ||
+       !shaderLibraryPreviewPath(base,base+"/builder-applied/revision.effect","Applied").isEmpty() ||
+       !shaderLibraryPreviewPath(base,base+"/root/portrait.effect","Quarantined").isEmpty()) return 9;
     const auto entries=discover_hypershader_files(base);
     int rikiya=0,other=0,quarantined=0;
     bool filenameSearch=false, dateSearch=false, categorySearch=false;
@@ -64,7 +69,7 @@ int main(int argc, char **argv)
     int sourceRikiya=0;
     for (const auto &entry : source)
         if (entry.category=="Rikiya Daily Practice")++sourceRikiya;
-    passes &= sourceRikiya==56;
+    passes &= sourceRikiya==(QDir(QString::fromLocal8Bit(argv[1])+"/root/rikiya").exists()?56:0);
     std::cout<<"SHADER_LIBRARY_BROWSE total="<<entries.size()
              <<" nested="<<rikiya<<" other_collection="<<other
              <<" quarantined="<<quarantined

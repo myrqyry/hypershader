@@ -4,6 +4,10 @@
  */
 
 #include "shader_builder_dock.hpp"
+#include "native_graph_preview.hpp"
+#include "../interop/render_pressure_v1.hpp"
+#include <QEvent>
+#include <QMouseEvent>
 #ifdef HS_NATIVE_GRAPH
 #include "native_graph_panel.hpp"
 #include "native_particle_panel.hpp"
@@ -168,6 +172,13 @@ void ShaderBuilderDock::stopCatalogWatch()
 
 ShaderBuilderDock::~ShaderBuilderDock()
 {
+    stopLibraryPreview();
+    if(m_libraryPreview){
+        m_libraryPreview->removeEventFilter(this);
+        m_libraryPreview->parentWidget()->removeEventFilter(this);
+        m_shaderFilesList->viewport()->removeEventFilter(this);
+        m_managerWidget->removeEventFilter(this);
+    }
 	stopCatalogWatch();
 	m_closing.store(true);
 	cancelSomaGeneration();
@@ -761,7 +772,49 @@ void ShaderBuilderDock::setupManagerUI()
     m_shaderPreviewImage->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
     m_shaderPreviewImage->setFixedHeight(100);
     m_shaderPreviewImage->setWordWrap(true);
-    layout->addWidget(m_shaderPreviewImage);
+    // The still image and native surface share a fixed-size region so
+    // opening a preview cannot reflow the hovered catalog item.
+    auto *previewArea = new QWidget(m_managerWidget);
+    previewArea->setFixedHeight(100);
+    m_shaderPreviewImage->setParent(previewArea);
+    m_libraryPreviewStatus = new QLabel("Hover a native effect to preview",m_managerWidget);
+    m_libraryPreviewStatus->setObjectName("shaderLibraryLivePreviewStatus");
+    m_libraryPreviewStatus->setWordWrap(true);
+    m_libraryPreview = new NativeGraphPreview(m_libraryPreviewStatus,previewArea);
+    m_libraryPreview->setObjectName("shaderLibraryLivePreview");
+    m_libraryPreview->setFixedHeight(100);
+    m_libraryPreview->installEventFilter(this);
+    previewArea->installEventFilter(this);
+    layout->addWidget(previewArea);
+    layout->addWidget(m_libraryPreviewStatus);
+    m_shaderFilesList->setMouseTracking(true);
+    m_shaderFilesList->viewport()->installEventFilter(this);
+    m_managerWidget->installEventFilter(this);
+    m_libraryHoverTimer = new QTimer(this);
+    m_libraryHoverTimer->setSingleShot(true);
+    m_libraryPreviewLimit = new QTimer(this);
+    m_libraryPreviewLimit->setSingleShot(true);
+    connect(m_shaderFilesList,&QListWidget::itemEntered,this,&ShaderBuilderDock::queueLibraryPreview);
+    connect(m_libraryHoverTimer,&QTimer::timeout,this,[this]{
+        if(!m_managerWidget->isVisible()||m_libraryHoverPath.isEmpty())return;
+        const auto pressure=synapse::read_render_pressure();
+        if(pressure&&pressure->pressed()){
+            m_libraryPreviewStatus->setText("Live preview deferred: broadcast render pressure");return;
+        }
+        m_libraryPreview->submitLibrary(m_libraryHoverPath,m_libraryHoverFilter);
+        m_libraryPreviewLimit->start(6000);
+        m_libraryPressureTimer->start(250);
+    });
+    connect(m_libraryPreviewLimit,&QTimer::timeout,this,&ShaderBuilderDock::stopLibraryPreview);
+    m_libraryPressureTimer=new QTimer(this);
+    connect(m_libraryPressureTimer,&QTimer::timeout,this,[this]{
+        const auto pressure=synapse::read_render_pressure();
+        if(pressure&&pressure->pressed()){
+            stopLibraryPreview();
+            m_libraryPreviewStatus->setText("Live preview stopped: broadcast render pressure");
+        }
+    });
+
 
     m_openShaderButton = new QPushButton(
         style()->standardIcon(QStyle::SP_DialogOpenButton), "Open Selected in Editor", m_managerWidget);
@@ -791,8 +844,53 @@ void ShaderBuilderDock::setupManagerUI()
     updateShaderSelection();
 }
 
+bool ShaderBuilderDock::eventFilter(QObject *object,QEvent *event)
+{
+    if(m_libraryPreview){
+        if(object==m_libraryPreview->parentWidget()&&event->type()==QEvent::Resize){
+            const auto bounds=m_libraryPreview->parentWidget()->rect();
+            m_libraryPreview->setGeometry(bounds);
+            m_shaderPreviewImage->setGeometry(bounds);
+        }else if(object==m_libraryPreview){
+            if(event->type()==QEvent::Show)m_shaderPreviewImage->hide();
+            if(event->type()==QEvent::Hide)m_shaderPreviewImage->show();
+        }else if(object==m_managerWidget&&event->type()==QEvent::Hide){
+            stopLibraryPreview();
+        }else if(m_shaderFilesList&&object==m_shaderFilesList->viewport()){
+            if(event->type()==QEvent::Leave||event->type()==QEvent::Wheel||
+               (event->type()==QEvent::MouseMove&&!m_shaderFilesList->itemAt(static_cast<QMouseEvent*>(event)->position().toPoint())))
+                stopLibraryPreview();
+        }
+    }
+    return QDockWidget::eventFilter(object,event);
+}
+
+void ShaderBuilderDock::stopLibraryPreview()
+{
+    if(m_libraryHoverTimer)m_libraryHoverTimer->stop();
+    if(m_libraryPreviewLimit)m_libraryPreviewLimit->stop();
+    if(m_libraryPressureTimer)m_libraryPressureTimer->stop();
+    m_libraryHoverPath.clear();
+    if(m_libraryPreview)m_libraryPreview->stop();
+}
+
+void ShaderBuilderDock::queueLibraryPreview(QListWidgetItem *item)
+{
+    if(!m_libraryHoverTimer||!item||item->isHidden())return;
+    auto logical=shaderLibraryPreviewPath(getShaderFolderPath(),item->data(Qt::UserRole).toString(),
+                                           item->data(Qt::UserRole+1).toString());
+    if(!logical.isEmpty()&&logical==m_libraryHoverPath)return;
+    stopLibraryPreview();
+    if(logical.isEmpty())return;
+    m_libraryHoverPath=logical;
+    m_libraryHoverFilter=item->data(Qt::UserRole+3).toString().startsWith("Filter / ");
+    m_libraryPreviewStatus->setText("Hover to preview · private sample, no live inputs");
+    m_libraryHoverTimer->start(650);
+}
+
 void ShaderBuilderDock::updateShaderViewMode()
 {
+    stopLibraryPreview();
     if (!m_shaderFilesList || !m_shaderViewMode)
         return;
     const bool gallery = m_shaderViewMode->currentIndex() == 0;
@@ -814,6 +912,7 @@ void ShaderBuilderDock::updateShaderViewMode()
 
 void ShaderBuilderDock::filterShaderFiles()
 {
+    stopLibraryPreview();
     if (!m_shaderFilesList || !m_shaderSearch || !m_shaderCategory)
         return;
     const QString text = m_shaderSearch->text();
@@ -960,6 +1059,7 @@ void ShaderBuilderDock::addShaderFileItem(const QString &path, const QString &ca
 
 void ShaderBuilderDock::refreshManagerLists()
 {
+    stopLibraryPreview();
     QString previousUuid, previousFile, previousCategory;
     const QSignalBlocker activeBlocker(m_activeShadersList);
     if (m_activeShadersList) {
