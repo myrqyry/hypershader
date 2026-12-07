@@ -1522,6 +1522,8 @@ static void filter_destroy(void *data)
 	hs_transport_driver_destroy(s->transport_driver);
     s->transport_driver = NULL;
     hs_data_driver_destroy(s->data_driver);
+    hs_artwork_driver_destroy(s->artwork_driver);
+    s->artwork_driver = NULL;
 	s->data_driver = NULL;
 	effect_hotkeys_unregister(s->effect_hotkeys);
 	log_debug_direct("filter_destroy: START");
@@ -2362,6 +2364,7 @@ static void filter_update(void *data, obs_data_t *settings)
         if(r->driver>=8&&r->driver<=10)requests[count++]=(hs_data_request){r->uuid,r->age,r->driver-8};
     }
     hs_data_driver_configure_many(s->data_driver,requests,count);
+    hs_artwork_driver_configure(s->artwork_driver,obs_data_get_string(settings,"artwork_palette_source"));
     hs_transport_driver_configure_modes(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"),
         hs_mod_uses(&matrix,HS_MOD_INTENT_FIRST,HS_MOD_INTENT_LAST));
 	hs_source_audio_defaults(s, settings);
@@ -2958,6 +2961,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->live_audio_permille, 0);
 	s->context = context;
 	s->data_driver = hs_data_driver_create();
+    s->artwork_driver = hs_artwork_driver_create();
     s->transport_driver = hs_transport_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
@@ -4069,6 +4073,15 @@ static void shader_load_complete_task(void *param)
 		s->ep_time = gs_effect_get_param_by_name(s->effect, "hs_time");
 		s->ep_scale = gs_effect_get_param_by_name(s->effect, "hs_scale");
 		s->ep_resolution = gs_effect_get_param_by_name(s->effect, "hs_resolution");
+        static const char *artwork_names[]={"hs_artwork_accent","hs_artwork_surface","hs_artwork_secondary","hs_artwork_theme_accent","hs_artwork_highlight","hs_artwork_text"};
+        for(size_t i=0;i<SYNAPSE_ARTWORK_COLOR_COUNT;++i){
+            s->ep_artwork[i]=gs_effect_get_param_by_name(s->effect,artwork_names[i]);
+            if(s->ep_artwork[i]){
+                struct gs_effect_param_info info;
+                gs_effect_get_param_info(s->ep_artwork[i],&info);
+                if(info.type!=GS_SHADER_PARAM_VEC4)s->ep_artwork[i]=NULL;
+            }
+        }
         s->ep_color_info=gs_effect_get_param_by_name(s->effect,"hs_color_info");
         if(s->ep_color_info) {
             struct gs_effect_param_info info;
@@ -4730,6 +4743,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     float music_snap[HS_MUSIC_FIELDS]={0};
 	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap);
     hs_transport_driver_sample(s->transport_driver,music_snap,&beat_snap,s->render_music_intent,&s->render_music_intent_present);
+    hs_artwork_driver_snapshot(s->artwork_driver,&s->render_artwork);
     s->render_audience_level = 0.f;
     s->render_audience_present = 0.f;
     if ((s->ep_audience_level || s->ep_audience_present) && s->audience_acquired)
@@ -5305,6 +5319,15 @@ static void hs_exact_record(struct hypershader_data *s,const struct shader_param
 
 static void graph_bind_controls(struct hypershader_data *s)
 {
+    // The initial contract covers single-pass draws. Graph passes can bake
+    // intermediate results, so never silently treat a live palette as static.
+    for(size_t i=0;i<SYNAPSE_ARTWORK_COLOR_COUNT;++i)if(s->ep_artwork[i]){
+        struct vec4 color;vec4_zero(&color);
+        if(!s->graph.enabled&&s->render_artwork.version==1)
+            vec4_from_rgba(&color,s->render_artwork.colors[i]);
+        gs_effect_set_vec4(s->ep_artwork[i],&color);
+    }
+
 	s->exact_composition.requested=false;
     s->exact_composition.count=0;
     s->exact_composition.overflow=false;

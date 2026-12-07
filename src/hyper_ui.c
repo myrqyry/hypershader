@@ -845,6 +845,25 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
 
 }
 
+static bool artwork_picker(void *opaque,obs_source_t *source)
+{
+    if(!obs_source_removed(source)&&!strcmp(obs_source_get_id(source),"jkps.key-overlay"))
+        obs_property_list_add_string(opaque,obs_source_get_name(source),obs_source_get_uuid(source));
+    return true;
+}
+static void properties_add_artwork_settings(obs_properties_t *props,struct hypershader_data *s)
+{
+    obs_property_t *p=obs_properties_add_list(props,"artwork_palette_source","Beatmap artwork palette",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(p,"None","");
+    obs_enum_sources(artwork_picker,p);
+    if(s&&s->context){
+        obs_data_t *settings=obs_source_get_settings(s->context);
+        const char *saved=obs_data_get_string(settings,"artwork_palette_source");
+        if(saved&&*saved&&!picker_has_value(p,saved))obs_property_list_add_string(p,"Unavailable (saved source)",saved);
+        obs_data_release(settings);
+    }
+    obs_property_set_long_description(p,"Use the selected visible Rhythm Workshop overlay's existing artwork palette. Enable artwork on that source. Shaders using hs_artwork_* receive sRGB colors with alpha 1 when available, zero otherwise.");
+}
 void properties_add_audio_settings(obs_properties_t *props, struct hypershader_data *s)
 {
 	obs_properties_add_bool(props, "enable_sound", obs_module_text("EnableSound"));
@@ -1644,6 +1663,13 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     const hs_mod_matrix matrix=hs_mod_read(settings);
     if(hs_mod_uses(&matrix,2,5))audio_required=true;
     if(hs_mod_uses(&matrix,6,7))sight_required=true;
+    bool artwork_required=false;
+    if(s){
+        pthread_mutex_lock(&s->mutex);
+        for(size_t i=0;i<SYNAPSE_ARTWORK_COLOR_COUNT;++i)artwork_required|=s->ep_artwork[i]!=NULL;
+        pthread_mutex_unlock(&s->mutex);
+    }
+    set_property_visible_if_present(props,"artwork_palette_source",artwork_required||*obs_data_get_string(settings,"artwork_palette_source"));
 	set_property_visible_if_present(props, "enable_sound", audio_required);
 	set_property_visible_if_present(props, "audio_source", audio_required);
     set_property_visible_if_present(props, "timeline_music_clock", audio_required);
@@ -3169,6 +3195,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 
 	/* External data bindings come first; artistic controls follow. */
 	properties_add_audio_settings(props, s);
+    properties_add_artwork_settings(props,s);
 	properties_add_sight_settings(props, s);
 	properties_add_advanced_settings(props, s);
 	properties_add_input_settings(props, s);

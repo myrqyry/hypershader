@@ -39,6 +39,7 @@
 #include "interop/sight_matte_gpu_v1.h"
 #include "interop/sight_gpu_map_v2.h"
 #include "interop/data_driver.h"
+#include "interop/artwork_driver.h"
 #include "interop/modulation_matrix.h"
 #include "interop/transport_driver.h"
 #include "interop/audience_driver.h"
@@ -276,6 +277,9 @@ struct hypershader_data {
 	char *shader_path;
 	char *performance_compiled_path;
 	hs_data_driver *data_driver;
+    hs_artwork_driver *artwork_driver;
+    synapse_artwork_palette_v1 render_artwork;
+    gs_eparam_t *ep_artwork[SYNAPSE_ARTWORK_COLOR_COUNT];
     hs_mod_matrix render_mod_matrix;
     hs_data_snapshot render_mod_snapshot;
     hs_transport_driver *transport_driver;
@@ -771,6 +775,8 @@ static inline bool is_builtin_uniform(const char *name)
 		return true; /* hs_inputX, hs_input_time, hs_input_resolution */
 	if (hs_audio_uniform(name))
 		return true;
+	if (strncmp(name,"hs_artwork_",11)==0)
+        return true;
 	if (strcmp(name, "hs_audience_level") == 0 || strcmp(name, "hs_audience_present") == 0)
 		return true;
 	if (strcmp(name, "ViewProj") == 0)

@@ -77,6 +77,7 @@ include 22cc53df9c8520635317d616e63e2017271b7dec data/shaders/root/previews/sour
 include 0f2032dde054ef704930f68a6dd5fbaec4c8a858 data/shaders/root/previews/source.paper_tide-f7e6f0aad1ba92a4.png
 include 7079f520c99b1bac982059aac4de4242f193653f data/shaders/root/previews/source.spectral_garden-dad94309c6ccee3e.png
 include ad66fe09e3fb472ba3bd9ac115ac332c01e3ee32 data/shaders/root/shaderfilter_demo.effect
+include d1035fde05eed94abdca29cd06d911af88e0be69 data/shaders/root/source.artwork_atmosphere.effect
 include fa05ab191854f0390caa1f7845438edb734bbce5 data/shaders/root/source.audio_spectrum_orbit.effect
 include 1bf13776698979a221330fe25f2e2414b1d4d6e0 data/shaders/root/source.brass_register.effect
 include 25c3cf9c0cec9f34c6656aa7aec58994ce74a1ed data/shaders/root/source.noise_atelier.effect

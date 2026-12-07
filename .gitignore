@@ -55,6 +55,7 @@ __pycache__/
 !/data/shaders/root/pframe_drift.effect
 !/data/shaders/root/playground.effect
 !/data/shaders/root/shaderfilter_demo.effect
+!/data/shaders/root/source.artwork_atmosphere.effect
 !/data/shaders/root/source.audio_spectrum_orbit.effect
 !/data/shaders/root/source.brass_register.effect
 !/data/shaders/root/source.paper_tide.effect

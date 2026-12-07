@@ -62,3 +62,25 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 ## Texture Channel Pack
 
 Native four-input shader source with per-channel routing, inversion, constants and opaque channel previews. See the [Texture Workbench guide](../../tools/TEXTURE_WORKBENCH.md) for offline linear data packing and live source limitations.
+
+## Artwork Atmosphere
+
+A native source preset with a softly animated gradient and editable
+fallback colors. In source properties, select **Beatmap artwork palette**
+and choose the visible Rhythm Workshop key overlay that already uses
+beatmap artwork. No additional fetch, model or pixel capture is needed.
+
+Single-pass native shaders can declare any of the following float4
+uniforms: `hs_artwork_accent`, `hs_artwork_surface`,
+`hs_artwork_secondary`, `hs_artwork_theme_accent`,
+`hs_artwork_highlight`, `hs_artwork_text`. RGB is normalized sRGB;
+alpha is 1 when a current palette exists, 0 otherwise. The unavailable
+value is zero RGBA; use the alpha to mix with a shader's own fallback.
+Multi-pass graph shaders currently receive unavailable, to avoid stale
+baked passes. The UUID selection survives source rename. Source
+disable/hide/removal, stale observations and missing provider return
+to the authored fallback without rewriting any saved controls.
+
+Actual native isolated OBS qualification:
+`scripts/verify-artwork-palette.sh <hypershader.so> <jkps-overlay.so> <jkps-data> <jkps-test-dir>`.
+Requires the local Rhythm Workshop test fixture header; no live provider.

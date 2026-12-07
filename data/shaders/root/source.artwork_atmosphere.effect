@@ -1,0 +1,16 @@
+// @label "Artwork Atmosphere"
+// @description "Soft animated gradient using a Rhythm Workshop beatmap palette, with manual fallback."
+#include "../../stdlib/hypershader_standard.glsl"
+uniform float4 hs_artwork_surface;
+uniform float4 hs_artwork_highlight;
+uniform float3 fallback_dark; // @default "0.07,0.10,0.18" @label "Fallback Dark" @group "Palette"
+uniform float3 fallback_light; // @default "0.32,0.53,0.78" @label "Fallback Light" @group "Palette"
+uniform float drift; // @min 0 @max 2 @step 0.05 @default 0.3
+void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){
+ float2 uv=fragCoord/hs_resolution.xy;
+ float t=0.5+0.5*sin(uv.x*3.0+uv.y*2.2+hs_time*drift);
+ float3 a=lerp(fallback_dark.rgb,hs_artwork_surface.rgb,hs_artwork_surface.a);
+ float3 b=lerp(fallback_light.rgb,hs_artwork_highlight.rgb,hs_artwork_highlight.a);
+ fragColor=float4(lerp(a,b,t*t),1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER
