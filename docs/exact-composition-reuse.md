@@ -62,3 +62,15 @@ runs, including invalid schedule rejection, cache pixel parity and
 fallback/recovery. Retain first failure and all three passing JUnit
 reports. No source settings, user scenes or dock state changed.
 No push or broad branch merge.
+
+## Follow-up failure correction
+
+Sight 62e62b0 reproduced the unrelated invalid-schedule status loss:
+a deferred duplicate OBS update erased the worker failure and recovery
+revision. Effective generation settings are now compared before
+invalidating the failed job. Six focused Sight tests passed, including
+actual CUDA generation and HyperShader exact composition. The current
+full Qt mainline also includes the separate Soma particle composer
+0feb467; rebuilt exact composition cases and the authenticated local
+Soma particle host probe passed. See the Sight verification document
+2026-12-06-generator-failure-status.md for the RED/GREEN evidence.
