@@ -77,6 +77,29 @@ The pad commits on release, not continuously during drag.
 Evidence: /tmp/hs-light-pad-red.log, /tmp/hs-light-pad-final.log,
 and /tmp/hs-light-pad-relight-regression.log.
 
+## Independent fill light
+
+Fill Light Type defaults to **Opposing key**, preserving the previous
+lighting behavior and saved scenes. Select Directional or Point to
+position the fill independently, including off-frame placement, elevation,
+and point falloff radius. In Play, the separate Fill light position pad
+appears only for independent modes. Its drag and Undo use the existing
+revision-guarded settings path; changing fill position does not change
+the key. Fill remains diffuse and ambient-occlusion-modulated; only the
+key has the existing contact-shadow trace. Rim still follows the key.
+No additional model, render pass, texture or lighting preset is required.
+
+Qualification (2026-12-07): native OpenGL fixture initially failed
+direction and point-falloff tests before implementation, then passed
+those tests plus legacy mode coordinate independence, zero-strength
+mode invariance, alpha preservation and the full existing relighting
+fixture. The actual native performance panel with the rebuilt module
+passed fill pad visibility by mode, independent movement and Undo;
+all existing key pad, stale-target, modulation, PCM and look checks
+passed. These are software-GL tests, not live neural depth or production
+GPU throughput qualification. See /tmp/hs-independent-fill-red.log,
+ /tmp/hs-independent-fill-green.log and /tmp/hs-independent-fill-panel.log.
+
 ## Contact shadows and ambient occlusion
 
 Both are optional, default to zero, and use the existing height field.

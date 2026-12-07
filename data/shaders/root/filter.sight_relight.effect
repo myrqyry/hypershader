@@ -17,7 +17,12 @@ uniform float light_radius; // @label "Point Light Radius" @min 0.05 @max 3 @ste
 uniform float key_strength; // @label "Key Intensity" @min 0 @max 3 @step 0.01 @default 1.0 @group "Key Light"
 uniform float3 key_color; // @label "Key Color" @default "1.0,0.83,0.67" @group "Key Light"
 uniform float ambient; // @label "Ambient / Original Light" @min 0 @max 1.5 @step 0.01 @default 0.70 @group "Fill & Rim"
-uniform float fill_strength; // @label "Opposing Fill" @min 0 @max 2 @step 0.01 @default 0.25 @group "Fill & Rim"
+uniform int fill_mode; // @label "Fill Light Type" @list "Opposing key,Directional,Point" @default 0 @group "Fill & Rim"
+uniform float fill_x; // @label "Fill X" @min -1 @max 2 @step 0.01 @default 0.82 @group "Fill & Rim" @show_if "fill_mode > 0"
+uniform float fill_y; // @label "Fill Y" @min -1 @max 2 @step 0.01 @default 0.65 @group "Fill & Rim" @show_if "fill_mode > 0"
+uniform float fill_height; // @label "Fill Elevation" @min 0.05 @max 2 @step 0.01 @default 0.45 @group "Fill & Rim" @show_if "fill_mode > 0"
+uniform float fill_radius; // @label "Fill Radius" @min 0.05 @max 3 @step 0.01 @default 1.1 @group "Fill & Rim" @show_if "fill_mode == 2"
+uniform float fill_strength; // @label "Fill Intensity" @min 0 @max 2 @step 0.01 @default 0.25 @group "Fill & Rim"
 uniform float3 fill_color; // @label "Fill Color" @default "0.65,0.78,1.0" @group "Fill & Rim"
 uniform float rim_strength; // @label "Rim Intensity" @min 0 @max 2 @step 0.01 @default 0.0 @group "Fill & Rim"
 uniform float3 rim_color; // @label "Rim Color" @default "0.85,0.92,1.0" @group "Fill & Rim"
@@ -161,8 +166,21 @@ float4 PSMain(VertData v):TARGET {
     float keyShadow=lerp(1.0,keyVis,saturate(shadow_strength));
     float ambientShade=lerp(1.0,ambientVis,saturate(ao_strength));
     float diffuse=saturate(dot(N,L))*attenuation*keyShadow;
-    float3 F=normalize(float3(-L.x,-L.y,max(L.z,0.25)));
-    float fill=saturate(dot(N,F));
+    // Mode 0 retains the original opposing-key fill for saved scenes.
+    float fill=0.0;
+    if(fill_strength>0.0) {
+        float3 fillDirection=float3(-L.x,-L.y,max(L.z,0.25));
+        float fillAttenuation=1.0;
+        if(fill_mode==1) {
+            fillDirection=float3((fill_x-0.5)*aspect,0.5-fill_y,max(fill_height,0.05));
+        } else if(fill_mode==2) {
+            fillDirection=float3((fill_x-uv.x)*aspect,uv.y-fill_y,
+                max(fill_height,0.05)+(1.0-d)*relief);
+            float radius=max(fill_radius,0.05);
+            fillAttenuation=1.0/(1.0+dot(fillDirection,fillDirection)/(radius*radius));
+        }
+        fill=saturate(dot(N,normalize(fillDirection)))*fillAttenuation;
+    }
     float rim=pow(saturate(1.0-N.z),0.75)*saturate(dot(N,normalize(float3(-L.x,-L.y,0.3))));
     float3 H=normalize(L+float3(0,0,1));
     float spec=pow(saturate(dot(N,H)),max(specular_power,2.0))*diffuse;

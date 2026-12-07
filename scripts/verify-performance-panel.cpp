@@ -137,8 +137,31 @@ int main(int argc,char**argv){
     drain();
     staleDrag=get(light,"param_light_x")==oldX&&get(light,"param_light_y")==oldY&&get(otherLight,"param_light_x")==.18&&get(otherLight,"param_light_y")==.22;
    }
+   target=QString::fromUtf8(obs_source_get_uuid(light));panel.refresh(true);drain();
+   auto currentFill=[&]()->QWidget*{
+    for(auto*w:panel.findChildren<QWidget*>("hsFillPositionPad"))if(w->isVisible())return w;
+    return nullptr;
+   };
+   bool fillMode=!currentFill()&&get(light,"param_fill_mode")==0;
+   auto *fillCfg=obs_source_get_settings(light);obs_data_set_int(fillCfg,"param_fill_mode",2);
+   obs_source_update(light,fillCfg);obs_data_release(fillCfg);settle();
+   bool fillMove=false;
+   if(auto*f=currentFill()){
+    const auto keyX=get(light,"param_light_x"),keyY=get(light,"param_light_y");
+    const auto oldFillX=get(light,"param_fill_x"),oldFillY=get(light,"param_fill_y");
+    const QPoint p(qRound(f->width()*.70),qRound(f->height()*.35));
+    QTest::mouseClick(f,Qt::LeftButton,Qt::NoModifier,p);drain();
+    fillMove=get(light,"param_fill_x")>1.0&&get(light,"param_fill_x")<1.4&&get(light,"param_fill_y")>-.15&&get(light,"param_fill_y")<.25&&
+       get(light,"param_light_x")==keyX&&get(light,"param_light_y")==keyY&&get(otherLight,"param_fill_mode")==0;
+    undo->click();drain();
+    fillMove=fillMove&&std::abs(get(light,"param_fill_x")-oldFillX)<.001&&std::abs(get(light,"param_fill_y")-oldFillY)<.001;
+   }
+   fillCfg=obs_source_get_settings(light);obs_data_set_int(fillCfg,"param_fill_mode",0);
+   obs_source_update(light,fillCfg);obs_data_release(fillCfg);settle();
+   fillMode=fillMode&&!currentFill();
+   std::cout<<"LIGHT_PAD_FILL mode="<<fillMode<<" independent="<<fillMove<<" PASS="<<(fillMode&&fillMove)<<std::endl;
    target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
-   lightPad=pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
+   lightPad=fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
    std::cout<<"LIGHT_PAD_EXTRA keyboard="<<keyboard<<" stale_drag="<<staleDrag<<std::endl;
    std::cout<<"LIGHT_PAD pending="<<pending<<" moved="<<moved<<" isolated="<<isolated<<" undo="<<restored<<" PASS="<<lightPad<<std::endl;
   }

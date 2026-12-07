@@ -30,7 +30,7 @@ int main(int argc,char** argv){
     }
     auto* input=texture(source);auto* map=texture(depth);auto* mask=texture(matte);
     auto* target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto* stage=gs_stagesurface_create(W,H,GS_RGBA);
-    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f,float bounce=0.f,float reflection=0.f,float roughness=0.f,float reach=32.f){
+    auto draw=[&](bool present=true,float x=1.0f,int mode=0,int region=0,bool matte_present=true,float mix=1.f,int debug=0,float gain=1.f,float radius=.8f,float ambient=.4f,float height=.35f,int color=0,float band_center=.5f,float band_width=1.f,float specular=0.f,float fill=0.f,float rim=0.f,float shadow=0.f,float ao=0.f,float bounce=0.f,float reflection=0.f,float roughness=0.f,float reach=32.f,int fillMode=0,float fillX=.8f,float fillRadius=.8f){
         Frame result;if(!e||!input||!map||!mask||!stage||!target)return result;
         gs_texrender_reset(target);if(!gs_texrender_begin(target,W,H))return result;
         gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,float(W),0,float(H),-100,100);
@@ -48,7 +48,7 @@ int main(int argc,char** argv){
         i("reflection_quality",0);i("light_mode",mode);f("light_x",x);f("light_y",.5f);f("light_height",height);
         f("light_radius",radius);f("key_strength",gain);f("ambient",ambient);
         rgb("key_color",1,color?0.15f:1.0f,color?0.1f:1.0f);rgb("fill_color",1,1,1);rgb("rim_color",1,1,1);
-        f("fill_strength",fill);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
+        f("fill_strength",fill);i("fill_mode",fillMode);f("fill_x",fillX);f("fill_y",.5f);f("fill_height",.35f);f("fill_radius",fillRadius);f("rim_strength",rim);f("specular_strength",specular);f("specular_power",24);
         f("shadow_strength",shadow);f("shadow_radius",24);f("shadow_softness",.035f);f("shadow_bias",.015f);
         f("reflection_strength",reflection);f("reflection_roughness",roughness);f("reflection_reach",reach);f("reflection_thickness",.06f);f("bounce_strength",bounce);f("ao_strength",ao);f("ao_radius",12);f("ao_bias",.015f);
         f("relief",.55f);f("normal_radius",2);f("edge_tolerance",.10f);
@@ -83,10 +83,23 @@ int main(int argc,char** argv){
         pixel(colored,48,24,0)>pixel(colored,48,24,2)+25;
     auto filled=draw(true,1,0,0,true,1,0,1,.8f,.4f,.35f,0,.5f,1,0,.7f);
     bool fill=pixel(filled,16,24)>pixel(right,16,24)+20;
+    auto independentFill=[&](float x,int mode,float strength,float radius=.8f,float key=0.f){
+        return draw(true,1,0,0,true,1,0,key,.8f,.2f,.35f,0,.5f,1,0,strength,0,0,0,0,0,0,32,mode,x,radius);
+    };
+    auto fillLeft=independentFill(0,1,1),fillRight=independentFill(1,1,1);
+    bool independent_direction=pixel(fillLeft,16,24)>pixel(fillRight,16,24)+15&&pixel(fillRight,48,24)>pixel(fillLeft,48,24)+15;
+    bool legacy_fill=independentFill(0,0,1)==independentFill(1,0,1);
+    bool disabled_fill=independentFill(0,1,0)==independentFill(1,2,0);
+    bool independent_alpha=fillLeft.size()==source.size()&&fillRight.size()==source.size();
+    if(independent_alpha)for(size_t i=3;i<source.size();i+=4)independent_alpha&=fillLeft[i]==source[i]&&fillRight[i]==source[i];
     auto rimmed=draw(true,1,0,0,true,1,0,1,.8f,.4f,.35f,0,.5f,1,0,0,1);
     bool rim=pixel(rimmed,16,24)>pixel(right,16,24)+2;
     Frame flat=depth;for(size_t j=0;j<flat.size();j+=4)flat[j]=128;
     gs_texture_set_image(map,flat.data(),W*4,false);
+    auto pointFill=independentFill(.25f,2,1,.35f);
+    bool independent_falloff=pixel(pointFill,16,24)>pixel(pointFill,52,24)+15;
+    bool independent_checks=independent_direction&&legacy_fill&&disabled_fill&&independent_alpha&&independent_falloff;
+    printf("SIGHT_RELIGHT_FILL direction=%d legacy=%d disabled=%d alpha=%d falloff=%d PASS=%d\n",independent_direction,legacy_fill,disabled_fill,independent_alpha,independent_falloff,independent_checks);
     auto point=draw(true,.25f,1,0,true,1,0,1,.35f);
     bool falloff=pixel(point,16,24)>pixel(point,52,24)+15;
     auto highlight=draw(true,.5f,0,0,true,1,0,1,.8f,.4f,.35f,0,.5f,1,.2f);
@@ -317,7 +330,7 @@ int main(int argc,char** argv){
     gs_stagesurface_destroy(stage);gs_texrender_destroy(target);
     gs_texture_destroy(mask);gs_texture_destroy(map);gs_texture_destroy(input);if(e)gs_effect_destroy(e);
     obs_leave_graphics();obs_shutdown();
-    bool pass=direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&bounce_checks&&reflection_checks&&sequence_ok;
+    bool pass=independent_checks&&direction&&alpha&&absent&&dry&&normals&&falloff&&regions&&missing_matte&&edge_protected&&tint&&fill&&rim&&spec&&band&&shadow_checks&&bounce_checks&&reflection_checks&&sequence_ok;
     printf("SIGHT_RELIGHT_GPU direction=%d alpha=%d absent=%d dry=%d normals=%d falloff=%d regions=%d missing_matte=%d edge=%d tint=%d fill=%d rim=%d spec=%d band=%d PASS=%d\n",
         direction,alpha,absent,dry,normals,falloff,regions,missing_matte,edge_protected,tint,fill,rim,spec,band,pass);
     return pass?0:1;
