@@ -1,4 +1,6 @@
 #include "interop/musical-transport-v1.h"
+#include "interop/music-intent-v1.h"
+#include <QTemporaryFile>
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <util/platform.h>
@@ -84,6 +86,26 @@ static void run(){
  // Block GUI long enough to expire the producer heartbeat (no GUI events).
  os_sleep_ms(160);expect("stale_fallback",0,0,0);
  settle();expect("recovers",128,96,77);
+ // Real imported authored cue track: verify published ABI and shader pixels.
+ auto readIntent=module?reinterpret_cast<synapse_music_intent_reader_v1>(os_dlsym(obs_get_module_lib(module),"timeline_music_intent_v1")):nullptr;
+ QTemporaryFile cues;
+ bool imported=false;
+ if(cues.open()){
+  cues.write(R"([{"id":"beat","type":"beat_pulse","timeMs":500,"strength":1},{"id":"lyric","type":"lyric_emphasis","timeMs":500,"durationMs":500,"strength":0.6}])");cues.flush();
+  QMetaObject::invokeMethod(dock,"importMusicIntentFile",Qt::DirectConnection,Q_RETURN_ARG(bool,imported),Q_ARG(QString,cues.fileName()));
+ }
+ check("intent_import",readIntent&&imported);
+ synapse_music_intent_v1 intent{};
+ seek(500);settle();check("intent_paused_zero",readIntent&&readIntent(&intent,sizeof(intent))&&intent.levels[0]==0);
+ control("start");QTest::qWait(85);
+ auto cuePixel=pixel(source);
+ blog(LOG_INFO,"TRANSPORTPIXELS authored=%d,%d,%d",cuePixel[0],cuePixel[1],cuePixel[2]);
+ check("intent_shader_pulse",cuePixel[2]>135);
+ check("intent_lyric_lane",readIntent&&readIntent(&intent,sizeof(intent))&&synapse_music_intent_valid(&intent,os_gettime_ns())&&intent.levels[3]>.25f);
+ control("pause");settle();check("intent_pause_fallback",pixel(source)[2]<=80);
+ seek(500);control("start");QTest::qWait(85);check("intent_backward_seek",pixel(source)[2]>135);
+ control("pause");QMetaObject::invokeMethod(dock,"clearMusicIntent",Qt::DirectConnection);settle();
+ check("intent_clear",readIntent&&!readIntent(&intent,sizeof(intent))&&pixel(source)[2]<=80);
  set(false);settle();expect("opt_out_restores",0,0,0);
  // Actual Spatial Studio on a real OBS source, using the same Timeline provider.
  auto *baseSettings=obs_data_create();

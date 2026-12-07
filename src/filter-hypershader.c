@@ -4714,7 +4714,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 
     float music_snap[HS_MUSIC_FIELDS]={0};
 	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap);
-    hs_transport_driver_apply(s->transport_driver,music_snap);
+    hs_transport_driver_apply_with_intent(s->transport_driver,music_snap,&beat_snap);
     memcpy(s->render_audio_music,music_snap,sizeof(music_snap));
 	s->render_audio_level = level_snap;
 	s->render_audio_peak = peak_snap;

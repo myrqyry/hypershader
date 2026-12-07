@@ -859,6 +859,7 @@ void properties_add_audio_settings(obs_properties_t *props, struct hypershader_d
     obs_property_set_long_description(transport,
         "Optional: use the installed Timeline dock BPM and playhead for beat and bar phase. "
         "Pause or hold freezes phase; missing or stale Timeline falls back to audio detection. "
+        "When an authored music intent track is loaded, its beat/accent envelope drives the shader beat input. "
         "Does not change audio capture, kick, snare or spectral flux.");
 
 

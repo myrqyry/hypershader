@@ -18,9 +18,10 @@ uniform float4x4 ViewProj;
 uniform float audio_beat_phase;
 uniform float audio_bar_phase;
 uniform float audio_bpm;
+uniform float audio_beat;
 struct VertData {float4 pos : POSITION;float2 uv : TEXCOORD0;};
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1.0),ViewProj);return v;}
-float4 PS(VertData v) : TARGET {return float4(audio_beat_phase,audio_bar_phase,audio_bpm/300.0,1.0);}
+float4 PS(VertData v) : TARGET {return float4(audio_beat_phase,audio_bar_phase,max(audio_bpm/300.0,audio_beat),1.0);}
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PS(v);}}
 SHADER
 g++ -std=c++17 -fPIC -shared -I"$repo/src" -I/usr/include/obs "$repo/scripts/verify-timeline-transport-obs.cpp" -o "$cfg/plugins/transport-probe/bin/64bit/transport-probe.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test) -lobs -lobs-frontend-api
@@ -32,5 +33,5 @@ set -e
 echo "OBS_EXIT=$rc"
 grep -E 'TRANSPORT(CHECK|PIXELS)' "$root/obs.log" || true
 [[ "$rc" == 0 ]]
-[[ $(grep -c 'TRANSPORTCHECK .*=1$' "$root/obs.log") == 30 ]]
+[[ $(grep -c 'TRANSPORTCHECK .*=1$' "$root/obs.log") == 37 ]]
 ! grep -q 'TRANSPORTCHECK .*=0$' "$root/obs.log"

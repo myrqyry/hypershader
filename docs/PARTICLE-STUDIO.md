@@ -189,3 +189,15 @@ green pixels; the directly rendered attached-filter test passed instead.
 Existing manual-recipe private preview pixel tests passed; the specific
 composed-preview capture discrepancy remains unqualified. No live
 installation or push, physical GPU performance or platform parity claim.
+
+### Authored musical cues
+
+With an authored Rhythm Fighter cue track imported into Timeline and
+the existing **Follow Timeline musical clock** option selected, shader
+`audio_beat` follows the maximum of the authored beat and accent
+envelopes. Particle beat emission can use this existing lane; audio
+level and bass emission continue to use the local audio inputs.
+Missing or stale cue data falls back to local onset detection.
+The native transport probe measured the shader uniform through rendered
+pixels and checked pause, seek and clear; it does not establish actual
+particle birth counts driven by an authored song or sample-accurate sync.
