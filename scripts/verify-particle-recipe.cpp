@@ -31,5 +31,16 @@ int main(int argc,char**argv){
  wrong=v;wrong["particle_count"]=32.5;altered["values"]=wrong;list[0]=altered;illegal["nodes"]=list;CHECK(rejects(r,illegal));
  wrong=v;wrong["injected"]="bad shader";altered["values"]=wrong;list[0]=altered;illegal["nodes"]=list;CHECK(rejects(r,illegal));
  auto wrongLink=doc;auto links=doc["edges"].toArray();links[0]=links[1];wrongLink["edges"]=links;CHECK(rejects(r,wrongLink));
+ // The model may propose only numeric changes to existing native controls.
+ auto patched=r.patch(doc,QJsonObject{{"emission_rate",42},{"gravity_y",-.4},{"color_g",.75}});
+ auto pv=r.validate(patched);
+ CHECK(pv["emission_rate"]==42&&pv["gravity_y"]==-.4&&pv["color_g"]==.75);
+ CHECK(pv["emitter2_rate"]==45&&patched["edges"]==doc["edges"]&&patched["name"]==doc["name"]);
+ CHECK(r.validate(doc)["emission_rate"]==77);
+ auto rejectsPatch=[&](const QJsonObject &p){try{r.patch(doc,p);return false;}catch(const std::exception&){return true;}};
+ CHECK(rejectsPatch({})&&rejectsPatch({{"emission_rate",121}})&&rejectsPatch({{"particle_count",32.5}}));
+ CHECK(rejectsPatch({{"color_g","1"}})&&rejectsPatch({{"shader","malicious"}})&&rejectsPatch({{"emission_rate",true}}));
+ CHECK(r.composePrompt(doc,"Blue embers").contains("emission_rate"));
+ CHECK(r.compile(patched).contains("// @particle_value emission_rate 42.000000000"));
  std::cout<<"PARTICLE_RECIPE_PASS=1"<<std::endl;
 }

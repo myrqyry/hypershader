@@ -2,6 +2,11 @@
 #include "../../tools/native-graph/particle_recipe.hpp"
 #include "../../tools/native-graph/graph_canvas.hpp"
 #include "native_graph_preview.hpp"
+#include "../interop/soma_client.hpp"
+#include <QTimer>
+#include <QPlainTextEdit>
+#include <QGroupBox>
+#include <QScrollArea>
 #include <QMenu>
 #include <QToolButton>
 #include <QPushButton>
@@ -23,6 +28,73 @@ class ParticlePanel final : public QWidget {
     QWidget *toolbar;
     QLabel *status;
     QString previewSprite;
+    QLineEdit *somaPrompt=nullptr;
+    QPushButton *somaCompose=nullptr,*somaAccept=nullptr;
+    QPlainTextEdit *somaDraft=nullptr;
+    QLabel *somaReview=nullptr;
+    QTimer *somaTimer=nullptr;
+    QString somaTicket;
+    QJsonObject somaBaseline;
+    int somaPolls=0;
+
+    void releaseSoma(){
+        somaTimer->stop();
+        if(!somaTicket.isEmpty()){
+            hs::somaCall("cancel",somaTicket);hs::somaCall("release",somaTicket);
+            somaTicket.clear();
+        }
+        somaCompose->setText("Compose with Soma");
+    }
+    void discardSoma(){
+        releaseSoma();somaBaseline={};somaDraft->clear();somaReview->clear();somaAccept->setEnabled(false);
+    }
+    QJsonObject draftPatch()const{
+        auto raw=somaDraft->toPlainText().toUtf8();
+        if(raw.size()>16384)throw std::runtime_error("Particle draft exceeds 16 KiB");
+        auto parsed=QJsonDocument::fromJson(raw);
+        if(!parsed.isObject())throw std::runtime_error("Expected a JSON object of numeric controls");
+        return parsed.object();
+    }
+    void reviewSoma(){
+        somaAccept->setEnabled(false);
+        if(!recipe||somaBaseline.isEmpty()||!somaTicket.isEmpty()||somaDraft->toPlainText().isEmpty())return;
+        try{
+            if(document()!=somaBaseline)throw std::runtime_error("Recipe changed. Compose again.");
+            somaReview->setText(recipe->reviewPatch(somaBaseline,draftPatch()));
+            somaAccept->setEnabled(true);
+        }catch(const std::exception&e){somaReview->setText(QString::fromUtf8(e.what()));}
+    }
+    void composeSoma(){
+        if(!somaTicket.isEmpty()){discardSoma();status->setText("Soma request cancelled.");return;}
+        discardSoma();
+        attempt([&]{
+            if(!recipe)return;
+            auto baseline=document();
+            auto prompt=recipe->composePrompt(baseline,somaPrompt->text());
+            const auto discovery=hs::somaCall("discover");
+            if(!discovery.available||!discovery.enabled)throw std::runtime_error("Soma unavailable or shared inference disabled. No fallback used.");
+            const auto result=hs::somaCall("submit",{},prompt);
+            if(!result.available||result.state!="pending"||result.ticket.isEmpty())throw std::runtime_error("Soma refused the request (busy or invalid input).");
+            somaBaseline=baseline;somaTicket=result.ticket;somaPolls=0;
+            somaCompose->setText("Cancel Soma generation");
+            status->setText("Composing a particle patch locally…");
+            somaTimer->start();
+        });
+    }
+    void pollSoma(){
+        if(somaTicket.isEmpty())return;
+        if(document()!=somaBaseline){discardSoma();status->setText("Recipe changed; discarded pending Soma draft.");return;}
+        const auto result=hs::somaCall("read",somaTicket);
+        if(result.available&&result.state=="pending"&&++somaPolls<400)return;
+        releaseSoma();
+        if(!result.available||result.state!="succeeded"||result.text.toUtf8().size()>16384){
+            discardSoma();status->setText("Soma generation failed or timed out. Recipe unchanged.");return;
+        }
+        somaDraft->setPlainText(result.text);reviewSoma();
+        if(!somaAccept->isEnabled()){status->setText("Soma patch rejected. Recipe unchanged.");return;}
+        status->setText("Soma draft ready. Review, then update the recipe. Live filter unchanged.");
+    }
+
     QJsonObject document(){
         auto doc=graph->exportGraph();
         doc["domain"]="hypershader-particles";
@@ -34,7 +106,7 @@ class ParticlePanel final : public QWidget {
     void replaceDocument(const QJsonObject &doc) {
         recipe->validate(doc);
         Graph test(catalog);test.importGraph(doc);
-        preview->stop();graph->importGraph(doc);
+        discardSoma();preview->stop();graph->importGraph(doc);
         sceneModel->undoStack().clear();title->setText(graph->name);
         view->zoomFitAll();status->setText("Particle recipe loaded");
     }
@@ -52,7 +124,7 @@ class ParticlePanel final : public QWidget {
         view->setObjectName("hsParticleGraphCanvas");
         view->setMinimumSize(0,0);layout->insertWidget(2,view,1);
         replaceDocument(recipe->starter());
-        toolbar->setEnabled(true);title->setEnabled(true);
+        toolbar->setEnabled(true);title->setEnabled(true);somaCompose->setEnabled(true);
         status->setText("Connect Emitter → Forces → Lifetime → Renderer. Preview or build a filter snapshot.");
     }
 public:
@@ -106,6 +178,37 @@ public:
             auto code=recipe->compile(document());
             preview->stop();generated(code,graph->name);
         });});
+        auto *composeGroup=new QGroupBox("Soma · describe a particle look",this);
+        composeGroup->setCheckable(true);composeGroup->setChecked(false);
+        auto *composeLayout=new QVBoxLayout(composeGroup);
+        composeLayout->setContentsMargins(6,6,6,6);
+        auto *composeBody=new QWidget(composeGroup);auto *body=new QVBoxLayout(composeBody);
+        body->setContentsMargins(0,0,0,0);composeLayout->addWidget(composeBody);
+        composeBody->hide();
+        somaPrompt=new QLineEdit(composeBody);somaPrompt->setObjectName("hsParticleSomaPrompt");
+        somaPrompt->setPlaceholderText("e.g. slow blue embers with upward drift");somaPrompt->setMaxLength(2048);body->addWidget(somaPrompt);
+        somaCompose=new QPushButton("Compose with Soma",composeBody);somaCompose->setObjectName("hsParticleSomaCompose");body->addWidget(somaCompose);
+        somaDraft=new QPlainTextEdit(composeBody);somaDraft->setObjectName("hsParticleSomaDraft");
+        somaDraft->setPlaceholderText("Numeric patch (editable)");somaDraft->setMaximumHeight(110);body->addWidget(somaDraft);
+        somaReview=new QLabel(composeBody);somaReview->setObjectName("hsParticleSomaReview");somaReview->setWordWrap(true);
+        somaReview->setTextFormat(Qt::PlainText);
+        auto *reviewScroll=new QScrollArea(composeBody);reviewScroll->setWidgetResizable(true);
+        reviewScroll->setMaximumHeight(100);reviewScroll->setWidget(somaReview);body->addWidget(reviewScroll);
+        somaAccept=new QPushButton("Update recipe only",composeBody);somaAccept->setObjectName("hsParticleSomaAccept");body->addWidget(somaAccept);
+        somaCompose->setEnabled(false);somaAccept->setEnabled(false);
+        somaTimer=new QTimer(this);somaTimer->setInterval(250);
+        connect(somaTimer,&QTimer::timeout,this,[this]{pollSoma();});
+        connect(composeGroup,&QGroupBox::toggled,this,[this,composeBody](bool show){composeBody->setVisible(show);if(!show)discardSoma();});
+        connect(somaCompose,&QPushButton::clicked,this,[this]{composeSoma();});
+        connect(somaDraft,&QPlainTextEdit::textChanged,this,[this]{reviewSoma();});
+        connect(somaPrompt,&QLineEdit::textEdited,this,[this]{discardSoma();});
+        connect(somaAccept,&QPushButton::clicked,this,[this]{attempt([&]{
+            if(somaBaseline.isEmpty()||document()!=somaBaseline)throw std::runtime_error("Recipe changed. Compose again.");
+            auto next=recipe->patch(somaBaseline,draftPatch());
+            replaceDocument(next);
+            status->setText("Reviewed patch applied to recipe only. Preview or Build + validate next.");
+        });});
+        layout->addWidget(composeGroup);
         status=new QLabel("Particle authoring initializes when opened.",this);status->setObjectName("hsParticleStatus");status->setWordWrap(true);
         layout->addWidget(status);
         auto *previewStatus=new QLabel("Preview off",this);previewStatus->setObjectName("hsParticlePreviewStatus");previewStatus->setWordWrap(true);
@@ -132,11 +235,12 @@ public:
         catch(const std::exception&e){status->setText(QString::fromUtf8(e.what()));return false;}
     }
     ~ParticlePanel() override{
+        releaseSoma();
         if(preview){preview->stop();delete preview;}
         delete view;sceneModel.reset();graph.reset();
     }
     void showEvent(QShowEvent*e) override{QWidget::showEvent(e);attempt([&]{initialize();});}
-    void hideEvent(QHideEvent*e) override{if(preview)preview->stop();QWidget::hideEvent(e);}
+    void hideEvent(QHideEvent*e) override{discardSoma();if(preview)preview->stop();QWidget::hideEvent(e);}
     void changeEvent(QEvent*e) override{
         QWidget::changeEvent(e);
         if(graph&&(e->type()==QEvent::PaletteChange||e->type()==QEvent::ApplicationPaletteChange)){

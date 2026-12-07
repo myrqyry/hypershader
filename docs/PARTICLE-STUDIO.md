@@ -32,6 +32,30 @@ defaults come from the same bundled shader metadata used by native
 OBS properties. Structural undo remains available; parameter-level
 undo and arbitrary branching are not part of this first implementation.
 
+## Compose with Soma
+
+Open the collapsible **Soma · describe a particle look** section in the
+Particles tab. Use the existing explicitly shared local Soma inference
+service (the same one used by shader generation). Describe the desired
+emitter, motion, lifetime, colors or audio reaction and click Compose
+with Soma. The request is a bounded numeric schema derived from the
+current native particle metadata and recipe values, not shader code.
+
+Review or edit the returned JSON patch and its before/after values.
+**Update recipe only** merges validated numeric changes into the current
+four-stage graph, preserving unspecified values, topology, positions and
+name. It does not update an OBS filter. Changes to the underlying recipe
+invalidate the old draft; leaving the tab, closing the composer or
+cancelling releases the inference ticket. Invalid types, unknown keys,
+out-of-range values and fractional integer controls are rejected.
+No model-generated paths or executable shader text enter the recipe.
+No additional model, network service or cloud fallback is introduced.
+
+Preview, save the editable .hsparticles recipe, or Build + validate and
+then explicitly Apply through the existing Builder. Audio and sprite
+inputs still need to be configured in the target filter. Authoring
+produces a baked recipe snapshot, not live uniform modulation.
+
 ## Live preset versus authored recipe
 
 **Particle Fountain (GPU)** is also a normal installed filter preset
@@ -139,3 +163,29 @@ node controls, curve-handle edits, private sprite selection and fallback,
 rejection without replacing the current document, filtered
 preview pixels, managed validation and explicit application to one
 selected filter, including a conflicting saved emission override.
+
+
+### Soma composer qualification
+
+The existing local loopback fixture exercises both actual OBS modules:
+
+```sh
+SOMA_PARTICLE_PROBE=1 scripts/verify-soma-host.sh /path/to/live-latent-lab-soma.so /path/to/soma/data /path/to/hypershader.so
+```
+
+Native recipe tests cover patch merge, unchanged document/edges, numeric
+types/ranges, unknown fields and compilation. The isolated desktop
+probe checks invalid model responses, valid draft without graph mutation,
+stale baseline rejection, editable draft validation, explicit recipe
+update, ticket cancellation on tab hide, native private compilation,
+unchanged live target until explicit Apply, then real attached-filter
+render readback (81 green pixels in the 128×128 target). The original
+shader-generation interoperability probe, 34/34 native graph dock checks,
+and particle simulation/rendering probe all passed. The inference
+response is a deterministic authenticated local fixture; real LLM
+quality is not established. A separate composed private-preview window
+capture in the sandbox reported a compiled and running display but no
+green pixels; the directly rendered attached-filter test passed instead.
+Existing manual-recipe private preview pixel tests passed; the specific
+composed-preview capture discrepancy remains unqualified. No live
+installation or push, physical GPU performance or platform parity claim.

@@ -1,6 +1,7 @@
 #pragma once
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QHash>
 #include <QSet>
@@ -132,6 +133,52 @@ public:
             links.insert(link);
         }
         return values;
+    }
+
+    // Keep the native document authoritative; models can change numeric
+    // values only, never topology, paths, node positions or shader text.
+    QJsonObject patch(const QJsonObject &doc,const QJsonObject &edits)const{
+        validate(doc);
+        require(!edits.isEmpty()&&edits.size()<=params.size(),"Empty or oversized particle patch");
+        for(auto it=edits.begin();it!=edits.end();++it){
+            bool found=false;
+            for(const auto &p:params)if(p.key==it.key()){
+                found=true;const auto x=it.value().toDouble();
+                require(finite(it.value())&&x>=p.minimum&&x<=p.maximum&&
+                    (p.type!="int"||std::floor(x)==x),"Particle patch value outside supported range");
+                break;
+            }
+            require(found,"Unknown particle patch control");
+        }
+        auto result=doc;auto nodes=result["nodes"].toArray();
+        for(int i=0;i<nodes.size();++i){
+            auto node=nodes[i].toObject(),values=node["values"].toObject();
+            for(const auto &p:params)if(p.stage==node["type"].toString()&&edits.contains(p.key))
+                values[p.key]=edits[p.key];
+            node["values"]=values;nodes[i]=node;
+        }
+        result["nodes"]=nodes;validate(result);return result;
+    }
+    QString composePrompt(const QJsonObject &doc,const QString &description)const{
+        auto values=validate(doc);
+        require(!description.trimmed().isEmpty()&&description.toUtf8().size()<=4096,"Enter a particle description (up to 4096 bytes)");
+        QJsonArray schema;
+        for(const auto&p:params)schema.append(QJsonObject{
+            {"key",p.key},{"label",p.label},{"type",p.type},{"min",p.minimum},{"max",p.maximum},{"current",values[p.key]}});
+        auto prompt=QString("Compose a HyperShader particle recipe patch. Return ONLY a JSON object mapping changed control keys to numeric values. "
+            "Do not return markdown, shader code, node topology, file paths or unrelated fields. Omitted controls stay unchanged. "
+            "Respect integer types and finite bounds. Coordinates are normalized UV; colors are 0-1. "
+            "Emitter shapes: disk 0, point 1, ring 2, box 3, line 4. Collision: none 0, rectangle 1, floor 2. "
+            "Audio emission: off 0, level 1, beat 2, bass 3. Audio and sprite inputs must already be configured by the user. "
+            "Native capacity is 64 particles. Controls: ")+QString::fromUtf8(QJsonDocument(schema).toJson(QJsonDocument::Compact))+
+            "\nDesired look: "+description;
+        require(prompt.toUtf8().size()<=32768,"Particle prompt exceeds Soma peer limit");return prompt;
+    }
+    QString reviewPatch(const QJsonObject &doc,const QJsonObject &edits)const{
+        const auto before=validate(doc),after=validate(patch(doc,edits));QStringList rows;
+        for(const auto&p:params)if(edits.contains(p.key))
+            rows.append(p.label+": "+QString::number(before[p.key],'g',8)+" → "+QString::number(after[p.key],'g',8));
+        return rows.join("\n");
     }
 
     QString compile(const QJsonObject &doc)const{
