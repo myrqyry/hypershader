@@ -43,6 +43,8 @@
 #include <QStandardPaths>
 #include <QDebug>
 #include <algorithm>
+#include <functional>
+#include <chrono>
 #include <stdexcept>
 using namespace QtNodes;
 
@@ -98,6 +100,14 @@ protected:
 };
 class ShaderNode:public NodeDelegateModel{
  QJsonObject def,values;
+ std::function<void(const QString&,const QJsonValue&,const QJsonValue&)> recordParameter;
+ void changeParameter(const QString&key,const QJsonValue&next){
+  const auto before=values.value(key);
+  if(before==next)return;
+  if(recordParameter)recordParameter(key,before,next);
+  else applyParameter(key,next);
+ }
+
  QPointer<QWidget> controls;
  QHash<QString,QDoubleSpinBox*> numbers;
  QHash<QString,QCheckBox*> checks;
@@ -159,6 +169,17 @@ public:
   }
  }
  QJsonObject parameters() const{return values;}
+ void setHistoryRecorder(std::function<void(const QString&,const QJsonValue&,const QJsonValue&)> callback){recordParameter=std::move(callback);}
+ void applyParameter(const QString&key,const QJsonValue&value){
+  if(value.isUndefined())values.remove(key);else values[key]=value;
+  if(auto*spin=numbers.value(key)){QSignalBlocker block(spin);spin->setValue(fallback(key).toDouble());}
+  if(auto*check=checks.value(key)){QSignalBlocker block(check);check->setChecked(fallback(key).toBool());}
+  const auto components=vectors.value(key);
+  for(int i=0;i<components.size();++i){QSignalBlocker block(components[i]);components[i]->setValue(component(fallback(key),i));}
+  if(controls)for(const auto&prefix:{QString("alpha_curve"),QString("size_curve")})
+   if(key.startsWith(prefix))if(auto*curve=controls->findChild<QWidget*>("hsParticleCurve_"+prefix))curve->update();
+ }
+
  QWidget *embeddedWidget() override{
   if(controls)return controls;
   auto *panel=new QWidget;auto *form=new QFormLayout(panel);form->setContentsMargins(4,2,4,2);
@@ -170,25 +191,25 @@ public:
      spin->setRange(a["min"].toDouble(),a["max"].toDouble());
      spin->setSingleStep(a["step"].toDouble());
     }else{spin->setRange(-1e9,1e9);spin->setSingleStep(type=="int"?1:0.01);}
-    spin->setValue(fallback(key).toDouble());
+    spin->setKeyboardTracking(false);spin->setValue(fallback(key).toDouble());
     spin->setObjectName("hsGraphValue_"+key);numbers[key]=spin;form->addRow(a["label"].toString(key),spin);
-    QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this,key](double v){values[key]=v;});
+    QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this,key](double v){changeParameter(key,v);});
    }else if(type=="float2"||type=="float3"||type=="float4"){
     auto *row=new QWidget(panel);auto *h=new QHBoxLayout(row);h->setContentsMargins(0,0,0,0);h->setSpacing(3);
     auto count=type.right(1).toInt();
     for(int i=0;i<count;++i){
      auto *spin=new QDoubleSpinBox(row);spin->setDecimals(4);spin->setRange(-1e9,1e9);spin->setSingleStep(.01);
-     spin->setToolTip(QString("xyzw").mid(i,1));spin->setValue(component(fallback(key),i));spin->setMaximumWidth(85);
+     spin->setObjectName("hsGraphValue_"+key+"_"+QString("xyzw").mid(i,1));spin->setToolTip(QString("xyzw").mid(i,1));spin->setValue(component(fallback(key),i));spin->setMaximumWidth(85);spin->setKeyboardTracking(false);
      vectors[key].append(spin);h->addWidget(spin);
      QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this,key](double){
-      QJsonObject o;auto spins=vectors[key];for(int j=0;j<spins.size();++j)o[QString("xyzw").mid(j,1)]=spins[j]->value();values[key]=o;
+      QJsonObject o;auto spins=vectors[key];for(int j=0;j<spins.size();++j)o[QString("xyzw").mid(j,1)]=spins[j]->value();changeParameter(key,o);
      });
     }
     form->addRow(a["label"].toString(key),row);
    }else if(type=="bool"){
-    auto *check=new QCheckBox(panel);check->setChecked(fallback(key).toBool());checks[key]=check;
+    auto *check=new QCheckBox(panel);check->setObjectName("hsGraphValue_"+key);check->setChecked(fallback(key).toBool());checks[key]=check;
     form->addRow(a["label"].toString(key),check);
-    QObject::connect(check,&QCheckBox::toggled,this,[this,key](bool v){values[key]=v;});
+    QObject::connect(check,&QCheckBox::toggled,this,[this,key](bool v){changeParameter(key,v);});
    }
   }
   if(name()=="particle_lifetime"){
@@ -204,7 +225,7 @@ public:
   if(!form->rowCount()){delete panel;return nullptr;}
   controls=panel;return panel;
  }
- void setParameter(const QString &key,double v){if(numbers.contains(key))numbers[key]->setValue(v);else values[key]=v;}
+ void setParameter(const QString &key,double v){if(numbers.contains(key))numbers[key]->setValue(v);else changeParameter(key,v);}
 };
 
 static std::shared_ptr<NodeDelegateModelRegistry> registry(const QJsonObject &catalog){
@@ -217,10 +238,54 @@ static std::shared_ptr<NodeDelegateModelRegistry> registry(const QJsonObject &ca
  }
  return r;
 }
+// Same history as QtNodes structure commands. Resolve the ID at replay,
+// since deleting and undoing a node recreates its delegate and widgets.
+class ParameterCommand final:public QUndoCommand{
+ QPointer<DataFlowGraphModel> graph;
+ NodeId node;
+ QString type,key;
+ QJsonValue before,after;
+ std::chrono::steady_clock::time_point time=std::chrono::steady_clock::now();
+ void apply(const QJsonValue&expected,const QJsonValue&desired){
+  auto*n=graph&&graph->nodeExists(node)?graph->delegateModel<ShaderNode>(node):nullptr;
+  if(!n||n->name()!=type||n->parameters().value(key)!=expected){
+   qWarning()<<"Skipped stale graph parameter history"<<node<<key;setObsolete(true);return;
+  }
+  n->applyParameter(key,desired);
+ }
+public:
+ ParameterCommand(DataFlowGraphModel*g,NodeId id,QString model,QString k,QJsonValue b,QJsonValue a)
+  :graph(g),node(id),type(std::move(model)),key(std::move(k)),before(std::move(b)),after(std::move(a)){
+  setText("Edit "+key);
+ }
+ void undo()override{apply(after,before);}
+ void redo()override{apply(before,after);}
+ // Collapse rapid increments / particle curve samples on the same key.
+ // Different parameters, boolean clicks and structural edits remain separate.
+ int id()const override{return after.isBool()?-1:731;}
+ bool mergeWith(const QUndoCommand*other)override{
+  auto*c=dynamic_cast<const ParameterCommand*>(other);
+  if(!c||graph!=c->graph||node!=c->node||type!=c->type||key!=c->key||after!=c->before||
+     c->time-time>std::chrono::milliseconds(300))return false;
+  after=c->after;time=c->time;setObsolete(before==after);return true;
+ }
+};
 class Graph:public DataFlowGraphModel{
 public:
  using DataFlowGraphModel::DataFlowGraphModel;
  QString name="Untitled Shader";
+ void bindParameterHistory(QUndoStack&stack){
+  auto bind=[this,safe=QPointer<QUndoStack>(&stack)](NodeId id){
+   auto*n=delegateModel<ShaderNode>(id);if(!n)return;
+   n->setHistoryRecorder([this,id,type=n->name(),safe](const QString&key,const QJsonValue&before,const QJsonValue&after){
+    if(safe)safe->push(new ParameterCommand(this,id,type,key,before,after));
+    else if(auto*live=delegateModel<ShaderNode>(id))live->applyParameter(key,after);
+   });
+  };
+  QObject::connect(this,&AbstractGraphModel::nodeCreated,this,bind);
+  for(auto id:allNodeIds())bind(id);
+ }
+
  NodeId addNode(const QString type) override {
   if(allNodeIds().size()>=512)return InvalidNodeId;
   if(type=="output_color")for(auto id:allNodeIds())if(delegateModel<ShaderNode>(id)->name()==type)return InvalidNodeId;
@@ -289,6 +354,7 @@ class CrystalView:public GraphicsView{
 public:
  CrystalView(DataFlowGraphicsScene *scene,CrystalPainter *p,Graph *g):GraphicsView(scene),crystal(p),graph(g){
   setMouseTracking(true);setScaleRange(.2,3.0);
+  graph->bindParameterHistory(scene->undoStack());
  }
  void onCopySelectedObjects() override{
   QSet<QString> selected;

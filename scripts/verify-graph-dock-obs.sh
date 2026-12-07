@@ -16,7 +16,7 @@ rc=$?
 set -e
 echo "OBS_EXIT=$rc"
 grep -E 'GRAPH_DOCK_(CHECK|PIXEL|ANIMATION_RANGE)' "$root/obs.log" || true
-if [[ "$rc" != 0 ]] || [[ $(grep -c 'GRAPH_DOCK_CHECK .*=1$' "$root/obs.log") != 34 ]] || grep -q 'GRAPH_DOCK_CHECK .*=0$' "$root/obs.log"; then
+if [[ "$rc" != 0 ]] || [[ $(grep -c 'GRAPH_DOCK_CHECK .*=1$' "$root/obs.log") != 36 ]] || grep -q 'GRAPH_DOCK_CHECK .*=0$' "$root/obs.log"; then
  tail -65 "$root/obs.log"
  exit 1
 fi

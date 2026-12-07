@@ -79,7 +79,55 @@ int main(int argc,char **argv){
    item=scene.nodeGraphicsObject(11);item->setSelected(false);
    view->zoomFitAll();app.processEvents();
    win.grab().save(app.arguments()[3]+".png");
-   auto *n=graph.delegateModel<ShaderNode>(11);n->setParameter("r",0.625);
+   auto *n=graph.delegateModel<ShaderNode>(11);
+   auto *red=n->embeddedWidget()->findChild<QDoubleSpinBox*>("hsGraphValue_r");
+   if(!red)return 12;
+   const auto count=scene.undoStack().index();
+   red->setValue(.625);
+   if(scene.undoStack().index()!=count+1||n->parameters()["r"]!=.625){qCritical()<<"PARAMETER_HISTORY_MISSING";return 13;}
+   scene.undoStack().undo();
+   if(n->parameters()["r"]!=.25||red->value()!=.25)return 14;
+   scene.undoStack().redo();
+   if(n->parameters()["r"]!=.625||red->value()!=.625)return 15;
+   // The command must address the graph ID, not a destroyed widget/model.
+   scene.nodeGraphicsObject(11)->setSelected(true);
+   scene.undoStack().push(new DeleteCommand(&scene));
+   if(graph.nodeExists(11))return 18;
+   scene.undoStack().undo();
+   if(!graph.nodeExists(11))return 19;
+   scene.undoStack().undo();
+   n=graph.delegateModel<ShaderNode>(11);
+   if(!n||n->parameters()["r"]!=.25)return 16;
+   scene.undoStack().redo();
+   if(n->parameters()["r"]!=.625)return 17;
+   // Exercise the generic embedded vector and boolean controls with a
+   // missing authored value, rather than assuming a particular shader catalog.
+   {
+    auto custom=object(R"JSON({"categories":[{"name":"Test","nodes":[{"id":"fixture","name":"Fixture","inputs":[{"name":"v","type":"float3"},{"name":"flag","type":"bool"},{"name":"scalar","type":"float"}],"outputs":[]}]}]})JSON");
+    Graph test(registry(custom));DataFlowGraphicsScene testScene(test);
+    auto p=std::make_unique<CrystalPainter>();auto*paint=p.get();testScene.setNodePainter(std::move(p));
+    CrystalView testView(&testScene,paint,&test);
+    auto id=test.addNode("fixture");auto*model=test.delegateModel<ShaderNode>(id);
+    auto*widget=model->embeddedWidget();
+    auto*vx=widget->findChild<QDoubleSpinBox*>("hsGraphValue_v_x");
+    auto*flag=widget->findChild<QCheckBox*>("hsGraphValue_flag");
+    auto*scalar=widget->findChild<QDoubleSpinBox*>("hsGraphValue_scalar");
+    auto&stack=testScene.undoStack();
+    if(!vx||!flag||!scalar)return 20;
+    vx->setValue(.25);flag->click();
+    if(stack.count()!=2||!model->parameters()["flag"].toBool())return 21;
+    stack.undo();if(flag->isChecked()||model->parameters().contains("flag"))return 22;
+    stack.undo();if(vx->value()!=0||model->parameters().contains("v"))return 23;
+    stack.redo();if(vx->value()!=.25||model->parameters()["v"].toObject()["x"]!=.25)return 24;
+    stack.redo();if(!flag->isChecked())return 25;
+    scalar->setValue(.1);scalar->setValue(.2);scalar->setValue(.3);
+    if(stack.count()!=3)return 26;
+    stack.undo();if(scalar->value()!=0||model->parameters().contains("scalar"))return 27;
+    stack.redo();if(scalar->value()!=.3)return 28;
+   }
+   qInfo()<<"PARAMETER_HISTORY_PASS: scalar, vector, boolean, missing key, coalescing and node recreation";
+
+
    auto changed=graph.exportGraph();
    auto code=compiler.run("compile",bytes(changed));
    if(!code.contains("0.625"))return 7;

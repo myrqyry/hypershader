@@ -1,3 +1,4 @@
+#include <QMenu>
 // Test-only OBS module. Exercise the actual loaded dock and actual runtime.
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -83,7 +84,12 @@ static void run(){
   };
   auto*r=findValue("r"),*g=findValue("g"),*blue=findValue("b"),*alpha=findValue("a");
   bool edits=r&&g&&blue&&alpha;check("native_controls",edits);
-  if(edits){r->setValue(.625);g->setValue(.25);blue->setValue(.125);alpha->setValue(1);}
+  auto replay=[&](const QString&label){for(auto*menu:panel->findChildren<QMenu*>())for(auto*action:menu->actions())if(action->text()==label){action->trigger();return true;}return false;};
+  bool history=false;
+  if(edits){auto old=r->value();r->setValue(.625);
+   history=replay("Undo")&&r->value()==old&&replay("Redo")&&r->value()==.625;
+   g->setValue(.25);blue->setValue(.125);alpha->setValue(1);}
+  check("parameter_history",history);
   auto*previewButton=panel->findChild<QPushButton*>("hsNativeGraphPreview");
   auto*previewStatus=panel->findChild<QLabel*>("hsGraphPreviewStatus");
   bool previewReady=false,previewPixel=false,secondPixel=false,previewStopped=false;
@@ -233,7 +239,10 @@ static void run(){
     value("alpha_curve_mid")->setValue(1);value("size_curve_mid")->setValue(1);
    }
 
-   rate->setValue(90);gravity->setValue(0);life->setValue(2);radius->setValue(.04);
+   auto replay=[&](const QString&label){for(auto*menu:particles->findChildren<QMenu*>())for(auto*action:menu->actions())if(action->text()==label){action->trigger();return true;}return false;};
+   const auto oldRate=rate->value();rate->setValue(90);
+   check("particle_parameter_history",replay("Undo")&&rate->value()==oldRate&&replay("Redo")&&rate->value()==90);
+   gravity->setValue(0);life->setValue(2);radius->setValue(.04);
    for(auto key:{"color_r","color_b","end_r","end_b"})if(auto*s=value(key))s->setValue(0);else particleControls=false;
    for(auto key:{"color_g","end_g"})if(auto*s=value(key))s->setValue(1);else particleControls=false;
    QTemporaryFile invalid(QDir::tempPath()+"/hs-invalid-XXXXXX.hsparticles");

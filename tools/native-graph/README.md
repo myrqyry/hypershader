@@ -104,8 +104,17 @@ events, not a continuous animation timer.
 
 Open, save and export use the existing version 1 .hsgraph document (node IDs,
 positions, types, fallback values and edges; name preserved). QtNodes-specific
-groups and labels are not persisted in that portable format; parameter edits
-are not yet part of structural undo. Imported graphs are checked for size,
+groups and labels are not persisted in that portable format. Scalar, integer,
+vector and boolean parameter edits use the same undo stack as structural
+edits in the native Shader Graph and Particles editors and standalone studio.
+Rapid consecutive numeric updates to the same parameter coalesce within a
+300 ms interval (including curve samples); distinct parameters, boolean
+clicks and structural edits remain separate. Undo/Redo resolves the original
+node ID/type and expected authored value, including a previously absent key.
+Replacing a document clears the stack. These are draft edits: preview and
+Build + validate / explicit Apply remain separate. A stale parameter replay
+is skipped and logged, rather than overwriting another edit. Imported graphs
+are checked for size,
 IDs, types, values, ports, occupancy, cycles and a single Final Output before
 the live graph is replaced. An intermediate detached Qt graph validates
 the actual adapter. Unknown types or invalid graphs fail visibly. Exports
