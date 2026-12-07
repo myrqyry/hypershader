@@ -15,6 +15,7 @@ const inputs = [
   'data/shaders/root/source.reactive_sprite.effect',
   'data/shaders/root/filter.reactive_sprite.effect',
   'src/interop/modulation_matrix.h',
+  'data/shaders/root/pframe_drift.effect',
 ];
 function check(t, mutate) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-settings-'));
@@ -61,4 +62,11 @@ test('modulation route array contract cannot disappear silently', (t) => {
     'obs_data_set_array(cfg,"perf_mod_extra_routes",', 'obs_data_set_array(cfg,"unrelated_routes",'));
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing native modulation route array contract/);
+});
+
+test('P-Frame action preserves its float uniform', (t) => {
+  const result = check(t, (root) => change(root, 'data/shaders/root/pframe_drift.effect',
+    'uniform float force_keyframe;', 'uniform bool force_keyframe;'));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing P-Frame Drift clean-keyframe action/);
 });

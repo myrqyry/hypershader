@@ -27,14 +27,24 @@ Controls:
 - **Motion Vector Carry** draws old image content into moving regions.
 - **Residual Recovery** is the minimum clean input per frame.
 - **Clean I-Frame Every** is the automatic recovery interval; zero disables.
-- **Force Clean Keyframe** (1) forces a full clean frame. Return to 0 afterward.
+- **Force Clean Keyframe** resets the next eligible feedback draw to the clean input, then resumes drift automatically. Press again whenever needed.
 - **Loss Burst Period**: zero means always damaged; greater values cycle.
 - **Burst Duty Cycle**: fraction of each cycle that remains damaged.
 - **Chroma Residual Loss**: keeps erroneous old color without RGB splits.
 
 For a long melt, set Clean I-Frame Every to 0, P-Frame Loss near 1,
 Missing Residual near 1, and Residual Recovery near 0. Move something
-through the frame, then toggle Force Clean Keyframe to 1 to snap back.
+through the frame, then press Force Clean Keyframe to snap back.
+
+The saved numeric `param_force_keyframe` setting and float shader uniform
+remain compatible with older presets and external numeric automation.
+A saved 1 still holds clean frames until changed. Pressing the native
+button clears that held value to zero and queues a single clean draw;
+multiple presses before the next eligible draw coalesce. A shader
+replacement clears the request. The button is specific to the bundled
+P-Frame Drift filter; other shaders' numeric controls are unchanged.
+The action is not a video-frame clock or a promise about the exact
+program/preview presentation instant.
 
 ## Validation
 
@@ -49,7 +59,10 @@ creates a real filter and synthetic moving video source, waits for its
 asynchronous shader load, inspects the runtime parameter controls, and
 renders 75 frames with both high-loss and zero-loss settings. It asserts
 persisting distortions over late frames, clean forced I-frame recovery,
-and zero-loss passthrough. The shader itself is standalone native OBS
+and zero-loss passthrough. The native button test also checks pixel-exact
+clean output on the requested draw, drift on the following draw, zero
+saved trigger value, and a repeated press releasing a legacy held value.
+The shader itself is standalone native OBS
 effect syntax, deliberately avoiding the legacy include preprocessor's
 unverified wrapper expansion behavior.
 

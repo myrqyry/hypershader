@@ -80,6 +80,15 @@ struct hs_graph_plan {
     gs_eparam_t *transition_progress, *transition_previous, *transition_delta;
 };
 
+/* Scope the action to the bundled filter, not arbitrary uniforms. */
+static inline bool hs_pframe_drift_path(const char *path)
+{
+    const char *suffix="shaders/root/pframe_drift.effect";
+    if(!path)return false;
+    size_t n=strlen(path),m=strlen(suffix);
+    return n>=m&&!strcmp(path+n-m,suffix)&&(n==m||path[n-m-1]=='/');
+}
+
 /* Instance kind: filter, source, or transition */
 enum hypershader_instance_kind {
 	HYPER_KIND_FILTER = 0,
@@ -277,6 +286,10 @@ struct hypershader_data {
 
 	char *shader_path;
 	char *performance_compiled_path;
+	/* Single pending clean draw for the bundled P-Frame Drift filter.
+	 * Control request is cleared on shader replacement; graphics owns binding. */
+	atomic_uint pframe_clean_pending;
+	gs_eparam_t *pframe_clean_param;
 	hs_data_driver *data_driver;
     hs_artwork_driver *artwork_driver;
     synapse_artwork_palette_v1 render_artwork;

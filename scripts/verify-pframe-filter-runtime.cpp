@@ -137,9 +137,10 @@ int main(int argc,char** argv) {
     auto* properties=obs_source_properties(effect);
     auto* loss=properties?obs_properties_get(properties,"param_pframe_loss"):nullptr;
     auto* recovery=properties?obs_properties_get(properties,"param_force_keyframe"):nullptr;
-    std::cout<<"PFRAME_RUNTIME_CONTROLS="<<(loss&&recovery)<<"\n";
+    const bool button=loss&&recovery&&obs_property_get_type(recovery)==OBS_PROPERTY_BUTTON;
+    std::cout<<"PFRAME_RUNTIME_CONTROLS="<<button<<"\n";
     if(properties)obs_properties_destroy(properties);
-    if(!loss||!recovery) {
+    if(!button) {
       obs_source_dec_showing(source);
       obs_source_filter_remove(source,effect);
       obs_source_release(effect);obs_source_release(source);
@@ -153,6 +154,25 @@ int main(int argc,char** argv) {
   lastdiff=d;
   std::this_thread::sleep_for(65ms);
  }
+ // The native button is transient; the saved legacy numeric key stays zero.
+ auto* props=obs_source_properties(effect);
+ auto* button=props?obs_properties_get(props,"param_force_keyframe"):nullptr;
+ bool pulse=button&&obs_property_get_type(button)==OBS_PROPERTY_BUTTON;
+ auto current=make_frame(199);
+ obs_enter_graphics();
+ gs_texture_set_image(active->texture,current.data(),W*4,false);
+ if(pulse)obs_property_button_clicked(button,effect);
+ auto pulse_frame=render(source);
+ auto next=make_frame(10);
+ gs_texture_set_image(active->texture,next.data(),W*4,false);
+ auto after_frame=render(source);
+ obs_leave_graphics();
+ if(props)obs_properties_destroy(props);
+ auto* saved=obs_source_get_settings(effect);
+ pulse=pulse&&diff(pulse_frame,current)==0&&obs_data_get_double(saved,"param_force_keyframe")==0.0&&
+       (zero_loss?diff(after_frame,next)==0:diff(after_frame,next)>1000);
+ obs_data_release(saved);
+ std::cout<<"PFRAME_BUTTON_ONESHOT="<<pulse<<" clean="<<diff(pulse_frame,current)<<" next="<<diff(after_frame,next)<<"\n";
  obs_data_t* updated=obs_source_get_settings(effect);
  obs_data_set_double(updated,"param_force_keyframe",1.);
  obs_source_update(effect,updated);
@@ -164,6 +184,24 @@ int main(int argc,char** argv) {
   clean=diff(render(source),current);
   std::this_thread::sleep_for(60ms);
  }
+ // A second press must release an old preset's held 1 and work again.
+ props=obs_source_properties(effect);
+ button=props?obs_properties_get(props,"param_force_keyframe"):nullptr;
+ bool released=button&&obs_property_get_type(button)==OBS_PROPERTY_BUTTON;
+ current=make_frame(199);next=make_frame(10);
+ obs_enter_graphics();
+ gs_texture_set_image(active->texture,current.data(),W*4,false);
+ if(released)obs_property_button_clicked(button,effect);
+ pulse_frame=render(source);
+ gs_texture_set_image(active->texture,next.data(),W*4,false);
+ after_frame=render(source);
+ obs_leave_graphics();
+ if(props)obs_properties_destroy(props);
+ saved=obs_source_get_settings(effect);
+ released=released&&diff(pulse_frame,current)==0&&obs_data_get_double(saved,"param_force_keyframe")==0.0&&
+       (zero_loss?diff(after_frame,next)==0:diff(after_frame,next)>1000);
+ obs_data_release(saved);
+ std::cout<<"PFRAME_RELEASE_LEGACY="<<released<<"\n";
  obs_data_t* bypass=obs_source_get_settings(effect);
  obs_data_set_double(bypass,"param_force_keyframe",0.);
  obs_data_set_double(bypass,"param_pframe_loss",0.);
@@ -183,7 +221,7 @@ int main(int argc,char** argv) {
  obs_source_filter_remove(source,effect);
  obs_source_release(effect);obs_source_release(source);
  obs_shutdown();
- bool pass=clean==0 && zero_delta==0 &&
+ bool pass=pulse && released && clean==0 && zero_delta==0 &&
              (zero_loss ? (maxdiff==0 && large==0) :
                            (maxdiff>2000 && large>20 && maxdiff<W*H*3*8/10));
  if(pass)std::cout<<"PASS: real hypershader filter loaded, rendered, reset, and bypassed\n";

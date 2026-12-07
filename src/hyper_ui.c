@@ -212,6 +212,26 @@ static void hs_ui_visibility_attach(obs_properties_t *props, struct hs_ui_visibi
 	}
 }
 
+static bool pframe_clean_clicked(obs_properties_t *props,obs_property_t *property,void *data)
+{
+    UNUSED_PARAMETER(props);
+    UNUSED_PARAMETER(property);
+    struct hypershader_data *s=data;
+    if(!s||!obs_source_enabled(s->context))return false;
+    obs_data_t *settings=obs_source_get_settings(s->context);
+    if(!settings)return false;
+    pthread_mutex_lock(&s->mutex);
+    if(s->pframe_clean_param&&hs_pframe_drift_path(obs_data_get_string(settings,"shader_file"))){
+        /* A click also releases a held legacy recovery value. Do not call
+         * obs_source_update or refresh properties from inside this callback. */
+        obs_data_set_double(settings,"param_force_keyframe",0.);
+        atomic_store_explicit(&s->pframe_clean_pending,1u,memory_order_release);
+    }
+    pthread_mutex_unlock(&s->mutex);
+    obs_data_release(settings);
+    return false;
+}
+
 void properties_add_shader_params(obs_properties_t *props, struct hypershader_data *s)
 {
 	/* ═══════════════════════════════════════════════════════════════
@@ -358,7 +378,10 @@ void properties_add_shader_params(obs_properties_t *props, struct hypershader_da
 
 		switch (type) {
 		case GS_SHADER_PARAM_FLOAT:
-			if (meta && (meta->has_min || meta->has_max)) {
+            if(s->pframe_clean_param&&!strcmp(name,"force_keyframe")){
+                obs_property_t *button=obs_properties_add_button2(target_props,prop_name,"Force Clean Keyframe",pframe_clean_clicked,s);
+                obs_property_set_long_description(button,"Reset the next feedback draw to the current clean image, then resume drift. Releases a held legacy recovery value.");
+            }else if (meta && (meta->has_min || meta->has_max)) {
 				obs_properties_add_float_slider(target_props, prop_name, ex_label, ex_min, ex_max,
 								ex_step);
 			} else {

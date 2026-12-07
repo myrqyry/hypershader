@@ -14,6 +14,8 @@ const sourceByFile = new Map(sourceFiles.map((f) => [f, fs.readFileSync(f, 'utf8
 const INTERNAL_KEYS_WITHOUT_UI = new Set([
   // Saved-scene migration marker; deliberately no OBS control.
   'preset_schema',
+  // Private library preview instance marker, not a user control.
+  'hs_library_preview',
   'input_mode',
   'audio_mix',
   'sound_mix',
@@ -85,7 +87,7 @@ for (const [file, text] of sourceByFile.entries()) {
 }
 
 const uiBindings = collect(
-  sourceByFile.get(uiSourceFile),
+  [sourceByFile.get(uiSourceFile), sourceByFile.get(sourceFiles[1])].join('\n'),
   /obs_properties_add_(list|path|text|float(?:_slider)?|int(?:_slider)?|bool|color)\s*\(([^;]*?)\);/gs,
   (m) => {
     const fn = m[1];
@@ -118,6 +120,19 @@ for (const entry of uiBindings) {
 }
 
 const errors = [];
+
+// The shipped P-Frame Drift action uses a dynamic property key and keeps
+// the legacy numeric uniform for preset and automation compatibility.
+const pframe = fs.readFileSync(path.join(__dirname, '..', 'data', 'shaders', 'root', 'pframe_drift.effect'), 'utf8');
+const actionUi = sourceByFile.get(uiSourceFile);
+if (!/uniform float force_keyframe;/.test(pframe) ||
+    !actionUi.includes('obs_properties_add_button2(target_props,prop_name,"Force Clean Keyframe",pframe_clean_clicked,s)') ||
+    !actionUi.includes('obs_data_set_double(settings,"param_force_keyframe",0.)')) {
+  errors.push("Missing P-Frame Drift clean-keyframe action or legacy numeric contract");
+} else {
+  uiMap.set('param_force_keyframe', [{key: 'param_force_keyframe', type: 'number', origin: 'shader:force_keyframe/action'}]);
+}
+
 
 // These host-read controls are created from effect uniforms at runtime,
 // not literal obs_properties_add_* keys in hyper_ui.c. Verify both effects

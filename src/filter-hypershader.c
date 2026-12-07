@@ -2688,6 +2688,7 @@ static void filter_update(void *data, obs_data_t *settings)
     atomic_store_explicit(&s->sight_preserve_coordinates,obs_data_get_bool(settings,"sight_preserve_coordinates") ? 1u : 0u, memory_order_seq_cst);
     atomic_store_explicit(&s->sight_prefer_gpu_maps,obs_data_get_bool(settings,"sight_prefer_gpu_maps") ? 1u : 0u, memory_order_seq_cst);
     if (!s->shader_path || strcmp(s->shader_path, new_path) != 0) {
+        atomic_store_explicit(&s->pframe_clean_pending,0u,memory_order_release);
 		/* Disable stale dock schema immediately during async replacement. */
 		obs_data_t *live_status = obs_source_get_private_settings(s->context);
 		if (live_status) {
@@ -2972,6 +2973,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		return NULL;
 	}
 	atomic_init(&s->graph_reserved_bytes, 0);
+	atomic_init(&s->pframe_clean_pending,0u);
 	atomic_init(&s->last_audio_capture_ns, 0);
 	atomic_init(&s->live_render_ns, 0);
 	atomic_init(&s->live_signal_flags, 0);
@@ -4080,6 +4082,16 @@ static void shader_load_complete_task(void *param)
 		float *old_audio_values = s->meta_audio_values;
 
 		s->effect = res->effect;
+        atomic_store_explicit(&s->pframe_clean_pending,0u,memory_order_release);
+        s->pframe_clean_param=NULL;
+        if(s->kind==HYPER_KIND_FILTER&&hs_pframe_drift_path(task->path)){
+            gs_eparam_t *param=gs_effect_get_param_by_name(s->effect,"force_keyframe");
+            if(param){
+                struct gs_effect_param_info info;
+                gs_effect_get_param_info(param,&info);
+                if(info.type==GS_SHADER_PARAM_FLOAT)s->pframe_clean_param=param;
+            }
+        }
 		s->metadata_rc = res->rc;
 		s->meta_audio_values = res->audio_values;
 		s->meta_audio_count = res->rc->meta.num;
@@ -6410,6 +6422,10 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 					gs_eparam_t *image=gs_effect_get_param_by_name(s->effect,"image");
 					if (image)gs_effect_set_texture(image,input);
 					gs_effect_set_texture(s->ep_history,previous ? previous : input);
+                    /* Consume only after feedback input/output are ready.
+                     * Normal binding restores the saved level next draw. */
+                    if(s->pframe_clean_param&&atomic_exchange_explicit(&s->pframe_clean_pending,0u,memory_order_acq_rel))
+                        gs_effect_set_float(s->pframe_clean_param,1.f);
 					while (gs_effect_loop(s->effect,"Draw"))
 						gs_draw_sprite(input,0,width,height);
 					gs_matrix_pop();
