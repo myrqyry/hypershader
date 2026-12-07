@@ -1,6 +1,7 @@
 #include "interop/musical-transport-v1.h"
 #include "interop/music-intent-v1.h"
 #include <QTemporaryFile>
+#include <QElapsedTimer>
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <util/platform.h>
@@ -106,6 +107,69 @@ static void run(){
  seek(500);control("start");QTest::qWait(85);check("intent_backward_seek",pixel(source)[2]>135);
  control("pause");QMetaObject::invokeMethod(dock,"clearMusicIntent",Qt::DirectConnection);settle();
  check("intent_clear",readIntent&&!readIntent(&intent,sizeof(intent))&&pixel(source)[2]<=80);
+ // Use the real OBS FFmpeg media source; don't start the scheduler.
+ auto until=[](auto ready,int timeout=4000){QElapsedTimer t;t.start();while(t.elapsed()<timeout){if(ready())return true;QTest::qWait(25);}return ready();};
+ auto *mediaSettings=obs_data_create();
+ obs_data_set_bool(mediaSettings,"is_local_file",true);
+ obs_data_set_string(mediaSettings,"local_file",qgetenv("SYNAPSE_TEST_WAV").constData());
+ obs_data_set_bool(mediaSettings,"restart_on_activate",false);
+ auto *media=obs_source_create("ffmpeg_source","Music clock fixture",mediaSettings,nullptr);
+ obs_data_release(mediaSettings);
+ bool loaded=false,bound=false;
+ QTemporaryFile mediaCues;
+ if(mediaCues.open()){
+  mediaCues.write(R"([{"id":"lyric","type":"lyric_emphasis","timeMs":0,"durationMs":8000,"strength":1},{"id":"beat","type":"beat_pulse","timeMs":3000,"strength":1}])");mediaCues.flush();
+  QMetaObject::invokeMethod(dock,"importMusicIntentFile",Qt::DirectConnection,Q_RETURN_ARG(bool,loaded),Q_ARG(QString,mediaCues.fileName()));
+ }
+ seek(750);
+ if(media){
+  obs_source_media_restart(media);
+  until([&]{return obs_source_media_get_state(media)==OBS_MEDIA_STATE_PLAYING&&obs_source_media_get_duration(media)>7000;});
+  QMetaObject::invokeMethod(dock,"bindMusicMediaSource",Qt::DirectConnection,Q_RETURN_ARG(bool,bound),Q_ARG(QString,QString::fromUtf8(obs_source_get_uuid(media))));
+ }
+ check("media_bind",media&&loaded&&bound);
+ check("media_playback",media&&bound&&until([&]{
+  return read(&s,sizeof(s))&&readIntent(&intent,sizeof(intent))&&s.playing&&s.position_ms>150&&
+         std::abs(s.position_ms-obs_source_media_get_time(media))<150&&std::abs(intent.position_ms-s.position_ms)<1&&intent.levels[3]>.1f;
+ }));
+ if(media)obs_source_media_play_pause(media,true);
+ check("media_pause",media&&bound&&until([&]{return read(&s,sizeof(s))&&!s.playing&&readIntent(&intent,sizeof(intent))&&intent.levels[3]==0;}));
+ if(media){obs_source_media_play_pause(media,false);obs_source_media_set_time(media,3000);}
+ check("media_seek",media&&bound&&until([&]{return read(&s,sizeof(s))&&s.playing&&s.position_ms>=2900&&s.position_ms<3900;}));
+ if(media)obs_source_media_set_time(media,2800);
+ check("media_shader_pulse",bound&&until([&]{
+  if(!read(&s,sizeof(s))||s.position_ms<3000||s.position_ms>3200)return false;
+  auto p=pixel(source);
+  blog(LOG_INFO,"TRANSPORTPIXELS media_authored=%d,%d,%d",p[0],p[1],p[2]);
+  return p[2]>130;
+ }));
+ if(media){obs_source_media_set_time(media,300);}
+ check("media_backward_seek",media&&bound&&until([&]{return read(&s,sizeof(s))&&s.playing&&s.position_ms>=250&&s.position_ms<950;}));
+ if(media){
+  auto *d=obs_source_get_settings(media);
+  obs_data_set_string(d,"local_file",qgetenv("SYNAPSE_TEST_WAV_ALT").constData());
+  obs_source_update(media,d);obs_data_release(d);obs_source_media_restart(media);
+ }
+ check("media_changed_file_unavailable",bound&&until([&]{return !read(&s,sizeof(s))&&!readIntent(&intent,sizeof(intent));}));
+ bool rebound=false;
+ if(media)QMetaObject::invokeMethod(dock,"bindMusicMediaSource",Qt::DirectConnection,Q_RETURN_ARG(bool,rebound),Q_ARG(QString,QString::fromUtf8(obs_source_get_uuid(media))));
+ check("media_explicit_rebind",rebound&&until([&]{return read(&s,sizeof(s))&&s.playing;}));
+ if(media){
+  auto*d=obs_source_get_settings(media);obs_data_set_int(d,"speed_percent",150);obs_source_update(media,d);obs_data_release(d);
+ }
+ bool speedAccepted=false;
+ if(media)QMetaObject::invokeMethod(dock,"bindMusicMediaSource",Qt::DirectConnection,Q_RETURN_ARG(bool,speedAccepted),Q_ARG(QString,QString::fromUtf8(obs_source_get_uuid(media))));
+ check("media_reject_nonunit_speed",!speedAccepted&&until([&]{return !read(&s,sizeof(s));}));
+ if(media){
+  auto*d=obs_source_get_settings(media);obs_data_set_int(d,"speed_percent",100);obs_source_update(media,d);obs_data_release(d);obs_source_media_restart(media);
+ }
+ check("media_clock_recovered",bound&&until([&]{return read(&s,sizeof(s))&&s.playing;}));
+ if(media)obs_source_media_stop(media);
+ check("media_stop_unavailable",bound&&until([&]{return !read(&s,sizeof(s))&&!readIntent(&intent,sizeof(intent));}));
+ if(media){obs_source_remove(media);obs_source_release(media);}
+ settle();check("media_removed_no_scheduler_fallback",bound&&!read(&s,sizeof(s))&&!readIntent(&intent,sizeof(intent)));
+ QMetaObject::invokeMethod(dock,"clearMusicIntent",Qt::DirectConnection);settle();
+ check("media_scheduler_untouched",read(&s,sizeof(s))&&s.position_ms==750&&!s.playing);
  set(false);settle();expect("opt_out_restores",0,0,0);
  // Actual Spatial Studio on a real OBS source, using the same Timeline provider.
  auto *baseSettings=obs_data_create();
