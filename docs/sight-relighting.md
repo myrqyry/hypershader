@@ -1033,3 +1033,34 @@ color source and no neural depth. The live OBS process was untouched.
 Two outstanding allocations were reported at isolated OBS shutdown;
 their origin is not established. Evidence:
  /tmp/hs-program-color.4U0mZG/obs.log.
+
+### Lighting rhythm recipes
+
+In Play, under Lighting rhythm, select Timeline musical cues or live
+audio and click Add rhythm routes. The Timeline recipe maps beat to
+key intensity (+15% of the declared parameter range), chorus power
+to fill (+15%) and accent to rim (+20%). The live PCM alternative
+maps beat, bass and kick respectively. Live PCM requires enabled
+audio and a selected source name; the existing runtime determines
+whether fresh audio is actually available. Neither recipe enables
+capture or changes source routing automatically.
+
+The three bindings are added together through the existing bounded
+modulation matrix. Matching existing bindings are retained; conflicting
+bindings or insufficient free slots refuse the entire change. Other
+routes, base intensities, shader identity and independent lights remain
+unchanged. Clear or adjust each route in the ordinary matrix. Missing
+or stale signals retain base intensity under the existing runtime;
+existing legacy audio mapping precedence is unchanged. Timeline cues
+must be authored/available; this is not automatic music transcription
+or sample-accurate beat synchronization.
+
+2026-12-07: the native panel regression failed before the new controls
+existed, then passed Timeline and PCM bindings, repeated application,
+base/target isolation, conflict and capacity refusal and missing audio
+configuration. Existing actual PCM draw, stale-signal fallback, color,
+light pads, fill shadow, looks and panel controls passed. The new test
+qualifies the settings route, not actual beat-driven depth-light pixels
+with a live Timeline/Sight/PCM workload. The depth shader and modulation
+runtime are unchanged. Logs /tmp/hs-rhythm-red.log and
+/tmp/hs-rhythm-final.log. No install or push.

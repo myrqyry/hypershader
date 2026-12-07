@@ -203,6 +203,7 @@ private:
      bl->addWidget(pad);auto*hint=new QLabel("Inner rectangle = image · drag to place light · release to apply",box);
      hint->setWordWrap(true);bl->addWidget(hint);l->addWidget(box);
     };
+    addLightingRhythm(l,s);
     addPosition(false);
     if(obs_data_get_int(s,"param_fill_mode")>0)addPosition(true);
    }
@@ -220,6 +221,58 @@ private:
     if(auto*v=obs_properties_get(p,key))addGroup(l,v,s);
   }
   l->addStretch();auto*old=scroll->takeWidget();scroll->setWidget(body);if(old){for(auto*child:old->findChildren<QWidget*>())child->blockSignals(true);old->deleteLater();}scroll->verticalScrollBar()->setValue(y);
+ }
+ void addLightingRhythm(QVBoxLayout*l,obs_data_t*s){
+  auto*g=new QGroupBox("Lighting rhythm");auto*form=new QVBoxLayout(g);
+  auto*source=new QComboBox(g);source->setObjectName("hsLightingRhythmSource");
+  source->addItems({"Timeline · musical cues","Audio · live beat and bass"});
+  auto*description=new QLabel(g);description->setWordWrap(true);description->setTextFormat(Qt::PlainText);
+  auto*bind=new QPushButton("Add rhythm routes",g);bind->setObjectName("hsLightingRhythmBind");
+  const auto path=string(s,"shader_file"),token=identity;
+  auto describe=[=](int mode){
+   description->setText(mode==0?
+    "Key: beat +15% · fill: chorus +15% · rim: accent +20%. Requires authored Timeline cues.":
+    "Key: beat +15% · fill: bass +15% · rim: kick +20%. Requires an enabled audio source.");
+  };
+  describe(0);connect(source,qOverload<int>(&QComboBox::currentIndexChanged),g,describe);
+  connect(bind,&QPushButton::clicked,this,[=]{
+   if(token!=identity)return;
+   bool changed=false;
+   withTarget([&](obs_source_t*src,obs_data_t*cfg){
+    if(source->currentIndex()==1&&(!obs_data_get_bool(cfg,"enable_sound")||string(cfg,"audio_source").isEmpty())){
+     description->setText("Enable audio and select its source in Requested inputs first.");return;
+    }
+    auto current=hs_mod_read(cfg);
+    const char*keys[]={"param_key_strength","param_fill_strength","param_rim_strength"};
+    const int timeline[]={HS_MOD_INTENT_FIRST+SYNAPSE_BEAT_PULSE,HS_MOD_INTENT_FIRST+SYNAPSE_CHORUS_POWER,HS_MOD_INTENT_FIRST+SYNAPSE_ACCENT_HIT};
+    const int audio[]={5,3,4};const double depths[]={.15,.15,.20};
+    const auto*drivers=source->currentIndex()==0?timeline:audio;
+    auto proposed=current;bool added=false;
+    for(int i=0;i<3;++i){
+     const QString key=QString::fromUtf8(keys[i]);
+     if(!std::any_of(fields.begin(),fields.end(),[&](const auto &f){return f.key==key;})){
+      description->setText("Required light intensity controls unavailable.");return;
+     }
+     const int existing=hs_mod_find(&current,keys[i]);
+     if(existing>=0){
+      const auto&r=current.routes[existing];
+      if(r.driver!=drivers[i]||std::abs(r.depth-depths[i])>1e-6){
+       description->setText("Existing light route preserved. Clear it in Modulation matrix before applying this recipe.");return;
+      }
+      continue;
+     }
+     hs_mod_route route{};snprintf(route.param,sizeof route.param,"%s",keys[i]);
+     route.driver=drivers[i];route.depth=depths[i];route.hz=.5;route.age=5000;
+     if(!hs_mod_upsert(&proposed,&route)){description->setText("Not enough free modulation routes. No changes made.");return;}
+     added=true;
+    }
+    if(!added){description->setText("These rhythm routes are already bound.");return;}
+    hs_mod_write(cfg,path.toUtf8().constData(),&proposed);obs_source_update(src,cfg);changed=true;
+   });
+   if(changed)QTimer::singleShot(0,this,[this,token]{if(token==identity)refresh(true);});
+  });
+  form->addWidget(source);form->addWidget(description);form->addWidget(bind);
+  l->addWidget(g);
  }
  void addModulation(QVBoxLayout*l,obs_data_t*s){
   if(fields.isEmpty())return;

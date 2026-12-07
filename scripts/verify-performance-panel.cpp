@@ -174,6 +174,64 @@ int main(int argc,char**argv){
      }
     }
    }
+   auto matrixFor=[](obs_source_t *src){auto *cfg=obs_source_get_settings(src);auto m=hs_mod_read(cfg);obs_data_release(cfg);return m;};
+   auto *preset=panel.findChild<QComboBox*>("hsLightingRhythmSource");
+   auto *bind=colorButton("hsLightingRhythmBind");
+   bool rhythm=false;
+   if(preset&&bind){
+    auto*cfg=obs_source_get_settings(light);
+    hs_mod_matrix initial{};hs_mod_route route{};
+    strcpy(route.param,"param_relief");route.driver=1;route.depth=.12;route.hz=.5;
+    hs_mod_upsert(&initial,&route);hs_mod_write(cfg,"shaders/root/filter.sight_relight.effect",&initial);
+    obs_source_update(light,cfg);obs_data_release(cfg);panel.refresh(true);drain();
+    const double key=get(light,"param_key_strength"),fill=get(light,"param_fill_strength"),rim=get(light,"param_rim_strength");
+    if(auto *current=colorButton("hsLightingRhythmBind"))current->click();drain();
+    auto m=matrixFor(light);
+    const auto check=[&](const hs_mod_matrix &mat,const char *param,int driver,double depth){
+     int i=hs_mod_find(&mat,param);return i>=0&&mat.routes[i].driver==driver&&std::abs(mat.routes[i].depth-depth)<.0001;
+    };
+    bool timeline=m.count==4&&check(m,"param_key_strength",11,.15)&&check(m,"param_fill_strength",15,.15)&&check(m,"param_rim_strength",12,.20)&&check(m,"param_relief",1,.12);
+    bool bases=get(light,"param_key_strength")==key&&get(light,"param_fill_strength")==fill&&get(light,"param_rim_strength")==rim&&matrixFor(otherLight).count==0;
+    if(auto *current=colorButton("hsLightingRhythmBind"))current->click();drain();
+    bool idempotent=matrixFor(light).count==4;
+    cfg=obs_source_get_settings(light);m=hs_mod_read(cfg);
+    hs_mod_remove(&m,"param_key_strength");hs_mod_remove(&m,"param_fill_strength");hs_mod_remove(&m,"param_rim_strength");
+    strcpy(route.param,"param_fill_strength");route.driver=1;hs_mod_upsert(&m,&route);
+    hs_mod_write(cfg,"shaders/root/filter.sight_relight.effect",&m);obs_source_update(light,cfg);obs_data_release(cfg);
+    panel.refresh(true);drain();
+    if(auto *current=colorButton("hsLightingRhythmBind"))current->click();drain();
+    m=matrixFor(light);
+    bool conflict=m.count==2&&check(m,"param_fill_strength",1,.12)&&hs_mod_find(&m,"param_key_strength")<0;
+    auto setMatrix=[&](const hs_mod_matrix &mat,bool sound=false){
+     auto *d=obs_source_get_settings(light);
+     hs_mod_write(d,"shaders/root/filter.sight_relight.effect",&mat);
+     obs_data_set_bool(d,"enable_sound",sound);
+     obs_data_set_string(d,"audio_source",sound?"Rhythm test tone":"");
+     obs_source_update(light,d);obs_data_release(d);panel.refresh(true);drain();
+    };
+    auto chooseAudio=[&]{
+     for(auto *w:panel.findChildren<QComboBox*>("hsLightingRhythmSource"))
+      if(w->isVisible()){w->setCurrentIndex(1);return true;}
+     return false;
+    };
+    hs_mod_matrix full{};
+    for(int i=0;i<HS_MOD_MAX_ROUTES-2;++i){snprintf(route.param,sizeof route.param,"param_test_%d",i);hs_mod_upsert(&full,&route);}
+    setMatrix(full);
+    if(auto *current=colorButton("hsLightingRhythmBind"))current->click();drain();
+    m=matrixFor(light);bool capacity=m.count==full.count&&hs_mod_find(&m,"param_key_strength")<0;
+    hs_mod_matrix empty{};setMatrix(empty);
+    if(chooseAudio())if(auto *current=colorButton("hsLightingRhythmBind"))current->click();drain();
+    bool noAudio=matrixFor(light).count==0;
+    auto *tone=obs_source_create("hs_performance_pcm","Rhythm test tone",nullptr,nullptr);
+    setMatrix(empty,true);
+    if(chooseAudio())if(auto *current=colorButton("hsLightingRhythmBind"))current->click();drain();
+    m=matrixFor(light);
+    bool pcm=m.count==3&&check(m,"param_key_strength",5,.15)&&check(m,"param_fill_strength",3,.15)&&check(m,"param_rim_strength",4,.20);
+    setMatrix(empty);if(tone){obs_source_remove(tone);obs_source_release(tone);}
+    rhythm=timeline&&bases&&idempotent&&conflict&&capacity&&noAudio&&pcm;
+    std::cout<<"LIGHT_PAD_RHYTHM_AUDIO capacity="<<capacity<<" missing="<<noAudio<<" pcm="<<pcm<<" PASS="<<(capacity&&noAudio&&pcm)<<std::endl;
+    std::cout<<"LIGHT_PAD_RHYTHM timeline="<<timeline<<" base="<<bases<<" repeat="<<idempotent<<" conflict="<<conflict<<" PASS="<<rhythm<<std::endl;
+   }
    auto currentFill=[&]()->QWidget*{
     for(auto*w:panel.findChildren<QWidget*>("hsFillPositionPad"))if(w->isVisible())return w;
     return nullptr;
@@ -211,7 +269,7 @@ int main(int argc,char**argv){
    std::cout<<"LIGHT_PAD_FILL_SHADOW controls="<<fillShadowUi<<" PASS="<<fillShadowUi<<std::endl;
    std::cout<<"LIGHT_PAD_FILL mode="<<fillMode<<" independent="<<fillMove<<" PASS="<<(fillMode&&fillMove)<<std::endl;
    target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
-   lightPad=colorBridge&&fillShadowUi&&fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
+   lightPad=rhythm&&colorBridge&&fillShadowUi&&fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
    std::cout<<"LIGHT_PAD_EXTRA keyboard="<<keyboard<<" stale_drag="<<staleDrag<<std::endl;
    std::cout<<"LIGHT_PAD pending="<<pending<<" moved="<<moved<<" isolated="<<isolated<<" undo="<<restored<<" PASS="<<lightPad<<std::endl;
   }
