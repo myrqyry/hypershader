@@ -12,6 +12,9 @@ int main(){
  assert(m.count==1&&m.routes[0].driver==9);
  hs_mod_route r=m.routes[0];strcpy(r.param,"param_y");r.driver=10;
  assert(hs_mod_upsert(&m,&r)&&m.count==2);
+ r.driver=15;assert(hs_mod_upsert(&m,&r)&&m.count==2&&m.routes[1].driver==15);
+ hs_mod_write(s,"a.effect",&m);assert(hs_mod_read(s).routes[1].driver==15);
+ r.driver=18;assert(hs_mod_upsert(&m,&r));r.driver=19;assert(!hs_mod_upsert(&m,&r));
  r.driver=1;assert(hs_mod_upsert(&m,&r)&&m.count==2&&m.routes[1].driver==1);
  for(int i=2;i<HS_MOD_MAX_ROUTES;i++){snprintf(r.param,sizeof r.param,"param_%d",i);assert(hs_mod_upsert(&m,&r));}
  strcpy(r.param,"param_overflow");assert(!hs_mod_upsert(&m,&r));

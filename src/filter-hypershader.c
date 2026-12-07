@@ -2359,10 +2359,11 @@ static void filter_update(void *data, obs_data_t *settings)
     size_t count=0;
     for(size_t i=0;i<matrix.count;++i){
         const hs_mod_route *r=&matrix.routes[i];
-        if(r->driver>=8)requests[count++]=(hs_data_request){r->uuid,r->age,r->driver-8};
+        if(r->driver>=8&&r->driver<=10)requests[count++]=(hs_data_request){r->uuid,r->age,r->driver-8};
     }
     hs_data_driver_configure_many(s->data_driver,requests,count);
-    hs_transport_driver_configure(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"));
+    hs_transport_driver_configure_modes(s->transport_driver,obs_data_get_bool(settings,"timeline_music_clock"),
+        hs_mod_uses(&matrix,HS_MOD_INTENT_FIRST,HS_MOD_INTENT_LAST));
 	hs_source_audio_defaults(s, settings);
 	const bool sight_requested = obs_data_get_bool(settings, "sight_use_tracking");
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
@@ -4728,7 +4729,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 
     float music_snap[HS_MUSIC_FIELDS]={0};
 	hyper_audio_snapshot(s, &level_snap, &peak_snap, bands_snap, &beat_snap, &envelope_snap,music_snap, tex_data_snap);
-    hs_transport_driver_apply_with_intent(s->transport_driver,music_snap,&beat_snap);
+    hs_transport_driver_sample(s->transport_driver,music_snap,&beat_snap,s->render_music_intent,&s->render_music_intent_present);
     s->render_audience_level = 0.f;
     s->render_audience_present = 0.f;
     if ((s->ep_audience_level || s->ep_audience_present) && s->audience_acquired)
@@ -5245,7 +5246,7 @@ static float performance_modulated_value(struct hypershader_data *s,
     if(index<0||!m->has_min||!m->has_max||!isfinite(m->min)||!isfinite(m->max)||m->min>=m->max)return base;
     const hs_mod_route *route=&matrix->routes[index];
     const int driver=route->driver;
-    if(driver>=8){
+    if(driver>=8&&driver<=10){
         if(m->audio_tag)return base;
         for(int i=0;i<AUDIO_MAP_SLOTS;i++)
             if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name))return base;
@@ -5262,7 +5263,12 @@ static float performance_modulated_value(struct hypershader_data *s,
 		const float hz = (float)route->hz;
 		signal = cosf(6.28318530718f * s->time_accumulator *
 			(isfinite(hz) ? fmaxf(.01f, fminf(hz, 10.f)) : 1.f));
-	} else if (driver <= 5) {
+	} else if(driver>=HS_MOD_INTENT_FIRST&&driver<=HS_MOD_INTENT_LAST){
+        if(!s->render_music_intent_present)return base;
+        for(int i=0;i<AUDIO_MAP_SLOTS;i++)
+            if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name))return base;
+        signal=s->render_music_intent[driver-HS_MOD_INTENT_FIRST];
+    } else if (driver <= 5) {
 		uint64_t pcm = atomic_load_explicit(&s->last_audio_capture_ns, memory_order_acquire);
 		uint64_t now = os_gettime_ns();
 		if (!pcm || now < pcm || now - pcm > 250000000ULL)

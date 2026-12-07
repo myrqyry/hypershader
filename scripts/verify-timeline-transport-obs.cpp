@@ -1,5 +1,6 @@
 #include "interop/musical-transport-v1.h"
 #include "interop/music-intent-v1.h"
+#include "ui/shader_performance_panel.hpp"
 #include <QTemporaryFile>
 #include <QElapsedTimer>
 #include <obs-module.h>
@@ -266,6 +267,75 @@ static void run(){
  }
  if(patternFilter)obs_source_release(patternFilter);
  if(patternBase)obs_source_release(patternBase);
+ // Route authored structural intent into bounded shader parameters.
+ // No clock-follow or PCM capture is needed for a semantic route.
+ QTemporaryFile structural;
+ bool structuralLoaded=false;
+ if(structural.open()){
+  structural.write(R"([{"id":"chorus","type":"chorus_power_moment","timeMs":0,"durationMs":8000,"strength":1},{"id":"breakdown","type":"breakdown_relief","timeMs":0,"durationMs":8000,"strength":0.5}])");structural.flush();
+  QMetaObject::invokeMethod(dock,"importMusicIntentFile",Qt::DirectConnection,Q_RETURN_ARG(bool,structuralLoaded),Q_ARG(QString,structural.fileName()));
+ }
+ control("pause");seek(0);
+ const char *semanticPath="shaders/tests/semantic_probe.effect";
+ auto *semSettings=obs_data_create(); // migrate custom file to the correct preset
+ obs_data_set_string(semSettings,"shader_file",semanticPath);obs_data_set_int(semSettings,"source_width",128);obs_data_set_int(semSettings,"source_height",128);
+ obs_data_set_double(semSettings,"param_amount",.25);
+ auto *sem=obs_source_create("hypershader_source","Semantic shader",semSettings,nullptr);
+ obs_data_release(semSettings);
+ check("semantic_source",sem&&structuralLoaded);
+ if(sem){
+  obs_source_inc_showing(sem);QTest::qWait(1300);for(int i=0;i<5;i++){pixel(sem);QTest::qWait(35);}
+  auto baseline=pixel(sem);check("semantic_base",std::abs(baseline[0]-64)<=3);
+  {
+   ShaderPerformancePanel panel([&]{return QString::fromUtf8(obs_source_get_uuid(sem));});
+   panel.resize(420,740);panel.show();panel.refresh(true);QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QTest::qWait(100);
+   auto *scroll=panel.findChild<QScrollArea*>();auto *form=scroll?scroll->widget():nullptr;auto *param=form?form->findChild<QComboBox*>("hsModParameter"):nullptr;auto *driver=form?form->findChild<QComboBox*>("hsModDriver"):nullptr;auto *bind=form?form->findChild<QPushButton*>("hsModBind"):nullptr;auto *depth=form?form->findChild<QDoubleSpinBox*>("hsModDepth"):nullptr;
+   bool ui=param&&driver&&bind&&depth&&driver->count()==19&&driver->itemText(15).contains("chorus");
+   if(ui){param->setCurrentIndex(param->findData("param_amount"));driver->setCurrentIndex(15);depth->setValue(50);ui=bind->isEnabled();if(ui)bind->click();}
+   settle();auto *d=obs_source_get_settings(sem);
+   check("semantic_ui_bind",ui&&obs_data_get_int(d,"perf_mod_source")==15&&!obs_data_get_bool(d,"timeline_music_clock")&&obs_data_get_double(d,"param_amount")==.25);obs_data_release(d);
+   control("start");settle();auto p=pixel(sem);blog(LOG_INFO,"TRANSPORTPIXELS semantic_chorus=%d,%d,%d",p[0],p[1],p[2]);check("semantic_chorus_pixels",p[0]>165&&p[2]==0);
+   control("pause");settle();check("semantic_pause",std::abs(pixel(sem)[0]-64)<=3);
+   seek(0);panel.refresh(true);QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QTest::qWait(50);form=panel.findChild<QScrollArea*>()->widget();driver=form->findChild<QComboBox*>("hsModDriver");bind=form->findChild<QPushButton*>("hsModBind");
+   if(driver&&bind){driver->setCurrentIndex(16);bind->click();}
+   control("start");settle();p=pixel(sem);blog(LOG_INFO,"TRANSPORTPIXELS semantic_breakdown=%d,%d,%d",p[0],p[1],p[2]);check("semantic_breakdown_pixels",p[0]>110&&p[0]<135&&p[2]==0);
+   os_sleep_ms(160);check("semantic_stale",std::abs(pixel(sem)[0]-64)<=3);
+   settle();check("semantic_recovered",pixel(sem)[0]>105);
+   QMetaObject::invokeMethod(dock,"clearMusicIntent",Qt::DirectConnection);settle();check("semantic_clear",std::abs(pixel(sem)[0]-64)<=3);
+   d=obs_source_get_settings(sem);check("semantic_saved_base",obs_data_get_double(d,"param_amount")==.25&&obs_data_get_int(d,"perf_mod_source")==16);obs_data_release(d);
+  }
+  obs_source_dec_showing(sem);obs_source_remove(sem);obs_source_release(sem);
+ }else for(const char *key:{"semantic_base","semantic_ui_bind","semantic_chorus_pixels","semantic_pause","semantic_breakdown_pixels","semantic_stale","semantic_recovered","semantic_clear","semantic_saved_base"})check(key,false);
+ control("pause");
+ QMetaObject::invokeMethod(dock,"importMusicIntentFile",Qt::DirectConnection,Q_RETURN_ARG(bool,structuralLoaded),Q_ARG(QString,structural.fileName()));
+ seek(0);
+ auto *color=obs_data_create();obs_data_set_int(color,"width",128);obs_data_set_int(color,"height",128);
+ obs_data_set_int(color,"color",0xff0000ff);auto *ta=obs_source_create("color_source_v3","Semantic transition A",color,nullptr);
+ obs_data_set_int(color,"color",0xffff0000);auto *tb=obs_source_create("color_source_v3","Semantic transition B",color,nullptr);obs_data_release(color);
+ const char *trPath="shaders/tests/semantic_transition.effect";
+ auto *tc=obs_data_create();obs_data_set_string(tc,"shader_file",trPath);obs_data_set_double(tc,"param_amount",.25);
+ obs_data_set_string(tc,"perf_mod_shader",trPath);obs_data_set_string(tc,"perf_mod_param","param_amount");
+ obs_data_set_int(tc,"perf_mod_source",15);obs_data_set_double(tc,"perf_mod_depth",.5);
+ auto *tr=obs_source_create("hypershader_transition","Semantic transition",tc,nullptr);obs_data_release(tc);
+ bool transitionReady=ta&&tb&&tr&&structuralLoaded;
+ check("semantic_transition_created",transitionReady);
+ if(transitionReady){
+  auto *oldOutput=obs_get_output_source(0);
+  obs_source_inc_showing(ta);obs_source_inc_showing(tb);obs_source_inc_showing(tr);
+  obs_transition_set_size(tr,128,128);obs_transition_set(tr,ta);obs_set_output_source(0,tr);
+  QTest::qWait(1400);for(int i=0;i<5;i++){pixel(tr);QTest::qWait(35);}
+  bool started=obs_transition_start(tr,OBS_TRANSITION_MODE_MANUAL,5000,tb);
+  obs_transition_set_manual_torque(tr,0,0);obs_transition_set_manual_time(tr,.5f);
+  settle();auto before=pixel(tr);check("semantic_transition_baseline",started&&std::abs(before[0]-64)<=3&&std::abs(before[1]-128)<=4);
+  control("start");settle();auto during=pixel(tr);blog(LOG_INFO,"TRANSPORTPIXELS semantic_transition=%d,%d,%d",during[0],during[1],during[2]);
+  check("semantic_transition_live",during[0]>165&&std::abs(during[1]-before[1])<=2);
+  control("pause");settle();check("semantic_transition_pause",pixel(tr)==before);
+  auto *saved=obs_source_get_settings(tr);check("semantic_transition_base_preserved",obs_data_get_double(saved,"param_amount")==.25&&obs_data_get_int(saved,"perf_mod_source")==15);obs_data_release(saved);
+  obs_set_output_source(0,oldOutput);if(oldOutput)obs_source_release(oldOutput);
+  obs_transition_clear(tr);obs_source_dec_showing(tr);obs_source_dec_showing(ta);obs_source_dec_showing(tb);
+ }else for(const char *key:{"semantic_transition_baseline","semantic_transition_live","semantic_transition_pause","semantic_transition_base_preserved"})check(key,false);
+ if(tr){obs_source_remove(tr);obs_source_release(tr);}if(ta){obs_source_remove(ta);obs_source_release(ta);}if(tb){obs_source_remove(tb);obs_source_release(tb);}
+ QMetaObject::invokeMethod(dock,"clearMusicIntent",Qt::DirectConnection);
  obs_source_dec_showing(source);obs_source_remove(source);obs_source_release(source);
  QTest::qWait(300);main->close();
 }

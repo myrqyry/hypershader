@@ -413,6 +413,8 @@ struct hypershader_data {
     float audio_music[HS_MUSIC_FIELDS];
     float render_audio_music[HS_MUSIC_FIELDS];
     float render_audience_level, render_audience_present;
+    float render_music_intent[SYNAPSE_MUSIC_INTENT_FIELDS];
+    bool render_music_intent_present;
 	float render_audio_level; /* render-thread snapshot shared by graph passes */
 	float render_audio_peak;
 	float render_audio_bands[8];

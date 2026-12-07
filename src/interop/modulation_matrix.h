@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <math.h>
 #include "data_driver.h"
+#include "music-intent-v1.h"
+#define HS_MOD_INTENT_FIRST 11
+#define HS_MOD_INTENT_LAST (HS_MOD_INTENT_FIRST+SYNAPSE_MUSIC_INTENT_FIELDS-1)
 
 // The legacy scalar fields are always the first route. Extra routes share
 // its shader identity; an older client setting the primary driver Off
@@ -23,7 +26,7 @@ static inline int hs_mod_find(const hs_mod_matrix *m,const char *param){
     return -1;
 }
 static inline bool hs_mod_upsert(hs_mod_matrix *m,const hs_mod_route *r){
-    if(!r->param[0]||r->driver<1||r->driver>10)return false;
+    if(!r->param[0]||r->driver<1||r->driver>HS_MOD_INTENT_LAST)return false;
     int i=hs_mod_find(m,r->param);
     if(i<0){if(m->count>=HS_MOD_MAX_ROUTES)return false;i=(int)m->count++;}
     m->routes[i]=*r;return true;
@@ -35,13 +38,13 @@ static inline bool hs_mod_remove(hs_mod_matrix *m,const char *param){
 static inline bool hs_mod_read_route(obs_data_t *settings,hs_mod_route *r){
     const long long driver=obs_data_get_int(settings,"perf_mod_source");
     const char *param=obs_data_get_string(settings,"perf_mod_param");
-    if(driver<1||driver>10||strncmp(param,"param_",6)||strlen(param)>=sizeof(r->param))return false;
+    if(driver<1||driver>HS_MOD_INTENT_LAST||strncmp(param,"param_",6)||strlen(param)>=sizeof(r->param))return false;
     memset(r,0,sizeof(*r));r->driver=(int)driver;
     snprintf(r->param,sizeof(r->param),"%s",param);
     const char *uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
     if(strlen(uuid)==36)memcpy(r->uuid,uuid,37);
     const long long age=obs_data_get_int(settings,"perf_mod_data_age_ms");
-    r->age=driver>=9?250:age<=0?5000:age<100?100:age>60000?60000:(int)age;
+    r->age=driver>=9&&driver<=10?250:age<=0?5000:age<100?100:age>60000?60000:(int)age;
     r->depth=obs_data_get_double(settings,"perf_mod_depth");
     r->hz=obs_data_get_double(settings,"perf_mod_hz");
     return true;

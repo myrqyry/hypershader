@@ -21,7 +21,7 @@ struct hs_transport_driver {
     std::mutex mutex;
     std::condition_variable cv;
     std::thread thread;
-    bool enabled=false,stop=false,valid=false;
+    bool enabled=false,follow=false,stop=false,valid=false;
     uint64_t revision=0;
     mqr_musical_transport_v1 snapshot{};
     synapse_music_intent_v1 intent{};
@@ -69,36 +69,49 @@ extern "C" void hs_transport_driver_destroy(hs_transport_driver *d){
     if(d->thread.joinable())d->thread.join();
     delete d;
 }
-extern "C" void hs_transport_driver_configure(hs_transport_driver *d,bool enabled){
+extern "C" void hs_transport_driver_configure_modes(hs_transport_driver *d,bool follow,bool routes){
+    const bool enabled=follow||routes;
     if(!d)return;
     std::lock_guard<std::mutex> lock(d->mutex);
-    if(d->enabled==enabled)return;
-    d->enabled=enabled;d->valid=false;d->intent={};++d->revision;
+    if(d->enabled==enabled&&d->follow==follow)return;
+    d->follow=follow;d->enabled=enabled;d->valid=false;d->intent={};++d->revision;
     if(enabled&&!d->thread.joinable()){
         try{d->thread=std::thread([d]{d->run();});}
         catch(...){d->enabled=false;}
     }
     d->cv.notify_all();
 }
-extern "C" bool hs_transport_driver_apply_with_intent(hs_transport_driver *d,float music[HS_MUSIC_FIELDS],float *beat_pulse){
+extern "C" void hs_transport_driver_configure(hs_transport_driver *d,bool enabled){
+    hs_transport_driver_configure_modes(d,enabled,false);
+}
+extern "C" bool hs_transport_driver_sample(hs_transport_driver *d,float music[HS_MUSIC_FIELDS],float *beat_pulse,float levels[SYNAPSE_MUSIC_INTENT_FIELDS],bool *present){
+    if(present)*present=false;
+    if(levels)std::fill_n(levels,SYNAPSE_MUSIC_INTENT_FIELDS,0.f);
     if(!d||!music)return false;
-    mqr_musical_transport_v1 s{};synapse_music_intent_v1 cues{};
+    mqr_musical_transport_v1 s{};synapse_music_intent_v1 cues{};bool follow=false;
     {std::unique_lock<std::mutex> lock(d->mutex,std::try_to_lock);
-     if(!lock||!d->enabled||!d->valid)return false;s=d->snapshot;cues=d->intent;}
+     if(!lock||!d->enabled||!d->valid)return false;s=d->snapshot;cues=d->intent;follow=d->follow;}
     double beat=0,bar=0;
     const auto now=os_gettime_ns();
     if(!mqr_transport_phases(&s,now,&beat,&bar))return false;
+    const bool available=synapse_music_intent_valid(&cues,now)&&cues.timestamp_ns==s.timestamp_ns;
+    if(available&&levels)std::copy_n(cues.levels,SYNAPSE_MUSIC_INTENT_FIELDS,levels);
+    if(present)*present=available;
+    if(!follow)return false;
     music[HS_MUSIC_BPM]=float(s.bpm);
     music[HS_MUSIC_BEAT_PHASE]=float(beat);
     music[HS_MUSIC_BAR_PHASE]=float(bar);
     music[HS_MUSIC_CONFIDENCE]=1.f;
     // Authored cues override the onset lane only when current. No cue
     // track or an expired snapshot leaves the original local audio intact.
-    if(beat_pulse&&synapse_music_intent_valid(&cues,now)&&cues.timestamp_ns==s.timestamp_ns)
+    if(beat_pulse&&available)
         *beat_pulse=std::max(cues.levels[SYNAPSE_BEAT_PULSE],cues.levels[SYNAPSE_ACCENT_HIT]);
     return true;
 }
 
+extern "C" bool hs_transport_driver_apply_with_intent(hs_transport_driver *d,float music[HS_MUSIC_FIELDS],float *beat_pulse){
+    return hs_transport_driver_sample(d,music,beat_pulse,nullptr,nullptr);
+}
 extern "C" bool hs_transport_driver_apply(hs_transport_driver *d,float music[HS_MUSIC_FIELDS]){
     return hs_transport_driver_apply_with_intent(d,music,nullptr);
 }

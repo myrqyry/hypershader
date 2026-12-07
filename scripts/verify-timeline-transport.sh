@@ -24,6 +24,18 @@ VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1.0),ViewProj);return 
 float4 PS(VertData v) : TARGET {return float4(audio_beat_phase,audio_bar_phase,max(audio_bpm/300.0,audio_beat),1.0);}
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PS(v);}}
 SHADER
+cat > "$cfg/plugins/hypershader/data/shaders/tests/semantic_probe.effect" <<'SHADER'
+#include "../../stdlib/hypershader_standard.glsl"
+uniform float amount; // @min 0 @max 1 @step 0.01 @default 0.25
+void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,0,audio_bpm/300.0,1.0);}
+HYPERSHADER_PIXEL_WRAPPER
+SHADER
+cat > "$cfg/plugins/hypershader/data/shaders/tests/semantic_transition.effect" <<'SHADER'
+#include "../../stdlib/hypershader_standard.glsl"
+uniform float amount; // @min 0 @max 1 @step 0.01 @default 0.25
+void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,hs_transition_progress,0,1);}
+HYPERSHADER_PIXEL_WRAPPER
+SHADER
 g++ -std=c++17 -fPIC -shared -I"$repo/src" -I/usr/include/obs "$repo/scripts/verify-timeline-transport-obs.cpp" -o "$cfg/plugins/transport-probe/bin/64bit/transport-probe.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test) -lobs -lobs-frontend-api
 ffmpeg -hide_banner -loglevel error -f lavfi -i 'sine=frequency=440:duration=8' -ar 48000 "$root/clock.wav"
 cp "$root/clock.wav" "$root/replacement.wav"
@@ -35,5 +47,5 @@ set -e
 echo "OBS_EXIT=$rc"
 grep -E 'TRANSPORT(CHECK|PIXELS)' "$root/obs.log" || true
 [[ "$rc" == 0 ]]
-[[ $(grep -c 'TRANSPORTCHECK .*=1$' "$root/obs.log") == 50 ]]
+[[ $(grep -c 'TRANSPORTCHECK .*=1$' "$root/obs.log") == 65 ]]
 ! grep -q 'TRANSPORTCHECK .*=0$' "$root/obs.log"

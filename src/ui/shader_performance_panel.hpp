@@ -187,7 +187,7 @@ private:
   const hs_mod_matrix matrix=hs_mod_read(s);
   for(const auto&field:fields){QString label=field.key.mid(6);label.replace('_',' ');param->addItem(label,field.key);}
   auto*driver=new QComboBox(g);driver->setObjectName("hsModDriver");
-  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","Gesture · X","Gesture · Y"});
+  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","Gesture · X","Gesture · Y","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
   auto*depth=new QDoubleSpinBox(g);depth->setObjectName("hsModDepth");depth->setRange(0,100);depth->setSuffix("%");depth->setValue(25);
   auto*hz=new QDoubleSpinBox(g);hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
   auto*provider=new QComboBox(g);provider->setObjectName("hsModDataSource");
@@ -229,12 +229,12 @@ private:
   auto selectedIndex=[=](){return hs_mod_find(&matrix,param->currentData().toString().toUtf8().constData());};
   auto visibility=[=](int i){
    auto show=[&](QWidget*w,bool visible){w->setVisible(visible);if(auto*label=f->labelForField(w))label->setVisible(visible);};
-   show(hz,i==1);show(depth,i>0&&i<8);show(provider,i==8);show(gesture,i>=9);show(age,i==8);
+   show(hz,i==1);show(depth,i>0&&(i<8||i>=HS_MOD_INTENT_FIRST));show(provider,i==8);show(gesture,i>=9&&i<=10);show(age,i==8);
    const bool bound=selectedIndex()>=0,full=matrix.count>=HS_MOD_MAX_ROUTES;
    apply->setText(bound?"Update route":"Bind route");clear->setEnabled(bound);
    const bool available=std::any_of(fields.begin(),fields.end(),[&](const HSPerformanceField&field){return field.key==param->currentData().toString();});
-   apply->setEnabled(available&&param->currentIndex()>=0&&(bound||!full)&&i>0&&(i<8||(i==8?!provider->currentData().toString().isEmpty():!gesture->currentData().toString().isEmpty())));
-   description->setText(!available?"This parameter is no longer available; clear its saved route.":!bound&&full?"Matrix full. Clear an existing route before adding another.":i==8?"Shared URL Source value; missing or stale data uses the saved slider.":i>=9?"Maps shared JKPS playback across the parameter range. Missing data uses the saved slider.":"One driver per bounded parameter. Other routes and base sliders stay unchanged.");
+   apply->setEnabled(available&&param->currentIndex()>=0&&(bound||!full)&&i>0&&(i<8||i>=HS_MOD_INTENT_FIRST||(i==8?!provider->currentData().toString().isEmpty():!gesture->currentData().toString().isEmpty())));
+   description->setText(!available?"This parameter is no longer available; clear its saved route.":!bound&&full?"Matrix full. Clear an existing route before adding another.":i==8?"Shared URL Source value; missing or stale data uses the saved slider.":i>=HS_MOD_INTENT_FIRST?"Authored Timeline cue adds depth to the saved value; missing or paused cues retain the base.":i>=9?"Maps shared JKPS playback across the parameter range. Missing data uses the saved slider.":"One driver per bounded parameter. Other routes and base sliders stay unchanged.");
   };
   auto loadRoute=[=](int){
    QSignalBlocker db(driver),pb(provider),gb(gesture);
@@ -244,7 +244,7 @@ private:
    hz->setValue(idx>=0?matrix.routes[idx].hz:.5);
    age->setValue(idx>=0?matrix.routes[idx].age:5000);
    provider->setCurrentIndex(0);gesture->setCurrentIndex(0);
-   if(idx>=0&&matrix.routes[idx].driver>=8){
+   if(idx>=0&&matrix.routes[idx].driver>=8&&matrix.routes[idx].driver<=10){
     auto*list=matrix.routes[idx].driver==8?provider:gesture;
     const QString id=QString::fromUtf8(matrix.routes[idx].uuid);
     int found=list->findData(id);
@@ -262,11 +262,11 @@ private:
   connect(gesture,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(apply,&QPushButton::clicked,this,[=]{
    if(token!=identity||param->currentIndex()<0||driver->currentIndex()<1||
-      (driver->currentIndex()==8&&provider->currentData().toString().isEmpty())||(driver->currentIndex()>=9&&gesture->currentData().toString().isEmpty()))return;
+      (driver->currentIndex()==8&&provider->currentData().toString().isEmpty())||(driver->currentIndex()>=9&&driver->currentIndex()<=10&&gesture->currentData().toString().isEmpty()))return;
    modulationSelection=param->currentData().toString();
    withTarget([&](obs_source_t*src,obs_data_t*cfg){
     hs_mod_matrix current=hs_mod_read(cfg);hs_mod_route r{};
-    auto key=modulationSelection.toUtf8(),id=(driver->currentIndex()>=9?gesture:provider)->currentData().toString().toUtf8();
+    auto key=modulationSelection.toUtf8(),id=driver->currentIndex()>=8&&driver->currentIndex()<=10?(driver->currentIndex()>=9?gesture:provider)->currentData().toString().toUtf8():QByteArray{};
     if(key.size()>=int(sizeof r.param)||id.size()>=int(sizeof r.uuid))return;
     snprintf(r.param,sizeof r.param,"%s",key.constData());snprintf(r.uuid,sizeof r.uuid,"%s",id.constData());
     r.driver=driver->currentIndex();r.depth=depth->value()/100.;r.hz=hz->value();r.age=r.driver>=9?250:age->value();

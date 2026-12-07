@@ -201,3 +201,22 @@ Missing or stale cue data falls back to local onset detection.
 The native transport probe measured the shader uniform through rendered
 pixels and checked pause, seek and clear; it does not establish actual
 particle birth counts driven by an authored song or sample-accurate sync.
+
+### Semantic music modulation
+
+In Performance → Modulation matrix, the eight Music drivers map authored
+Timeline beat, accent, vocal phrase, lyric emphasis, chorus, breakdown,
+transition fill or silence tension to a bounded float control. Depth is a
+positive fraction of the control's declared range, added to its saved
+value and clamped. The route is local to the selected shader and does
+not rewrite the base value. It works independently of Follow Timeline
+musical clock and requires neither PCM capture nor a new provider.
+The existing transport worker reads the matching timestamped cue
+snapshot; render consumes a try-lock copy and does not call providers.
+Paused, absent, cleared or expired cue data returns to the saved base.
+The native transition path uses the same routes; it changes the
+shader's visual parameters, not OBS transition progress or automation.
+Actual two-plugin probe: 65/65 checks, shader base/chorus/breakdown red
+channel 64/189/126, transition chorus 188 with green progress 128
+unchanged. Controlled authored fixture, not a performance or
+sample-accurate song synchronization benchmark.
