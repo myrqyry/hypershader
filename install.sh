@@ -31,7 +31,12 @@ if [[ -z "$source_dir" || ! -d "$source_dir" ]]; then
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf -- "$work"' EXIT
+stage=""
+cleanup(){
+    [[ -z "$stage" ]] || rm -rf -- "$stage"
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
 if [[ -f "$source_dir/cmake_install.cmake" ]]; then
     # Install through CMake, including nested shaders, locale, and dependencies.
     # Stage before touching the destination so incomplete builds fail safely.
@@ -63,21 +68,73 @@ if [[ ! -s "$legacy" && ( -e "$destination/bin/64bit/$PLUGIN_NAME.so" || -L "$de
     exit 1
 fi
 
-# Caller must close OBS before replacing a loaded plugin.
-mkdir -p "$destination"
-if [[ -d "$payload/bin" ]]; then
-    cp -a "$payload/bin" "$destination/"
+# Stage a complete incoming overlay on the destination filesystem.
+# Never truncate a mapped module, dependency, or resource in place.
+if [[ -L "$destination" ]]; then
+    echo "Resolve symlinked plugin destination before installing." >&2
+    exit 1
 fi
-cp -a "$payload/data" "$destination/"
+mkdir -p "$destination"
+stage="$(mktemp -d "$destination/.install.XXXXXX")"
+if [[ -d "$payload/bin" ]]; then
+    cp -a "$payload/bin" "$stage/"
+fi
+cp -a "$payload/data" "$stage/"
 if [[ -f "$payload/LICENSE" ]]; then
-    cp -a "$payload/LICENSE" "$destination/"
+    cp -a "$payload/LICENSE" "$stage/"
 fi
 if [[ -s "$legacy" ]]; then
-    # Older compatible builds retain their original dual-layout behavior.
-    cp -L "$destination/bin/64bit/$PLUGIN_NAME.so" "$destination/$PLUGIN_NAME.so"
-    cmp "$destination/bin/64bit/$PLUGIN_NAME.so" "$destination/$PLUGIN_NAME.so"
+    cp -L "$stage/bin/64bit/$PLUGIN_NAME.so" "$stage/$PLUGIN_NAME.so"
+    cmp "$stage/bin/64bit/$PLUGIN_NAME.so" "$stage/$PLUGIN_NAME.so"
 else
-    cp -L "$modern" "$destination/$PLUGIN_NAME.so"
-    cmp "$modern" "$destination/$PLUGIN_NAME.so"
+    cp -L "$modern" "$stage/$PLUGIN_NAME.so"
+    cmp "$modern" "$stage/$PLUGIN_NAME.so"
 fi
+
+# Reject directory/symlink conflicts before publishing any files.
+# Existing files not in the incoming overlay (including local presets)
+# are preserved. The package is not an all-or-nothing generation swap.
+find "$stage" -mindepth 1 -type d -print0 > "$work/directories"
+find "$stage" -mindepth 1 ! -type d -print0 > "$work/files"
+while IFS= read -r -d '' dir; do
+    target="$destination/${dir#"$stage/"}"
+    if [[ -L "$target" || ( -e "$target" && ! -d "$target" ) ]]; then
+        echo "Conflicting install directory: $target" >&2
+        exit 1
+    fi
+done < "$work/directories"
+while IFS= read -r -d '' file; do
+    target="$destination/${file#"$stage/"}"
+    if [[ ( ! -f "$file" && ! -L "$file" ) || -d "$target" ]]; then
+        echo "Unsupported install entry or conflicting target: $target" >&2
+        exit 1
+    fi
+done < "$work/files"
+while IFS= read -r -d '' dir; do
+    mkdir -p "$destination/${dir#"$stage/"}"
+done < "$work/directories"
+
+# Preflight the filesystem boundary so mv does not fall back to copying.
+device="$(stat -c %d "$stage")"
+while IFS= read -r -d '' file; do
+    target="$destination/${file#"$stage/"}"
+    if [[ "$(stat -c %d "$(dirname "$target")")" != "$device" ]]; then
+        echo "Install crosses a filesystem boundary: $target" >&2
+        exit 1
+    fi
+done < "$work/files"
+
+# Publish dependencies/resources before the entry-point modules.
+while IFS= read -r -d '' file; do
+    rel="${file#"$stage/"}"
+    case "$rel" in
+        "$PLUGIN_NAME.so"|"bin/64bit/$PLUGIN_NAME.so") continue;;
+    esac
+    mv -Tf -- "$file" "$destination/$rel"
+done < "$work/files"
+if [[ -s "$legacy" ]]; then
+    mv -Tf -- "$stage/bin/64bit/$PLUGIN_NAME.so" "$destination/bin/64bit/$PLUGIN_NAME.so"
+fi
+mv -Tf -- "$stage/$PLUGIN_NAME.so" "$destination/$PLUGIN_NAME.so"
 echo "Installed hypershader into $destination"
+echo "Reopen OBS to load the new module. An existing session keeps its mapped binary; resources opened later may see updated files."

@@ -519,18 +519,16 @@ To include the optional native Graph and Particle Studio tabs, configure with Qt
 
 ### Install locally
 
-Install only into the user plugin directory while developing. Use a clean checkout for distributable packages; ignored local shaders may still be copied by the installer. Close OBS first.
+Install only into the user plugin directory while developing. Use a clean checkout for distributable packages; ignored local shaders may still be copied by the installer. On Linux, the supported development installer replaces files atomically and can run while OBS is open.
 
 ```bash
-cmake --install build_x86_64 \
-  --prefix "$HOME/.config/obs-studio/plugins/hypershader"
+./install.sh build_x86_64
 ```
 
 For the manual `build` directory above:
 
 ```bash
-cmake --install build \
-  --prefix "$HOME/.config/obs-studio/plugins/hypershader"
+./install.sh build
 ```
 
 Only one build of the plugin should be installed at a time. Remove or move aside the previous installation before installing the renamed build. This development release does not migrate prior module configuration or effect archives.
@@ -538,7 +536,7 @@ Only one build of the plugin should be installed at a time. Remove or move aside
 Do **not** install development copies into system OBS plugin directories. A stale system copy can win plugin discovery and make a new local build appear broken or unchanged.
 
 `install.sh` installs an already-configured and built CMake directory or a
-structured Linux package. Close OBS before using it. For example:
+structured Linux package. For example:
 
 ```bash
 ./install.sh build_x86_64
@@ -546,9 +544,7 @@ structured Linux package. Close OBS before using it. For example:
 ./install.sh build_x86_64 /tmp/hypershader-install-test
 ```
 
-The installer stages CMake installations before copying, preserves nested
-resources and runtime libraries, copies the license when supplied, and checks
-that dual-layout modules match. A modern-only OBS 33 package installs only
+The installer stages CMake installations and the incoming overlay before publishing files, preserves nested resources and runtime libraries, copies the license when supplied, and checks that dual-layout modules match. Each replacement is an atomic rename rather than an in-place overwrite. Back up the previous package outside the plugin search path before upgrading. OBS can remain open; reopen it to load the new module. Existing mapped libraries retain their original bytes, but files opened later can see new resources. This is not hot reload or an all-or-nothing package-generation swap. Close OBS before direct CMake installs or incompatible layout changes. A modern-only OBS 33 package installs only
 the root module; move aside a previous legacy installation before using it.
 It does not build the plugin, remove old local
 presets, or turn a development checkout into a redistributable package.

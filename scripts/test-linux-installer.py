@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Isolated installer integration tests (no user OBS state)."""
+import contextlib
+import mmap
 import pathlib
 import subprocess
 import tempfile
@@ -74,6 +76,52 @@ class InstallerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(old.read_bytes(), b"old")
         self.assertEqual((self.destination / "hypershader.so").read_bytes(), b"module")
+
+    def test_upgrade_replaces_mapped_files_without_modifying_old_inode(self):
+        self.assertEqual(self.install(self.payload).returncode, 0)
+        paths = ["bin/64bit/hypershader.so", "hypershader.so", "bin/64bit/libsample.so", "data/shaders/root/example.effect"]
+        local = self.destination / "data/shaders/root/local.effect"
+        local.write_bytes(b"local only")
+        with contextlib.ExitStack() as stack:
+            old = {}
+            for rel in paths:
+                path = self.destination / rel
+                file = stack.enter_context(path.open("rb"))
+                mapped = stack.enter_context(mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ))
+                old[rel] = (path.stat().st_ino, mapped, mapped[:])
+            (self.payload / "bin/64bit/hypershader.so").write_bytes(b"newmod")
+            (self.payload / "bin/64bit/libsample.so").write_bytes(b"new library")
+            (self.payload / "data/shaders/root/example.effect").write_bytes(b"newfx!")
+            result = self.install(self.payload)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            for rel, (inode, mapped, contents) in old.items():
+                path = self.destination / rel
+                self.assertNotEqual(path.stat().st_ino, inode, rel)
+                self.assertEqual(mapped[:], contents, rel)
+            self.assertEqual((self.destination / paths[0]).read_bytes(), b"newmod")
+            self.assertEqual((self.destination / paths[1]).read_bytes(), b"newmod")
+            self.assertEqual((self.destination / paths[2]).read_bytes(), b"new library")
+            self.assertEqual((self.destination / paths[3]).read_bytes(), b"newfx!")
+            self.assertEqual(local.read_bytes(), b"local only")
+
+    def test_conflicting_directory_does_not_publish_any_files(self):
+        self.assertEqual(self.install(self.payload).returncode, 0)
+        module = self.destination / "bin/64bit/hypershader.so"
+        original_inode = module.stat().st_ino
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "new.effect").write_bytes(b"untouched")
+        (self.destination / "data/new").symlink_to(outside, target_is_directory=True)
+        new = self.payload / "data/new/new.effect"
+        new.parent.mkdir()
+        new.write_bytes(b"incoming")
+        (self.payload / "bin/64bit/hypershader.so").write_bytes(b"newmod")
+        result = self.install(self.payload)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(module.stat().st_ino, original_inode)
+        self.assertEqual(module.read_bytes(), b"module")
+        self.assertEqual((outside / "new.effect").read_bytes(), b"untouched")
+        self.assertFalse(list(self.destination.glob(".install.*")))
 
     def test_mismatched_modules_fail_before_install(self):
         (self.payload / "hypershader.so").write_bytes(b"stale")
