@@ -48,3 +48,17 @@ No whole HyperShader regression suite or physical camera test.
 Receipts: Windows AI-Storage wake-probe.Gay4nj/hypershader-exact-main.
 Original branch remains intact; graph-specific exact reuse and other
 branch-only features are not merged by this scoped reconciliation.
+
+## Installed acceptance
+
+Full Qt/native-graph candidate installed in both existing per-user
+module layouts with matching SHA-256 and verified rollback copies.
+The first registered Sight test passed the cache/recovery assertions
+but failed its earlier invalid-schedule status assertion; rolled back.
+Expected invalid-schedule warning was logged, so the specific
+transient status failure is still open (not proven fixed). Reinstalled
+the same candidate, unchanged test passed three consecutive complete
+runs, including invalid schedule rejection, cache pixel parity and
+fallback/recovery. Retain first failure and all three passing JUnit
+reports. No source settings, user scenes or dock state changed.
+No push or broad branch merge.
