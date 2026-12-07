@@ -36,7 +36,7 @@ static void audioDestroy(void*p){delete static_cast<int*>(p);}
 static double get(obs_source_t*s,const char*k){auto*d=obs_source_get_settings(s);double v=obs_data_get_double(d,k);obs_data_release(d);return v;}
 static QString text(obs_source_t*s,const char*k){auto*d=obs_source_get_settings(s);QString v=QString::fromUtf8(obs_data_get_string(d,k));obs_data_release(d);return v;}
 int main(int argc,char**argv){
- if(argc!=3)return 2;QApplication app(argc,argv);
+ if(argc!=4)return 2;QApplication app(argc,argv);
  if(!obs_startup("en-US",nullptr,nullptr))return 3;
  obs_set_ui_task_handler(queue);
  obs_audio_info audioInfo{};audioInfo.samples_per_sec=48000;audioInfo.speakers=SPEAKERS_STEREO;
@@ -138,6 +138,42 @@ int main(int argc,char**argv){
     staleDrag=get(light,"param_light_x")==oldX&&get(light,"param_light_y")==oldY&&get(otherLight,"param_light_x")==.18&&get(otherLight,"param_light_y")==.22;
    }
    target=QString::fromUtf8(obs_source_get_uuid(light));panel.refresh(true);drain();
+   // Optional peer absent, then load a wire-compatible provider and apply
+   // explicit samples to the actual shader's native color settings.
+   auto colorButton=[&](const QString&name)->QPushButton*{
+    for(auto*w:panel.findChildren<QPushButton*>(name))if(w->isVisible())return w;
+    return nullptr;
+   };
+   auto colorValue=[&](obs_source_t*f,const char*k){auto*d=obs_source_get_settings(f);auto v=obs_data_get_int(d,k);obs_data_release(d);return v;};
+   auto oldKeyColor=colorValue(light,"param_key_color");
+   auto otherKeyColor=colorValue(otherLight,"param_key_color");
+   bool colorBridge=false;
+   if(auto*button=colorButton("hsPicked_param_key_color")){
+    button->click();drain();
+    bool absent=colorValue(light,"param_key_color")==oldKeyColor;
+    obs_module_t*peer=nullptr;
+    if(obs_open_module(&peer,argv[3],".")==MODULE_SUCCESS&&obs_init_module(peer)){
+     auto set=reinterpret_cast<void(*)(int32_t)>(os_dlsym(obs_get_module_lib(peer),"fixture_program_color"));
+     if(set){
+      set(-1);button->click();drain();
+      bool invalid=colorValue(light,"param_key_color")==oldKeyColor;
+      set(0x1264d8);
+      if(auto*current=colorButton("hsPicked_param_key_color"))current->click();drain();
+      bool key=colorValue(light,"param_key_color")==0xffd86412u&&colorValue(otherLight,"param_key_color")==otherKeyColor;
+      set(0x56b012);
+      if(auto*current=colorButton("hsPicked_param_fill_color"))current->click();drain();
+      bool fill=colorValue(light,"param_fill_color")==0xff12b056u&&colorValue(light,"param_key_color")==0xffd86412u;
+      set(0);
+      if(auto*current=colorButton("hsPicked_param_rim_color"))current->click();drain();
+      bool black=colorValue(light,"param_rim_color")==0xff000000u;
+      set(0x1000000);
+      if(auto*current=colorButton("hsPicked_param_rim_color"))current->click();drain();
+      bool rejected=colorValue(light,"param_rim_color")==0xff000000u;
+      colorBridge=absent&&invalid&&key&&fill&&black&&rejected;
+      std::cout<<"LIGHT_PAD_COLOR absent="<<absent<<" invalid="<<invalid<<" key="<<key<<" fill="<<fill<<" black="<<black<<" rejected="<<rejected<<" PASS="<<colorBridge<<std::endl;
+     }
+    }
+   }
    auto currentFill=[&]()->QWidget*{
     for(auto*w:panel.findChildren<QWidget*>("hsFillPositionPad"))if(w->isVisible())return w;
     return nullptr;
@@ -175,7 +211,7 @@ int main(int argc,char**argv){
    std::cout<<"LIGHT_PAD_FILL_SHADOW controls="<<fillShadowUi<<" PASS="<<fillShadowUi<<std::endl;
    std::cout<<"LIGHT_PAD_FILL mode="<<fillMode<<" independent="<<fillMove<<" PASS="<<(fillMode&&fillMove)<<std::endl;
    target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
-   lightPad=fillShadowUi&&fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
+   lightPad=colorBridge&&fillShadowUi&&fillMode&&fillMove&&pending&&moved&&isolated&&restored&&keyboard&&staleDrag&&!currentPad();
    std::cout<<"LIGHT_PAD_EXTRA keyboard="<<keyboard<<" stale_drag="<<staleDrag<<std::endl;
    std::cout<<"LIGHT_PAD pending="<<pending<<" moved="<<moved<<" isolated="<<isolated<<" undo="<<restored<<" PASS="<<lightPad<<std::endl;
   }

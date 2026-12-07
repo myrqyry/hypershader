@@ -2,6 +2,8 @@
 #include "shader_performance_model.hpp"
 #include "light_position_pad.hpp"
 #include "../interop/modulation_matrix.h"
+#include "../interop/program_color_v1.h"
+#include <util/platform.h>
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -387,6 +389,26 @@ private:
    connect(b,&QPushButton::clicked,this,[=]{auto selected=QColorDialog::getColor(has?color:QColor(Qt::white),this,label,QColorDialog::ShowAlphaChannel);if(selected.isValid()){
     quint32 rgba=quint32(selected.red())|(quint32(selected.green())<<8)|(quint32(selected.blue())<<16)|(quint32(selected.alpha())<<24);
     write(key,QVariant::fromValue((qlonglong)rgba),token);}});w=b;
+   if(string(s,"shader_file")=="shaders/root/filter.sight_relight.effect"&&
+      (key=="param_key_color"||key=="param_fill_color"||key=="param_rim_color")){
+    auto*row=new QWidget;auto*layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
+    auto*pick=new QPushButton("Use picked color");pick->setObjectName("hsPicked_"+key);
+    pick->setToolTip("Apply the last program color sampled using Aftermarket's preview eyedropper.");
+    layout->addWidget(b,1);layout->addWidget(pick);
+    connect(pick,&QPushButton::clicked,this,[this,key,token,pick]{
+     if(token!=identity)return;
+     auto*m=obs_get_module("aftermarket");
+     auto read=m?reinterpret_cast<synapse_program_color_reader_v1>(os_dlsym(obs_get_module_lib(m),SYNAPSE_PROGRAM_COLOR_V1)):nullptr;
+     const int32_t rgb=read?read():-1;
+     if(rgb<0||rgb>0xffffff){
+      pick->setText(read?"Pick a color first":"Aftermarket unavailable");
+      return;
+     }
+     pick->setText("Use picked color");
+     write(key,QVariant::fromValue(qlonglong(synapse_program_color_rgba_v1(rgb))),token);
+    });
+    w=row;
+   }
   }
   if(w){w->setObjectName("hsLive_"+key);w->setEnabled(obs_property_enabled(p));l->addRow(label,w);}
  }
