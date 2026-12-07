@@ -112,6 +112,12 @@ static void drain_ui() {
  }
 }
 
+static long long graphReservation(obs_source_t *source, const char *field)
+{
+ calldata_t call{};long long value=-1;
+ bool ok=proc_handler_call(obs_source_get_proc_handler(source),"hypershader_graph_budget_v1",&call)&&calldata_get_int(&call,field,&value);
+ calldata_free(&call);return ok?value:-1;
+}
 int main(int argc,char** argv) {
  if(argc<4||argc>6)return 2;
  const std::string requestedMode=argc>=5?argv[4]:"default";
@@ -320,6 +326,7 @@ int main(int argc,char** argv) {
    if(i>20&&diff(out,fixed)==0)++bypass;
    std::this_thread::sleep_for(50ms);
   }
+  const auto rejectedBytes=graphReservation(filter,"reserved_bytes");
   obs_enter_graphics();
   primary->width=W/2;primary->height=H/2;
   obs_leave_graphics();
@@ -335,6 +342,8 @@ int main(int argc,char** argv) {
    }
    std::this_thread::sleep_for(50ms);
   }
+  const auto smallBytes=graphReservation(filter,"reserved_bytes");
+  const auto smallTotal=graphReservation(filter,"module_reserved_bytes");
   obs_enter_graphics();
   primary->width=W;primary->height=H;
   obs_leave_graphics();
@@ -347,9 +356,15 @@ int main(int argc,char** argv) {
   obs_enter_graphics();
   primary->width=W/2;primary->height=H/2;
   obs_leave_graphics();
+  const auto resetBytesBefore=graphReservation(filter,"reserved_bytes");
   auto restarted=render(source);drain_ui();
   int reset=restarted.size()==W*H*4?restarted[center]:999;
   bool pass=bypass==19&&seed>=0&&seed<15&&mature>seed+20&&valid==30&&again==8&&reset<15;
+  const long long expected=static_cast<long long>(W/2)*(H/2)*44+4;
+  const auto recoveredBytes=graphReservation(filter,"reserved_bytes");
+  const bool accounting=rejectedBytes==0&&smallBytes==expected&&smallTotal==expected&&resetBytesBefore==0&&recoveredBytes==expected;
+  std::cout<<"TWO_BUFFER_RESERVATION rejected="<<rejectedBytes<<" retained="<<smallBytes<<" total="<<smallTotal<<" released="<<resetBytesBefore<<" recovered="<<recoveredBytes<<" expected="<<expected<<" PASS="<<accounting<<"\n";
+  pass=pass&&accounting;
   obs_source_dec_showing(source);obs_source_filter_remove(source,filter);
   obs_source_release(filter);obs_source_release(source);drain_ui();obs_shutdown();
   std::cout<<"TWO_BUFFER_BUDGET bypass="<<bypass<<" seed="<<seed<<" mature="<<mature<<" valid="<<valid
@@ -419,11 +434,30 @@ int main(int argc,char** argv) {
    }
    std::this_thread::sleep_for(55ms);
   }
+  if(mode=="default"){
+   auto first=graphReservation(filter,"reserved_bytes"),second=graphReservation(filter2,"reserved_bytes");
+   auto total=graphReservation(filter2,"module_reserved_bytes");
+   bool accounted=first>0&&second==first&&total==first+second;
+   std::cout<<"TWO_BUFFER_RESERVATION_PAIR first="<<first<<" second="<<second<<" total="<<total<<" PASS="<<accounted<<"\n";
+   pass=pass&&accounted;
+  }
   obs_source_dec_showing(source2);
   obs_source_filter_remove(source2,filter2);
  }
  if(filter2)obs_source_release(filter2);
  if(source2)obs_source_release(source2);
+ if(mode=="default"){
+  // Async shader/UI jobs may retain the removed source until a later tick.
+  for(int i=0;i<100;i++){
+   drain_ui();obs_wait_for_destroy_queue();
+   if(graphReservation(filter,"reserved_bytes")==graphReservation(filter,"module_reserved_bytes"))break;
+   std::this_thread::sleep_for(20ms);
+  }
+  auto first=graphReservation(filter,"reserved_bytes"),total=graphReservation(filter,"module_reserved_bytes");
+  bool released=first>0&&first==total;
+  std::cout<<"TWO_BUFFER_RESERVATION_DESTROY remaining="<<first<<" total="<<total<<" PASS="<<released<<"\n";
+  pass=pass&&released;
+ }
  bool independent=freshA>0&&freshB>0&&freshA+30<lastA&&freshB+20<lastB;
  pass = pass && independent;
  std::cout<<"TWO_BUFFER_ISOLATION fresh_A="<<freshA<<" mature_A="<<lastA

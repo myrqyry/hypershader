@@ -370,6 +370,7 @@ struct hypershader_data {
 	uint32_t graph_width, graph_height;
 	enum gs_color_format graph_format;
 	bool graph_budget_rejected;
+	atomic_uint_fast64_t graph_reserved_bytes;
 	unsigned graph_baked_slots[2];
 	atomic_uint_fast64_t graph_baked_draws, graph_baked_hits, graph_live_draws;
 

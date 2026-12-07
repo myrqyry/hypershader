@@ -362,3 +362,32 @@ the requested allocation. Graph mode remains intentionally opt-in.
   controls need dedicated integration regression coverage.
 
 - The budget is per-filter logical graph color payload only; aggregate VRAM admission and backend-specific overhead are not accounted for.
+
+### Logical graph reservation telemetry (2026-12-07)
+
+Read-only source procedure hypershader_graph_budget_v1 returns
+reserved_bytes (this instance) and module_reserved_bytes (all retained
+graph plans in this module). Values use the existing conservative
+logical graph budget calculation, including potential compositor and
+capture surfaces; they are not actual driver allocations. Graphics-
+context ownership publishes on preparation and clears on rollback,
+resize release, rejection, shader replacement and destruction.
+Unchanged reservations do not perform atomic writes on every frame.
+Readers may observe independent gauges during lifecycle changes.
+No new global cap, GPU query or render-thread wait is introduced.
+
+Verification: allocation rollback and budget C tests passed; full
+native graph runner 11/11 cases and native transition graph passed.
+Two actual 240x136 graph filters reported 913924 bytes each, total
+1827848; after asynchronous destruction the total returned to 913924.
+A 1 MiB budget fixture reported 0, 359044, 0, 359044 bytes across
+rejection, reduced-size recovery, repeated rejection and recovery.
+Initial destruction assertion required waiting for existing asynchronous
+source references to retire, not an accounting change.
+
+Actual combined isolated libobs probe loaded this module and
+Renderloom and used Aftermarket's production diagnostic reader:
+1827848 graph bytes and 130560 active cache bytes. An earlier
+probe let the cache idle and correctly observed zero; actively
+rendering it before reading resolved the fixture issue. No actual
+VRAM cap or cross-plugin allocation exclusion qualified.

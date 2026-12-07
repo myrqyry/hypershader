@@ -65,6 +65,13 @@ static inline int hs_access_exists(const char *path)
 
 #include "shader/graph-targets.h"
 
+static void hs_graph_budget_stats(void *data, calldata_t *args)
+{
+	struct hypershader_data *s = data;
+	calldata_set_int(args,"reserved_bytes",(long long)atomic_load_explicit(&s->graph_reserved_bytes,memory_order_relaxed));
+	calldata_set_int(args,"module_reserved_bytes",(long long)atomic_load_explicit(&graph_reserved_total,memory_order_relaxed));
+}
+
 /* Read immutable resource descriptors once, on successful shader replacement.
  * Never use mutable controls to allocate resources on the render path. */
 static bool graph_read_descriptor(gs_effect_t *effect, const char *name, int fallback, int *out)
@@ -1682,7 +1689,7 @@ static void filter_destroy(void *data)
 			s->history[i] = NULL;
 		}
 	}
-	graph_reset(s);
+	graph_release_targets(s);
     if (s->output_compositor) {
         gs_effect_destroy(s->output_compositor);
         s->output_compositor = NULL;
@@ -2955,6 +2962,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 		blog(LOG_ERROR, "[hypershader] Failed to allocate filter data structure");
 		return NULL;
 	}
+	atomic_init(&s->graph_reserved_bytes, 0);
 	atomic_init(&s->last_audio_capture_ns, 0);
 	atomic_init(&s->live_render_ns, 0);
 	atomic_init(&s->live_signal_flags, 0);
@@ -3134,6 +3142,9 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
     atomic_init(&s->exact_composition_draws,0);
     atomic_init(&s->exact_composition_hits,0);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_graph_budget_v1(out int reserved_bytes, out int module_reserved_bytes)",
+        hs_graph_budget_stats,s);
     atomic_init(&s->graph_baked_draws,0);
     atomic_init(&s->graph_baked_hits,0);
     atomic_init(&s->graph_live_draws,0);
@@ -5845,7 +5856,7 @@ static bool output_render_composited_filter(struct hypershader_data *s,
 /* Preflight the complete logical allocation before touching the GPU graph.
  * Never silently downscale or lower precision; that changes shader semantics. */
 static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint32_t height,
-				enum gs_color_format format)
+				enum gs_color_format format, uint64_t *reserved_bytes)
 {
 	const uint32_t output_bpp = format == GS_RGBA16F ? 8 : 4;
 	uint32_t buffer_bpp[HS_GRAPH_MAX_PASSES];
@@ -5870,6 +5881,7 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
 		s->graph_budget_rejected = false;
 		blog(LOG_INFO, "[hypershader] Graph resource budget recovered (%ux%u)", width, height);
 	}
+	*reserved_bytes = bytes;
 	return true;
 }
 
@@ -6093,9 +6105,9 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 }
 
 static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target,
-                                uint32_t width, uint32_t height, enum gs_color_format format)
+                                uint32_t width, uint32_t height, enum gs_color_format format, uint64_t reserved_bytes)
 {
-	if (!graph_prepare(s, width, height, format, true))
+	if (!graph_prepare(s, width, height, format, true, reserved_bytes))
 		return false;
 
 	/* Capture the upstream source independently of the filter-end helper. */
@@ -6250,11 +6262,12 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 
 	if (s->graph.enabled) {
         s->exact_composition.valid=false;
-		if (!s->graph.valid || !graph_budget_allows(s, width, height, format)) {
+		uint64_t reserved_bytes = 0;
+		if (!s->graph.valid || !graph_budget_allows(s, width, height, format, &reserved_bytes)) {
 			obs_source_skip_video_filter(s->context);
 			return;
 		}
-		if (!graph_render_filter(s, target, width, height, format)) {
+		if (!graph_render_filter(s, target, width, height, format, reserved_bytes)) {
 			/* A failed capture or pass may have partially written history. */
 			graph_release_targets(s);
 			blog(LOG_WARNING, "[hypershader] Graph render failed; passing upstream source");
@@ -6924,8 +6937,9 @@ static void transition_graph_render(struct hypershader_data *s, gs_texture_t *a,
 	    (t < s->graph_transition_last_progress ||
 	     t - s->graph_transition_last_progress > max_progress_jump))
 		graph_release_targets(s);
-	if (!s->graph.valid || !graph_budget_allows(s, width, height, GS_RGBA) ||
-	    !graph_prepare(s, width, height, GS_RGBA, false)) {
+	uint64_t reserved_bytes = 0;
+	if (!s->graph.valid || !graph_budget_allows(s, width, height, GS_RGBA, &reserved_bytes) ||
+	    !graph_prepare(s, width, height, GS_RGBA, false, reserved_bytes)) {
 		if (s->graph_width)
 			graph_release_targets(s);
 		transition_graph_draw_scene(fallback, width, height);

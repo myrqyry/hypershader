@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "shader/graph-budget.h"
@@ -33,6 +34,8 @@ struct hypershader_data {
     obs_weak_source_t *graph_content_owner;
     bool graph_flow_announced, graph_valid, graph_transition_has_progress;
     float graph_transition_last_progress;
+    atomic_uint_fast64_t graph_reserved_bytes;
+    struct { bool valid; } exact_composition;
     uint32_t graph_width, graph_height;
     enum gs_color_format graph_format;
     struct { unsigned count; bool float16[HS_GRAPH_MAX_PASSES], float32[HS_GRAPH_MAX_PASSES]; } graph;
@@ -41,6 +44,7 @@ struct hypershader_data {
 
 static void empty(const struct hypershader_data *s)
 {
+    assert(atomic_load(&s->graph_reserved_bytes) == 0 && atomic_load(&graph_reserved_total) == 0);
     assert(live == 0 && !s->feedback_input && !s->output_composite_fx && !s->output_composite_base);
     assert(!s->graph_content_owner&&!s->graph_current_provenance.render_video_frame&&!s->graph_previous_provenance.render_video_frame);
     assert(!s->graph_width && !s->graph_height && !s->graph_valid && !s->graph_frame);
@@ -56,22 +60,24 @@ int main(void)
         for (unsigned failure=1; failure<=total; ++failure) {
             struct hypershader_data s={0}; s.graph.count=3; s.graph.float16[1]=true; s.graph.float32[2]=true;
             calls=0; fail_at=failure;
-            assert(!graph_prepare(&s,160,96,GS_RGBA,capture));
+            assert(!graph_prepare(&s,160,96,GS_RGBA,capture,123456));
             empty(&s);
             assert(calls==failure);
             calls=0; fail_at=0;
-            assert(graph_prepare(&s,160,96,GS_RGBA,capture));
+            assert(graph_prepare(&s,160,96,GS_RGBA,capture,123456));
             assert(live==total && calls==total);
+            assert(atomic_load(&s.graph_reserved_bytes)==123456 && atomic_load(&graph_reserved_total)==123456);
             assert(s.graph_history[1][0]->format==GS_RGBA16F);
             assert(s.graph_history[0][0]->format==GS_RGBA);
             assert(s.graph_history[2][0]->format==GS_RGBA32F);
             obs_weak_source_t owner={1};s.graph_content_owner=&owner;
             s.graph_current_provenance.render_video_frame=3;s.graph_previous_provenance.render_video_frame=2;
             s.graph_valid=true; s.graph_frame=7; s.graph_transition_has_progress=true; s.graph_transition_last_progress=.5f;
-            assert(graph_prepare(&s,160,96,GS_RGBA,capture));
+            assert(graph_prepare(&s,160,96,GS_RGBA,capture,123456));
             assert(calls==total && s.graph_frame==7);
+            assert(atomic_load(&graph_reserved_total)==123456);
             calls=0; fail_at=total;
-            assert(!graph_prepare(&s,320,192,GS_RGBA,capture));
+            assert(!graph_prepare(&s,320,192,GS_RGBA,capture,654321));
             empty(&s);assert(owner.refs==0);
             graph_release_targets(&s); empty(&s);
         }

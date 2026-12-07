@@ -1,6 +1,22 @@
 #ifndef HS_GRAPH_TARGETS_H
 #define HS_GRAPH_TARGETS_H
 
+/* Graphics-context-owned writers; lock-free diagnostic observations.
+ * Logical planned payload, not measured VRAM and not a global cap. */
+static atomic_uint_fast64_t graph_reserved_total;
+static void graph_publish_reservation(struct hypershader_data *s, uint64_t bytes)
+{
+	const uint64_t old = atomic_load_explicit(&s->graph_reserved_bytes, memory_order_relaxed);
+	if (old == bytes)
+		return;
+	atomic_store_explicit(&s->graph_reserved_bytes, bytes, memory_order_relaxed);
+	if (bytes > old)
+		atomic_fetch_add_explicit(&graph_reserved_total, bytes-old, memory_order_relaxed);
+	else if (old > bytes)
+		atomic_fetch_sub_explicit(&graph_reserved_total, old-bytes, memory_order_relaxed);
+}
+
+
 /* Private graph target ownership; caller supplies the instance and graphics context. */
 /* Clear all graph histories after resize, shader switch or teardown.
  * Caller must be inside the OBS graphics context. */
@@ -43,6 +59,7 @@ static void graph_release_targets(struct hypershader_data *s)
 			*targets[i] = NULL;
 		}
 	}
+	graph_publish_reservation(s,0);
 }
 
 static enum gs_color_format graph_pass_format(const struct hypershader_data *s,
@@ -52,7 +69,7 @@ static enum gs_color_format graph_pass_format(const struct hypershader_data *s,
 }
 
 static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t height,
-                          enum gs_color_format format, bool capture_filter)
+                          enum gs_color_format format, bool capture_filter, uint64_t reserved_bytes)
 {
 	if (s->graph_width != width || s->graph_height != height ||
 	    s->graph_format != format) {
@@ -78,6 +95,7 @@ static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t h
 		}
 	}
 
+	graph_publish_reservation(s,reserved_bytes);
 	return true;
 
 failed:
