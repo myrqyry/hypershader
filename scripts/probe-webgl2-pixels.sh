@@ -20,7 +20,7 @@ if [[ "${HS_PROBE_CURRENT_DISPLAY:-0}" == 1 ]]; then
 fi
 (cd "$work" && HOME="$work/home" XDG_CONFIG_HOME="$work/home" \
     "${runner[@]}" timeout 25 "$work/probe" "$module" "$data" "$shader" "${@:4}") > "$work/log" 2>&1 || {
-      grep -E '^RENDER |^ADAPTIVE_SHARPEN |^CORPUS_PIXEL_PASS|Shader load failed|Error creating shader' "$work/log" | tail -12 || true
+      grep -E '^RENDER |^ADAPTIVE_SHARPEN |^MANIFEST_PIXELS |^CORPUS_PIXEL_PASS|Shader load failed|Error creating shader' "$work/log" | tail -12 || true
       exit 1
     }
-grep -E 'OpenGL on adapter|GL_RENDERER|^RENDER |^ADAPTIVE_SHARPEN |^CORPUS_PIXEL_PASS' "$work/log"
+grep -E 'OpenGL on adapter|GL_RENDERER|^RENDER |^ADAPTIVE_SHARPEN |^MANIFEST_PIXELS |^CORPUS_PIXEL_PASS' "$work/log"

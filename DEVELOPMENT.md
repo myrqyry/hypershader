@@ -409,3 +409,12 @@ generated effect and tested module hashes and checks all pixels against
 an independent CPU reference. It does not install or retain the generated
 artifact. No general shader-import or full catalog qualification is
 implied. See the compiler experiment README for explicit .effect generation.
+
+For direct WGSL effects with reviewed identity-encoded scalar uniforms,
+`bash scripts/verify-szion-manifest-effects.sh` exports the actual Szion
+registry descriptors and compiles them through Naga and the shared
+manifest adapter. The isolated filter verifies Posterize (levels 6/2/16/32)
+and Color Adjust (neutral and two combined settings) against independent
+CPU references. Use HS_PROBE_CURRENT_DISPLAY=1 for the GPU-backed X11
+session. This is opaque SDR RGBA qualification, not proof of external
+video color conversions, alpha blending, or other shader layouts.

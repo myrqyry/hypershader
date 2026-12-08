@@ -15,7 +15,7 @@
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 constexpr uint32_t W = 160, H = 90;
-static bool adaptiveSharpen = false;
+static bool adaptiveSharpen = false, posterize = false, colorAdjust = false;
 struct TestSource {
 	gs_texture_t *texture = nullptr;
 };
@@ -41,7 +41,7 @@ void *source_create(obs_data_t *, obs_source_t *)
 			pixels[i] = uint8_t(255 * x / W);
 			pixels[i + 1] = uint8_t(255 * y / H);
 			pixels[i + 2] = 65;
-            if (adaptiveSharpen) {
+            if (adaptiveSharpen || posterize || colorAdjust) {
                 // Opaque, asymmetric and non-linear fixture: a ramp alone
                 // cannot distinguish sharpening from a pass-through shader.
                 pixels[i] = uint8_t(20 + (x * 11 + y * 7 + (x % 5) * 19) % 210);
@@ -167,12 +167,45 @@ bool sharpen_matches(const Result& dry,const Result& actual,double strength)
              <<" outliers="<<outliers<<" changed="<<changed<<" alpha_changed="<<alphaChanged<<"\n";
     return outliers==0&&alphaChanged==0&&(strength==0?changed==0:changed>W*H/4);
 }
+bool scalar_matches(const Result& dry,const Result& actual,double levels,
+                    double brightness,double contrast,double saturation,double warmth)
+{
+    if(dry.pixels.size()!=W*H*4||actual.pixels.size()!=dry.pixels.size())return false;
+    int worst=0;size_t changed=0,outliers=0,alphaChanged=0;
+    for(size_t i=0;i<dry.pixels.size();i+=4){
+        double rgb[3];
+        for(int k=0;k<3;++k)rgb[k]=double(dry.pixels[i+k])/255.0;
+        if(posterize){
+            for(auto& c:rgb)c=std::floor(c*(levels-1)+.5)/(levels-1);
+        }else{
+            for(auto& c:rgb)c=(c-.5)*contrast+.5+brightness;
+            double luma=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+            for(auto& c:rgb)c=luma+(c-luma)*saturation;
+            rgb[0]+=warmth*.08;rgb[1]+=warmth*.015;rgb[2]-=warmth*.08;
+        }
+        for(int k=0;k<3;++k){
+            int expected=int(std::lround(255*std::clamp(rgb[k],0.0,1.0)));
+            int error=std::abs(expected-int(actual.pixels[i+k]));
+            worst=std::max(worst,error);outliers+=error>2;
+            changed+=std::abs(int(dry.pixels[i+k])-int(actual.pixels[i+k]))>2;
+        }
+        alphaChanged+=dry.pixels[i+3]!=actual.pixels[i+3];
+    }
+    const bool neutral=!posterize&&brightness==0&&contrast==1&&saturation==1&&warmth==0;
+    std::cout<<"MANIFEST_PIXELS "<<(posterize?"posterize":"color-adjust")<<" levels="<<levels
+             <<" brightness="<<brightness<<" contrast="<<contrast<<" saturation="<<saturation
+             <<" warmth="<<warmth<<" max_delta="<<worst<<" outliers="<<outliers
+             <<" changed="<<changed<<" alpha_changed="<<alphaChanged<<"\n";
+    return outliers==0&&alphaChanged==0&&(neutral?changed==0:changed>W*H/4);
+}
 int main(int argc, char **argv)
 {
 	if (argc != 4 && argc != 5)
 		return 2;
     adaptiveSharpen=argc==5&&std::string(argv[4])=="--adaptive-sharpen";
-    if(argc==5&&!adaptiveSharpen)return 2;
+    posterize=argc==5&&std::string(argv[4])=="--posterize";
+    colorAdjust=argc==5&&std::string(argv[4])=="--color-adjust";
+    if(argc==5&&!adaptiveSharpen&&!posterize&&!colorAdjust)return 2;
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 2;
 	obs_video_info video{};
@@ -204,7 +237,7 @@ int main(int argc, char **argv)
 		std::string logical = "managed/builder-applied/" + managedName;
 		auto *source = obs_source_create("shader_corpus_test_image", "Corpus frame", nullptr, nullptr);
         Result dry;
-        if(adaptiveSharpen)dry=render(source);
+        if(adaptiveSharpen||posterize||colorAdjust)dry=render(source);
 		auto *filter = obs_source_create("hypershader_filter", "Corpus fixture", nullptr, nullptr);
 		obs_source_filter_add(source, filter);
 		obs_source_inc_showing(source);
@@ -244,6 +277,24 @@ int main(int argc, char **argv)
                 std::this_thread::sleep_for(200ms);
                 ok &= sharpen_matches(dry,render(source),strength);
             }
+        }else if(posterize||colorAdjust){
+            ok &= state=="succeeded";
+            ok &= scalar_matches(dry,a,6,0,1,1,0);
+            auto set=[&](double levels,double brightness,double contrast,double saturation,double warmth){
+                auto* cfg=obs_source_get_settings(filter);
+                if(posterize)obs_data_set_double(cfg,"param_sz_levels",levels);
+                else{
+                    obs_data_set_double(cfg,"param_sz_brightness",brightness);
+                    obs_data_set_double(cfg,"param_sz_contrast",contrast);
+                    obs_data_set_double(cfg,"param_sz_saturation",saturation);
+                    obs_data_set_double(cfg,"param_sz_warmth",warmth);
+                }
+                obs_source_update(filter,cfg);obs_data_release(cfg);
+                std::this_thread::sleep_for(200ms);
+                ok &= scalar_matches(dry,render(source),levels,brightness,contrast,saturation,warmth);
+            };
+            if(posterize){set(2,0,1,1,0);set(16,0,1,1,0);set(32,0,1,1,0);}
+            else{set(6,.15,1.2,.5,.6);set(6,-.2,.75,1.8,-.8);set(6,0,1,1,0);}
         }else{
 		ok &= state == "succeeded" && a.distinct >= 5 && a.nonzero > 0 && a.mean_difference > 2;
         }
