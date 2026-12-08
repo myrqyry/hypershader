@@ -11,9 +11,11 @@
 #include <set>
 #include <cmath>
 #include <cstring>
+#include <algorithm>
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 constexpr uint32_t W = 160, H = 90;
+static bool adaptiveSharpen = false;
 struct TestSource {
 	gs_texture_t *texture = nullptr;
 };
@@ -39,6 +41,13 @@ void *source_create(obs_data_t *, obs_source_t *)
 			pixels[i] = uint8_t(255 * x / W);
 			pixels[i + 1] = uint8_t(255 * y / H);
 			pixels[i + 2] = 65;
+            if (adaptiveSharpen) {
+                // Opaque, asymmetric and non-linear fixture: a ramp alone
+                // cannot distinguish sharpening from a pass-through shader.
+                pixels[i] = uint8_t(20 + (x * 11 + y * 7 + (x % 5) * 19) % 210);
+                pixels[i+1] = uint8_t(15 + (x * 3 + y * 13 + (y % 7) * 11) % 220);
+                pixels[i+2] = uint8_t(30 + (x * 5 + y * 17 + ((x+y)%3)*23) % 195);
+            }
 		}
 	const uint8_t *data = pixels.data();
 	obs_enter_graphics();
@@ -71,6 +80,7 @@ obs_source_info source_info{.id = "shader_corpus_test_image",
 			    .get_height = source_h,
 			    .video_render = source_render};
 struct Result {
+    std::vector<uint8_t> pixels;
 	size_t distinct = 0;
 	float mean = 0;
 	float mean_difference = 0;
@@ -96,6 +106,10 @@ Result render(obs_source_t *source)
 			uint8_t *data = nullptr;
 			uint32_t pitch = 0;
 			if (gs_stagesurface_map(stage, &data, &pitch)) {
+                out.pixels.resize(W*H*4);
+                for (uint32_t y=0;y<H;++y)
+                    std::memcpy(out.pixels.data()+y*W*4,data+y*pitch,W*4);
+
 				uint64_t sum = 0, difference = 0;
 				std::set<uint32_t> bins;
 				for (uint32_t y = 0; y < H; y += 3)
@@ -124,10 +138,41 @@ Result render(obs_source_t *source)
 	obs_leave_graphics();
 	return out;
 }
+// Independent CPU oracle for Szion's documented five-tap adaptive
+// sharpen. Compute from actual dry readback to avoid orientation guesses.
+bool sharpen_matches(const Result& dry,const Result& actual,double strength)
+{
+    if(dry.pixels.size()!=W*H*4||actual.pixels.size()!=dry.pixels.size())return false;
+    auto sample=[&](int x,int y,int k){
+        x=std::clamp(x,0,int(W)-1);y=std::clamp(y,0,int(H)-1);
+        return double(dry.pixels[(y*W+x)*4+k])/255.0;
+    };
+    int worst=0;size_t changed=0,outliers=0,alphaChanged=0;
+    for(int y=0;y<int(H);++y)for(int x=0;x<int(W);++x){
+        size_t i=(y*W+x)*4;
+        for(int k=0;k<3;++k){
+            const double c=sample(x,y,k),n=sample(x,y-1,k),s=sample(x,y+1,k),
+                e=sample(x+1,y,k),w=sample(x-1,y,k);
+            const double lo=std::min({c,n,s,e,w}),hi=std::max({c,n,s,e,w});
+            const double limit=std::max(hi-lo,.001)*.5;
+            const double d=std::clamp(c-(n+s+e+w)*.25,-limit,limit);
+            const int expected=int(std::lround(255*std::clamp(c+d*strength*1.5,lo,hi)));
+            int error=std::abs(expected-int(actual.pixels[i+k]));
+            worst=std::max(worst,error);outliers+=error>2;
+            changed+=std::abs(int(dry.pixels[i+k])-int(actual.pixels[i+k]))>2;
+        }
+        alphaChanged+=dry.pixels[i+3]!=actual.pixels[i+3];
+    }
+    std::cout<<"ADAPTIVE_SHARPEN strength="<<strength<<" max_delta="<<worst
+             <<" outliers="<<outliers<<" changed="<<changed<<" alpha_changed="<<alphaChanged<<"\n";
+    return outliers==0&&alphaChanged==0&&(strength==0?changed==0:changed>W*H/4);
+}
 int main(int argc, char **argv)
 {
-	if (argc != 4)
+	if (argc != 4 && argc != 5)
 		return 2;
+    adaptiveSharpen=argc==5&&std::string(argv[4])=="--adaptive-sharpen";
+    if(argc==5&&!adaptiveSharpen)return 2;
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 2;
 	obs_video_info video{};
@@ -153,11 +198,13 @@ int main(int argc, char **argv)
 	bfree(dirRaw);
 	fs::create_directories(dir);
 	bool ok = true;
-	for (int n = 3; n < argc; ++n) {
+	for (int n = 3; n < 4; ++n) {
 		std::string managedName = "abcdef01-0000-0000-0000-000000000000.effect";
 		fs::copy_file(argv[n], dir / managedName, fs::copy_options::overwrite_existing);
 		std::string logical = "managed/builder-applied/" + managedName;
 		auto *source = obs_source_create("shader_corpus_test_image", "Corpus frame", nullptr, nullptr);
+        Result dry;
+        if(adaptiveSharpen)dry=render(source);
 		auto *filter = obs_source_create("hypershader_filter", "Corpus fixture", nullptr, nullptr);
 		obs_source_filter_add(source, filter);
 		obs_source_inc_showing(source);
@@ -186,7 +233,20 @@ int main(int argc, char **argv)
 		std::cout << "RENDER file=" << fs::path(argv[n]).filename() << " compile=" << state
 			  << " bins=" << a.distinct << " mean=" << a.mean << " nonzero=" << a.nonzero
 			  << " input_delta=" << a.mean_difference << "\n";
+        if(adaptiveSharpen){
+            if(state!="succeeded")std::cerr<<"Adaptive Sharpen compile failed: "<<error<<"\n";
+            ok &= state=="succeeded";
+            ok &= sharpen_matches(dry,a,0.45); // manifest default before any control edit
+            for(double strength:{0.0,0.45,1.5}){
+                auto* cfg=obs_source_get_settings(filter);
+                obs_data_set_double(cfg,"param_strength",strength);
+                obs_source_update(filter,cfg);obs_data_release(cfg);
+                std::this_thread::sleep_for(200ms);
+                ok &= sharpen_matches(dry,render(source),strength);
+            }
+        }else{
 		ok &= state == "succeeded" && a.distinct >= 5 && a.nonzero > 0 && a.mean_difference > 2;
+        }
 		obs_source_dec_showing(source);
 		obs_source_filter_remove(source, filter);
 		obs_source_release(filter);

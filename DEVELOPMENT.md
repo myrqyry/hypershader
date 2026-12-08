@@ -388,3 +388,24 @@ See AppBridge build/display-timing-0.K8XXJW and its
 adapters/linux-display/qualify_gpu_hyper.sh. The GPU copy eliminates
 source draw work, not all texture copies, and no performance or
 real-gameplay claim is established. No installation or push.
+
+### Cross-project shader translation probe
+
+The existing CrossTL/Naga experiment at `../.experiments/naga-crosstl-probe`
+provides a build-time OBS effect adapter for Szion's Adaptive Sharpen ABI.
+With that experiment's pinned Python/Node environment installed, run:
+
+```sh
+bash scripts/verify-crosstl-sharpen.sh
+HS_PROBE_CURRENT_DISPLAY=1 bash scripts/verify-crosstl-sharpen.sh
+```
+
+The first command uses isolated Xvfb; the second uses a separate libobs
+process on the current X11 GPU display, never capturing the desktop.
+Both load the installed HyperShader module by default, or take matching
+module/data paths as arguments. Override CROSSTL_BRIDGE_ROOT and
+SZION_SHARPEN_SOURCE to select other checkouts. The runner prints input,
+generated effect and tested module hashes and checks all pixels against
+an independent CPU reference. It does not install or retain the generated
+artifact. No general shader-import or full catalog qualification is
+implied. See the compiler experiment README for explicit .effect generation.
