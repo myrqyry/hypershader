@@ -83,6 +83,9 @@ set(
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c ${PLUGIN_SOURCES})
+if(NOT ENABLE_FRONTEND_API AND NOT ENABLE_QT)
+  target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HYPERSHADER_HEADLESS_ABI=1)
+endif()
 
 # Opt-in: use a separately provisioned, pinned FastNoise2 package. No downloads
 # in a normal OBS plugin build and no dependency on the default runtime.

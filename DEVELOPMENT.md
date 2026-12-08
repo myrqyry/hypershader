@@ -418,3 +418,15 @@ and Color Adjust (neutral and two combined settings) against independent
 CPU references. Use HS_PROBE_CURRENT_DISPLAY=1 for the GPU-backed X11
 session. This is opaque SDR RGBA qualification, not proof of external
 video color conversions, alpha blending, or other shader layouts.
+
+### Embedding the native runtime in another libobs application
+
+Configure with ENABLE_QT=OFF and ENABLE_FRONTEND_API=OFF against the
+embedding application's exact libobs SDK. This existing build mode now
+exports hypershader_headless_abi() returning 1; Qt/frontend-enabled
+builds do not export that marker. Broadcast UI explicitly checks the
+marker and OBS module version before initialization. Use a separately
+provisioned data directory; no OBS Studio installation is required.
+This is the same filter/source/transition implementation, not a forked
+rendering engine. The host is responsible for restricting its exposed
+shader settings and for verifying actual native render results.

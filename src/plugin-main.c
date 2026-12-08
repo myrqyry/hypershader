@@ -59,6 +59,12 @@ extern void register_shader_builder_dock(void);
 extern void unregister_shader_builder_dock(void);
 #endif
 
+#ifdef HYPERSHADER_HEADLESS_ABI
+/* Capability marker for applications embedding libobs, not a second runtime. */
+MODULE_EXPORT int hypershader_headless_abi(void);
+int hypershader_headless_abi(void) { return 1; }
+#endif
+
 bool obs_module_load(void)
 {
 	log_startup_banner();
