@@ -378,6 +378,7 @@ struct hypershader_data {
     synapse_gpu_frame_provider_v1 graph_gpu_provider;
 	int history_idx;
 	uint32_t feedback_width, feedback_height;
+	enum gs_color_space feedback_space;
 	bool feedback_first_render_logged;
 	gs_eparam_t *ep_history;
 	/* Persistent render graph: two textures per scheduled pass. */

@@ -200,3 +200,26 @@ False-color palette uses the declared space and white; negative RGB,
 reference-white exceedance and nominal-peak warnings are independent.
 Reference tests exercise SDR and actual FP16 scRGB on Mesa and NVIDIA.
 No HDR display/encoder or whole-scene histogram claim.
+
+### Color-domain-safe feedback capture
+
+The filter feedback path now creates its input and two history surfaces in
+the negotiated upstream color space. Same-resolution color changes (including
+changes between spaces sharing RGBA16F) invalidate the entire feedback epoch
+and seed history from the current input. The GPU-only input capture helper is
+shared by the feedback, graph and compositor filter paths; nested filters
+and custom-draw sources own their effect loops, while ordinary sources use
+the default Draw effect. Graph and compositor color-domain policies are
+unchanged. No public texture lease, cross-plugin dependency or new HDR
+metadata promise.
+
+Run `scripts/verify-feedback-color.sh MODULE DATA` for the isolated libobs
+regression; `HS_SCOPE_HARDWARE=1` selects the current display for hardware GL.
+The synthetic custom-draw fixture checks five same-size transitions among
+SDR, FP16 SDR, extended 709 and scRGB, and changes an input pixel in each
+domain to verify that ordinary history still persists. Red/blue/alpha are
+compared against a direct matching-domain reference; green is intentionally
+modified to verify the filter is active. Mesa differs by one FP16 ULP on
+one column, NVIDIA RTX 2070 SUPER matches the tested components exactly.
+This does not qualify arbitrary shader color math, HDR compositing, real HDR
+media, output encoding, transparency blending or performance.

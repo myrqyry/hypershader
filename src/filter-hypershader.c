@@ -5634,17 +5634,16 @@ static bool output_draw_composited(struct hypershader_data *s,
     return true;
 }
 
-/* Capture the incoming filter video; this is the *real* upstream frame, not
- * an artificial black fill or the filter's previous output. */
-static gs_texture_t *output_capture_filter_base(struct hypershader_data *s,
-                                                 obs_source_t *target,
-                                                 uint32_t width, uint32_t height,
-                                                 enum gs_color_format format)
+/* Graphics-owned input capture. Custom-draw and nested filter targets
+ * own their effect loops; ordinary inputs need the native Draw effect.
+ * The caller owns the render target and chooses its color domain. */
+static gs_texture_t *capture_upstream(gs_texrender_t *render, obs_source_t *target,
+                                     uint32_t width, uint32_t height, enum gs_color_space space)
 {
-    if (!target || !output_compositor_prepare(s, format))
+    if (!render || !target)
         return NULL;
-    gs_texrender_reset(s->output_composite_base);
-    if (!gs_texrender_begin(s->output_composite_base, width, height))
+    gs_texrender_reset(render);
+    if (!gs_texrender_begin_with_color_space(render, width, height, space))
         return NULL;
     gs_projection_push();
     gs_matrix_push();
@@ -5653,17 +5652,29 @@ static gs_texture_t *output_capture_filter_base(struct hypershader_data *s,
     struct vec4 clear;
     vec4_zero(&clear);
     gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
-    if(obs_source_get_type(target)==OBS_SOURCE_TYPE_FILTER||
-       (obs_source_get_output_flags(target)&OBS_SOURCE_CUSTOM_DRAW))
+    if (obs_source_get_type(target) == OBS_SOURCE_TYPE_FILTER ||
+        (obs_source_get_output_flags(target) & OBS_SOURCE_CUSTOM_DRAW)) {
         obs_source_video_render(target);
-    else {
-        gs_effect_t *base=obs_get_base_effect(OBS_EFFECT_DEFAULT);
-        while(gs_effect_loop(base,"Draw"))obs_source_video_render(target);
+    } else {
+        gs_effect_t *base = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        while (gs_effect_loop(base, "Draw"))
+            obs_source_video_render(target);
     }
     gs_matrix_pop();
     gs_projection_pop();
-    gs_texrender_end(s->output_composite_base);
-    return gs_texrender_get_texture(s->output_composite_base);
+    gs_texrender_end(render);
+    return gs_texrender_get_texture(render);
+}
+
+/* Capture the current upstream frame for the existing SDR compositor. */
+static gs_texture_t *output_capture_filter_base(struct hypershader_data *s,
+                                                 obs_source_t *target,
+                                                 uint32_t width, uint32_t height,
+                                                 enum gs_color_format format)
+{
+    if (!target || !output_compositor_prepare(s, format))
+        return NULL;
+    return capture_upstream(s->output_composite_base, target, width, height, GS_CS_SRGB);
 }
 
 static void process_mediapipe_frame(struct hypershader_data *s,
@@ -6207,34 +6218,7 @@ static bool graph_render_filter(struct hypershader_data *s, obs_source_t *target
         hs_content_path_release(&before);
         return graph_execute(s,gs_texrender_get_texture(s->feedback_input),width,height,format,NULL,NULL);
     }
-	gs_texrender_reset(s->feedback_input);
-	if (!gs_texrender_begin(s->feedback_input, width, height)){
-        hs_content_path_release(&before);
-        return false;
-    }
-	gs_projection_push();
-	gs_matrix_push();
-	gs_matrix_identity();
-	gs_ortho(0, (float)width, 0, (float)height, -100, 100);
-    /* A nested filter (e.g. Sight) owns its capture/draw effect; entering
-     * a default-effect loop here can suppress its nested capture.
-     * Ordinary non-custom input sources still need an active Draw effect
-     * for obs_source_draw(). Preserve that established path. */
-    struct vec4 clear;
-    vec4_zero(&clear);
-    gs_clear(GS_CLEAR_COLOR,&clear,0,0);
-    if (obs_source_get_type(target) == OBS_SOURCE_TYPE_FILTER ||
-        (obs_source_get_output_flags(target) & OBS_SOURCE_CUSTOM_DRAW)) {
-        obs_source_video_render(target);
-    } else {
-        gs_effect_t *base=obs_get_base_effect(OBS_EFFECT_DEFAULT);
-        while (gs_effect_loop(base,"Draw"))
-            obs_source_video_render(target);
-    }
-	gs_matrix_pop();
-	gs_projection_pop();
-	gs_texrender_end(s->feedback_input);
-	gs_texture_t *input = gs_texrender_get_texture(s->feedback_input);
+    gs_texture_t *input = capture_upstream(s->feedback_input, target, width, height, GS_CS_SRGB);
     struct hs_content_path after={0};
     if(before.root)after=hs_content_path_read(s->context,target,width,height);
     bool qualified=hs_content_path_equal(&before,&after);
@@ -6378,17 +6362,22 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	if (s->ep_history && s->effect && s->metadata_rc &&
 	    !s->metadata_rc->capabilities.mediapipe_enabled) {
         s->exact_composition.valid=false;
-		if (s->feedback_width != width || s->feedback_height != height) {
-			for (int i=0;i<2;i++) {
-				if (s->history[i]) {
-					gs_texrender_destroy(s->history[i]);
-					s->history[i] = NULL;
-				}
-			}
-			s->history_idx=0;
-			s->feedback_width=width;
-			s->feedback_height=height;
-		}
+        /* Same-size color-space changes are a new history epoch, even
+         * when both spaces use RGBA16F. Never sample across encodings. */
+        if (s->feedback_width != width || s->feedback_height != height ||
+            s->feedback_space != space ||
+            (s->feedback_input && gs_texrender_get_format(s->feedback_input) != format)) {
+            for (int i=0;i<2;i++) {
+                if (s->history[i]) gs_texrender_destroy(s->history[i]);
+                s->history[i] = NULL;
+            }
+            if (s->feedback_input) gs_texrender_destroy(s->feedback_input);
+            s->feedback_input = NULL;
+            s->history_idx=0;
+            s->feedback_width=width;
+            s->feedback_height=height;
+            s->feedback_space=space;
+        }
 		if (!s->feedback_input)
 			s->feedback_input=gs_texrender_create(format,GS_ZS_NONE);
 		if (!s->history[0])
@@ -6396,29 +6385,20 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 		if (!s->history[1])
 			s->history[1]=gs_texrender_create(format,GS_ZS_NONE);
 		if (s->feedback_input && s->history[0] && s->history[1]) {
-			gs_texrender_reset(s->feedback_input);
-			if (gs_texrender_begin(s->feedback_input,width,height)) {
-				gs_projection_push();
-				gs_matrix_push();
-				gs_matrix_identity();
-				gs_ortho(0,(float)width,0,(float)height,-100,100);
-				gs_effect_t *default_fx=obs_get_base_effect(OBS_EFFECT_DEFAULT);
-				while (gs_effect_loop(default_fx,"Draw"))
-					obs_source_video_render(target);
-				gs_matrix_pop();
-				gs_projection_pop();
-				gs_texrender_end(s->feedback_input);
-
-				gs_texture_t *input=gs_texrender_get_texture(s->feedback_input);
+            gs_texture_t *input = capture_upstream(s->feedback_input, target, width, height, space);
+            if (input) {
 				int ping=s->history_idx;
 				int pong=(ping+1)%2;
 				gs_texture_t *previous=gs_texrender_get_texture(s->history[pong]);
 				gs_texrender_reset(s->history[ping]);
-				if (input && gs_texrender_begin(s->history[ping],width,height)) {
+				if (gs_texrender_begin_with_color_space(s->history[ping],width,height,space)) {
 					gs_projection_push();
 					gs_matrix_push();
 					gs_matrix_identity();
 					gs_ortho(0,(float)width,0,(float)height,-100,100);
+                    struct vec4 clear;
+                    vec4_zero(&clear);
+                    gs_clear(GS_CLEAR_COLOR, &clear, 0, 0);
 					gs_eparam_t *image=gs_effect_get_param_by_name(s->effect,"image");
 					if (image)gs_effect_set_texture(image,input);
 					gs_effect_set_texture(s->ep_history,previous ? previous : input);
