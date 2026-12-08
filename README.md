@@ -411,7 +411,7 @@ lighting, fill, rim, specular, contact shadows, ambient occlusion,
 local colour bounce and approximate screen-space reflections. It uses
 Sight's existing relative inverse depth, not a game engine G-buffer
 or a second model. Optional subject/background restriction uses
-the shared matte. Reflection Strength defaults to zero.
+the shared matte. Reflection Strength defaults to zero. Independent directional or point fill lights have their own position and contact shadows; Opposing key remains the default. In Play, key and fill position pads adjust their respective lights, and Lighting rhythm can add three non-destructive Timeline or live-audio modulation routes without changing base intensities. See [lighting controls](docs/sight-relighting.md).
 
 **Sight: Temporal Reflections** is a separate reflection-only graph.
 Use Depth Camera in Original source (share depth) mode, then optionally
@@ -477,6 +477,8 @@ folding, editable typed expression graphs, optional generated-artifact
 caching, quality variants, reusable GGX/Smith material helpers and
 managed native validation. The existing
 single-pass visual graph compiler is unchanged.
+
+For embedding in another libobs application, the optional frontend-free build uses `ENABLE_QT=OFF` and `ENABLE_FRONTEND_API=OFF` and exposes a headless ABI marker. See [development instructions](DEVELOPMENT.md#embedding-the-native-runtime-in-another-libobs-application).
 
 ## Build and install
 
