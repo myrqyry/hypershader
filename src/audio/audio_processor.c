@@ -171,112 +171,188 @@ void *probe_audio_mixes_thread(void *param)
 #define MA_NO_ENGINE
 #include "miniaudio.h"
 
-/* Preview state for miniaudio callback */
-struct preview_state {
-	float frequency;
-	float phase;
-	int sample_rate;
-	int samples_remaining;
-	volatile bool stop_requested;
-};
+/* Explicit native output diagnostic. No default device or null fallback. */
+#if defined(_WIN32)
+static const ma_backend output_backend=ma_backend_wasapi;
+#elif defined(__APPLE__)
+static const ma_backend output_backend=ma_backend_coreaudio;
+#else
+static const ma_backend output_backend=ma_backend_pulseaudio;
+#endif
 
-/* Miniaudio callback for generating sine wave */
-static void preview_data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount)
+static bool output_id(const ma_device_id *id,char out[1025])
 {
-	struct preview_state *state = (struct preview_state *)pDevice->pUserData;
-	float *out = (float *)pOutput;
-
-	(void)pInput; /* Unused */
-
-	if (state->stop_requested || state->samples_remaining <= 0) {
-		memset(pOutput, 0, frameCount * sizeof(float) * 2); /* Stereo silence */
-		return;
-	}
-
-	ma_uint32 frames_to_generate = frameCount;
-	if ((int)frames_to_generate > state->samples_remaining) {
-		frames_to_generate = (ma_uint32)state->samples_remaining;
-	}
-
-	float angular_freq = 2.0f * (float)M_PI * state->frequency / (float)state->sample_rate;
-
-	for (ma_uint32 i = 0; i < frames_to_generate; i++) {
-		float sample = 0.5f * sinf(state->phase);
-		out[i * 2 + 0] = sample; /* Left */
-		out[i * 2 + 1] = sample; /* Right */
-		state->phase += angular_freq;
-		if (state->phase > 2.0f * (float)M_PI) {
-			state->phase -= 2.0f * (float)M_PI;
-		}
-	}
-
-	/* Silence remaining frames if we ran out */
-	for (ma_uint32 i = frames_to_generate; i < frameCount; i++) {
-		out[i * 2 + 0] = 0.0f;
-		out[i * 2 + 1] = 0.0f;
-	}
-
-	state->samples_remaining -= (int)frames_to_generate;
+#if defined(_WIN32)
+    static const char hex[]="0123456789abcdef";
+    size_t n=0;
+    for(size_t i=0;i<sizeof(id->wasapi)/sizeof(id->wasapi[0]);++i){
+        const unsigned v=(unsigned)(uint16_t)id->wasapi[i];
+        if(!v){out[n]=0;return n!=0;}
+        if(n+4>1024)return false;
+        for(int shift=12;shift>=0;shift-=4)out[n++]=hex[(v>>shift)&15];
+    }
+    return false;
+#else
+#if defined(__APPLE__)
+    const char *p=id->coreaudio;size_t cap=sizeof(id->coreaudio);
+#else
+    const char *p=id->pulse;size_t cap=sizeof(id->pulse);
+#endif
+    const char *end=memchr(p,0,cap);
+    if(!end||end==p||(size_t)(end-p)>1024)return false;
+    memcpy(out,p,(size_t)(end-p)+1);return true;
+#endif
 }
 
-void *sound_preview_thread_fn(void *param)
+static ma_result output_context(ma_context *context)
 {
-	struct hypershader_data *s = param;
-	if (!s)
-		return NULL;
-	s->sound_preview_running = true;
+    ma_context_config cfg=ma_context_config_init();
+    cfg.pulse.pApplicationName="HyperShaderFX output test";
+    return ma_context_init(&output_backend,1,&cfg,context);
+}
 
-	int sr = s->audio_sample_rate > 0 ? s->audio_sample_rate : 48000;
-	float duration = 3.0f;
+bool hs_output_test_refresh(obs_property_t *picker,const char *saved)
+{
+    if(!picker)return false;
+    obs_property_list_clear(picker);
+    obs_property_list_add_string(picker,"Select an explicit output","");
+    ma_context context;
+    bool found=false,ok=false;
+    if(output_context(&context)==MA_SUCCESS){
+        ma_device_info *items=NULL;ma_uint32 count=0;
+        if(ma_context_get_devices(&context,&items,&count,NULL,NULL)==MA_SUCCESS&&count<=1024){
+            ok=true;
+            for(ma_uint32 i=0;i<count;++i){
+                char id[1025];
+                if(!output_id(&items[i].id,id))continue;
+                if(saved&&!strcmp(id,saved))found=true;
+                obs_property_list_add_string(picker,items[i].name,id);
+            }
+        }
+        ma_context_uninit(&context);
+    }
+    if(saved&&*saved&&!found){
+        size_t i=obs_property_list_add_string(picker,"Unavailable (saved output)",saved);
+        obs_property_list_item_disable(picker,i,true);
+    }
+    return ok;
+}
 
-	/* Setup preview state */
-	struct preview_state state;
-	state.frequency = 440.0f;
-	state.phase = 0.0f;
-	state.sample_rate = sr;
-	state.samples_remaining = (int)(duration * sr);
-	state.stop_requested = false;
+struct preview_state {
+    _Atomic unsigned remaining;
+    _Atomic bool failed;
+    float phase;
+    _Atomic bool *running;
+};
+enum { OUTPUT_TEST_RATE=48000, OUTPUT_TEST_FRAMES=36000, OUTPUT_TEST_FADE=480 };
+static void preview_data_callback(ma_device *device,void *output,const void *input,ma_uint32 frames)
+{
+    UNUSED_PARAMETER(input);
+    struct preview_state *state=device->pUserData;
+    if(!output)return;
+    float *out=output;
+    memset(out,0,(size_t)frames*2*sizeof(float));
+    if(!atomic_load(state->running)||atomic_load(&state->failed))return;
+    unsigned left=atomic_load(&state->remaining);
+    const unsigned n=frames<left?frames:left;
+    for(unsigned i=0;i<n;++i){
+        unsigned pos=OUTPUT_TEST_FRAMES-left+i;
+        float envelope=1.0f;
+        if(pos<OUTPUT_TEST_FADE)envelope=(float)pos/OUTPUT_TEST_FADE;
+        if(left-i<OUTPUT_TEST_FADE)envelope=(float)(left-i)/OUTPUT_TEST_FADE;
+        float v=.05f*envelope*sinf(state->phase);
+        out[2*i]=out[2*i+1]=v;
+        state->phase+=2.f*(float)M_PI*440.f/OUTPUT_TEST_RATE;
+        if(state->phase>2.f*(float)M_PI)state->phase-=2.f*(float)M_PI;
+    }
+    atomic_store(&state->remaining,left-n);
+}
+static void preview_notification(const ma_device_notification *n)
+{
+    struct preview_state *state=n->pDevice->pUserData;
+    if(n->type==ma_device_notification_type_rerouted||
+       n->type==ma_device_notification_type_interruption_began||
+       n->type==ma_device_notification_type_stopped)
+        atomic_store(&state->failed,true);
+}
+static void *sound_preview_thread_fn(void *param)
+{
+    struct hypershader_data *s=param;
+    ma_context context;
+    ma_device device;
+    bool context_open=false,device_open=false,success=false;
+    struct preview_state state={0};
+    atomic_init(&state.remaining,OUTPUT_TEST_FRAMES);
+    atomic_init(&state.failed,false);
+    state.running=&s->sound_preview_running;
+    if(!atomic_load(state.running))goto done;
+    if(output_context(&context)!=MA_SUCCESS)goto done;
+    context_open=true;
+    ma_device_info *items=NULL;ma_uint32 count=0;
+    if(ma_context_get_devices(&context,&items,&count,NULL,NULL)!=MA_SUCCESS||count>1024)goto done;
+    const ma_device_id *selected=NULL;
+    for(ma_uint32 i=0;i<count;++i){
+        char id[1025];
+        if(output_id(&items[i].id,id)&&!strcmp(id,s->sound_preview_device)){selected=&items[i].id;break;}
+    }
+    if(!selected||!atomic_load(state.running))goto done;
+    ma_device_config cfg=ma_device_config_init(ma_device_type_playback);
+    cfg.playback.pDeviceID=selected;
+    cfg.playback.format=ma_format_f32;cfg.playback.channels=2;cfg.sampleRate=OUTPUT_TEST_RATE;
+    cfg.periodSizeInMilliseconds=20;cfg.periods=3;
+    cfg.wasapi.noAutoStreamRouting=MA_TRUE;
+    cfg.coreaudio.allowNominalSampleRateChange=MA_FALSE;
+    cfg.pulse.pStreamNamePlayback="HyperShaderFX isolated output test";
+    cfg.dataCallback=preview_data_callback;cfg.notificationCallback=preview_notification;cfg.pUserData=&state;
+    if(ma_device_init(&context,&cfg,&device)!=MA_SUCCESS)goto done;
+    device_open=true;
+    ma_device_info actual;
+    char id[1025];
+    if(ma_device_get_info(&device,ma_device_type_playback,&actual)!=MA_SUCCESS||
+       !output_id(&actual.id,id)||strcmp(id,s->sound_preview_device)||!atomic_load(state.running))goto done;
+    if(ma_device_start(&device)!=MA_SUCCESS)goto done;
+    blog(LOG_INFO,"[hypershader] OUTPUT_TEST_STARTED");
+    const uint64_t deadline=os_gettime_ns()+3000000000ULL;
+    while(atomic_load(state.running)&&!atomic_load(&state.failed)&&atomic_load(&state.remaining)&&os_gettime_ns()<deadline)
+        os_sleep_ms(5);
+    // Give the backend a short drain interval, interruptible by Stop.
+    if(!atomic_load(&state.remaining)){
+        for(unsigned i=0;i<40&&atomic_load(state.running)&&!atomic_load(&state.failed);++i)os_sleep_ms(5);
+        success=atomic_load(state.running)&&!atomic_load(&state.failed);
+    }
+done:
+    if(device_open)ma_device_uninit(&device);
+    if(context_open)ma_context_uninit(&context);
+    if(success)blog(LOG_INFO,"[hypershader] OUTPUT_TEST_COMPLETED");
+    else if(!atomic_load(state.running))blog(LOG_INFO,"[hypershader] OUTPUT_TEST_STOPPED");
+    else blog(LOG_WARNING,"[hypershader] Output test failed: selected output unavailable or interrupted");
+    atomic_store(state.running,false);
+    return NULL;
+}
 
-	/* Configure miniaudio device */
-	ma_device_config config = ma_device_config_init(ma_device_type_playback);
-	config.playback.format = ma_format_f32;
-	config.playback.channels = 2;
-	config.sampleRate = (ma_uint32)sr;
-	config.dataCallback = preview_data_callback;
-	config.pUserData = &state;
-
-	ma_device device;
-	if (ma_device_init(NULL, &config, &device) != MA_SUCCESS) {
-		blog(LOG_ERROR, "[hypershader] Failed to initialize miniaudio device for preview");
-		s->sound_preview_running = false;
-		return NULL;
-	}
-
-	if (ma_device_start(&device) != MA_SUCCESS) {
-		blog(LOG_ERROR, "[hypershader] Failed to start miniaudio device for preview");
-		ma_device_uninit(&device);
-		s->sound_preview_running = false;
-		return NULL;
-	}
-
-	blog(LOG_INFO, "[hypershader] Audio preview started (miniaudio, sr=%d, duration=%.1fs)", sr, duration);
-
-	/* Wait for playback to complete or thread cancellation */
-	while (state.samples_remaining > 0 && !state.stop_requested) {
-		os_sleep_ms(100);
-		/* Check if filter is being destroyed */
-		if (!s->sound_preview_running) {
-			state.stop_requested = true;
-			break;
-		}
-	}
-
-	ma_device_stop(&device);
-	ma_device_uninit(&device);
-
-	blog(LOG_INFO, "[hypershader] Audio preview finished");
-	s->sound_preview_running = false;
-	return NULL;
+bool hs_output_test_start(struct hypershader_data *s,const char *device)
+{
+    if(!s||!device||!*device||strlen(device)>1024){
+        blog(LOG_INFO,"[hypershader] Output test requires an explicit output");return false;
+    }
+    pthread_mutex_lock(&s->sound_preview_mutex);
+    if(atomic_load(&s->sound_preview_running)){pthread_mutex_unlock(&s->sound_preview_mutex);return false;}
+    if(s->sound_preview_joinable){pthread_join(s->sound_preview_thread,NULL);s->sound_preview_joinable=false;}
+    memcpy(s->sound_preview_device,device,strlen(device)+1);
+    atomic_store(&s->sound_preview_running,true);
+    s->sound_preview_joinable=pthread_create(&s->sound_preview_thread,NULL,sound_preview_thread_fn,s)==0;
+    if(!s->sound_preview_joinable)atomic_store(&s->sound_preview_running,false);
+    const bool started=s->sound_preview_joinable;
+    pthread_mutex_unlock(&s->sound_preview_mutex);
+    return started;
+}
+void hs_output_test_stop(struct hypershader_data *s)
+{
+    if(!s)return;
+    pthread_mutex_lock(&s->sound_preview_mutex);
+    atomic_store(&s->sound_preview_running,false);
+    if(s->sound_preview_joinable){pthread_join(s->sound_preview_thread,NULL);s->sound_preview_joinable=false;}
+    pthread_mutex_unlock(&s->sound_preview_mutex);
 }
 
 /* Both OBS mix capture and per-source capture deliver planar float audio. */

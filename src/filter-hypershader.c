@@ -1549,11 +1549,7 @@ static void filter_destroy(void *data)
 		log_debug_direct("filter_destroy: Audio thread joined successfully");
 	}
 
-	if (s->sound_preview_running) {
-		log_debug_direct("filter_destroy: Stop sound preview");
-		s->sound_preview_running = false;
-		pthread_join(s->sound_preview_thread, NULL);
-	}
+	hs_output_test_stop(s);
 
 	if (s->probe_running) {
 		log_debug_direct("filter_destroy: Stop mix probe");
@@ -1836,6 +1832,7 @@ static void filter_destroy(void *data)
 	}
 
 	/* Destroy mutexes (note: mutex was unlocked earlier to prevent deadlock) */
+	pthread_mutex_destroy(&s->sound_preview_mutex);
 	pthread_mutex_destroy(&s->mutex);
 
 	log_debug_direct("filter_destroy: bfree(s)");
@@ -2995,6 +2992,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	pthread_mutexattr_init(&attr);
 	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
 	pthread_mutex_init(&s->mutex, &attr);
+	pthread_mutex_init(&s->sound_preview_mutex, NULL);
+	atomic_init(&s->sound_preview_running, false);
 	pthread_mutexattr_destroy(&attr);
 
 	/* Initialize Basic State */

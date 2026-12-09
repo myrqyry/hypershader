@@ -196,3 +196,26 @@ Logs: /tmp/hs-music-clock-final.log, /tmp/hs-music-dual-real.log,
  /tmp/hs-music-sight-interop.log, /tmp/hs-music-visualizer-retry.log,
  /tmp/hs-music-feedback.log. No installed OBS files, scenes, or
 source-selection/shader-builder working edits were touched.
+
+### Output device test
+
+The source and filter properties include an **Output device test** group.
+Click **Refresh outputs**, select an explicit native endpoint, and click
+**Play quiet test tone**. The diagnostic plays a 750 ms, 440 Hz stereo
+sine at approximately -26 dBFS sample peak, with short fades. **Stop
+test tone** cancels the current diagnostic. Select a different output
+before starting another test. Empty or missing endpoints are rejected,
+and a saved but unavailable endpoint is marked unavailable on refresh.
+
+This is an output-routing diagnostic, not an audible rendering of the
+shader, not an OBS monitoring control, and not an input test. It does not
+change the system default device or OBS audio routing. Desktop-audio
+capture can still record the diagnostic; choose an uncaptured endpoint
+if needed. A low digital level does not guarantee low acoustic loudness.
+
+The native device is opened only on explicit Play. Playback runs on a
+separate worker, and the worker is joined on Stop or source destruction.
+The backend is explicit (PulseAudio/PipeWire on Linux, WASAPI on Windows,
+CoreAudio on macOS). Linux virtual-device PCM delivery and cancellation
+have been verified; physical listening, Windows/macOS hardware, and
+device hot-unplug recovery have not been qualified.

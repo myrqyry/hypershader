@@ -18,8 +18,10 @@ void *audio_worker(void *p);
 /* Audio mix probing thread */
 void *probe_audio_mixes_thread(void *param);
 
-/* Sound preview thread (generates sine wave) */
-void *sound_preview_thread_fn(void *param);
+/* Explicit isolated output diagnostic, never changes OBS audio routes. */
+bool hs_output_test_refresh(obs_property_t *picker, const char *saved);
+bool hs_output_test_start(struct hypershader_data *s, const char *device);
+void hs_output_test_stop(struct hypershader_data *s);
 
 /* Computes FFT and updates audio textures/features (Internal helper, exposed if needed) */
 void compute_audio_features(struct hypershader_data *s, float *window, int n);

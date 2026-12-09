@@ -272,6 +272,9 @@ struct hypershader_data {
 	int sound_mix;                  /* mix index to use for audio input/output (preview uses this) */
 	pthread_t sound_preview_thread; /* thread for preview generation */
 	_Atomic bool sound_preview_running;
+	pthread_mutex_t sound_preview_mutex;
+	bool sound_preview_joinable;
+	char sound_preview_device[1025];
 
 	pthread_t probe_thread; /* thread for mix probing */
 	_Atomic bool probe_running;

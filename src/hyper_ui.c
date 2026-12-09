@@ -130,7 +130,7 @@ char *hs_resolve_data_file(const char *path);
 static bool scan_shaders_dir_internal(void);
 void free_dynamic_examples(void);
 static void free_dynamic_examples_internal(void);
-void *sound_preview_thread_fn(void *data);
+#include "audio/audio_processor.h"
 void *probe_audio_mixes_thread(void *data);
 static void load_user_presets(void);
 static void load_user_presets_internal(void);
@@ -887,6 +887,25 @@ static void properties_add_artwork_settings(obs_properties_t *props,struct hyper
     }
     obs_property_set_long_description(p,"Use the selected visible Rhythm Workshop overlay's existing artwork palette. Enable artwork on that source. Shaders using hs_artwork_* receive sRGB colors with alpha 1 when available, zero otherwise.");
 }
+static bool output_test_refresh_clicked(obs_properties_t *,obs_property_t *,void *);
+static bool output_test_stop_clicked(obs_properties_t *,obs_property_t *,void *);
+static void properties_add_output_test(obs_properties_t *props,struct hypershader_data *s)
+{
+    if(!s||s->kind==HYPER_KIND_TRANSITION)return;
+    obs_properties_t *sub=obs_properties_create();
+    obs_property_t *picker=obs_properties_add_list(sub,"output_test_device","Test output",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(picker,"Select an explicit output","");
+    obs_data_t *cfg=obs_source_get_settings(s->context);
+    const char *saved=obs_data_get_string(cfg,"output_test_device");
+    if(saved&&*saved)obs_property_list_add_string(picker,"Saved output (refresh to verify)",saved);
+    obs_data_release(cfg);
+    obs_properties_add_button2(sub,"output_test_refresh","Refresh outputs",output_test_refresh_clicked,s);
+    obs_properties_add_button2(sub,"output_test_play","Play quiet test tone",preview_sound_clicked,s);
+    obs_properties_add_button2(sub,"output_test_stop","Stop test tone",output_test_stop_clicked,s);
+    obs_property_t *group=obs_properties_add_group(props,"output_test_group","Output device test",OBS_GROUP_NORMAL,sub);
+    obs_property_set_long_description(group,"A short, quiet 440 Hz diagnostic sent only to the selected native output. Not shader-generated audio or OBS monitoring. Desktop audio capture may still record it. No output opens until Play is clicked.");
+}
+
 void properties_add_audio_settings(obs_properties_t *props, struct hypershader_data *s)
 {
 	obs_properties_add_bool(props, "enable_sound", obs_module_text("EnableSound"));
@@ -2743,28 +2762,36 @@ bool load_shadertoy_url_clicked(obs_properties_t *props, obs_property_t *propert
 }
 #endif
 
+static bool output_test_refresh_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+    UNUSED_PARAMETER(property);
+    struct hypershader_data *s=data;
+    if(!s||!s->context)return false;
+    obs_property_t *picker=obs_properties_get(props,"output_test_device");
+    if(!picker)return false;
+    obs_data_t *cfg=obs_source_get_settings(s->context);
+    const bool ok=hs_output_test_refresh(picker,obs_data_get_string(cfg,"output_test_device"));
+    obs_data_release(cfg);
+    if(!ok)blog(LOG_WARNING,"[hypershader] Output test enumeration unavailable");
+    return true; // refresh the list, including saved unavailable identity
+}
 bool preview_sound_clicked(obs_properties_t *props, obs_property_t *property, void *data)
 {
-	(void)props;
-	(void)property;
-	struct hypershader_data *s = data;
-	if (!s)
-		return false;
-
-	if (s->sound_preview_running) {
-		blog(LOG_INFO, "[hypershader] Sound preview already running");
-		return false;
-	}
-
-	s->sound_preview_running = true; /* set BEFORE create so filter_destroy always joins */
-	if (pthread_create(&s->sound_preview_thread, NULL, sound_preview_thread_fn, s) != 0) {
-		s->sound_preview_running = false;
-		blog(LOG_ERROR, "[hypershader] ┌─ Preview failed");
-		blog(LOG_ERROR, "[hypershader] └─ Action: unable to start sound preview thread");
-		return false;
-	}
-
-	return false;
+    UNUSED_PARAMETER(props);
+    UNUSED_PARAMETER(property);
+    struct hypershader_data *s=data;
+    if(!s||!s->context)return false;
+    obs_data_t *cfg=obs_source_get_settings(s->context);
+    hs_output_test_start(s,obs_data_get_string(cfg,"output_test_device"));
+    obs_data_release(cfg);
+    return false;
+}
+static bool output_test_stop_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+    UNUSED_PARAMETER(props);
+    UNUSED_PARAMETER(property);
+    hs_output_test_stop(data);
+    return false;
 }
 
 bool example_selection_changed2(void *priv, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
@@ -3116,6 +3143,7 @@ void hyper_ui_get_defaults(obs_data_t *settings)
     obs_data_set_default_int(settings, "compose_blend_mode", 0);
 	obs_data_set_default_bool(settings, "enable_sound", false);
 	obs_data_set_default_int(settings, "sound_mix", 0);
+	obs_data_set_default_string(settings,"output_test_device","");
 	obs_data_set_default_int(settings, "audio_mix", 0);
 	obs_data_set_default_int(settings, "audio_update_rate", 20);
 	obs_data_set_default_double(settings, "audio_smoothing", 0.25);
@@ -3218,6 +3246,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 
 	/* External data bindings come first; artistic controls follow. */
 	properties_add_audio_settings(props, s);
+	properties_add_output_test(props,s);
     properties_add_artwork_settings(props,s);
 	properties_add_sight_settings(props, s);
 	properties_add_advanced_settings(props, s);
