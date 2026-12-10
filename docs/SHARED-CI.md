@@ -44,3 +44,5 @@ modern-only OBS33 package. The installer now accepts that layout without
 creating an older-ABI module copy, preserves dependencies and license,
 and refuses to overwrite an installation containing a legacy module.
 The package-to-installer regression uses the real adapter and installer.
+
+The manually dispatched **Audit release candidate** action rechecks the exact successful shared CI artifacts (read-only). **Prepare release draft** stages a draft pre-release only after explicit redistribution review. The reviewed asset inventory and source export exclusions remain in force. No automatic publication.
