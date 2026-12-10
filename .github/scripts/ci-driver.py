@@ -106,7 +106,7 @@ def source_export(root, archive, public_name):
     # Re-root the already reviewed committed source inventory, omit agent guidance.
     with tarfile.open(candidate) as src, tarfile.open(archive, "w:gz") as dest:
         for member in src.getmembers():
-            if any(part in ("AGENTS.md", "ACTIVE_WORK.md", ".meristem") for part in member.name.split("/")):
+            if any(part in ("AGENTS.md", "ACTIVE_WORK.md", ".meristem", ".agents") for part in member.name.split("/")):
                 continue
             stream = src.extractfile(member) if member.isfile() else None
             member.name = public_name + "/" + member.name

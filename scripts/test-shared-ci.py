@@ -50,6 +50,17 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     driver.prepare_payload(stage, root / "bad", "linux-x86_64", version)
 
+    def test_source_archive_omits_development_guidance(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "hypershader-source.tar.gz"
+            driver.source_export(driver.ROOT, archive, "hypershader")
+            with tarfile.open(archive) as source:
+                names = {m.name for m in source if m.isfile()}
+            self.assertFalse(any(set(n.split("/")) & {".agents", ".meristem", "AGENTS.md", "ACTIVE_WORK.md"} for n in names))
+            self.assertIn("hypershader/LICENSE", names)
+            self.assertIn("hypershader/data/shaders/root/template.effect", names)
+
     def test_windows_debug_symbols_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
