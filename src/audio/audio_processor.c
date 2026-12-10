@@ -207,7 +207,7 @@ static bool output_id(const ma_device_id *id,char out[1025])
 static ma_result output_context(ma_context *context)
 {
     ma_context_config cfg=ma_context_config_init();
-    cfg.pulse.pApplicationName="HyperShaderFX output test";
+    cfg.pulse.pApplicationName="hypershader output test";
     return ma_context_init(&output_backend,1,&cfg,context);
 }
 
@@ -302,7 +302,7 @@ static void *sound_preview_thread_fn(void *param)
     cfg.periodSizeInMilliseconds=20;cfg.periods=3;
     cfg.wasapi.noAutoStreamRouting=MA_TRUE;
     cfg.coreaudio.allowNominalSampleRateChange=MA_FALSE;
-    cfg.pulse.pStreamNamePlayback="HyperShaderFX isolated output test";
+    cfg.pulse.pStreamNamePlayback="hypershader isolated output test";
     cfg.dataCallback=preview_data_callback;cfg.notificationCallback=preview_notification;cfg.pUserData=&state;
     if(ma_device_init(&context,&cfg,&device)!=MA_SUCCESS)goto done;
     device_open=true;

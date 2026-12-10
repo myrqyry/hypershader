@@ -2,7 +2,7 @@
 
 Arm Timeline's **Tools → Timeline Crowd Conductor** against a shared
 Chatterino12 channel and an existing linked Macro Strip control. Any native
-HyperShader effect can declare:
+hypershader effect can declare:
 
 ```hlsl
 uniform float hs_audience_level;
@@ -13,10 +13,10 @@ Level is the smoothed 0–1 participation envelope; present is 1 for a
 current armed session (including idle zero), 0 for unavailable. Both are
 host-owned float uniforms, not saved user sliders. The producer owns
 session, channel scope and authorization. No additional activation setting,
-chat connection, or credentials are needed in HyperShader.
+chat connection, or credentials are needed in hypershader.
 
 Add **Crowd Glow** (`shaders/root/filter.crowd_glow.effect`) to a video
-source using the HyperShader filter. Glow Strength, Glow Tint and Edge
+source using the hypershader filter. Glow Strength, Glow Tint and Edge
 Focus are shader-owned controls. Idle, stale or disarmed input preserves
 the original image. Existing shader audio and musical clock inputs remain
 independent.
@@ -41,7 +41,7 @@ scripts/verify-audience.sh /path/to/hypershader.so /path/to/timeline.so /path/to
 ```
 
 Native OBS32 isolated profile, actual Timeline dialog, synthetic normalized
-Chatterino bridge messages, actual HyperShader source and attached Crowd
+Chatterino bridge messages, actual hypershader source and attached Crowd
 Glow filter, GPU readback under software OpenGL. The fixture verifies
 idle, active, stale, recovered, decay and disarmed pixel values; 14 checks.
 The existing musical transport/intent integration independently passed

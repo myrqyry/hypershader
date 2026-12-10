@@ -402,7 +402,7 @@ HS_PROBE_CURRENT_DISPLAY=1 bash scripts/verify-crosstl-sharpen.sh
 
 The first command uses isolated Xvfb; the second uses a separate libobs
 process on the current X11 GPU display, never capturing the desktop.
-Both load the installed HyperShader module by default, or take matching
+Both load the installed hypershader module by default, or take matching
 module/data paths as arguments. Override CROSSTL_BRIDGE_ROOT and
 SZION_SHARPEN_SOURCE to select other checkouts. The runner prints input,
 generated effect and tested module hashes and checks all pixels against

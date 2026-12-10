@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-hs="$(realpath "${1:?HyperShader module}")"
+hs="$(realpath "${1:?hypershader module}")"
 am="$(realpath "${2:?Aftermarket module}")"
 root="$(mktemp -d /tmp/hs-program-color.XXXXXX)"
 echo "Evidence: $root"

@@ -1,7 +1,7 @@
 # Sight Micro Presence interop — 2026-12-06
 
 Sight b3fcd05 provides the opt-in local CPU person classifier.
-HyperShader consumes its source-local read-only procedure without
+hypershader consumes its source-local read-only procedure without
 starting a model or owning a texture. Two shader floats distinguish
 availability and normalized raw score. Existing Use Sight opt-in,
 same-source unique upstream analysis path, maximum 500 ms age,
@@ -10,7 +10,7 @@ Missing data returns zero. No new modulation-matrix route ID.
 The shipped Presence Wash has controllable color, mix and activation
 score and uses a smooth transition across 0.2 score units.
 
-RED: previous installed HyperShader with actual Sight producer failed
+RED: previous installed hypershader with actual Sight producer failed
 high, low, and recovery pixel assertions. GREEN: isolated new module
 compiled with frontend/Qt and ONNX/LiteRT backends off. On actual
 libobs 32.0.1 with Mesa llvmpipe under Xvfb, the raw shader probe mapped

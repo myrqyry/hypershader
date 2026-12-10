@@ -23,7 +23,7 @@ include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
 include aad4f397bd891d206e3cc61129f3fb37ef8d5fe7 data/shaders/README.md
-include acd3d9dd44df59f2165dec1a41f190c29e4910e3 data/shaders/SHADERS.md
+include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include e86e4bed000bfca7e39d33dedeb0c1fef17d5602 data/shaders/root/filter.afterimage_press.effect
 include 5087cee1e59c42d5f1fdc3137b75421843bee8c5 data/shaders/root/filter.baked_etched_glass.effect

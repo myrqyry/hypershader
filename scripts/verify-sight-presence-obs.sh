@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated actual producer + actual HyperShader consumer, no installation.
+# Isolated actual producer + actual hypershader consumer, no installation.
 set -euo pipefail
 [[ $# == 5 ]] || { echo "Usage: $0 TFLM_ROOT SIGHT_MODULE SIGHT_DATA HYPERSHADER_MODULE WORK_DIR" >&2; exit 2; }
 tflm="$(realpath "$1")"; sight="$(realpath "$2")"; sight_data="$(realpath "$3")"; shader="$(realpath "$4")"; work="$(realpath -m "$5")"

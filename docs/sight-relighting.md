@@ -128,7 +128,7 @@ Logs /tmp/hs-fill-shadow-red.log, /tmp/hs-fill-shadow-green.log and
 
 Use Aftermarket's preview **Pick** tool to sample a program pixel, then
 click **Use picked color** beside Key, Fill or Rim Color in Play.
-The handoff uses the existing one-pixel SDR program readback; HyperShader
+The handoff uses the existing one-pixel SDR program readback; hypershader
 does not capture any additional frame. A sample is retained for the
 current process and can deliberately be reused across scenes. Changing
 ink color manually is not a new program sample. Picking does not change
@@ -140,7 +140,7 @@ numeric only and does not include color selections.
 
 Verification 2026-12-07: Aftermarket isolated native OBS spatial test
 26/26, including actual red pixel readback and chooser independence.
-HyperShader native performance panel with optional wire-compatible
+hypershader native performance panel with optional wire-compatible
 fixture provider passed missing peer, invalid sample, independent
 key/fill colors, black, out-of-range rejection and all previous
 performance controls. Header matches shared Synapse contract.

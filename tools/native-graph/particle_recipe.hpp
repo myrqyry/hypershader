@@ -165,7 +165,7 @@ public:
         QJsonArray schema;
         for(const auto&p:params)schema.append(QJsonObject{
             {"key",p.key},{"label",p.label},{"type",p.type},{"min",p.minimum},{"max",p.maximum},{"current",values[p.key]}});
-        auto prompt=QString("Compose a HyperShader particle recipe patch. Return ONLY a JSON object mapping changed control keys to numeric values. "
+        auto prompt=QString("Compose a hypershader particle recipe patch. Return ONLY a JSON object mapping changed control keys to numeric values. "
             "Do not return markdown, shader code, node topology, file paths or unrelated fields. Omitted controls stay unchanged. "
             "Respect integer types and finite bounds. Coordinates are normalized UV; colors are 0-1. "
             "Emitter shapes: disk 0, point 1, ring 2, box 3, line 4. Collision: none 0, rectangle 1, floor 2. "

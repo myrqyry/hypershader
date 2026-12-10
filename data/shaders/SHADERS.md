@@ -379,11 +379,11 @@ Audio-reactive combination itself has not been verified with live audio.
 | `hs_sight_presence_score` | float | Model-domain person score (raw INT8 + 128) / 256; 0 if unavailable |
 
 Add exactly one enabled Sight Micro Person Presence (experimental) filter
-upstream on the same source and opt in to Use Sight in HyperShader.
+upstream on the same source and opt in to Use Sight in hypershader.
 The existing analysis-only chain resolver rejects ambiguous or unrelated
 producers and unknown intervening transforms. The new filter is also
 recognized as analysis-only for existing source-local readers.
-Age limit 500 ms. No additional model or texture in HyperShader.
+Age limit 500 ms. No additional model or texture in hypershader.
 The score is advisory, not a calibrated probability or localization mask.
 Availability means the observation is valid, not that a person is present.
 Both ordinary and native graph parameter binding paths support the scalar;

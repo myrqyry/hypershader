@@ -43,7 +43,7 @@ three distinct exports, exact final pixels; generator 20/0 draws,
 shader 20/0, hits=20, equal=1; animated fallback and recovery pass.
 The original failing test was not weakened or skipped.
 Software OpenGL isolated host; generator uses actual CUDA inference.
-No whole HyperShader regression suite or physical camera test.
+No whole hypershader regression suite or physical camera test.
 
 Receipts: Windows AI-Storage wake-probe.Gay4nj/hypershader-exact-main.
 Original branch remains intact; graph-specific exact reuse and other
@@ -69,7 +69,7 @@ Sight 62e62b0 reproduced the unrelated invalid-schedule status loss:
 a deferred duplicate OBS update erased the worker failure and recovery
 revision. Effective generation settings are now compared before
 invalidating the failed job. Six focused Sight tests passed, including
-actual CUDA generation and HyperShader exact composition. The current
+actual CUDA generation and hypershader exact composition. The current
 full Qt mainline also includes the separate Soma particle composer
 0feb467; rebuilt exact composition cases and the authenticated local
 Soma particle host probe passed. See the Sight verification document

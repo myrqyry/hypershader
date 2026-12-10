@@ -3,7 +3,7 @@ import array, os, subprocess, sys, time, uuid
 probe,module,data=map(str,sys.argv[1:])
 sink="hs_output_test_"+uuid.uuid4().hex[:12]
 old=subprocess.check_output(["pactl","get-default-sink"],text=True).strip()
-mid=subprocess.check_output(["pactl","load-module","module-null-sink","sink_name="+sink,"sink_properties=device.description=HyperShader-output-test"],text=True).strip()
+mid=subprocess.check_output(["pactl","load-module","module-null-sink","sink_name="+sink,"sink_properties=device.description=hypershader-output-test"],text=True).strip()
 rec=None
 try:
     # Do not set or change default sink.
