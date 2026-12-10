@@ -29,6 +29,15 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(module.read_bytes(), b"module fixture")
                 self.assertEqual((prefix / "LICENSE").read_bytes(), (driver.ROOT / "LICENSE").read_bytes())
                 self.assertTrue((prefix / "data/shaders/root/template.effect").is_file())
+                self.assertTrue((prefix / "data/shaders/tests/gpu_frame_graph.effect").is_file())
+                self.assertFalse((prefix / "data/shaders/tests/sight_presence_probe.effect").exists())
+                withheld = data / "shaders/tests/sight_presence_probe.effect"
+                original = withheld.read_bytes()
+                withheld.write_bytes(original+b"\nchanged")
+                with self.assertRaises(RuntimeError):
+                    driver.prepare_payload(stage, root / "bad-excluded", "linux-x86_64", version)
+                withheld.write_bytes(original)
+
                 if version == "33.0.3" and sys.platform.startswith("linux"):
                     dest = root / "installed"
                     result = subprocess.run(["bash", str(driver.ROOT / "install.sh"), str(prefix), str(dest)], capture_output=True, text=True)
