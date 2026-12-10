@@ -4,6 +4,7 @@ import plistlib
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import re
 
@@ -102,7 +103,7 @@ def prepare_payload(stage, package, target, version):
 
 def source_export(root, archive, public_name):
     candidate = archive.parent / "candidate.tar"
-    run("python3", ROOT / "scripts/stage-release-source.py", "--output", candidate)
+    run(sys.executable, ROOT / "scripts/stage-release-source.py", "--output", candidate)
     # Re-root the already reviewed committed source inventory, omit agent guidance.
     with tarfile.open(candidate) as src, tarfile.open(archive, "w:gz") as dest:
         for member in src.getmembers():
