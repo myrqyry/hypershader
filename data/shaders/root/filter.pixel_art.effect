@@ -1,0 +1,105 @@
+// @label "Detail Pixel Art"
+// @description "Contrast-aware outline shaping and block reduction in two native GPU passes."
+// Original implementation inspired by PixelOE's contrast-aware outline concept;
+// https://github.com/KohakuBlueleaf/PixelOE and https://github.com/Koishi-Star/PixelOEwithC.
+// This is a live-video approximation, not numerical PixelOE parity.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float3 hs_graph_output_resolution;
+uniform int hs_pass_outline_order = 0;
+uniform int hs_pass_outline_divisor = 1;
+uniform texture2d hs_pass_outline;
+uniform texture2d hs_pass_outline_previous;
+uniform float3 hs_pass_outline_resolution;
+uniform int hs_pass_reduce_order = 1;
+uniform int hs_pass_reduce_divisor = 4;
+uniform texture2d hs_pass_reduce;
+uniform texture2d hs_pass_reduce_previous;
+uniform float3 hs_pass_reduce_resolution;
+
+uniform float pixel_size; // @min 4 @max 16 @step 1 @default 8 @label "Pixel Size" @group "Pixel Art"
+uniform float outline_strength; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Outline Strength" @group "Pixel Art"
+uniform float contrast_strength; // @min 0 @max 1 @step 0.01 @default 0.80 @label "Detail Contrast" @group "Pixel Art"
+uniform float palette_levels; // @min 0 @max 16 @step 1 @default 0 @label "Color Levels (0 or 1 = Off)" @group "Appearance"
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect Mix" @group "Appearance"
+
+sampler_state pixelSampler { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v) {
+    VertData o; o.pos=mul(float4(v.pos.xyz,1.0),ViewProj); o.uv=v.uv; return o;
+}
+float luminance(float3 c) { return dot(c,float3(0.2126,0.7152,0.0722)); }
+float cellSize() { return clamp(floor(pixel_size+0.5),4.0,16.0); }
+float4 PSOutline(VertData v):TARGET {
+    float4 src=image.Sample(pixelSampler,v.uv);
+    if(outline_strength<=0.0 || effect_mix<=0.0 || src.a<=0.0001) return src;
+    float2 stepUV=1.0/max(hs_graph_output_resolution.xy,float2(1.0,1.0));
+    float low=luminance(src.rgb), high=low, sum=0.0, weight=0.0;
+    float3 dark=src.rgb, bright=src.rgb;
+    for(int y=-1;y<=1;y++) {
+        for(int x=-1;x<=1;x++) {
+            float4 sampleColor=image.Sample(pixelSampler,v.uv+float2(x,y)*stepUV);
+            if(sampleColor.a>0.0001) {
+                float l=luminance(sampleColor.rgb);
+                if(l<low) { low=l; dark=sampleColor.rgb; }
+                if(l>high) { high=l; bright=sampleColor.rgb; }
+                sum+=l*sampleColor.a; weight+=sampleColor.a;
+            }
+        }
+    }
+    float center=luminance(src.rgb);
+    float mean=sum/max(weight,0.0001);
+    float3 extreme=center<=mean?dark:bright;
+    float amount=saturate((high-low)*2.0)*saturate(outline_strength);
+    return float4(lerp(src.rgb,extreme,amount),src.a);
+}
+float4 PSReduce(VertData v):TARGET {
+    float2 full=max(hs_graph_output_resolution.xy,float2(1.0,1.0));
+    float2 slot=floor(v.uv*hs_pass_reduce_resolution.xy);
+    float cell=cellSize();
+    float2 start=slot*cell;
+    // The quarter-size target is a packed cell atlas. Unused slots do no scan.
+    if(start.x>=full.x || start.y>=full.y || effect_mix<=0.0) return float4(0,0,0,0);
+    float3 sum=float3(0,0,0), dark=float3(0,0,0), bright=float3(0,0,0);
+    float low=2.0, high=-1.0, weight=0.0;
+    for(int y=0;y<16;y++) {
+        if(float(y)>=cell || start.y+float(y)>=full.y) break;
+        for(int x=0;x<16;x++) {
+            if(float(x)>=cell || start.x+float(x)>=full.x) break;
+            float2 uv=(start+float2(x,y)+0.5)/full;
+            float4 c=hs_pass_outline.Sample(pixelSampler,uv);
+            if(c.a>0.0001) {
+                float l=luminance(c.rgb);
+                if(l<low) { low=l; dark=c.rgb; }
+                if(l>high) { high=l; bright=c.rgb; }
+                sum+=c.rgb*c.a; weight+=c.a;
+            }
+        }
+    }
+    if(weight<=0.0001) return float4(0,0,0,0);
+    float3 average=sum/weight;
+    float2 center=min(start+floor(cell*0.5),full-1.0);
+    float4 anchor=hs_pass_outline.Sample(pixelSampler,(center+0.5)/full);
+    float midpoint=luminance(average);
+    float anchorL=anchor.a>0.0001?luminance(anchor.rgb):midpoint;
+    float3 detail=anchorL<=midpoint?dark:bright;
+    float3 color=lerp(average,detail,saturate(contrast_strength)*saturate((high-low)*1.5));
+    if(palette_levels>=2.0) {
+        float levels=max(1.0,floor(palette_levels+0.5)-1.0);
+        color=floor(saturate(color)*levels+0.5)/levels;
+    }
+    return float4(color,1.0);
+}
+float4 PSFinal(VertData v):TARGET {
+    float4 src=image.Sample(pixelSampler,v.uv);
+    if(effect_mix<=0.0 || src.a<=0.0001) return src;
+    float2 pos=floor(v.uv*hs_graph_output_resolution.xy);
+    float2 slot=floor(pos/cellSize());
+    float4 result=hs_pass_reduce.Sample(pixelSampler,(slot+0.5)/hs_pass_reduce_resolution.xy);
+    if(result.a<=0.0001) return src;
+    return float4(lerp(src.rgb,result.rgb,saturate(effect_mix)),src.a);
+}
+technique Pass_outline { pass { vertex_shader=VSDefault(v); pixel_shader=PSOutline(v); } }
+technique Pass_reduce { pass { vertex_shader=VSDefault(v); pixel_shader=PSReduce(v); } }
+technique Draw { pass { vertex_shader=VSDefault(v); pixel_shader=PSFinal(v); } }

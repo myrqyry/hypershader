@@ -19,6 +19,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode
 - `filter.pattern_studio.effect` — three soft color-keyed procedural/live materials, shading, alpha preservation and animated tiling; see [Pattern Studio](../../docs/pattern-studio.md)
 - `filter.pattern_studio_living.effect` — three independent persistent organic material slots; see [Pattern Studio](../../docs/pattern-studio.md)
+- `filter.pixel_art.effect` — Detail Pixel Art: contrast-aware outline shaping and packed block reduction, 4–16 pixel cells, optional color-level quantization and alpha-preserving effect mix; live-video approximation inspired by PixelOE, not numerical parity.
 - `filter.reactive_sprite.effect`
 - `filter.ripple_glass.effect`
 - `filter.sight_depth_glass.effect`
