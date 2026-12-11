@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the candidate archive boundary using real Git repositories."""
 import pathlib
+import sys
 import subprocess
 import tarfile
 import tempfile
@@ -52,7 +53,7 @@ class ReleaseSourceTest(unittest.TestCase):
         self.git("commit", "-qm", "fixture")
 
     def stage(self):
-        return subprocess.run(["python3", str(SCRIPT), "--repo", str(self.repo),
+        return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo),
                                "--output", str(self.output)], capture_output=True, text=True)
 
     def test_exports_only_pinned_committed_assets_and_no_history(self):
@@ -66,6 +67,26 @@ class ReleaseSourceTest(unittest.TestCase):
             for path in ("data/shaders/local.effect", "data/shaders/old.effect",
                          "data/models/unreviewed.onnx", ".git"):
                 self.assertNotIn(path, names)
+
+    def test_archive_is_independent_of_checkout_line_endings(self):
+        # Windows git can convert archived text even when no checkout is read.
+        self.git("config", "core.autocrlf", "false")
+        path = "data/shaders/current.effect"
+        self.write(path, "candidate\nsecond line\n")
+        # Force LF in the committed object, even on a CRLF runner.
+        (self.repo / path).write_bytes(b"candidate\nsecond line\n")
+        self.git("add", path)
+        oid = self.git("rev-parse", ":" + path).strip()
+        manifest = self.repo / "scripts/release-assets.txt"
+        lines = manifest.read_text().splitlines()
+        manifest.write_text("\n".join("include " + oid + " " + path if line.endswith(" " + path) else line for line in lines) + "\n")
+        self.git("add", "scripts/release-assets.txt")
+        self.git("commit", "-qm", "text fixture")
+        self.git("config", "core.autocrlf", "true")
+        result = self.stage()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with tarfile.open(self.output) as archive:
+            self.assertEqual(archive.extractfile(path).read(), b"candidate\nsecond line\n")
 
     def test_new_tracked_asset_fails_closed(self):
         self.write("data/shaders/current.effect", "candidate")

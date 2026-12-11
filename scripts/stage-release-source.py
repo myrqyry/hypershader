@@ -57,8 +57,8 @@ def stage(repo: Path, ref: str, output: Path):
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         archive = Path(temp) / "candidate.tar"
         with archive.open("wb") as stream:
-            subprocess.run(["git", "--literal-pathspecs", "-C", str(repo),
-                            "archive", "--format=tar", commit, "--", *paths],
+            subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                            "--literal-pathspecs", "-C", str(repo), "archive", "--format=tar", commit, "--", *paths],
                            stdout=stream, check=True)
         with tarfile.open(archive) as stream:
             members = stream.getmembers()
