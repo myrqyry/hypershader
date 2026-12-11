@@ -258,11 +258,11 @@ static void preview_data_callback(ma_device *device,void *output,const void *inp
     for(unsigned i=0;i<n;++i){
         unsigned pos=OUTPUT_TEST_FRAMES-left+i;
         float envelope=1.0f;
-        if(pos<OUTPUT_TEST_FADE)envelope=(float)pos/OUTPUT_TEST_FADE;
-        if(left-i<OUTPUT_TEST_FADE)envelope=(float)(left-i)/OUTPUT_TEST_FADE;
+        if(pos<OUTPUT_TEST_FADE)envelope=(float)pos/(float)OUTPUT_TEST_FADE;
+        if(left-i<OUTPUT_TEST_FADE)envelope=(float)(left-i)/(float)OUTPUT_TEST_FADE;
         float v=.05f*envelope*sinf(state->phase);
         out[2*i]=out[2*i+1]=v;
-        state->phase+=2.f*(float)M_PI*440.f/OUTPUT_TEST_RATE;
+        state->phase+=2.f*(float)M_PI*440.f/(float)OUTPUT_TEST_RATE;
         if(state->phase>2.f*(float)M_PI)state->phase-=2.f*(float)M_PI;
     }
     atomic_store(&state->remaining,left-n);

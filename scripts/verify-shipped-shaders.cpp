@@ -92,6 +92,7 @@ static const Contract contracts[] = {
  {"filter.temporal_ghosts.effect",0,0,1,"0000",0,0},
  {"filter.baked_etched_glass.effect",0,0,0,"0000",0,0},
  {"filter.contact_filaments.effect",0,1,1,"0000",1,0},
+ {"filter.crowd_glow.effect",0,0,0,"0000",1,0},
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.hue_correct.effect",0,0,0,"0000",0,0},
@@ -119,6 +120,7 @@ static const Contract contracts[] = {
  {"filter.sight_hand_highlights.effect",0,0,1,"0000",1,0},
  {"filter.sight_hand_ripples.effect",0,0,1,"0000",1,0},
  {"filter.sight_motion_pulse.effect",0,1,1,"0000",1,0},
+ {"filter.sight_presence_wash.effect",0,0,1,"0000",1,0},
  {"filter.sight_relight.effect",0,0,1,"0000",1,0},
  {"filter.sight_temporal_reflections.effect",0,0,1,"0000",1,0},
  {"filter.sight_baked_pbr.effect",0,0,1,"1000",1,0},
@@ -134,6 +136,7 @@ static const Contract contracts[] = {
  {"playground.effect",0,0,0,"0000",0,0},
  {"shaderfilter_demo.effect",0,0,0,"0000",0,0},
  {"source.audio_spectrum_orbit.effect",1,1,0,"0000",0,0},
+ {"source.artwork_atmosphere.effect",1,0,0,"0000",0,0},
  {"source.brass_register.effect",1,1,0,"0000",0,0},
  {"source.noise_atelier.effect",1,0,0,"1000",0,0},
  {"source.texture_channel_pack.effect",1,0,0,"1111",0,0},
@@ -233,6 +236,8 @@ int main(int argc,char**argv){
    obs_data_release(cfg);
  }
  bool behavior=true;
+ if(file.filename()=="source.artwork_atmosphere.effect")
+   behavior=opaque==W*H&&pixels==W*H&&max>min&&changed>0;
  if(file.filename()=="filter.baked_etched_glass.effect"&&state=="succeeded"){
    auto counts=[&](){
      calldata_t args;calldata_init(&args);
