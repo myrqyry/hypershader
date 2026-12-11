@@ -21,8 +21,8 @@ sampler_state mirrorSampler { Filter=Linear; AddressU=Mirror; AddressV=Mirror; }
 sampler_state pointSampler { Filter=Point; AddressU=Wrap; AddressV=Wrap; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
-uniform texture2d hs_input0;
-uniform float4 hs_input_resolution0;
+uniform texture2d pattern_a_texture; // @input 0 @label "Pattern A Texture"
+uniform float4 pattern_a_texture_resolution;
 uniform bool a_enabled; // @label "Enable" @default true @group "Pattern A"
 uniform float4 a_key; // @label "Target color" @default "1,0,0,1" @group "Pattern A"
 uniform float a_threshold; // @label "Threshold" @min 0 @max 1 @step 0.005 @default 0.1 @group "Pattern A"
@@ -52,8 +52,8 @@ uniform float a_zoom_rate; // @label "Zoom frequency (Hz)" @min 0 @max 5 @step 0
 uniform float a_phase; // @label "Cycle phase offset" @min 0 @max 1 @step 0.001 @default 0 @group "Pattern A Motion"
 uniform int a_music_cycles; // @label "Cycles per beat / bar" @min 1 @max 8 @step 1 @default 1 @group "Pattern A Motion" @show_if "motion_clock >= 2"
 uniform int a_easing; // @label "Ping-pong and zoom easing" @list "Linear,Smooth,Sine,Quadratic" @group "Pattern A Motion" @default 1
-uniform texture2d hs_input1;
-uniform float4 hs_input_resolution1;
+uniform texture2d pattern_b_texture; // @input 1 @label "Pattern B Texture"
+uniform float4 pattern_b_texture_resolution;
 uniform bool b_enabled; // @label "Enable" @default false @group "Pattern B"
 uniform float4 b_key; // @label "Target color" @default "0,1,0,1" @group "Pattern B"
 uniform float b_threshold; // @label "Threshold" @min 0 @max 1 @step 0.005 @default 0.1 @group "Pattern B"
@@ -83,8 +83,8 @@ uniform float b_zoom_rate; // @label "Zoom frequency (Hz)" @min 0 @max 5 @step 0
 uniform float b_phase; // @label "Cycle phase offset" @min 0 @max 1 @step 0.001 @default 0 @group "Pattern B Motion"
 uniform int b_music_cycles; // @label "Cycles per beat / bar" @min 1 @max 8 @step 1 @default 1 @group "Pattern B Motion" @show_if "motion_clock >= 2"
 uniform int b_easing; // @label "Ping-pong and zoom easing" @list "Linear,Smooth,Sine,Quadratic" @group "Pattern B Motion" @default 1
-uniform texture2d hs_input2;
-uniform float4 hs_input_resolution2;
+uniform texture2d pattern_c_texture; // @input 2 @label "Pattern C Texture"
+uniform float4 pattern_c_texture_resolution;
 uniform bool c_enabled; // @label "Enable" @default false @group "Pattern C"
 uniform float4 c_key; // @label "Target color" @default "0,0,1,1" @group "Pattern C"
 uniform float c_threshold; // @label "Threshold" @min 0 @max 1 @step 0.005 @default 0.1 @group "Pattern C"
@@ -208,7 +208,7 @@ float3 composite(float3 src,float4 pattern,float3 key,float shade,float opacity,
     return lerp(src,blend_rgb(src,saturate(pattern.rgb*gain),mode),saturate(pattern.a*opacity*weight));
 }
 float4 pattern_a(float2 uv){
-    float2 dims=hs_input_resolution0.xy;
+    float2 dims=pattern_a_texture_resolution.xy;
     bool live=a_source==4;
     float2 q=pattern_uv(uv,live?dims:float2(1,1),a_scale,a_scroll_x,a_scroll_y,a_rotation,a_spin,live?a_fit:0,a_source,
         float2(a_offset_x,a_offset_y),float2(a_travel_x,a_travel_y),a_travel_rate,
@@ -216,15 +216,15 @@ float4 pattern_a(float2 uv){
     if(!live)return procedural(a_source,q,a_tint,a_accent);
     if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
     float4 p;
-    if(a_fit==1)p=hs_input0.Sample(mirrorSampler,q);
-    else if(a_fit==2)p=hs_input0.Sample(baseSampler,q);
-    else if(a_fit==3)p=hs_input0.Sample(pointSampler,q);
-    else p=hs_input0.Sample(wrapSampler,q);
+    if(a_fit==1)p=pattern_a_texture.Sample(mirrorSampler,q);
+    else if(a_fit==2)p=pattern_a_texture.Sample(baseSampler,q);
+    else if(a_fit==3)p=pattern_a_texture.Sample(pointSampler,q);
+    else p=pattern_a_texture.Sample(wrapSampler,q);
     if(a_alpha==0)p.rgb=p.rgb/max(p.a,0.00001);
     return p*a_tint;
 }
 float4 pattern_b(float2 uv){
-    float2 dims=hs_input_resolution1.xy;
+    float2 dims=pattern_b_texture_resolution.xy;
     bool live=b_source==4;
     float2 q=pattern_uv(uv,live?dims:float2(1,1),b_scale,b_scroll_x,b_scroll_y,b_rotation,b_spin,live?b_fit:0,b_source,
         float2(b_offset_x,b_offset_y),float2(b_travel_x,b_travel_y),b_travel_rate,
@@ -232,15 +232,15 @@ float4 pattern_b(float2 uv){
     if(!live)return procedural(b_source,q,b_tint,b_accent);
     if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
     float4 p;
-    if(b_fit==1)p=hs_input1.Sample(mirrorSampler,q);
-    else if(b_fit==2)p=hs_input1.Sample(baseSampler,q);
-    else if(b_fit==3)p=hs_input1.Sample(pointSampler,q);
-    else p=hs_input1.Sample(wrapSampler,q);
+    if(b_fit==1)p=pattern_b_texture.Sample(mirrorSampler,q);
+    else if(b_fit==2)p=pattern_b_texture.Sample(baseSampler,q);
+    else if(b_fit==3)p=pattern_b_texture.Sample(pointSampler,q);
+    else p=pattern_b_texture.Sample(wrapSampler,q);
     if(b_alpha==0)p.rgb=p.rgb/max(p.a,0.00001);
     return p*b_tint;
 }
 float4 pattern_c(float2 uv){
-    float2 dims=hs_input_resolution2.xy;
+    float2 dims=pattern_c_texture_resolution.xy;
     bool live=c_source==4;
     float2 q=pattern_uv(uv,live?dims:float2(1,1),c_scale,c_scroll_x,c_scroll_y,c_rotation,c_spin,live?c_fit:0,c_source,
         float2(c_offset_x,c_offset_y),float2(c_travel_x,c_travel_y),c_travel_rate,
@@ -248,10 +248,10 @@ float4 pattern_c(float2 uv){
     if(!live)return procedural(c_source,q,c_tint,c_accent);
     if(dims.x<=0.0||dims.y<=0.0)return float4(0,0,0,0);
     float4 p;
-    if(c_fit==1)p=hs_input2.Sample(mirrorSampler,q);
-    else if(c_fit==2)p=hs_input2.Sample(baseSampler,q);
-    else if(c_fit==3)p=hs_input2.Sample(pointSampler,q);
-    else p=hs_input2.Sample(wrapSampler,q);
+    if(c_fit==1)p=pattern_c_texture.Sample(mirrorSampler,q);
+    else if(c_fit==2)p=pattern_c_texture.Sample(baseSampler,q);
+    else if(c_fit==3)p=pattern_c_texture.Sample(pointSampler,q);
+    else p=pattern_c_texture.Sample(wrapSampler,q);
     if(c_alpha==0)p.rgb=p.rgb/max(p.a,0.00001);
     return p*c_tint;
 }

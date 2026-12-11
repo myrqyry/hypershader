@@ -1,14 +1,14 @@
 // @label "Texture Channel Pack"
 // @description "Combine four independent image or live-source channels into RGBA; inspect RGB or any channel as opaque grayscale."
 uniform float4x4 ViewProj;
-uniform texture2d hs_input0;
-uniform float4 hs_input_resolution0;
-uniform texture2d hs_input1;
-uniform float4 hs_input_resolution1;
-uniform texture2d hs_input2;
-uniform float4 hs_input_resolution2;
-uniform texture2d hs_input3;
-uniform float4 hs_input_resolution3;
+uniform texture2d red_source; // @input 0 @label "Red Channel Source"
+uniform float4 red_source_resolution;
+uniform texture2d green_source; // @input 1 @label "Green Channel Source"
+uniform float4 green_source_resolution;
+uniform texture2d blue_source; // @input 2 @label "Blue Channel Source"
+uniform float4 blue_source_resolution;
+uniform texture2d alpha_source; // @input 3 @label "Alpha Channel Source"
+uniform float4 alpha_source_resolution;
 uniform int red_pick; // @label "Source Component" @list "Red,Green,Blue,Alpha,Black,White,Luminance" @default 0 @group "Red Output (Channel 0)"
 uniform bool red_invert; // @label "Invert" @default false @group "Red Output (Channel 0)"
 uniform int green_pick; // @label "Source Component" @list "Red,Green,Blue,Alpha,Black,White,Luminance" @default 0 @group "Green Output (Channel 1)"
@@ -35,22 +35,22 @@ float4 PSMain(VertData v):TARGET{
     float red=0.0;
     if(red_pick==4) red=0.0;
     else if(red_pick==5) red=1.0;
-    else if(hs_input_resolution0.x>=1.0 && hs_input_resolution0.y>=1.0) red=select_value(hs_input0.Sample(packSampler,v.uv),red_pick);
+    else if(red_source_resolution.x>=1.0 && red_source_resolution.y>=1.0) red=select_value(red_source.Sample(packSampler,v.uv),red_pick);
     red=invert_value(red,red_invert);
     float green=0.0;
     if(green_pick==4) green=0.0;
     else if(green_pick==5) green=1.0;
-    else if(hs_input_resolution1.x>=1.0 && hs_input_resolution1.y>=1.0) green=select_value(hs_input1.Sample(packSampler,v.uv),green_pick);
+    else if(green_source_resolution.x>=1.0 && green_source_resolution.y>=1.0) green=select_value(green_source.Sample(packSampler,v.uv),green_pick);
     green=invert_value(green,green_invert);
     float blue=0.0;
     if(blue_pick==4) blue=0.0;
     else if(blue_pick==5) blue=1.0;
-    else if(hs_input_resolution2.x>=1.0 && hs_input_resolution2.y>=1.0) blue=select_value(hs_input2.Sample(packSampler,v.uv),blue_pick);
+    else if(blue_source_resolution.x>=1.0 && blue_source_resolution.y>=1.0) blue=select_value(blue_source.Sample(packSampler,v.uv),blue_pick);
     blue=invert_value(blue,blue_invert);
     float alpha=1.0;
     if(alpha_pick==4) alpha=0.0;
     else if(alpha_pick==5) alpha=1.0;
-    else if(hs_input_resolution3.x>=1.0 && hs_input_resolution3.y>=1.0) alpha=select_value(hs_input3.Sample(packSampler,v.uv),alpha_pick);
+    else if(alpha_source_resolution.x>=1.0 && alpha_source_resolution.y>=1.0) alpha=select_value(alpha_source.Sample(packSampler,v.uv),alpha_pick);
     alpha=invert_value(alpha,alpha_invert);
     if(view_mode==1)return float4(red,red,red,1.0);
     if(view_mode==2)return float4(green,green,green,1.0);

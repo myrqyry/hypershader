@@ -77,9 +77,9 @@ int main(int argc,char**argv){
   real("hs_sight_surface_present",history>0);real("surface_lock",lock);integer("surface_preview",0);
   real("depth_mix",fusion);real("surface_relief",.5f);
   real("matte_mix",fusion);real("normal_radius",4);real("edge_tolerance",.2f);
-  texture("hs_input0",atlas);
+  texture("pbr_atlas",atlas);
   vec4 dims;vec4_set(&dims,pbr==3?1542:0,pbr==3?514:0,3,0);
-  if(auto*q=p("hs_input_resolution0"))gs_effect_set_vec4(q,&dims);
+  if(auto*q=p("pbr_atlas_resolution"))gs_effect_set_vec4(q,&dims);
   real("pbr_tiles",2);real("pbr_normal_strength",1);real("pbr_light",1);
   real("mix_a",mix);real("mix_b",mix);real("mix_c",mix);
   while(gs_effect_loop(effect,"Draw"))gs_draw_sprite(input,0,W,H);

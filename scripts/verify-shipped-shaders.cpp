@@ -341,7 +341,14 @@ int main(int argc,char**argv){
    std::cout<<"COMPOSITING "<<file.filename()<<" bypass="<<(bypass==reference)<<" pixels="<<pixelsCorrect<<" PASS="<<behavior<<std::endl;
  }
  if((file.filename()=="filter.pattern_studio.effect"||file.filename()=="filter.pattern_studio_living.effect")&&state=="succeeded"){
-   auto*cfg=obs_data_create();obs_data_set_bool(cfg,"pattern_fixture",true);
+   auto* named=obs_source_properties(effect);
+   bool inputLabels=named!=nullptr;
+   for(int i=0;i<3;i++){
+     auto*p=named?obs_properties_get(named,("channel"+std::to_string(i)+"_group").c_str()):nullptr;
+     inputLabels&=p&&obs_property_visible(p)&&std::string(obs_property_description(p))==("Pattern "+std::string(1,char('A'+i))+" Texture");
+   }
+   if(named)obs_properties_destroy(named);
+      auto*cfg=obs_data_create();obs_data_set_bool(cfg,"pattern_fixture",true);
    auto*subject=obs_source_create("hs_audit_input","Pattern subject",cfg,nullptr);obs_data_release(cfg);
    obs_source_inc_showing(subject);
    obs_source_filter_remove(base,effect);obs_set_output_source(0,subject);
@@ -435,7 +442,8 @@ int main(int argc,char**argv){
    bool motion=still.size()==ref.size()&&still==stillLater&&orbit!=still&&travel!=still&&zoom!=still&&spin!=still&&combined!=orbit&&combined!=travel&&combined==repeat;
    bool parity=scroll0!=scroll1&&scroll0==scroll2;
    bool unchanged=patternOutsideAndAlphaUnchanged(ref,combined);
-   behavior=good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha&&motion&&parity&&unchanged;
+   behavior=inputLabels&&good&&third&&soft&&hue&&live&&dry==ref&&absent==ref&&alpha&&motion&&parity&&unchanged;
+   std::cout<<"PATTERN_STUDIO input_labels="<<inputLabels<<std::endl;
    std::cout<<"PATTERN_STUDIO motion="<<motion<<" checker_period="<<parity<<" untouched="<<unchanged<<std::endl;
    std::cout<<"PATTERN_STUDIO selected="<<good<<" dry="<<(dry==ref)<<" absent="<<(absent==ref)<<" texture_alpha="<<alpha<<" third="<<third<<" feather="<<soft<<" hue="<<hue<<" live="<<live<<" PASS="<<behavior<<std::endl;
    if(file.filename()=="filter.pattern_studio_living.effect"){

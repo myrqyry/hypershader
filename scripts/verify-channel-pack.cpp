@@ -86,7 +86,8 @@ int main(int argc,char**argv){
  bool defaults=blank.size()==W*H*4;
  for(size_t i=0;defaults&&i<blank.size();i+=4)defaults=blank[i]==0&&blank[i+1]==0&&blank[i+2]==0&&blank[i+3]==255;
  auto*props=obs_source_properties(src);
- bool slots=true;for(int i=0;i<4;i++){auto*p=obs_properties_get(props,("channel"+std::to_string(i)+"_group").c_str());slots&=p&&obs_property_visible(p);}
+ const char* labels[]={"Red Channel Source","Green Channel Source","Blue Channel Source","Alpha Channel Source"};
+ bool slots=true;for(int i=0;i<4;i++){auto*p=obs_properties_get(props,("channel"+std::to_string(i)+"_group").c_str());slots&=p&&obs_property_visible(p)&&std::string(obs_property_description(p))==labels[i];}
  obs_properties_destroy(props);
  cfg=obs_source_get_settings(src);
  obs_data_set_int(cfg,"channel0_type",1);obs_data_set_string(cfg,"channel0_file",argv[3]);

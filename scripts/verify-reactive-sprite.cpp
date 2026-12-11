@@ -345,7 +345,28 @@ int main(int argc, char **argv)
             auto *prop = p ? obs_properties_get(p,key) : nullptr;
             dynamics_ui &= prop != nullptr;
         }
-        if(p) obs_properties_destroy(p);
+        if(p) {
+            auto *data=obs_source_get_settings(sprite);
+            auto *toggle=obs_properties_get(p,"param_temporal_response");
+            auto *glow=obs_properties_get(p,"param_glow");
+            auto *color=obs_properties_get(p,"param_glow_color");
+            dynamics_ui &= toggle && glow && color && !obs_property_visible(color);
+            if(toggle && glow && color) {
+                for(bool enabled:{false,true}) {
+                    obs_data_set_bool(data,"param_temporal_response",enabled);
+                    obs_property_modified(toggle,data);
+                    for(const char *key:{"param_attack_ms","param_hold_ms","param_release_ms","param_hysteresis","param_spring_frequency","param_spring_damping"}) {
+                        auto *prop=obs_properties_get(p,key);
+                        dynamics_ui &= prop && obs_property_visible(prop)==enabled;
+                    }
+                }
+                obs_data_set_double(data,"param_glow",0.5);obs_property_modified(glow,data);
+                dynamics_ui &= obs_property_visible(color);
+                obs_data_set_double(data,"param_glow",0);obs_property_modified(glow,data);
+                dynamics_ui &= !obs_property_visible(color);
+            }
+            obs_data_release(data);obs_properties_destroy(p);
+        }
     }
     if(mapped) ui=true;
     bool pass = ui && dynamics_ui && (!timing || held>=4) && (!instant || stale || held<=1) && idle>=10 && active_count>=25 && returned>=15 && (!standalone || mapped || transparent>=10);

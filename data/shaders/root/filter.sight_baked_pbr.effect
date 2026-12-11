@@ -15,8 +15,8 @@ uniform float hs_sight_matte_present;
 uniform texture2d hs_sight_surface_uv;
 uniform float hs_sight_surface_present;
 // Existing image-channel bindings: one reusable baked bundle per filter.
-uniform texture2d hs_input0;
-uniform float4 hs_input_resolution0;
+uniform texture2d pbr_atlas; // @input 0 @label "Packed PBR Atlas"
+uniform float4 pbr_atlas_resolution;
 uniform float pbr_tiles; // @label "Tile Repeat" @min 0.25 @max 16 @step 0.25 @default 2 @group "Material"
 uniform float pbr_normal_strength; // @label "Normal Detail" @min 0 @max 2 @step 0.05 @default 0.7 @group "Material"
 uniform float pbr_light; // @label "Relight Strength" @min 0 @max 1 @step 0.01 @default 0.8 @group "Material"
@@ -68,13 +68,13 @@ float3 semantic_normal(float2 uv,float4 b,float2 res) {
 }
 
 bool atlas_ready(){
-    float pitch=hs_input_resolution0.y;
-    return (pitch==514.0||pitch==1026.0||pitch==2050.0)&&hs_input_resolution0.x==pitch*3.0;
+    float pitch=pbr_atlas_resolution.y;
+    return (pitch==514.0||pitch==1026.0||pitch==2050.0)&&pbr_atlas_resolution.x==pitch*3.0;
 }
 float3 atlas_map(float2 uv,float index){
-    float pitch=hs_input_resolution0.y;
+    float pitch=pbr_atlas_resolution.y;
     float2 pixel=frac(uv)*(pitch-2.0)+float2(index*pitch+1.0,1.0);
-    return hs_input0.Sample(pbrSampler,pixel/hs_input_resolution0.xy).rgb;
+    return pbr_atlas.Sample(pbrSampler,pixel/pbr_atlas_resolution.xy).rgb;
 }
 float3 shade_pbr(float3 original,float3 tint,float2 uv,float4 b){
     float2 resolution=max(hs_resolution.xy,float2(1,1));

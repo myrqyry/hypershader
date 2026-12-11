@@ -271,6 +271,20 @@ selected instance, retaining its original include paths and checking
 native compiler feedback. Builder remains the separate authoring workflow.
 See [Play dock verification](docs/performance-dock.md).
 
+### Shader property and texture-input refinements
+
+Reactive Sprite's filter and source hide temporal dynamics controls when
+Temporal Response is off, and hide Glow Color when Reactive Glow is zero.
+Sight Relight hides Specular Tightness when Specular Intensity is zero;
+shared shadow, occlusion/bounce and diagnostic controls remain available.
+Existing sprite atlas controls remain available, including single-column
+and single-row sheets.
+
+Texture Channel Pack, Pattern Studio (including Living), Baked PBR,
+Voronoi Assembly and TFX Texture Mask use descriptive texture input
+labels. The native channel indices and saved channel settings are
+unchanged; transition A/B remain reserved native inputs.
+
 ## Visual shader builder
 
 `tools/shader-builder/` contains a standalone visual graph builder for constructing hypershader shaders from reusable nodes.
