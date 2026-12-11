@@ -1,0 +1,10 @@
+{
+  "headers": {
+    "asset-worker.hpp": {
+      "commit": "59b8926902f5d202914c1637933482116667c610",
+      "sha256": "4fbf81dde933277fc0e1ed98fcae6f975e37b2a4378fb4f25eb3c50ca62d9084"
+    }
+  },
+  "repository": "https://github.com/myrqyry/obs-plugin",
+  "schema": 1
+}
