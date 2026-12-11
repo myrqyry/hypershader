@@ -95,7 +95,7 @@ No GPU timing or HDR/other-platform qualification is claimed.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify-texture-packing.py -v
-QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify-texture-workbench.py
+QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_texture_workbench.py
 scripts/verify-channel-pack.sh /path/to/hypershader.so
 ```
 The native probe uses two real PNGs and an OBS video fixture with different
@@ -147,7 +147,7 @@ transactional. The HDR tools do not perform lossy block compression or live OBS 
 
 ```sh
 python3 scripts/verify-color-lab.py -v
-QT_QPA_PLATFORM=offscreen python3 scripts/verify-texture-workbench.py
+QT_QPA_PLATFORM=offscreen python3 scripts/test_texture_workbench.py
 ```
 
 ## Native compressed texture export
@@ -175,7 +175,7 @@ measured total GPU memory.
 
 ```sh
 python3 scripts/verify-block-texture.py -v
-QT_QPA_PLATFORM=offscreen python3 scripts/verify-texture-workbench.py
+QT_QPA_PLATFORM=offscreen python3 scripts/test_texture_workbench.py
 HS_ENCODE_FIXTURES=1 HS_GPU_TEST=1 scripts/verify-bc1-channel.sh /path/to/hypershader.so
 ```
 

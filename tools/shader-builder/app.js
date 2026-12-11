@@ -594,7 +594,7 @@ class ShaderBuilderApp {
             const nodeId = Array.from(this.graph.selectedNodes)[0];
             this.showNodeProperties(this.graph.getNode(nodeId));
         } else {
-            this.elements.propertiesContent.innerHTML = '<p class="placeholder-text">Select a node to edit properties</p>';
+            this.elements.propertiesContent.innerHTML = '<p class="property-empty-state">Select a node to edit properties</p>';
         }
     }
 

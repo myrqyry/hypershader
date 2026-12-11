@@ -693,7 +693,7 @@ body {
     overflow-y: auto;
 }
 
-.placeholder-text {
+.property-empty-state {
     color: var(--text-muted);
     font-size: 12px;
     text-align: center;
