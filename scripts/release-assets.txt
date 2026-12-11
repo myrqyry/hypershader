@@ -37,8 +37,8 @@ include 29e45ca231f63276bc017ae4e56af7bb6b4e5f11 data/shaders/root/filter.despil
 include 49b30323a9c035e8532ee6341b0c41b85a60c3a8 data/shaders/root/filter.face_mesh_wireframe.effect
 include 21d70576cf3d43c8c24a226f79d6ce169c840680 data/shaders/root/filter.hdr_scope.effect
 include 504dee90f0cd138566da8204c7fa5a1fe0496da2 data/shaders/root/filter.hue_correct.effect
-include fb613e5c7213278e31b6edfb83ed5999adb5457c data/shaders/root/filter.ink_currents.effect
-include eb640c2ca7cc08f95365d3da5df05cd0f516b946 data/shaders/root/filter.liquid_light.effect
+include e7ef8ca18c6ca83a0487514150af48aaee52541b data/shaders/root/filter.ink_currents.effect
+include a08d335369344c5c2ecf2e5340aea74b5bde6b3a data/shaders/root/filter.liquid_light.effect
 include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living_field.effect
 include 67b855eda807a3c30c19aaba11f9c39855c6e27e data/shaders/root/filter.matte_monitor.effect
 include 520d2f7c52eb81642530822ec74057270688dabe data/shaders/root/filter.particle_fountain.effect
@@ -46,7 +46,7 @@ include 25befbcf2713079786ff0f255bbe444c3fa74de2 data/shaders/root/filter.patter
 include 4d059dda41ae50bd4258a4f195333ca5de5b8f0d data/shaders/root/filter.pattern_studio_living.effect
 include 0b72f85a4b332c85110089612f33e9a187c17be1 data/shaders/root/filter.pixel_art.effect
 include 7408af45408c0685ecb35ed576f4b52d00836224 data/shaders/root/filter.reactive_sprite.effect
-include a06616fc8b97d8abdedc1893e213a42580303a21 data/shaders/root/filter.ripple_glass.effect
+include 5254035f2c5207ec695994266fbeb63ffdde6742 data/shaders/root/filter.ripple_glass.effect
 include ff291ab0da6d8f1e604db10df5cc1a4ebc05ed8f data/shaders/root/filter.sight_baked_pbr.effect
 include 99c600fb4564f136ddd25cb279620f443116256d data/shaders/root/filter.sight_depth_glass.effect
 include da649efc936062d77772b294160dbef7b48e74a2 data/shaders/root/filter.sight_flow_echo.effect
@@ -65,10 +65,10 @@ include bc92c4f4ddd0e71d620232a2cd5ff917906a7bfd data/shaders/root/filter.sight_
 include c3611b710f48730304729c8b8c4c60e8710394d3 data/shaders/root/filter.spatial_studio.effect
 include a891d745cc8f1a6028a608b539e6b43c70b6d811 data/shaders/root/filter.temporal_ghosts.effect
 include 56fc1cbd8f29657e8e14ef5d157f623614af4240 data/shaders/root/filter.topographic_etch.effect
-include 70461616ec920028a085352a6d92787013408706 data/shaders/root/filter.vidicon_afterglow.effect
+include 24fb7a9432c8ae2d66eb6f66206f7d95f9e85b61 data/shaders/root/filter.vidicon_afterglow.effect
 include e17f7697d5c537bee4a4daf42031280c6509aefe data/shaders/root/filter.voronoi_assembly.effect
-include f1cba54b8efcda6be2be7d59a398b137849b7933 data/shaders/root/ink_reaction_buffers.effect
-include 9b87aefaf85361113cdc48222a9951d0035f40a7 data/shaders/root/optical_halation.effect
+include 3bdc15cb288624b28630864ff72739ac375579ef data/shaders/root/ink_reaction_buffers.effect
+include dcfa1b24abeb3b8db71f8285a758a8ca629125e3 data/shaders/root/optical_halation.effect
 include c8540f8f45d049dec388d8b8afa4f8ec76882441 data/shaders/root/pframe_drift.effect
 include 460c5ec5475a09cb656de2f3a1a61f72cfa4186b data/shaders/root/playground.effect
 include 090e1190a32c1176266510f9093024e7380e5b40 data/shaders/root/previews/filter.afterimage_press-f330550012982865.png
@@ -181,6 +181,7 @@ include 69a03fe3243a917792a0de8dcb856540c1a5b2c4 data/stdlib/colors.glsl
 include cf12e1b420a77e66285cab49ecb10a70e2b6c44f data/stdlib/distortion.glsl
 include 5e978fda4119d29af268d6216adbac3c894e1d3d data/stdlib/edges.glsl
 include 196004acc2f5c75f106c5d480a287d15cf84532a data/stdlib/face_regions.glsl
+include 846309480e1ee8539a63913f3201cc9fe366a22b data/stdlib/feedback.glsl
 include 312a75235c859191d16402aca3c6767cf6a78654 data/stdlib/filters.glsl
 include 574b759e748194812dd8b699e23aa6579cee4382 data/stdlib/glitch.glsl
 include 10a8b84cc5e5d486eb027e7936be98026f59190a data/stdlib/grading.glsl

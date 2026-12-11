@@ -1,6 +1,8 @@
 // @label "Ink Currents"
 // @description "Two persistent fields: source-responsive velocity and pigmented advection."
+#include "../../stdlib/feedback.glsl"
 uniform float4x4 ViewProj;
+uniform float hs_delta_time;
 uniform texture2d image;
 uniform texture2d hs_buffer_a;
 uniform texture2d hs_buffer_b;
@@ -45,7 +47,7 @@ float4 PSVelocity(VertData v):TARGET {
     float2 fresh=(curl+edgeCurrent)*current_speed;
     float2 old=hs_graph_frame==0 ? float2(0,0) :
               (hs_buffer_a_previous.Sample(simSampler,uv).rg-0.5)/20.0;
-    float2 vel=lerp(fresh,old,flow_memory);
+    float2 vel=lerp(fresh,old,hs_feedback_retention(flow_memory,hs_delta_time));
     vel=clamp(vel,float2(-0.02,-0.02),float2(0.02,0.02));
     return float4(saturate(0.5+vel.x*20.0),
                   saturate(0.5+vel.y*20.0),lightness(image.Sample(simSampler,uv).rgb),1);
@@ -54,7 +56,7 @@ float4 PSPigment(VertData v):TARGET {
     float2 uv=v.uv;
     float2 velocity=velocityAt(uv);
     float3 old=hs_graph_frame==0 ? float3(0,0,0) :
-          hs_buffer_b_previous.Sample(simSampler,uv-velocity).rgb;
+          hs_buffer_b_previous.Sample(simSampler,uv-velocity*hs_feedback_steps(hs_delta_time)).rgb;
     float2 px=1.0/max(hs_resolution.xy,float2(1,1));
     float brightness=lightness(image.Sample(simSampler,uv).rgb);
     float x=lightness(image.Sample(simSampler,uv+float2(px.x,0)).rgb);
@@ -64,7 +66,7 @@ float4 PSPigment(VertData v):TARGET {
     float3 teal=float3(0.09,0.65,0.78);
     float3 coral=float3(1.0,0.28,0.19);
     float3 palette=lerp(teal,coral,saturate(brightness*color_shift+0.2));
-    float3 newColor=old*pigment_decay+palette*injection*0.19;
+    float3 newColor=old*hs_feedback_retention(pigment_decay,hs_delta_time)+palette*injection*0.19*hs_feedback_injection(pigment_decay,hs_delta_time);
     return float4(saturate(newColor),1);
 }
 float4 PSFinal(VertData v):TARGET {
@@ -75,9 +77,10 @@ float4 PSFinal(VertData v):TARGET {
     float3 blurred=(hs_buffer_b.Sample(simSampler,uv+vel*2.0).rgb+
                     hs_buffer_b.Sample(simSampler,uv-vel*2.0).rgb)*0.5;
     float3 paint=saturate(advected*0.94+blurred*0.42);
-    float3 smear=image.Sample(simSampler,uv-vel*1.5).rgb*0.22;
-    float3 layered=saturate(source.rgb*0.30+smear+paint);
-    return float4(lerp(source.rgb,layered,effect_mix),source.a);
+    float3 smear=hs_feedback_straight(image.Sample(simSampler,uv-vel*1.5))*0.22;
+    float3 base=hs_feedback_straight(source);
+    float3 layered=saturate(base*0.30+smear+paint);
+    return float4(lerp(base,layered,effect_mix),source.a);
 }
 technique BufferA {pass {vertex_shader=VSDefault(v);pixel_shader=PSVelocity(v);}}
 technique BufferB {pass {vertex_shader=VSDefault(v);pixel_shader=PSPigment(v);}}

@@ -1,7 +1,9 @@
 // @label "Ink Reaction / Two-Buffer"
  // @description "Native two-field Gray-Scott chemistry with a second persistent phosphor field. Requires BufferA -> BufferB -> Draw."
 // The shader has no synthetic depth/motion sources and works with silence or static input.
+#include "../../stdlib/feedback.glsl"
 uniform float4x4 ViewProj;
+uniform float hs_delta_time;
 uniform texture2d image;
 uniform texture2d hs_buffer_a;
 uniform texture2d hs_buffer_b;
@@ -78,8 +80,8 @@ float4 PSTrails(VertData v):TARGET {
     float currentV = hs_buffer_a.Sample(simSampler,uv).g;
     float2 history = hs_buffer_b_previous.Sample(simSampler,uv).rg;
     // Buffer B evolves independently: decayed peak and smoothed history.
-    float peak = max(currentV, history.r * trail_decay);
-    float slow = lerp(history.g, currentV, 0.085);
+    float peak = max(currentV, history.r * hs_feedback_retention(trail_decay,hs_delta_time));
+    float slow = lerp(history.g, currentV, 1.0-hs_feedback_retention(0.915,hs_delta_time));
     return float4(peak,slow,0.0,1.0);
 }
 
@@ -94,8 +96,9 @@ float4 PSComposite(VertData v):TARGET {
                          float3(1.0,0.57,0.23),saturate(ink*1.1));
     float3 finalRgb=baseColor + inkColor * ink + float3(0.13,0.22,0.36)*phosphor;
     float4 upstream=image.Sample(simSampler,uv);
-    finalRgb=lerp(finalRgb,upstream.rgb,saturate(source_mix));
-    return float4(saturate(finalRgb),upstream.a);
+    float3 base=hs_feedback_straight(upstream);
+    if(source_mix>=1.0)return float4(base,upstream.a);
+    return float4(saturate(lerp(finalRgb,base,saturate(source_mix))),upstream.a);
 }
 
 technique BufferA { pass { vertex_shader=VSDefault(v);pixel_shader=PSReaction(v); } }

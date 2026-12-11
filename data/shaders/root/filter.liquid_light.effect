@@ -1,7 +1,9 @@
 // @label "Liquid Light"
 // @description "Audio-reactive colored oil and drifting light, layered over video with persistent pigment."
 // Procedural advection and feedback, not a physical fluid simulation.
+#include "../../stdlib/feedback.glsl"
 uniform float4x4 ViewProj;
+uniform float hs_delta_time;
 uniform texture2d image;
 uniform texture2d hs_buffer_a;
 uniform texture2d hs_buffer_b;
@@ -37,13 +39,13 @@ float4 PSFlow(VertData v):TARGET {
     velocity*=flow_speed*(1.0+bass*1.5);
     float2 previous=hs_graph_frame==0 ? float2(0,0) :
                     (hs_buffer_a_previous.Sample(liquidSampler,uv).rg-0.5)/20.0;
-    velocity=clamp(lerp(velocity,previous,0.65),float2(-0.02,-0.02),float2(0.02,0.02));
+    velocity=clamp(lerp(velocity,previous,hs_feedback_retention(0.65,hs_delta_time)),float2(-0.02,-0.02),float2(0.02,0.02));
     return float4(0.5+velocity*20.0,0,1);
 }
 float4 PSPigment(VertData v):TARGET {
     float2 uv=v.uv;
     float2 velocity=(hs_buffer_a.Sample(liquidSampler,uv).rg-0.5)/20.0;
-    float3 old=hs_graph_frame==0 ? float3(0,0,0) : hs_buffer_b_previous.Sample(liquidSampler,uv-velocity).rgb;
+    float3 old=hs_graph_frame==0 ? float3(0,0,0) : hs_buffer_b_previous.Sample(liquidSampler,uv-velocity*hs_feedback_steps(hs_delta_time)).rgb;
     float bass=saturate((audio_band0+audio_band1)*0.5*audio_response);
     float mid=saturate(audio_band4*audio_response);
     float t=hs_time*flow_speed;
@@ -61,7 +63,7 @@ float4 PSPigment(VertData v):TARGET {
     color=lerp(color,cyan,veins*(0.35+0.35*mid));
     color*=0.55+0.35*pools+0.2*bass;
     color*=lerp(1.0,0.35+source,video_influence);
-    return float4(saturate(lerp(color,old,persistence)),1);
+    return float4(saturate(lerp(color,old,hs_feedback_retention(persistence,hs_delta_time))),1);
 }
 float4 PSFinal(VertData v):TARGET {
     float4 source=image.Sample(liquidSampler,v.uv);
@@ -70,7 +72,7 @@ float4 PSFinal(VertData v):TARGET {
     float2 px=1.0/max(hs_resolution.xy,float2(1,1));
     float edge=abs(luminance(pigment)-luminance(hs_buffer_b.Sample(liquidSampler,v.uv+px*2.0).rgb));
     float3 light=saturate(pigment*(1.1+0.3*high)+edge*float3(1.0,0.72,0.45)*(1.0+high));
-    return float4(lerp(source.rgb,light,effect_mix),source.a);
+    return float4(lerp(hs_feedback_straight(source),light,effect_mix),source.a);
 }
 technique BufferA {pass {vertex_shader=VSDefault(v);pixel_shader=PSFlow(v);}}
 technique BufferB {pass {vertex_shader=VSDefault(v);pixel_shader=PSPigment(v);}}

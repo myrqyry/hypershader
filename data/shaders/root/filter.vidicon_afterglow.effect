@@ -1,6 +1,8 @@
 // @label "Vidicon Afterglow"
 // @description "Temporal phosphor retention and second-buffer soft halation."
+#include "../../stdlib/feedback.glsl"
 uniform float4x4 ViewProj;
+uniform float hs_delta_time;
 uniform texture2d image;
 uniform texture2d hs_buffer_a;
 uniform texture2d hs_buffer_b;
@@ -29,7 +31,7 @@ float4 PSPhosphor(VertData v):TARGET {
     float l=max(luminance(camera),max(camera.r,max(camera.g,camera.b))*0.88);
     float excitation=saturate((l-highlight_threshold)/max(0.01,1.0-highlight_threshold));
     float prior=hs_graph_frame==0 ? 0.0 : hs_buffer_a_previous.Sample(fieldSampler,uv).r;
-    float emission=max(excitation,prior*phosphor_decay);
+    float emission=max(excitation,prior*hs_feedback_retention(phosphor_decay,hs_delta_time));
     return float4(emission,excitation,l,1.0);
 }
 float4 PSHalation(VertData v):TARGET {
@@ -45,8 +47,8 @@ float4 PSHalation(VertData v):TARGET {
     sum+=hs_buffer_a.Sample(fieldSampler,uv+float2(px.x,-px.y)).r*0.05;
     sum+=hs_buffer_a.Sample(fieldSampler,uv+float2(-px.x,px.y)).r*0.05;
     float previous=hs_graph_frame==0 ? 0.0 : hs_buffer_b_previous.Sample(fieldSampler,uv).r;
-    float pooled=max(sum,previous*bloom_retention);
-    float slow=lerp(previous,sum,0.1);
+    float pooled=max(sum,previous*hs_feedback_retention(bloom_retention,hs_delta_time));
+    float slow=lerp(previous,sum,1.0-hs_feedback_retention(0.9,hs_delta_time));
     return float4(saturate(pooled),saturate(slow),0,1);
 }
 float4 PSDisplay(VertData v):TARGET {
@@ -58,13 +60,14 @@ float4 PSDisplay(VertData v):TARGET {
                               float3(1.0,0.52,0.23),color_warmth);
     float3 halationColor=lerp(float3(0.38,0.6,1.0),
                               float3(1.0,0.3,0.09),color_warmth);
-    float3 coated=camera.rgb*0.77 + phosphorColor*lit.r*0.60
+    float3 base=hs_feedback_straight(camera);
+    float3 coated=base*0.77 + phosphorColor*lit.r*0.60
                   + halationColor*halo.r*bloom_strength*0.42
                   + halationColor*halo.g*0.09;
     float softLine=1.0-scanline_strength*0.5*
                    (1.0-cos(uv.y*hs_resolution.y*3.14159265));
     coated*=softLine;
-    return float4(lerp(camera.rgb,saturate(coated),effect_mix),camera.a);
+    return float4(lerp(base,saturate(coated),effect_mix),camera.a);
 }
 technique BufferA { pass {vertex_shader=VSDefault(v);pixel_shader=PSPhosphor(v);} }
 technique BufferB { pass {vertex_shader=VSDefault(v);pixel_shader=PSHalation(v);} }

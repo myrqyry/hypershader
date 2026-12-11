@@ -223,3 +223,36 @@ modified to verify the filter is active. Mesa differs by one FP16 ULP on
 one column, NVIDIA RTX 2070 SUPER matches the tested components exactly.
 This does not qualify arbitrary shader color math, HDR compositing, real HDR
 media, output encoding, transparency blending or performance.
+
+
+### Feedback coefficient timing and associated-alpha boundaries
+
+Ink Currents, Liquid Light, Vidicon Afterglow, Ink Reaction / Two-Buffer
+and Ripple Glass caustic memory calibrate retention to the original
+60 Hz preset coefficients using the speed-scaled `hs_delta_time`.
+A zero time step retains the coefficient state; elapsed time per step
+is capped at 250 ms. Ink Currents also scales additive pigment injection
+by the geometric sum and both advection effects scale their displacement.
+The ripple wave PDE and reaction-diffusion solver remain per-render steps:
+this is a retention correction, not frame-rate-independent simulation.
+RGBA8 quantization, multiple renders in a tick, HDR graph color and
+variable-FPS whole-effect equivalence are not qualified by this change.
+
+These five effects plus Optical Halation convert captured associated RGB
+to straight RGB for their final Draw output. Dry settings preserve
+the captured source color and alpha; wet settings retain its silhouette.
+Optical Halation does not extend coverage outside the source alpha.
+Opaque 60 Hz coefficient semantics remain unchanged. Existing wet SDR
+saturation is not an HDR grading guarantee.
+
+Verification: `scripts/verify-feedback-timing.sh` renders six real
+shader-pass recurrences on float ping-pong surfaces for one second at
+30/60/120 steps, including zero delta, zero retention and a stalled step.
+`scripts/verify-feedback-alpha.sh <module> [data]` exercises six real
+native OBS filter paths on four alpha bands. It checks actual dry parity,
+wet response, unchanged alpha and premultiplied SDR output bounds.
+Afterimage Press is deliberately separate: its existing history capture
+and final output blend partially transparent pixels twice. The same
+probe with `HS_FEEDBACK_ALPHA_MODES=filter.afterimage_press` reproduces
+the outstanding failure. Correcting that requires qualifying the
+history lane rather than compensating with out-of-range shader RGB.

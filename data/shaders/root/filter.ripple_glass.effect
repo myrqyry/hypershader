@@ -1,6 +1,8 @@
 // @label "Ripple Glass"
 // @description "Persistent two-step wave equation, dispersive video refraction and energy caustics."
+#include "../../stdlib/feedback.glsl"
 uniform float4x4 ViewProj;
+uniform float hs_delta_time;
 uniform texture2d image;
 uniform texture2d hs_buffer_a;
 uniform texture2d hs_buffer_b;
@@ -58,8 +60,8 @@ float4 PSCaustic(VertData v):TARGET {
     float energy=saturate(length(float2(hx,hy))*8.0+abs(h-0.5)*1.4);
     float2 previous=hs_graph_frame==0 ? float2(0,0) :
         hs_buffer_b_previous.Sample(glassSampler,uv).rg;
-    float highlight=max(energy,previous.r*caustic_persistence);
-    float soft=lerp(previous.g,energy,0.07);
+    float highlight=max(energy,previous.r*hs_feedback_retention(caustic_persistence,hs_delta_time));
+    float soft=lerp(previous.g,energy,1.0-hs_feedback_retention(0.93,hs_delta_time));
     return float4(saturate(highlight),saturate(soft),0,1);
 }
 float4 PSGlass(VertData v):TARGET {
@@ -72,15 +74,15 @@ float4 PSGlass(VertData v):TARGET {
              hs_buffer_a.Sample(glassSampler,uv-float2(0,px.y)).r;
     float2 bend=float2(gx,gy)*distortion*2.5;
     float2 chromatic=bend*chromatic_fringe*0.5;
-    float red=image.Sample(glassSampler,uv+bend+chromatic).r;
-    float green=image.Sample(glassSampler,uv+bend).g;
-    float blue=image.Sample(glassSampler,uv+bend-chromatic).b;
+    float red=hs_feedback_straight(image.Sample(glassSampler,uv+bend+chromatic)).r;
+    float green=hs_feedback_straight(image.Sample(glassSampler,uv+bend)).g;
+    float blue=hs_feedback_straight(image.Sample(glassSampler,uv+bend-chromatic)).b;
     float2 rays=hs_buffer_b.Sample(glassSampler,uv).rg;
     float3 refracted=float3(red,green,blue);
     float3 glassColor=saturate(refracted*0.85+
         float3(0.34,0.64,0.9)*rays.r*0.52+
         float3(0.8,0.88,1.0)*rays.g*0.27);
-    return float4(lerp(original.rgb,glassColor,effect_mix),original.a);
+    return float4(lerp(hs_feedback_straight(original),glassColor,effect_mix),original.a);
 }
 technique BufferA {pass {vertex_shader=VSDefault(v);pixel_shader=PSWave(v);}}
 technique BufferB {pass {vertex_shader=VSDefault(v);pixel_shader=PSCaustic(v);}}
