@@ -384,6 +384,7 @@ struct hypershader_data {
 	enum gs_color_space feedback_space;
 	bool feedback_first_render_logged;
 	gs_eparam_t *ep_history;
+	gs_eparam_t *ep_history_associated;
 	/* Persistent render graph: two textures per scheduled pass. */
 	struct hs_graph_plan graph;
 	gs_texrender_t *graph_history[HS_GRAPH_MAX_PASSES][2];
@@ -812,7 +813,7 @@ static inline bool is_builtin_uniform(const char *name)
 		return true; /* Sight-owned tracking snapshots, never editable metadata sliders */
 	if (hs_shared_analysis_uniform(name))
 		return true;
-	if (strcmp(name, "hs_history") == 0)
+	if (strcmp(name, "hs_history") == 0 || strcmp(name, "hs_history_associated") == 0)
 		return true;
 	if (strncmp(name, "hs_pass_", 8) == 0 || strcmp(name, "hs_graph_frame") == 0 || strcmp(name, "hs_graph_output_resolution") == 0 ||
 	    strcmp(name, "hs_graph_budget_mib") == 0 || strcmp(name, "hs_graph_transition") == 0 ||

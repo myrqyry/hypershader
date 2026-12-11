@@ -5,6 +5,8 @@
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform texture2d hs_history;
+// Native filter history stores associated RGB when this host flag is set.
+uniform float hs_history_associated;
 uniform float3 hs_resolution;
 uniform float hs_time;
 uniform float audio_flux;
@@ -24,14 +26,21 @@ float luminance(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
 float4 PSMain(VertData v):TARGET{
     float2 uv=v.uv;
     float4 src=image.Sample(pressSampler,uv);
+    if(src.a<=0.00001&&hs_history_associated>0.5)return float4(0,0,0,src.a);
     if(effect_mix<=0.0||src.a<=0.0001)return src;
     float2 pixel=1.0/max(hs_resolution.xy,float2(1,1));
     float drift=offset_px*(1.0+saturate(audio_flux)*audio_response);
     float2 registration=float2(drift,drift*0.39)*pixel;
     float4 prev=hs_history.Sample(pressSampler,saturate(uv+registration));
     float fade=saturate(history);
-    float freshL=luminance(src.rgb);
-    float oldL=luminance(prev.rgb);
+    float3 freshRgb=src.rgb;
+    float3 priorRgb=prev.rgb;
+    if(hs_history_associated>0.5){
+        freshRgb=src.a>0.00001?src.rgb/src.a:float3(0,0,0);
+        priorRgb=prev.a>0.00001?prev.rgb/prev.a:float3(0,0,0);
+    }
+    float freshL=luminance(freshRgb);
+    float oldL=luminance(priorRgb);
     float shift=sin(hs_time*0.19+uv.y*17.0)*grain*0.15;
     float field=frac(sin(dot(floor(uv*hs_resolution.xy),float2(91.7,37.9)))*43758.5);
     float paper=0.87+(field-0.5)*grain*0.18;
@@ -41,8 +50,8 @@ float4 PSMain(VertData v):TARGET{
     float3 registered=lerp(currentInk,warm_ink,memory*0.52);
     // A little ghost signal survives even after the source goes dark,
     // but feedback is explicitly bounded by 'history'.
-    registered+=prev.rgb*fade*0.18;
-    float3 outRgb=lerp(src.rgb,saturate(registered),saturate(effect_mix));
-    return float4(outRgb,src.a);
+    registered+=priorRgb*fade*0.18;
+    float3 outRgb=lerp(freshRgb,saturate(registered),saturate(effect_mix));
+    return float4(hs_history_associated>0.5?outRgb*src.a:outRgb,src.a);
 }
 technique Draw{pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

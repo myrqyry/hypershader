@@ -4128,6 +4128,13 @@ static void shader_load_complete_task(void *param)
 		s->ep_sample_rate = gs_effect_get_param_by_name(s->effect, "hs_sample_rate");
 		s->ep_pointer = gs_effect_get_param_by_name(s->effect, "hs_pointer");
 		s->ep_history = gs_effect_get_param_by_name(s->effect, "hs_history");
+        s->ep_history_associated = gs_effect_get_param_by_name(s->effect, "hs_history_associated");
+        if (s->ep_history_associated) {
+            struct gs_effect_param_info info;
+            gs_effect_get_param_info(s->ep_history_associated, &info);
+            if (info.type != GS_SHADER_PARAM_FLOAT)
+                s->ep_history_associated = NULL;
+        }
 		/* Both graph forms use the same validated schedule and GPU owners. */
 		if (s->graph.enabled || res->graph.enabled)
 			graph_release_targets(s);
@@ -4862,6 +4869,9 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	}
 
 	/* Set standard uniforms */
+    // Only the explicit native filter-history lane opts into this ABI.
+    if (s->ep_history_associated)
+        gs_effect_set_float(s->ep_history_associated, 0.f);
     if(s->ep_color_info) {
         struct vec4 unavailable;
         vec4_zero(&unavailable);
@@ -5608,10 +5618,10 @@ static gs_texture_t *output_render_effect(struct hypershader_data *s,
     return gs_texrender_get_texture(s->output_composite_fx);
 }
 
-static bool output_draw_composited(struct hypershader_data *s,
+static bool output_draw_composited_layers(struct hypershader_data *s,
                                    gs_texture_t *base, gs_texture_t *effect,
                                    uint32_t width, uint32_t height,
-                                   enum gs_color_format format)
+                                   enum gs_color_format format, bool associated)
 {
     if (!effect || !output_compositor_prepare(s, format))
         return false;
@@ -5628,9 +5638,22 @@ static bool output_draw_composited(struct hypershader_data *s,
     gs_effect_set_float(base_a, base ? s->compose_base_opacity : 0.0f);
     gs_effect_set_float(fx_a, s->compose_effect_opacity);
     gs_effect_set_int(blend, s->compose_blend_mode);
+    gs_eparam_t *association = gs_effect_get_param_by_name(compositor, "associatedInputs");
+    if (associated && !association)
+        return false;
+    if (association)
+        gs_effect_set_float(association, associated ? 1.f : 0.f);
     while (gs_effect_loop(compositor, "Draw"))
         gs_draw_sprite(effect, 0, width, height);
     return true;
+}
+
+static bool output_draw_composited(struct hypershader_data *s,
+                                   gs_texture_t *base, gs_texture_t *effect,
+                                   uint32_t width, uint32_t height,
+                                   enum gs_color_format format)
+{
+    return output_draw_composited_layers(s, base, effect, width, height, format, false);
 }
 
 /* Graphics-owned input capture. Custom-draw and nested filter targets
@@ -6405,15 +6428,25 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
                      * Normal binding restores the saved level next draw. */
                     if(s->pframe_clean_param&&atomic_exchange_explicit(&s->pframe_clean_pending,0u,memory_order_acq_rel))
                         gs_effect_set_float(s->pframe_clean_param,1.f);
+                    const bool associated = s->ep_history_associated != NULL;
+                    // Associated RGB is already weighted by coverage. Store
+                    // it exactly instead of applying alpha a second time.
+                    if (associated) {
+                        gs_effect_set_float(s->ep_history_associated, 1.f);
+                        gs_blend_state_push();
+                        gs_enable_blending(false);
+                    }
 					while (gs_effect_loop(s->effect,"Draw"))
 						gs_draw_sprite(input,0,width,height);
+                    if (associated)
+                        gs_blend_state_pop();
 					gs_matrix_pop();
 					gs_projection_pop();
 					gs_texrender_end(s->history[ping]);
 					gs_texture_t *result=gs_texrender_get_texture(s->history[ping]);
                     if (result) {
                         if (output_composition_enabled(s)) {
-                            if (!output_draw_composited(s, input, result, width, height, format)) {
+                            if (!output_draw_composited_layers(s, input, result, width, height, format, associated)) {
                                 obs_source_skip_video_filter(s->context);
                                 return;
                             }
@@ -6424,8 +6457,15 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 						gs_effect_t *base=obs_get_base_effect(OBS_EFFECT_DEFAULT);
 						gs_eparam_t *image=gs_effect_get_param_by_name(base,"image");
 						if (image)gs_effect_set_texture(image,result);
+                        if (associated) {
+                            gs_blend_state_push();
+                            gs_blend_function_separate(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA,
+                                                       GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+                        }
                         while(gs_effect_loop(base,"Draw"))
                             gs_draw_sprite(result,0,width,height);
+                        if (associated)
+                            gs_blend_state_pop();
                         } /* default raw output */
 						s->history_idx=pong;
 						update_performance_stats(s,(double)(os_gettime_ns()-start_time)/1000000.0);

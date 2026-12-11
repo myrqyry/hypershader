@@ -248,11 +248,39 @@ saturation is not an HDR grading guarantee.
 Verification: `scripts/verify-feedback-timing.sh` renders six real
 shader-pass recurrences on float ping-pong surfaces for one second at
 30/60/120 steps, including zero delta, zero retention and a stalled step.
-`scripts/verify-feedback-alpha.sh <module> [data]` exercises six real
+`scripts/verify-feedback-alpha.sh <module> [data]` exercises seven real
 native OBS filter paths on four alpha bands. It checks actual dry parity,
 wet response, unchanged alpha and premultiplied SDR output bounds.
-Afterimage Press is deliberately separate: its existing history capture
-and final output blend partially transparent pixels twice. The same
-probe with `HS_FEEDBACK_ALPHA_MODES=filter.afterimage_press` reproduces
-the outstanding failure. Correcting that requires qualifying the
-history lane rather than compensating with out-of-range shader RGB.
+
+#### Opt-in associated filter history
+
+Afterimage Press formerly multiplied partial alpha twice after the
+upstream capture. A history filter can now declare the read-only float
+`hs_history_associated` alongside `hs_history`. The native non-graph,
+non-MediaPipe filter-history lane sets it to 1: both image and previous
+history are associated RGBA, and Draw must return associated RGBA.
+History is written with blending disabled, seeded from the current
+captured input, and drawn once with associated source-over blending.
+The optional output compositor decodes both associated layers before
+opacity and blend calculations; history itself remains independent of
+output composition. The flag is 0 in other lanes. Effects without
+this flag (including P-Frame Drift, Warp Tape and source feedback)
+retain the legacy contract; this is not a blanket alpha migration.
+Afterimage's artistic calculations use straight color and associate
+the result once. Its wet feedback is a nonlinear per-render recurrence,
+not a simple exponential decay; its temporal behavior is unchanged.
+
+Actual native OBS mixed-alpha tests: all seven filters pass; Afterimage
+base-only, effect-only, half-opacity and source-over composition pass,
+including switching back to raw output. The associated-history synthetic
+fixture and actual Afterimage shader pass SDR, high-precision SDR,
+extended Rec.709 and scRGB changes on Mesa and NVIDIA, including
+negative and above-white dry values and unchanged partial alpha.
+FP16 interior tolerance is one ULP; Mesa's sharp boundary incurs up to
+two ULP on one column (408 RGB components), NVIDIA no extra rounding.
+SDR RGBA8 history allows one code value. Wet output is finite and
+responsive, not HDR artistic equivalence or HDR compositor/display
+qualification. Reproduce with `HS_FEEDBACK_ASSOCIATED=1 scripts/verify-feedback-color.sh MODULE DATA`
+(and `HS_SCOPE_HARDWARE=1` for native hardware). Legacy feedback-color,
+P-Frame runtime, source feedback and all seven global composition cases
+also pass. No universal frame-rate-independent simulation claim.

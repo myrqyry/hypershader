@@ -21,6 +21,12 @@ float4 PS(VertData v):TARGET {
 }
 technique Draw {pass {vertex_shader=VS(v);pixel_shader=PS(v);}}
 EFFECT
+if [[ "${HS_FEEDBACK_ASSOCIATED:-0}" == 1 ]]; then
+  sed -i 's/uniform texture2d hs_history;/uniform texture2d hs_history; uniform float hs_history_associated;/' "$fixture"
+  sed -i 's/float4(h.r,a.g/float4(h.r*hs_history_associated,a.g/' "$fixture"
+else
+  unset HS_FEEDBACK_ASSOCIATED
+fi
 g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-feedback-color.cpp" -o "$work/test" $(pkg-config --libs libobs)
 cd "$work"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/config" MESA_SHADER_CACHE_DISABLE=true

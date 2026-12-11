@@ -44,6 +44,31 @@ int main(int argc,char**argv){
   for(int c=0;c<3;c++){rangeBad+=int(wet[i+c])>int(wet[i+3])+1;changed+=abs(int(wet[i+c])-int(ref[i+c]))>8;}
  }
  bool pass=state=="succeeded"&&dryBad==0&&alphaBad==0&&rangeBad==0&&changed>W*H/4;
+ if(name=="filter.afterimage_press"){
+  auto compose=[&](double base,double effect,int mode){
+   auto*s=obs_source_get_settings(f);obs_data_set_double(s,"compose_base_opacity",base);obs_data_set_double(s,"compose_effect_opacity",effect);obs_data_set_int(s,"compose_blend_mode",mode);obs_source_update(f,s);obs_data_release(s);return wait(20);
+  };
+  // Freeze the artistic output to the input for deterministic composition.
+  auto*s=obs_source_get_settings(f);obs_data_set_double(s,key,0);obs_source_update(f,s);obs_data_release(s);
+  auto baseOnly=compose(1,0,0),effectOnly=compose(0,1,0),half=compose(0,.5,0),over=compose(1,.5,0);
+  if(baseOnly.size()!=ref.size()||effectOnly.size()!=ref.size()||half.size()!=ref.size()||over.size()!=ref.size())return 7;
+  unsigned compositionBad=0;
+  for(size_t i=0;i<ref.size();i+=4){
+   double a=ref[i+3]/255.0,combined=1+.5*(1-a);
+   for(int c=0;c<4;c++){
+    compositionBad+=std::abs(int(baseOnly[i+c])-int(ref[i+c]))>2;
+    compositionBad+=std::abs(int(effectOnly[i+c])-int(ref[i+c]))>2;
+    compositionBad+=std::abs(int(half[i+c])-ref[i+c]*.5)>2;
+    compositionBad+=std::abs(int(over[i+c])-ref[i+c]*combined)>2;
+   }
+  }
+  auto*p=obs_source_properties(f);bool reserved=p&&!obs_properties_get(p,"param_hs_history_associated");if(p)obs_properties_destroy(p);
+  auto restored=compose(1,1,0);
+  bool restore=restored==dry;
+  std::cout<<"AFTERIMAGE_COMPOSE errors="<<compositionBad<<" restore="<<restore<<" reserved="<<reserved<<" PASS="<<(compositionBad==0&&restore&&reserved)<<std::endl;
+  pass&=compositionBad==0&&restore&&reserved;
+ }
+
  auto sample=[&](const Frame&x){size_t i=(H/2*W+5*W/8)*4;return std::to_string(x[i])+","+std::to_string(x[i+1])+","+std::to_string(x[i+2])+","+std::to_string(x[i+3]);};
  std::cout<<"FEEDBACK_ALPHA "<<name<<" compile="<<state<<" dry_bad="<<dryBad<<" alpha_bad="<<alphaBad<<" bounds_bad="<<rangeBad<<" changed="<<changed<<" sample_ref="<<sample(ref)<<" dry="<<sample(dry)<<" wet="<<sample(wet)<<" PASS="<<pass<<std::endl;
  obs_set_output_source(0,nullptr);obs_source_filter_remove(src,f);obs_source_release(f);obs_source_dec_showing(src);obs_source_release(src);drainUI();obs_wait_for_destroy_queue();obs_shutdown();return pass?0:1;
