@@ -275,6 +275,16 @@ See [Play dock verification](docs/performance-dock.md).
 
 `tools/shader-builder/` contains a standalone visual graph builder for constructing hypershader shaders from reusable nodes.
 
+The web editor supports New, Load, Save, Export, palette search, pan/zoom,
+wire editing, inline numeric inputs, vector and boolean properties, and
+50-step undo/redo (Ctrl+Z / Ctrl+Shift+Z). OBS-only nodes are marked in
+the palette; use Previewable only to hide them. The browser AI Pilot
+is disabled unless its local text-generation backend is connected.
+Failed or invalid replacements retain the current graph. Native Graph
+Studio also offers an Add node menu and persistent canvas guidance.
+The Texture Workbench validates precision/filename combinations before
+starting and shows indeterminate progress during local jobs.
+
 Current builder work includes:
 
 - native graph-to-effect generation,

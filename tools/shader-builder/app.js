@@ -10,6 +10,11 @@ class ShaderBuilderApp {
         this.codegen = new ShaderCodeGenerator();
         this.recoveryDraftId = null;
         this.recoverySaveTimer = null;
+        this.undoStack = [];
+        this.redoStack = [];
+        this.historyDepth = 0;
+        this.historyCurrent = null;
+        this.historyGroup = null;
         
         // Canvas state
         this.canvas = {
@@ -46,10 +51,12 @@ class ShaderBuilderApp {
         this.setupEventListeners();
         this.renderNodePalette();
         this.setupGraphListeners();
+        this.resetHistory();
         
         // Initialize AI Pilot
         if (window.ShaderAIPilot) {
             this.aiPilot = new ShaderAIPilot(this);
+            this.updateAIAvailability();
         }
 
         this.updateCode();
@@ -123,6 +130,29 @@ class ShaderBuilderApp {
     }
 
     setupEventListeners() {
+        const bind = (id, action) => document.getElementById(id).addEventListener('click', action);
+        bind('btnNew', () => this.newGraph());
+        bind('btnUndo', () => this.restoreHistory(false));
+        bind('btnRedo', () => this.restoreHistory(true));
+        bind('btnLoad', () => this.loadGraph());
+        bind('btnSave', () => this.saveGraph());
+        bind('btnExport', () => this.exportShader());
+        bind('btnCopyCode', () => this.copyCode());
+        bind('btnZoomIn', () => this.zoom(1.15));
+        bind('btnZoomOut', () => this.zoom(0.85));
+        bind('btnFitView', () => this.fitView());
+        document.getElementById('fileInput').addEventListener('change', e => this.handleFileLoad(e));
+        this.elements.nodeSearch.addEventListener('input', () => this.filterNodes(this.elements.nodeSearch.value));
+        document.getElementById('previewOnly').addEventListener('change', () => this.filterNodes(this.elements.nodeSearch.value));
+        this.elements.canvasContainer.addEventListener('mousedown', e => this.onCanvasMouseDown(e));
+        this.elements.canvasContainer.addEventListener('wheel', e => this.onCanvasWheel(e), { passive: false });
+        document.addEventListener('mousemove', e => this.onCanvasMouseMove(e));
+        document.addEventListener('mouseup', e => this.onCanvasMouseUp(e));
+        document.addEventListener('keydown', e => this.onKeyDown(e));
+        document.addEventListener('click', e => { if (!e.target.closest('.context-menu')) this.hideContextMenu(); });
+        window.addEventListener('blur', () => this.cancelCanvasGesture());
+        this.elements.shaderName.addEventListener('input', () => { this.recordHistory('name'); this.scheduleRecoverySave(); });
+
         const refreshPreview = document.getElementById('btnRefreshPreview');
         if (refreshPreview) refreshPreview.addEventListener('click', () => this.updatePreview());
         const curateButton = document.getElementById('btnCurate');
@@ -144,9 +174,7 @@ class ShaderBuilderApp {
             // Build a valid candidate before replacing any existing user work.
             this.codegen.generate(candidate.graph);
             this.codegen.buildPreviewShader(candidate.graph);
-            this.clearRecoveryDraft();
-            this.graph.deserialize(candidate.graph.serialize(), this.catalog);
-            this.elements.shaderName.value = candidate.name;
+            this.replaceGraph(candidate.graph.serialize(), candidate.name);
             this.updateCode();
             this.fitView();
             this.showToast(candidate.name, 'success');
@@ -155,31 +183,120 @@ class ShaderBuilderApp {
         }
     }
 
-    runAIPilot() {
-        const prompt = this.elements.aiInput.value.trim();
-        if (!prompt || !this.aiPilot) return;
-        
-        this.aiPilot.processPrompt(prompt);
-        this.elements.aiInput.value = '';
+    updateAIAvailability() {
+        const enabled = Boolean(this.aiPilot) && typeof window.hypershader_generateText === 'function';
+        this.elements.aiInput.disabled = !enabled;
+        this.elements.btnRunAI.disabled = !enabled || Boolean(this.aiPilot?.isGenerating);
+        this.elements.aiInput.placeholder = enabled ? 'Ask AI to build or modify the shader…' : 'AI Pilot requires a connected local-model backend';
+        document.querySelector('.ai-pilot-container').title = enabled ? '' : 'AI generation is unavailable in this session. Graph editing works normally.';
+    }
+
+    async runAIPilot() {
+        const original = this.elements.aiInput.value;
+        const prompt = original.trim();
+        if (!prompt || !this.aiPilot || this.aiPilot.isGenerating ||
+            typeof window.hypershader_generateText !== 'function') return;
+        this.elements.btnRunAI.disabled = true;
+        try {
+            if (await this.aiPilot.processPrompt(prompt) && this.elements.aiInput.value === original)
+                this.elements.aiInput.value = '';
+        } finally { this.updateAIAvailability(); }
+    }
+
+    snapshot() {
+        return JSON.stringify({ name: this.elements.shaderName.value, ...this.graph.serialize() });
+    }
+
+    resetHistory() {
+        this.undoStack = [];
+        this.redoStack = [];
+        this.historyGroup = null;
+        this.historyCurrent = this.snapshot();
+        this.updateHistoryButtons();
+    }
+
+    updateHistoryButtons() {
+        document.getElementById('btnUndo').disabled = this.undoStack.length === 0;
+        document.getElementById('btnRedo').disabled = this.redoStack.length === 0;
+    }
+
+    recordHistory(group = null) {
+        if (this.historyDepth) return;
+        const current = this.snapshot();
+        if (current === this.historyCurrent) return;
+        const now = Date.now();
+        if (this.historyCurrent !== null && !(group && group === this.historyGroup && now - this.historyTime < 500)) {
+            this.undoStack.push(this.historyCurrent);
+            if (this.undoStack.length > 50) this.undoStack.shift();
+        }
+        this.historyCurrent = current;
+        this.historyGroup = group;
+        this.historyTime = now;
+        this.redoStack = [];
+        this.updateHistoryButtons();
+    }
+
+    withHistory(action) {
+        this.historyDepth++;
+        try { return action(); }
+        finally {
+            if (--this.historyDepth === 0) this.recordHistory();
+        }
+    }
+
+    restoreHistory(redo) {
+        this.cancelCanvasGesture();
+        const source = redo ? this.redoStack : this.undoStack;
+        const destination = redo ? this.undoStack : this.redoStack;
+        if (!source.length) return;
+        this.hideContextMenu();
+        destination.push(this.snapshot());
+        if (destination.length > 50) destination.shift();
+        const data = JSON.parse(source.pop());
+        this.historyDepth++;
+        try {
+            this.graph.deserialize(data, this.catalog);
+            this.elements.shaderName.value = data.name;
+            this.historyCurrent = this.snapshot();
+            this.historyGroup = null;
+            this.updateCode();
+            this.fitView();
+        } finally { this.historyDepth--; this.updateHistoryButtons(); }
+    }
+
+    replaceGraph(data, name = data.name || this.elements.shaderName.value) {
+        const raw = JSON.stringify(data);
+        if (raw.length > 2000000) throw Error('Graph document exceeds size limit');
+        const validated = JSON.parse(window.nativeGraph.validate(raw));
+        this.withHistory(() => {
+            this.cancelCanvasGesture();
+            this.graph.deserialize(validated, this.catalog);
+            this.elements.shaderName.value = name;
+        });
+        this.updateCode();
+        this.fitView();
     }
 
     setupGraphListeners() {
+        this.graph.on('changed', () => this.recordHistory(this.historyEditKey || null));
         this.graph.on('nodeAdded', (node) => {
             this.renderNode(node);
             this.updateCode();
         });
-        this.graph.on('nodeRemoved', (node) => this.removeNodeElement(node));
-        this.graph.on('nodeMoved', (node) => this.updateNodePosition(node));
+        this.graph.on('nodeRemoved', (node) => { this.removeNodeElement(node); this.updateSelection(); });
+        this.graph.on('nodeMoved', (node) => { this.updateNodePosition(node); this.scheduleRecoverySave(); });
         this.graph.on('edgeAdded', (edge) => {
             this.renderEdge(edge);
+            this.updateSelection();
             this.updateCode();
         });
         this.graph.on('edgeRemoved', (edge) => {
             this.removeEdgeElement(edge);
+            this.updateSelection();
             this.updateCode();
         });
         this.graph.on('selectionChanged', () => this.updateSelection());
-        this.graph.on('nodeValueChanged', () => this.updateCode());
+        this.graph.on('nodeValueChanged', ({node, portName}) => { this.syncValueControls(node, portName); this.updateCode(); });
     }
 
     // ============================================
@@ -216,6 +333,7 @@ class ShaderBuilderApp {
                 nodeEl.innerHTML = `
                     <span class="node-item-color" style="background: ${category.color}"></span>
                     <span>${node.name}</span>
+                    ${ShaderCodeGenerator.isPreviewSupported(node) ? '' : '<span class="native-only-badge" title="Native OBS export only; no browser preview">OBS</span>'}
                 `;
 
                 nodeEl.addEventListener('dragstart', (e) => {
@@ -243,13 +361,13 @@ class ShaderBuilderApp {
 
             nodes.forEach(node => {
                 const name = node.textContent.toLowerCase();
-                const visible = !q || name.includes(q);
+                const visible = (!q || name.includes(q)) && (!document.getElementById('previewOnly').checked || !node.querySelector('.native-only-badge'));
                 node.style.display = visible ? '' : 'none';
                 if (visible) hasVisible = true;
             });
 
             cat.style.display = hasVisible ? '' : 'none';
-            if (q && hasVisible) cat.classList.add('expanded');
+            if ((q || document.getElementById('previewOnly').checked) && hasVisible) cat.classList.add('expanded');
         });
     }
 
@@ -293,6 +411,7 @@ class ShaderBuilderApp {
     }
 
     onCanvasWheel(e) {
+        if (e.target.closest?.('input, button')) return;
         e.preventDefault();
         const delta = e.deltaY > 0 ? 0.9 : 1.1;
         this.zoom(delta, e.clientX, e.clientY);
@@ -300,8 +419,8 @@ class ShaderBuilderApp {
 
     zoom(factor, centerX, centerY) {
         const rect = this.elements.canvasContainer.getBoundingClientRect();
-        const cx = centerX ?? rect.width / 2;
-        const cy = centerY ?? rect.height / 2;
+        const cx = centerX === undefined ? rect.width / 2 : centerX - rect.left;
+        const cy = centerY === undefined ? rect.height / 2 : centerY - rect.top;
 
         const oldScale = this.canvas.scale;
         this.canvas.scale = Math.max(0.25, Math.min(2, this.canvas.scale * factor));
@@ -342,7 +461,7 @@ class ShaderBuilderApp {
             const scaleX = (rect.width - padding * 2) / (maxX - minX);
             const scaleY = (rect.height - padding * 2) / (maxY - minY);
             
-            this.canvas.scale = Math.min(1, Math.min(scaleX, scaleY));
+            this.canvas.scale = Math.max(0.1, Math.min(1, scaleX, scaleY));
             this.canvas.offsetX = padding - minX * this.canvas.scale + (rect.width - (maxX - minX) * this.canvas.scale) / 2 - padding;
             this.canvas.offsetY = padding - minY * this.canvas.scale + (rect.height - (maxY - minY) * this.canvas.scale) / 2 - padding;
         }
@@ -382,6 +501,12 @@ class ShaderBuilderApp {
             port.addEventListener('mousedown', (e) => this.onPortMouseDown(e, node, port));
         });
 
+        el.querySelectorAll('.port-input').forEach(input => {
+            for (const type of ['mousedown','click']) input.addEventListener(type, e => e.stopPropagation());
+            input.addEventListener('input', () => this.editValue(node, input));
+            input.addEventListener('blur', () => this.syncValueControls(node, input.dataset.port));
+        });
+
         // Selection
         el.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -412,11 +537,11 @@ class ShaderBuilderApp {
                          data-type="${input.type}"
                          data-direction="input"></div>
                     <span class="port-label">${input.label || input.name}</span>
-                    ${!hasConnection && input.type === 'float' ? `
+                    ${input.type === 'float' ? `
                         <input type="number" class="port-input" 
                                value="${node.values[input.name] ?? input.default ?? 0}"
-                               data-port="${input.name}"
-                               step="0.1">
+                               data-port="${input.name}" aria-label="${input.label || input.name}"
+                               ${hasConnection ? 'hidden disabled' : ''} step="0.1">
                     ` : ''}
                 </div>
             `;
@@ -477,10 +602,14 @@ class ShaderBuilderApp {
     // Node Dragging
     // ============================================
     onNodeDragStart(e, node) {
+        if (e.button !== 0) return;
         e.stopPropagation();
         const startX = e.clientX;
         const startY = e.clientY;
         const startPos = { ...node.position };
+        this.finishNodeDrag?.();
+        const prior = this.snapshot();
+        this.historyDepth++;
 
         const onMove = (e) => {
             const dx = (e.clientX - startX) / this.canvas.scale;
@@ -494,18 +623,26 @@ class ShaderBuilderApp {
         const onUp = () => {
             document.removeEventListener('mousemove', onMove);
             document.removeEventListener('mouseup', onUp);
+            window.removeEventListener('blur', onUp);
+            this.finishNodeDrag = null;
+            this.historyDepth--;
+            if (prior !== this.snapshot()) this.recordHistory();
         };
 
         document.addEventListener('mousemove', onMove);
+        this.finishNodeDrag = onUp;
         document.addEventListener('mouseup', onUp);
+        window.addEventListener('blur', onUp);
     }
 
     // ============================================
     // Connections
     // ============================================
     onPortMouseDown(e, node, portEl) {
+        if (e.button !== 0) return;
         e.stopPropagation();
         e.preventDefault();
+        this.cancelCanvasGesture();
 
         const portName = portEl.dataset.port;
         const isOutput = portEl.dataset.direction === 'output';
@@ -523,6 +660,7 @@ class ShaderBuilderApp {
         line.classList.add('connection', 'dragging');
         this.elements.connectionsLayer.appendChild(line);
         this.connecting.tempLine = line;
+        this.updateTempConnection(e);
     }
 
     updateTempConnection(e) {
@@ -567,12 +705,16 @@ class ShaderBuilderApp {
             }
         }
 
-        // Cleanup
-        if (this.connecting.tempLine) {
-            this.connecting.tempLine.remove();
-        }
-        this.connecting = { active: false, fromNode: null, fromPort: null, isOutput: false, tempLine: null };
+        this.cancelCanvasGesture();
         this.updateCode();
+    }
+
+    cancelCanvasGesture() {
+        this.finishNodeDrag?.();
+        this.canvas.isDragging = false;
+        this.elements.canvasContainer.style.cursor = '';
+        this.connecting.tempLine?.remove();
+        this.connecting = { active: false, fromNode: null, fromPort: null, isOutput: false, tempLine: null };
     }
 
     renderEdge(edge) {
@@ -634,6 +776,8 @@ class ShaderBuilderApp {
             const portName = port.dataset.port;
             const hasConnection = this.graph.getInputConnection(nodeId, portName);
             port.classList.toggle('connected', !!hasConnection);
+            const input = port.closest('.port-row').querySelector('.port-input');
+            if (input) input.hidden = input.disabled = Boolean(hasConnection);
         });
     }
 
@@ -661,6 +805,14 @@ class ShaderBuilderApp {
                         <span style="color: var(--text-muted); font-size: 11px;">Connected</span>
                     </div>
                 `;
+            } else if (input.type === 'bool') {
+                html += `<label class="property-row"><span class="property-label">${input.label || input.name}</span>
+                    <input type="checkbox" class="property-checkbox" data-port="${input.name}" ${value ? 'checked' : ''}></label>`;
+            } else if (/^float[234]$/.test(input.type)) {
+                const components = this.vectorComponents(value, input.type);
+                html += `<div class="property-label">${input.label || input.name}</div><div class="property-vector">` +
+                    components.map(([key, number]) => `<label>${key.toUpperCase()}<input class="property-input" type="number"
+                    data-port="${input.name}" data-component="${key}" value="${number}" step="0.1"></label>`).join('') + '</div>';
             } else if (input.type === 'float') {
                 html += `
                     <div class="property-row">
@@ -699,19 +851,50 @@ class ShaderBuilderApp {
 
         this.elements.propertiesContent.innerHTML = html;
 
-        // Bind events
-        this.elements.propertiesContent.querySelectorAll('.property-input, .property-slider').forEach(el => {
-            el.addEventListener('input', (e) => {
-                const nodeId = e.target.dataset.node;
-                const port = e.target.dataset.port;
-                const value = parseFloat(e.target.value);
-                this.graph.setNodeValue(nodeId, port, value);
-                
-                // Sync slider/input
-                const siblings = this.elements.propertiesContent.querySelectorAll(`[data-node="${nodeId}"][data-port="${port}"]`);
-                siblings.forEach(s => { if (s !== e.target) s.value = value; });
-            });
+        this.elements.propertiesContent.querySelectorAll('input').forEach(el => {
+            el.addEventListener('input', () => this.editValue(node, el));
+            el.addEventListener('blur', () => this.syncValueControls(node, el.dataset.port));
         });
+    }
+
+    vectorComponents(value, type) {
+        const count = Number(type.slice(-1));
+        const axes = ['x','y','z','w'], channels = ['r','g','b','a'];
+        return axes.slice(0,count).map((key,i) => {
+            const raw = typeof value === 'object' && value !== null ? value[key] ?? value[channels[i]] : (i === 3 ? 1 : value);
+            return [key, Number.isFinite(raw) ? raw : (i === 3 ? 1 : 0)];
+        });
+    }
+
+    editValue(node, el) {
+        const port = el.dataset.port;
+        if (this.graph.getInputConnection(node.id, port)) return;
+        const def = node.definition.inputs.find(input => input.name === port);
+        if (!def) return;
+        let value = el.type === 'checkbox' ? el.checked : el.valueAsNumber;
+        if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > 1e9)) return;
+        if (def.type === 'int') value = Math.trunc(value);
+        if (el.dataset.component) {
+            value = { ...Object.fromEntries(this.vectorComponents(node.values[port] ?? def.default, def.type)), [el.dataset.component]: value };
+        }
+        this.editingControl = el;
+        this.historyEditKey = 'value:'+node.id+':'+port;
+        try { this.graph.setNodeValue(node.id, port, value); }
+        finally { this.editingControl = null; this.historyEditKey = null; }
+    }
+
+    syncValueControls(node, port) {
+        const controls = [...(document.getElementById('node-'+node.id)?.querySelectorAll('.port-input') || [])];
+        if (this.graph.selectedNodes.size === 1 && this.graph.selectedNodes.has(node.id))
+            controls.push(...this.elements.propertiesContent.querySelectorAll('input'));
+        const def = node.definition.inputs.find(i=>i.name===port);
+        const value = node.values[port] ?? def?.default ?? 0;
+        for (const el of controls) {
+            if (el.dataset.port !== port || el === this.editingControl) continue;
+            if (el.type === 'checkbox') el.checked = Boolean(value);
+            else if (el.dataset.component) el.value = this.vectorComponents(value,node.definition.inputs.find(i=>i.name===port).type).find(([key])=>key===el.dataset.component)[1];
+            else el.value = value;
+        }
     }
 
     // ============================================
@@ -741,26 +924,21 @@ class ShaderBuilderApp {
     }
 
     duplicateNode(node) {
-        const newNode = this.graph.addNode(node.type, {
-            x: node.position.x + 30,
-            y: node.position.y + 30
-        }, this.catalog);
-        
-        if (newNode) {
-            // Copy values
-            Object.assign(newNode.values, node.values);
-            this.graph.selectNode(newNode.id);
-        }
+        this.withHistory(() => {
+            const newNode = this.graph.addNode(node.type, {x: node.position.x+30,y: node.position.y+30}, this.catalog);
+            if (newNode) {
+                for (const [key,value] of Object.entries(node.values))
+                    this.graph.setNodeValue(newNode.id,key,JSON.parse(JSON.stringify(value)));
+                this.graph.selectNode(newNode.id);
+            }
+        });
     }
 
     disconnectNode(node) {
-        const edgesToRemove = this.graph.edges.filter(
-            e => e.from.nodeId === node.id || e.to.nodeId === node.id
-        );
-        for (const edge of edgesToRemove) {
-            this.graph.disconnect(edge.id);
-        }
-        this.updateCode();
+        this.withHistory(() => {
+            for (const edge of [...this.graph.edges])
+                if (edge.from.nodeId === node.id || edge.to.nodeId === node.id) this.graph.disconnect(edge.id);
+        });
     }
 
     // ============================================
@@ -825,9 +1003,10 @@ class ShaderBuilderApp {
 
     copyCode() {
         const code = this.codegen.generate(this.graph);
+        if (!navigator.clipboard) { this.showToast('Clipboard unavailable; select and copy the generated code.', 'error'); return; }
         navigator.clipboard.writeText(code).then(() => {
             this.showToast('Code copied to clipboard!', 'success');
-        });
+        }).catch(() => this.showToast('Clipboard access failed; select and copy the generated code.', 'error'));
     }
 
     // ============================================
@@ -837,9 +1016,7 @@ class ShaderBuilderApp {
         if (this.graph.nodes.size > 0) {
             if (!confirm('Create new graph? Unsaved changes will be lost.')) return;
         }
-        this.clearRecoveryDraft();
-        this.graph.clear();
-        this.elements.shaderName.value = 'Untitled Shader';
+        this.replaceGraph({version:1,nodes:[],edges:[]},'Untitled Shader');
         this.updateCode();
         this.fitView();
         this.showToast('New graph created', 'success');
@@ -870,14 +1047,13 @@ class ShaderBuilderApp {
     handleFileLoad(e) {
         const file = e.target.files[0];
         if (!file) return;
+        if (file.size > 2000000) { this.showToast('Graph file exceeds size limit', 'error'); e.target.value = ''; return; }
 
         const reader = new FileReader();
         reader.onload = (evt) => {
             try {
                 const data = JSON.parse(evt.target.result);
-                this.clearRecoveryDraft();
-                this.graph.deserialize(data, this.catalog);
-                this.elements.shaderName.value = data.name || 'Loaded Shader';
+                this.replaceGraph(data, data.name || 'Loaded Shader');
                 this.updateCode();
                 this.fitView();
                 this.showToast('Graph loaded!', 'success');
@@ -907,14 +1083,18 @@ class ShaderBuilderApp {
     // Keyboard Shortcuts
     // ============================================
     onKeyDown(e) {
+        if (e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
         // Delete selected
         if (e.key === 'Delete' || e.key === 'Backspace') {
-            if (document.activeElement.tagName === 'INPUT') return;
-            for (const nodeId of this.graph.selectedNodes) {
-                this.graph.removeNode(nodeId);
-            }
+            e.preventDefault();
+            this.withHistory(() => { for (const nodeId of [...this.graph.selectedNodes]) this.graph.removeNode(nodeId); });
         }
 
+        if ((e.ctrlKey || e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {
+            e.preventDefault();
+            this.restoreHistory(e.key.toLowerCase() === 'y' || e.shiftKey);
+            return;
+        }
         // Ctrl+S - Save
         if (e.ctrlKey && e.key === 's') {
             e.preventDefault();
@@ -960,7 +1140,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.app.setupDragDrop();
     
     // Add some default nodes for demo
-    setTimeout(() => {
+    {
         const uvNode = window.app.graph.addNode('input_uv', { x: 100, y: 150 }, window.app.catalog);
         const timeNode = window.app.graph.addNode('input_time', { x: 100, y: 50 }, window.app.catalog);
         const swirlNode = window.app.graph.addNode('distort_swirl', { x: 350, y: 100 }, window.app.catalog);
@@ -980,7 +1160,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         window.app.updateCode();
         window.app.fitView();
-    }, 100);
+        window.app.resetHistory();
+    }
     
     // ============================================
     // Qt WebChannel Integration (OBS Dock Mode)
@@ -1007,6 +1188,7 @@ function initQtWebChannel() {
     script.onload = () => {
         new QWebChannel(qt.webChannelTransport, function(channel) {
             window.shaderBridge = channel.objects.bridge;
+            window.app.updateAIAvailability();
             
             if (window.shaderBridge) {
                 console.log('[ShaderBuilder] Bridge connected to OBS!');
@@ -1041,9 +1223,7 @@ function initQtWebChannel() {
                             const data = JSON.parse(payload);
                             window.app.showToast('Recovered shader draft available', 'info');
                             if (confirm('A recovered shader draft was found. Restore it?')) {
-                                window.app.graph.clear();
-                                window.app.graph.deserialize(data, window.app.catalog);
-                                window.app.elements.shaderName.value = data.name || 'Recovered Shader';
+                                window.app.replaceGraph(data, data.name || 'Recovered Shader');
                                 window.app.recoveryDraftId = draftId;
                                 window.app.updateCode();
                                 window.app.fitView();
@@ -1089,7 +1269,6 @@ ShaderBuilderApp.prototype.exportShaderNative = function() {
         // Use native bridge to save directly to OBS data directory
         window.shaderBridge.exportShader(code, name);
         window.shaderBridge.log('Shader exported: ' + name, 0);
-        this.clearRecoveryDraft();
     } else {
         // Fallback to download
         this.exportShader();

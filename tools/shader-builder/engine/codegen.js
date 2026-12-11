@@ -293,12 +293,12 @@ class ShaderCodeGenerator {
                 return `float2(${this.formatNumber(value)}, ${this.formatNumber(value)})`;
             case 'float3':
                 if (typeof value === 'object') {
-                    return `float3(${this.formatNumber(value.x || value.r || 0)}, ${this.formatNumber(value.y || value.g || 0)}, ${this.formatNumber(value.z || value.b || 0)})`;
+                    return `float3(${this.formatNumber(value.x ?? value.r ?? 0)}, ${this.formatNumber(value.y ?? value.g ?? 0)}, ${this.formatNumber(value.z ?? value.b ?? 0)})`;
                 }
                 return `float3(${this.formatNumber(value)}, ${this.formatNumber(value)}, ${this.formatNumber(value)})`;
             case 'float4':
                 if (typeof value === 'object') {
-                    return `float4(${this.formatNumber(value.x || value.r || 0)}, ${this.formatNumber(value.y || value.g || 0)}, ${this.formatNumber(value.z || value.b || 0)}, ${this.formatNumber(value.w || value.a || 1)})`;
+                    return `float4(${this.formatNumber(value.x ?? value.r ?? 0)}, ${this.formatNumber(value.y ?? value.g ?? 0)}, ${this.formatNumber(value.z ?? value.b ?? 0)}, ${this.formatNumber(value.w ?? value.a ?? 1)})`;
                 }
                 return `float4(${this.formatNumber(value)}, ${this.formatNumber(value)}, ${this.formatNumber(value)}, 1.0)`;
             case 'bool':
@@ -313,16 +313,23 @@ class ShaderCodeGenerator {
      * Only known browser-compatible nodes are allowed; native-only nodes fail
      * visibly instead of silently returning a misleading preview.
      */
-    buildPreviewShader(graph) {
-        if (!graph.getOutputNode()) {
-            throw new Error('Add a Final Output node to render a preview');
-        }
+    static isPreviewSupported(def) {
         const functions = new Set([
             'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'abs', 'min', 'max',
             'clamp', 'lerp', 'mix', 'pow', 'sqrt', 'length', 'normalize',
             'dot', 'distance', 'frac', 'fract', 'floor', 'ceil', 'step',
             'smoothstep', 'mod', 'cross', 'exp', 'log'
         ]);
+        return !(def.include || (def.function && !functions.has(def.function))) ||
+            (def.include === 'colormaps.glsl' && Object.prototype.hasOwnProperty.call(window.COLORMAP_KERNELS || {}, def.function)) ||
+            (def.id === 'distort_swirl' && def.function === 'uvSwirl') ||
+            ['uvWave','uvRipple','uvCRTCurve','sepia','grayscale','invert'].includes(def.function);
+    }
+
+    buildPreviewShader(graph) {
+        if (!graph.getOutputNode()) {
+            throw new Error('Add a Final Output node to render a preview');
+        }
         this.varCounter = 0;
         this.nodeVariables = new Map();
         const lines = [];
@@ -347,7 +354,8 @@ class ShaderCodeGenerator {
             const node = graph.getNode(id);
             if (!node) continue;
             const def = node.definition;
-            if (def.include || (def.function && !functions.has(def.function))) {
+            if (!ShaderCodeGenerator.isPreviewSupported(def)) throw new Error(`Browser preview unsupported for native-only node: ${def.name || node.type}. Native OBS export is still available.`);
+            {
                 if (def.include === 'colormaps.glsl' &&
                     Object.prototype.hasOwnProperty.call(window.COLORMAP_KERNELS || {}, def.function)) {
                     colormapFunctions.add(def.function);
@@ -355,8 +363,6 @@ class ShaderCodeGenerator {
                     needsSwirl = true;
                 } else if (['uvWave','uvRipple','uvCRTCurve','sepia','grayscale','invert'].includes(def.function)) {
                     previewFunctions.add(def.function);
-                } else {
-                    throw new Error(`Browser preview unsupported for native-only node: ${def.name || node.type}. Native OBS export is still available.`);
                 }
             }
             const line = this.generateNodeCode(node, graph);

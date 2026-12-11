@@ -1,4 +1,6 @@
 #include "graph_canvas.hpp"
+#include <QMenu>
+#include <QToolButton>
 
 class Compiler {
  QString root;
@@ -51,6 +53,24 @@ int main(int argc,char **argv){
   auto task=[&](auto fn){try{fn();}catch(const std::exception &e){QMessageBox::warning(&win,"Graph operation",QString::fromUtf8(e.what()));}};
   auto *bar=win.addToolBar("Graph");bar->setMovable(false);
   auto *title=new QLineEdit(graph.name);title->setMaximumWidth(210);title->setMaxLength(512);bar->addWidget(title);QObject::connect(title,&QLineEdit::textEdited,&win,[&](QString text){graph.name=text;});
+  auto *addButton=new QToolButton(bar);addButton->setText("Add node…");addButton->setPopupMode(QToolButton::InstantPopup);
+  auto *picker=new QMenu(addButton);picker->setObjectName("hsAddNodeMenu");
+  for(auto category:catalog["categories"].toArray()){
+   auto c=category.toObject();auto *menu=picker->addMenu(c["name"].toString());
+   for(auto entry:c["nodes"].toArray()){
+    auto n=entry.toObject();auto type=n["id"].toString();
+    auto *action=menu->addAction(n["name"].toString());action->setData(type);
+    QObject::connect(action,&QAction::triggered,&win,[&,type]{task([&]{
+     if(graph.allNodeIds().size()>=512)throw std::runtime_error("Graph size limit");
+     if(type=="output_color"){
+      for(auto n:graph.exportGraph()["nodes"].toArray())
+       if(n.toObject()["type"].toString()==type)throw std::runtime_error("Only one Final Output is supported");
+     }
+     scene.undoStack().push(new CreateCommand(&scene,type,view->mapToScene(view->viewport()->rect().center())));
+    });});
+   }
+  }
+  addButton->setMenu(picker);bar->addWidget(addButton);
   auto open=bar->addAction("Open graph");open->setShortcut(QKeySequence::Open);
   QObject::connect(open,&QAction::triggered,&win,[&]{task([&]{auto p=QFileDialog::getOpenFileName(&win,"Open graph",{},"Shader graphs (*.hsgraph *.json)");if(!p.isEmpty()&&QMessageBox::question(&win,"Open graph","Replace the current graph? Save it first if needed.")==QMessageBox::Yes){validatedImport(read(p));title->setText(graph.name);}});});
   auto save=bar->addAction("Save graph");save->setShortcut(QKeySequence::Save);
@@ -62,13 +82,31 @@ int main(int argc,char **argv){
   auto fit=bar->addAction("Fit");QObject::connect(fit,&QAction::triggered,view,&GraphicsView::zoomFitAll);
   auto light=bar->addAction("Crystal light");light->setCheckable(true);light->setChecked(true);
   QObject::connect(light,&QAction::toggled,&win,[&](bool b){crystal->enabled=b;view->viewport()->update();});
-  win.statusBar()->showMessage("Right-click canvas to add nodes · drag ports to connect");
+  auto *hint=new QLabel("Add node… or right-click canvas · drag ports to connect");
+  hint->setObjectName("hsGraphOnboardingHint");win.statusBar()->addPermanentWidget(hint,1);
   if(app.arguments().size()==4&&app.arguments()[1]=="--self-test"){
    validatedImport(read(app.arguments()[2]));
    auto o=graph.exportGraph();
    if(o["nodes"].toArray().size()!=2||o["edges"].toArray().size()!=1)return 5;
    if(!graph.nodeExists(11)||!graph.nodeExists(16))return 6;
    win.show();app.processEvents();
+   auto* picker=bar->findChild<QMenu*>("hsAddNodeMenu");
+   auto* hint=win.statusBar()->findChild<QLabel*>("hsGraphOnboardingHint");
+   if(!picker||!hint||!hint->isVisible())return 29;
+   QAction* colorAction=nullptr;
+   for(auto* category:picker->actions())if(category->menu())
+    for(auto* action:category->menu()->actions())if(action->data().toString()=="input_color")colorAction=action;
+   if(!colorAction)return 30;
+   colorAction->trigger();
+   if(graph.allNodeIds().size()!=3)return 31;
+   scene.undoStack().undo();
+   if(graph.allNodeIds().size()!=2)return 32;
+   win.statusBar()->showMessage("Transient message",1);
+   app.processEvents();win.statusBar()->clearMessage();
+   if(!hint->isVisible()||!hint->text().contains("Add node"))return 33;
+   scene.undoStack().clear();
+   qInfo()<<"NATIVE_GRAPH_ADD_NODE_PASS";
+
    // Verify actual QtNodes copy/duplicate command undo/redo for one selected input.
    auto *item=scene.nodeGraphicsObject(11);item->setSelected(true);
    view->onDuplicateSelectedObjects();
@@ -138,5 +176,7 @@ int main(int argc,char **argv){
   addStarter();win.show();
   if(app.arguments().size()==2){task([&]{validatedImport(read(app.arguments()[1]));title->setText(graph.name);});}
   return app.exec();
- }catch(const std::exception &e){qCritical()<<e.what();return 1;}
+ }catch(const std::exception &e){qCritical()<<e.what();
+  if(!app.arguments().contains("--self-test"))QMessageBox::critical(nullptr,"Native Graph Studio could not start",QString::fromUtf8(e.what())+"\nCheck that Node.js and the local graph compiler are available.");
+  return 1;}
 }

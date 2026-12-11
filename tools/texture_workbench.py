@@ -13,7 +13,7 @@ from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
     QTabWidget, QComboBox, QCheckBox, QLineEdit, QLabel, QPushButton, QFileDialog,
-    QSpinBox, QDoubleSpinBox, QTableWidget, QHeaderView,
+    QSpinBox, QDoubleSpinBox, QTableWidget, QHeaderView, QProgressBar,
 )
 
 import texture_packing as tp
@@ -70,15 +70,37 @@ class Workbench(QWidget):
         self.status = QLabel("Linear data · no color conversion · local files only")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.setAccessibleName("Processing texture")
+        self.progress.hide()
+        layout.addWidget(self.progress)
         self.make_pack()
         self.make_unpack()
         self.make_gradient()
         self.make_block()
 
     def browse(self, field, save=False, filters="Textures (*.png *.npy *.exr *.tif *.tiff *.webp *.jpg);;All files (*)"):
+        if save and field is getattr(self, "output", None):
+            filters = self.pack_filter()
+        elif save and field is getattr(self, "block_output", None):
+            mode = self.block_format.currentText()
+            filters = f"Native {mode} (*.{mode.lower()}.dds)"
         dialog = QFileDialog.getSaveFileName if save else QFileDialog.getOpenFileName
         file, _ = dialog(self, "Select file", field.text(), filters)
         if file:
+            if save and field is getattr(self, "block_output", None):
+                suffix = "." + self.block_format.currentText().lower() + ".dds"
+                if not file.lower().endswith(suffix):
+                    if file.lower().endswith((".bc1.dds", ".bc3.dds")):
+                        file = file[:-8] + suffix
+                    elif file.lower().endswith(".dds"):
+                        file = file[:-4] + suffix
+                    else:
+                        file += suffix
+            elif save and field is getattr(self, "output", None) and not Path(file).suffix:
+                file += {"u8": ".png", "u16": ".npy", "f32": ".npy"}[self.precision.currentText()]
             field.setText(file)
 
     def path_row(self, field, save=False, filters=None):
@@ -88,6 +110,13 @@ class Workbench(QWidget):
         button.clicked.connect(lambda: self.browse(field, save, filters) if filters else self.browse(field, save))
         row.addWidget(button)
         return row
+
+    def pack_filter(self):
+        return {
+            "u8": "PNG (*.png);;NumPy (*.npy)",
+            "u16": "NumPy (*.npy)",
+            "f32": "NumPy (*.npy);;OpenEXR float32 (*.exr)",
+        }[self.precision.currentText()]
 
     def make_pack(self):
         page = QWidget()
@@ -100,7 +129,9 @@ class Workbench(QWidget):
         self.precision = QComboBox()
         self.precision.addItems(["u8", "u16", "f32"])
         form.addRow("Output precision", self.precision)
-        format_hint = QLabel("u8: PNG or NPY · u16 / f32: NPY")
+        format_hint = QLabel("u8 (8-bit): PNG or NPY · u16 (16-bit): NPY · f32 (32-bit float/HDR): NPY or EXR")
+        format_hint.setWordWrap(True)
+        format_hint.setToolTip("NPY preserves numeric channel data; OpenEXR stores floating-point textures.")
         form.addRow("", format_hint)
         self.auto = QCheckBox("Match largest input")
         self.auto.setChecked(True)
@@ -134,7 +165,7 @@ class Workbench(QWidget):
             self.rows.append((label, path, source, invert, constant))
         layout.addLayout(grid)
         self.output = QLineEdit()
-        layout.addLayout(self.path_row(self.output, True, "PNG (*.png);;NumPy (*.npy);;OpenEXR float32 (*.exr)"))
+        layout.addLayout(self.path_row(self.output, True))
         actions = QHBoxLayout()
         for title, handler in (("Preview", self.preview), ("Pack / save", self.export), ("Save job…", self.save_job), ("Load job…", self.load_job)):
             button = QPushButton(title)
@@ -164,6 +195,7 @@ class Workbench(QWidget):
         if self.task is not None:
             return
         self.tabs.setEnabled(False)
+        self.progress.show()
         self.status.setText("Processing local texture…")
         self.task = Task(work)
         self.task.signals.result.connect(lambda result: self.finish(done, result))
@@ -172,6 +204,7 @@ class Workbench(QWidget):
 
     def finish(self, done, result):
         self.tabs.setEnabled(True)
+        self.progress.hide()
         self.task = None
         if done:
             try:
@@ -205,7 +238,14 @@ class Workbench(QWidget):
         if not self.output.text():
             self.status.setText("Select an output file")
             return
-        path = Path(self.output.text())
+        path = Path(self.output.text().strip())
+        extensions = {"u8": (".png", ".npy"), "u16": (".npy",), "f32": (".npy", ".exr")}
+        if path.suffix.lower() not in extensions[precision]:
+            self.status.setText(f"{precision} output requires " + " or ".join(extensions[precision]))
+            return
+        if path.exists() or path.is_symlink():
+            self.status.setText("Output already exists; choose a new filename")
+            return
         def work():
             data = tp.pack(slots, size, precision)
             tp.save(path, data)
@@ -360,6 +400,12 @@ class Workbench(QWidget):
             return
         source, output = Path(self.block_input.text()), Path(self.block_output.text())
         mode = self.block_format.currentText()
+        if not output.name.lower().endswith("." + mode.lower() + ".dds"):
+            self.status.setText(f"{mode} output requires .{mode.lower()}.dds")
+            return
+        if output.exists() or output.is_symlink():
+            self.status.setText("Output already exists; choose a new filename")
+            return
         def work():
             return bt.encode(source, output, mode)
         def done(info):
@@ -484,7 +530,10 @@ class Workbench(QWidget):
         self.start(work, lambda info: self.status.setText(f"Saved {path} · {info['size']} · float32"))
 
     def scan(self):
-        path = Path(self.split_input.text())
+        if not self.split_input.text().strip():
+            self.status.setText("Select an input texture first")
+            return
+        path = Path(self.split_input.text().strip())
         def work():
             a = tp.load(path)
             info = tp.inspect(a)
@@ -518,7 +567,7 @@ class Workbench(QWidget):
 
     def closeEvent(self, event):
         if self.task is not None:
-            self.status.setText("Operation in progress; close after it completes")
+            self.status.setText("Processing texture; close after the output is complete to avoid interrupting the save")
             event.ignore()
         else:
             event.accept()

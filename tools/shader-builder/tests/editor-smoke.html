@@ -21,6 +21,29 @@ frame.onload = () => setTimeout(() => {
         if (!app.elements.previewOverlay.classList.contains('hidden')) {
             throw Error('Editor overlay hides good preview: ' + app.elements.previewOverlay.textContent);
         }
+        const doc=view.document;
+        const check=(condition,message)=>{if(!condition)throw Error(message);};
+        const fire=(el,type)=>el.dispatchEvent(new view.Event(type,{bubbles:true}));
+        const input=doc.getElementById('nodeSearch');
+        input.value='Swirl';fire(input,'input');
+        check([...doc.querySelectorAll('.node-item')].filter(el=>el.style.display!=='none').length===1,'Search not wired');
+        input.value='';fire(input,'input');
+        const scale=app.canvas.scale;
+        doc.getElementById('btnZoomIn').click();
+        check(app.canvas.scale>scale,'Zoom not wired');
+        doc.getElementById('btnFitView').click();
+        const swirl=[...app.graph.nodes.values()].find(n=>n.type==='distort_swirl');
+        app.graph.selectNode(swirl.id);
+        const angle=doc.querySelector('#node-'+swirl.id+' .port-input[data-port="angle"]');
+        angle.value='5';fire(angle,'input');
+        check(swirl.values.angle===5,'Inline angle not written');
+        check(doc.querySelector('.property-input[data-port="angle"]').value==='5','Property not synced');
+        const prop=doc.querySelector('.property-input[data-port="angle"]');
+        prop.value='2';fire(prop,'input');check(angle.value==='2','Inline not synced');
+        check(doc.getElementById('aiPromptInput').disabled,'Standalone AI input enabled');
+        check(!doc.getElementById('minimap'),'Dead minimap present');
+        check(doc.querySelector('[data-node-type="noise_value"] .native-only-badge'),'Missing native-only badge');
+        check(!doc.querySelector('[data-node-type="distort_swirl"] .native-only-badge'),'Swirl incorrectly marked native-only');
         const nativeOnly = app.graph.addNode('noise_value', {x:500,y:300}, app.catalog);
         if (!app.previewRenderer.program || !app.elements.previewOverlay.classList.contains('hidden')) {
             throw Error('Disconnected native-only node must not disable preview');
@@ -37,7 +60,43 @@ frame.onload = () => setTimeout(() => {
         if (!app.previewRenderer.program || !app.elements.previewOverlay.classList.contains('hidden')) {
             throw Error('Browser preview did not recover after removing native-only node');
         }
-        output.textContent = 'PASS: editor demo rendered real pixels and handled native-only fallback/recovery: ' + Array.from(pixels);
-    } catch (error) { output.textContent = 'FAIL: ' + (error.stack || error); }
+        app.graph.selectNode(swirl.id);
+        const center=doc.querySelector('.property-input[data-port="center"][data-component="x"]');
+        check(center,'Missing vector field');
+        center.value='0.25';fire(center,'input');
+        check(swirl.values.center.x===0.25 && swirl.values.center.y===0.5,'Vector edit lost other component');
+        const wave=app.graph.addNode('distort_wave',{x:0,y:0},app.catalog);
+        app.graph.selectNode(wave.id);
+        const horizontal=doc.querySelector('.property-checkbox[data-port="horizontal"]');
+        check(horizontal && horizontal.checked,'Boolean not displayed');
+        horizontal.click();check(wave.values.horizontal===false,'Boolean not written');
+        app.graph.removeNode(wave.id);
+        const previewOnly=doc.getElementById('previewOnly');previewOnly.click();
+        check(doc.querySelector('[data-node-type="noise_value"]').style.display==='none','Preview filter failed');
+        previewOnly.click();
+        view.confirm=()=>true;
+        const old=JSON.stringify(app.graph.serialize());
+        doc.getElementById('btnNew').click();check(app.graph.nodes.size===0,'New did not clear');
+        doc.getElementById('btnUndo').click();check(JSON.stringify(app.graph.serialize())===old,'Undo New failed');
+        doc.getElementById('btnRedo').click();check(app.graph.nodes.size===0,'Redo New failed');
+        const a=app.graph.addNode('input_color',{x:40,y:40},app.catalog);
+        const b=app.graph.addNode('output_color',{x:300,y:40},app.catalog);
+        app.fitView();
+        const from=doc.querySelector('#node-'+a.id+' .port.output');
+        const to=doc.querySelector('#node-'+b.id+' .port.input');
+        const mouse=(el,type,point)=>el.dispatchEvent(new view.MouseEvent(type,{bubbles:true,button:0,clientX:point.x,clientY:point.y}));
+        const mid=el=>{const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};};
+        mouse(from,'mousedown',mid(from));mouse(doc,'mousemove',mid(to));mouse(to,'mouseup',mid(to));
+        check(app.graph.edges.length===1 && !app.connecting.active && !doc.querySelector('.connection.dragging'),'Wire drag failed');
+        app.graph.selectNode(a.id);
+        doc.body.dispatchEvent(new view.KeyboardEvent('keydown',{key:'Delete',bubbles:true}));
+        check(!app.graph.getNode(a.id)&&app.graph.edges.length===0,'Delete failed');
+        doc.getElementById('btnUndo').click();check(app.graph.getNode(a.id)&&app.graph.edges.length===1,'Undo delete did not restore edge');
+        const before=app.snapshot();
+        let rejected=false;
+        try { app.replaceGraph({version:1,nodes:[{id:'wrong',type:'input_color'}],edges:[]}); } catch { rejected=true; }
+        check(rejected && app.snapshot()===before,'Invalid replacement changed current graph');
+                output.textContent = 'PASS: editor real pixels, wired controls, typed parameters, history, invalid import refusal and preview recovery: ' + Array.from(pixels);
+    } catch (error) { output.textContent = 'FAIL: ' + error.message; }
 }, 1200);
 </script></body></html>

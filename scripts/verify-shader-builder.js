@@ -91,3 +91,22 @@ if (process.env.HYPER_BUILDER_EFFECT_PATH) {
   fs.writeFileSync(path.join(dir, 'generated-swirl.effect'), effect);
 }
 console.log('PASS: native effect codegen + browser preview GLSL contract');
+
+{
+  const graph = new ShaderGraph();
+  const a = graph.addNode('distort_swirl',{x:0,y:0},catalog);
+  const b = graph.addNode('distort_swirl',{x:200,y:0},catalog);
+  const out = graph.addNode('output_color',{x:400,y:0},catalog);
+  assert.ok(graph.connect(a.id,'result',b.id,'uv'));
+  assert.ok(graph.connect(b.id,'result',out.id,'color'));
+  assert.equal(new Set(graph.edges.map(e=>e.id)).size,2);
+  assert.equal(graph.connect(b.id,'result',a.id,'uv'),false,'Cycle rejected');
+  assert.equal(graph.edges.length,2);
+  graph.removeNode(a.id);
+  assert.equal(graph.edges.length,1);
+  assert.equal(graph.getInputConnection(b.id,'uv'),undefined);
+  assert.equal(codegen.formatValue({x:0,y:0,z:0,w:0},'float4'),'float4(0.0, 0.0, 0.0, 0.0)');
+  assert.equal(ShaderCodeGenerator.isPreviewSupported(catalog.findNode('noise_value')),false);
+  assert.equal(ShaderCodeGenerator.isPreviewSupported(catalog.findNode('distort_swirl')),true);
+}
+console.log('PASS: wire identity, cycle refusal, vector zero and palette capability');

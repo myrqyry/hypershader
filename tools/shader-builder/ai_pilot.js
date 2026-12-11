@@ -13,9 +13,10 @@ class ShaderAIPilot {
      * Send user prompt to Gemma to generate or modify graph
      */
     async processPrompt(prompt) {
-        if (this.isGenerating) return;
+        if (this.isGenerating) return false;
         this.isGenerating = true;
 
+        const snapshot = this.app.snapshot();
         const currentGraph = this.app.graph.serialize();
         const catalogData = this.getSimplifiedCatalog();
 
@@ -41,7 +42,7 @@ Output format: { "version": 1, "nodes": [...], "edges": [...] }`;
             // Call C++ backend via bridge
             // We expect the bridge to expose 'window.hypershader_generateText(prompt)'
             if (typeof window.hypershader_generateText !== 'function') {
-                throw new Error("AI Backend not available (Bridge missing)");
+                throw new Error("AI generation requires a connected local-model backend");
             }
 
             const fullPrompt = `${systemPrompt}\n\nUSER REQUEST: ${prompt}\n\nUPDATED JSON GRAPH:`;
@@ -54,15 +55,19 @@ Output format: { "version": 1, "nodes": [...], "edges": [...] }`;
             const newGraphData = JSON.parse(jsonStr);
 
             if (newGraphData && newGraphData.nodes) {
-                this.app.graph.deserialize(newGraphData, this.app.catalog);
+                if (this.app.snapshot() !== snapshot) throw Error("Graph changed while AI was running; retry with the current graph");
+                this.app.replaceGraph(newGraphData);
                 this.app.updateCode();
                 this.app.fitView();
                 this.showToast('✨ Graph updated by AI', 'success');
+                return true;
             }
+            throw new Error('The model did not return a graph');
 
         } catch (err) {
             console.error("AI Pilot Error:", err);
             this.showToast(`AI Error: ${err.message}`, 'error');
+            return false;
         } finally {
             this.isGenerating = false;
         }

@@ -6,7 +6,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QFileDialog
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from texture_workbench import Workbench
@@ -14,6 +15,16 @@ from texture_workbench import Workbench
 app = QApplication([])
 w = Workbench()
 w.show()
+app.processEvents()
+w.scan()
+assert w.task is None and w.status.text() == "Select an input texture first"
+assert not w.progress.isVisible()
+w.precision.setCurrentText("u16")
+with patch.object(QFileDialog,"getSaveFileName",return_value=("", "")) as dialog:
+    w.browse(w.output,True)
+    assert dialog.call_args.args[-1]=="NumPy (*.npy)"
+w.precision.setCurrentText("u8")
+
 
 def wait():
     deadline = time.monotonic() + 15
@@ -22,6 +33,7 @@ def wait():
         time.sleep(.01)
     assert w.task is None, "worker failed to finish"
     assert w.tabs.isEnabled()
+    assert not w.progress.isVisible()
 
 with tempfile.TemporaryDirectory() as tmp:
     p = Path(tmp)
@@ -33,11 +45,17 @@ with tempfile.TemporaryDirectory() as tmp:
     w.rows[1][2].setCurrentText("R")
     w.rows[1][3].setChecked(True)
     w.preview()
+    assert w.progress.isVisible()
     wait()
     assert w.picture.pixmap() is not None, w.status.text()
     w.view.setCurrentText("G")
     pix = w.picture.pixmap().toImage().pixelColor(0, 0)
     assert pix.red() == 243 and pix.green() == 243
+    w.precision.setCurrentText("u16")
+    w.output.setText(str(p / "invalid.png"))
+    w.export()
+    assert w.task is None and not (p / "invalid.png").exists()
+    w.precision.setCurrentText("u8")
     w.output.setText(str(p / "packed.png"))
     w.export()
     wait()
@@ -95,8 +113,15 @@ with tempfile.TemporaryDirectory() as tmp:
     alpha[4:] = (0, 255, 0, 192)
     Image.fromarray(alpha).save(p / "alpha.png")
     w.block_input.setText(str(p / "alpha.png"))
-    w.block_output.setText(str(p / "alpha.bc3.dds"))
     w.block_format.setCurrentText("BC3")
+    with patch.object(QFileDialog,"getSaveFileName",return_value=(str(p / "alpha.dds"), "")) as dialog:
+        w.browse(w.block_output,True)
+        assert dialog.call_args.args[-1]=="Native BC3 (*.bc3.dds)"
+        assert w.block_output.text()==str(p / "alpha.bc3.dds")
+    w.block_output.setText(str(p / "invalid.dds"))
+    w.export_block()
+    assert w.task is None
+    w.block_output.setText(str(p / "alpha.bc3.dds"))
     w.export_block()
     wait()
     assert (p / "alpha.bc3.dds").exists(), w.status.text()

@@ -23,6 +23,8 @@
             <input type="text" class="shader-name" id="shaderName" value="Untitled Shader" spellcheck="false">
         </div>
         <div class="header-right">
+            <button class="btn btn-secondary" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+            <button class="btn btn-secondary" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button>
             <button class="btn btn-secondary" id="btnNew" title="New Shader">
                 <span>✨</span> New
             </button>
@@ -46,6 +48,7 @@
             <div class="sidebar-header">
                 <h2>📦 Nodes</h2>
                 <input type="search" class="search-input" id="nodeSearch" placeholder="Search nodes...">
+                <label class="preview-filter"><input id="previewOnly" type="checkbox"> Previewable only</label>
             </div>
             <div class="sidebar-content" id="nodeCategories">
                 <!-- Categories populated by JS -->
@@ -67,10 +70,6 @@
                 <button class="canvas-btn" id="btnFitView" title="Fit to View">⊡</button>
             </div>
             
-            <!-- Mini Map -->
-            <div class="minimap" id="minimap">
-                <canvas id="minimapCanvas" width="150" height="100"></canvas>
-            </div>
 
             <!-- AI Pilot Bar -->
             <div class="ai-pilot-container">
@@ -140,6 +139,7 @@
     <script src="engine/codegen.js"></script>
     <script src="nodes/catalog.js"></script>
     <script src="nodes/catalog_extended.js"></script>
+    <script src="native_bridge.js"></script>
     <script src="curated.js"></script>
     <script src="ai_pilot.js"></script>
     <script src="preview.js"></script>

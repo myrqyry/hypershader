@@ -8,6 +8,7 @@ class ShaderGraph {
         this.nodes = new Map();
         this.edges = [];
         this.nextNodeId = 1;
+        this.nextEdgeId = 1;
         this.selectedNodes = new Set();
         this.listeners = new Map();
     }
@@ -27,6 +28,7 @@ class ShaderGraph {
 
     // Node management
     addNode(type, position, catalog) {
+        if (this.nodes.size >= 512 || (type === "output_color" && this.getOutputNode())) return null;
         const nodeDef = catalog.findNode(type);
         if (!nodeDef) {
             console.error(`Unknown node type: ${type}`);
@@ -54,6 +56,7 @@ class ShaderGraph {
 
         this.nodes.set(id, node);
         this.emit('nodeAdded', node);
+        this.emit('changed');
         return node;
     }
 
@@ -61,18 +64,13 @@ class ShaderGraph {
         const node = this.nodes.get(nodeId);
         if (!node) return;
 
-        // Remove connected edges
-        this.edges = this.edges.filter(edge => {
-            if (edge.from.nodeId === nodeId || edge.to.nodeId === nodeId) {
-                this.emit('edgeRemoved', edge);
-                return false;
-            }
-            return true;
-        });
-
+        const removed = this.edges.filter(edge => edge.from.nodeId === nodeId || edge.to.nodeId === nodeId);
+        this.edges = this.edges.filter(edge => !removed.includes(edge));
         this.nodes.delete(nodeId);
         this.selectedNodes.delete(nodeId);
+        for (const edge of removed) this.emit('edgeRemoved', edge);
         this.emit('nodeRemoved', node);
+        this.emit('changed');
     }
 
     getNode(nodeId) {
@@ -82,16 +80,20 @@ class ShaderGraph {
     moveNode(nodeId, position) {
         const node = this.nodes.get(nodeId);
         if (node) {
+            if (node.position.x === position.x && node.position.y === position.y) return;
             node.position = { ...position };
             this.emit('nodeMoved', node);
+            this.emit('changed');
         }
     }
 
     setNodeValue(nodeId, portName, value) {
         const node = this.nodes.get(nodeId);
         if (node) {
+            if (JSON.stringify(node.values[portName]) === JSON.stringify(value)) return;
             node.values[portName] = value;
             this.emit('nodeValueChanged', { node, portName, value });
+            this.emit('changed');
         }
     }
 
@@ -123,8 +125,17 @@ class ShaderGraph {
 
         if (!fromPortDef || !toPortDef) return false;
 
-        // Type compatibility check
-        return this.typesCompatible(fromPortDef.type, toPortDef.type);
+        if (!this.typesCompatible(fromPortDef.type, toPortDef.type)) return false;
+        // Adding an edge must not create a dependency cycle.
+        const pending = [toNodeId], seen = new Set();
+        while (pending.length) {
+            const id = pending.pop();
+            if (id === fromNodeId) return false;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            for (const edge of this.edges) if (edge.from.nodeId === id) pending.push(edge.to.nodeId);
+        }
+        return true;
     }
 
     typesCompatible(fromType, toType) {
@@ -144,23 +155,20 @@ class ShaderGraph {
             return false;
         }
 
-        // Remove existing connection to this input port
-        this.edges = this.edges.filter(edge => {
-            if (edge.to.nodeId === toNodeId && edge.to.port === toPort) {
-                this.emit('edgeRemoved', edge);
-                return false;
-            }
-            return true;
-        });
-
+        const existing = this.getInputConnection(toNodeId,toPort);
+        if (existing?.from.nodeId === fromNodeId && existing.from.port === fromPort) return true;
+        if (!existing && this.edges.length >= 4096) return false;
+        if (existing) this.edges = this.edges.filter(edge => edge !== existing);
         const edge = {
-            id: `edge_${Date.now()}`,
+            id: `edge_${this.nextEdgeId++}`,
             from: { nodeId: fromNodeId, port: fromPort },
             to: { nodeId: toNodeId, port: toPort }
         };
 
         this.edges.push(edge);
+        if (existing) this.emit('edgeRemoved', existing);
         this.emit('edgeAdded', edge);
+        this.emit('changed');
         return true;
     }
 
@@ -169,6 +177,7 @@ class ShaderGraph {
         if (index !== -1) {
             const edge = this.edges.splice(index, 1)[0];
             this.emit('edgeRemoved', edge);
+            this.emit('changed');
         }
     }
 
@@ -257,7 +266,7 @@ class ShaderGraph {
     }
 
     deserialize(data, catalog) {
-        this.clear();
+        this.clear(false);
 
         if (data.version !== 1) {
             console.warn('Unknown graph version:', data.version);
@@ -296,26 +305,27 @@ class ShaderGraph {
         // Restore edges
         for (const edgeData of data.edges) {
             const edge = {
-                id: `edge_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                id: `edge_${this.nextEdgeId++}`,
                 from: edgeData.from,
                 to: edgeData.to
             };
             this.edges.push(edge);
             this.emit('edgeAdded', edge);
         }
+        this.emit('changed');
     }
 
-    clear() {
-        for (const nodeId of this.nodes.keys()) {
-            this.emit('nodeRemoved', this.nodes.get(nodeId));
-        }
-        for (const edge of this.edges) {
-            this.emit('edgeRemoved', edge);
-        }
+    clear(notify = true) {
+        const nodes = [...this.nodes.values()], edges = this.edges;
         this.nodes.clear();
         this.edges = [];
         this.selectedNodes.clear();
         this.nextNodeId = 1;
+        this.nextEdgeId = 1;
+        for (const edge of edges) this.emit('edgeRemoved', edge);
+        for (const node of nodes) this.emit('nodeRemoved', node);
+        this.emit('selectionChanged', this.selectedNodes);
+        if (notify) this.emit('changed');
     }
 }
 
