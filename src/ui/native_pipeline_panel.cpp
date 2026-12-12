@@ -297,8 +297,11 @@ public:
         controls=new QWidget(this);auto *controlLayout=new QVBoxLayout(controls);controlLayout->setContentsMargins(0,0,0,0);
         auto *buttons=new QHBoxLayout;controlLayout->addLayout(buttons);
         auto button=[&](const QString &label,const char*id,QHBoxLayout *row){auto*b=new QPushButton(label,controls);b->setObjectName(id);row->addWidget(b);return b;};
-        auto *open=button("Open","hsPipelineOpen",buttons),*save=button("Save","hsPipelineSave",buttons),*convert=button("Convert .effect","hsPipelineConvert",buttons);
-        auto *build=button("Build + validate","hsPipelineBuild",buttons);
+        auto *open=button("Open","hsPipelineOpen",buttons),*save=button("Save","hsPipelineSave",buttons);
+        // Keep authoring controls readable at OBS sidebar widths.
+        auto *buildRow=new QHBoxLayout;controlLayout->addLayout(buildRow);
+        auto *convert=button("Convert .effect","hsPipelineConvert",buildRow);
+        auto *build=button("Build + validate","hsPipelineBuild",buildRow);
         auto *cache=new QCheckBox("Reuse generated code (local cache)",controls);cache->setObjectName("hsPipelineCache");
         cache->setToolTip("Cache generated effect text only. Native OBS validation still runs every time.");
         controlLayout->addWidget(cache);

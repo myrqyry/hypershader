@@ -51,6 +51,18 @@ static void probe(){
          }
          blog(LOG_INFO,"DOCK_ACTION_GEOMETRY requested=360 actual=%d",dock->width());
          check("labelled_builder_actions",labelled);
+         check("compact_builder_width",dock->width()<=360);
+         for(int i=0;i<tabs->count();++i)if(tabs->tabText(i)=="Pipeline")tabs->setCurrentIndex(i);
+         QTest::qWait(100);dock->resize(360,700);QTest::qWait(100);
+         bool pipelineFits=dock->width()<=360;
+         for(const char*id:{"hsPipelineOpen","hsPipelineSave","hsPipelineConvert","hsPipelineBuild","hsPipelineInspect","hsPipelineVariant","hsPipelineEvaluate","hsPipelineDifferentiate"}){
+             auto*button=dock->findChild<QPushButton*>(id);
+             pipelineFits &= button&&button->isVisible()&&button->width()>=button->minimumSizeHint().width()&&
+                 dock->rect().contains(QRect(button->mapTo(dock,QPoint(0,0)),button->size()));
+         }
+         check("compact_pipeline_width",pipelineFits);
+         for(int i=0;i<tabs->count();++i)if(tabs->tabText(i)=="Builder")tabs->setCurrentIndex(i);
+         QTest::qWait(100);
          check("scrollable_tabs",tabs&&tabs->tabBar()->usesScrollButtons()&&tabs->tabBar()->elideMode()==Qt::ElideRight);
          check("ai_collapsed_default",disclosure&&prompt&&!disclosure->isChecked()&&!prompt->isVisible());
          const int editorHeight=editor?editor->height():0;

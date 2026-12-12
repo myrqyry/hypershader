@@ -36,6 +36,7 @@ extern "C" bool scan_shaders_dir(void);
 #include <QPixmap>
 #include <QListView>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QPushButton>
@@ -449,7 +450,7 @@ void ShaderBuilderDock::setupUI()
 
 	// Explicit labelled buttons stay readable when OBS themes shrink QToolBar
 	// actions to bare 16px icons. These only affect this builder pane.
-	auto *builderActions = new QHBoxLayout();
+	auto *builderActions = new QGridLayout();
 	builderActions->setSpacing(6);
 	auto *openButton = new QPushButton(style()->standardIcon(QStyle::SP_DialogOpenButton),
 	                                   "Open", builderWidget);
@@ -457,7 +458,7 @@ void ShaderBuilderDock::setupUI()
 	openButton->setMinimumHeight(28);
 	openButton->setToolTip("Open a shader file");
 	connect(openButton, &QPushButton::clicked, this, &ShaderBuilderDock::onOpenFileClicked);
-	builderActions->addWidget(openButton);
+	builderActions->addWidget(openButton, 0, 0);
 
 	auto *saveButton = new QPushButton(style()->standardIcon(QStyle::SP_DialogSaveButton),
 	                                   "Save As…", builderWidget);
@@ -465,14 +466,14 @@ void ShaderBuilderDock::setupUI()
 	saveButton->setMinimumHeight(28);
 	saveButton->setToolTip("Save shader as a new file");
 	connect(saveButton, &QPushButton::clicked, this, &ShaderBuilderDock::onSaveAsClicked);
-	builderActions->addWidget(saveButton);
+	builderActions->addWidget(saveButton, 0, 1);
 
 	auto *applyButton = new QPushButton(style()->standardIcon(QStyle::SP_MediaPlay),
 	                                    "Apply", builderWidget);
 	applyButton->setObjectName("shaderBuilderApplyButton");
 	applyButton->setMinimumHeight(28);
 	connect(applyButton, &QPushButton::clicked, this, &ShaderBuilderDock::onApplyClicked);
-	builderActions->addWidget(applyButton);
+	builderActions->addWidget(applyButton, 1, 0);
 
 	// Only re-apply an opened, unchanged file, through the revisioned native
 	// compiler pipeline; active source is explicitly chosen in Shader Manager.
@@ -481,8 +482,9 @@ void ShaderBuilderDock::setupUI()
 	reloadButton->setMinimumHeight(28);
 	reloadButton->setToolTip("Recompile the saved shader on the selected OBS instance without discarding edits");
 	connect(reloadButton, &QPushButton::clicked, this, [this]() { onLiveReloadRequested(m_lastShader); });
-	builderActions->addWidget(reloadButton);
-	builderActions->addStretch();
+	builderActions->addWidget(reloadButton, 1, 1);
+	builderActions->setColumnStretch(0, 1);
+	builderActions->setColumnStretch(1, 1);
 	builderLayout->addLayout(builderActions);
 
 	m_applyTargetLabel = new QLabel("Apply target: choose an instance above", builderWidget);

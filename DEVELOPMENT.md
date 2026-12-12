@@ -484,3 +484,9 @@ and same-instance focus restoration after an Enter commit.
 six-second cutoff message, replay, cleanup and live-target isolation
 on X11. Unsupported preview backend guidance is capability-gated;
 actual Wayland/macOS/Windows behavior remains unqualified.
+
+The native optional-dock test (`scripts/verify-optional-dock-obs.sh`)
+checks the actual 360-pixel floating dock width in Builder and Pipeline,
+with fully contained, labelled actions. Two-row action layouts avoid
+forcing the entire tab widget wider. This is Linux/X11 Qt geometry
+qualification, not a guarantee for every theme, scaling factor or OS.
