@@ -12,10 +12,11 @@
 #include <iostream>
 #include <cstring>
 #include <cstdlib>
+#include <atomic>
 using namespace std::chrono_literals;
 unsigned W=240,H=136;
 using Frame=std::vector<uint8_t>;
-struct TestSource {gs_texture_t* texture=nullptr;};
+struct TestSource {gs_texture_t* texture=nullptr;std::atomic<uint32_t> width{0},height{0};};
 TestSource* active=nullptr;
 Frame make_frame(int shift) {
  Frame f(W*H*4,255);
@@ -28,14 +29,15 @@ Frame make_frame(int shift) {
  return f;
 }
 const char* source_name(void*){return "Bright moving video fixture";}
-uint32_t source_width(void*){return W;}
-uint32_t source_height(void*){return H;}
+uint32_t source_width(void* data){return static_cast<TestSource*>(data)->width.load();}
+uint32_t source_height(void* data){return static_cast<TestSource*>(data)->height.load();}
 void* source_create(obs_data_t*,obs_source_t*){
  auto* s=new TestSource;
  auto frame=make_frame(10);
  const uint8_t* pixels=frame.data();
  obs_enter_graphics();
  s->texture=gs_texture_create(W,H,GS_RGBA,1,&pixels,GS_DYNAMIC);
+ s->width=W;s->height=H;
  obs_leave_graphics(); active=s;return s;
 }
 void source_destroy(void* data){
@@ -46,7 +48,7 @@ void source_destroy(void* data){
 }
 void source_render(void* data,gs_effect_t*){
  auto* s=(TestSource*)data;
- if(s->texture)obs_source_draw(s->texture,0,0,W,H,false);
+ if(s->texture)obs_source_draw(s->texture,0,0,s->width.load(),s->height.load(),false);
 }
 obs_source_info source_info{
  .id="hyper_pixel_art_test_source",
@@ -149,6 +151,7 @@ int main(int argc,char** argv) {
  std::cout<<"PIXEL_FILTER controls="<<controls<<" sizes="<<sizes<<" block_errors="<<block_errors<<" changed="<<changed<<" resized="<<resized<<" bypass="<<bypass<<"\n";
  bool ok=controls&&sizes&&!block_errors&&changed>1000&&resized>1000&&bypass==0&&
          large.size()==input.size()&&palette.size()==input.size();
+ auto budget_ok=[&](){
  if(const char* copies=std::getenv("HS_PIXEL_EXPECT_COPIES")){
   calldata_t call;calldata_init(&call);
   bool got=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_graph_budget_v1",&call);
@@ -156,8 +159,11 @@ int main(int argc,char** argv) {
   auto expected=3LL*W*H*4+4+std::atoi(copies)*4LL*(W*H+((W+3)/4)*((H+3)/4));
   bool match=got&&bytes==expected;
   std::cout<<"PIXEL_RESERVATION bytes="<<bytes<<" expected="<<expected<<" PASS="<<match<<"\n";
-  ok &= match;
+  return match;
  }
+ return true;
+ };
+ ok &= budget_ok();
  if(const char* dump=std::getenv("HS_PIXEL_DUMP")){
   FILE* file=std::fopen(dump,"wb");
   if(!file)ok=false;
@@ -166,6 +172,38 @@ int main(int argc,char** argv) {
     ok &= std::fwrite(frame->data(),1,frame->size(),file)==frame->size();
    ok &= std::fclose(file)==0;
   }
+ }
+ // Resize the actual source texture while the same filter remains attached.
+ // Repeat the original extent after two odd sizes to catch stale allocations.
+ if(std::getenv("HS_PIXEL_LIVE_RESIZE")){
+  const unsigned originalW=W,originalH=H;
+  FILE* out=nullptr;
+  if(const char* path=std::getenv("HS_PIXEL_RESIZE_DUMP")){
+   out=std::fopen(path,"wb");ok &= out!=nullptr;
+  }
+  for(const auto& extent:{std::pair<unsigned,unsigned>{233,131},{257,149},{originalW,originalH}}){
+   W=extent.first;H=extent.second;
+   auto fresh=make_frame(21);
+   const uint8_t* pixels=fresh.data();
+   obs_enter_graphics();
+   auto* tex=gs_texture_create(W,H,GS_RGBA,1,&pixels,GS_DYNAMIC);
+   if(tex){
+    gs_texture_destroy(active->texture);active->texture=tex;
+    active->width=W;active->height=H;
+   }
+   obs_leave_graphics();
+   if(!tex){ok=false;break;}
+   auto wet=update("param_effect_mix",1.0);
+   auto repeat=render(source);
+   auto dry=update("param_effect_mix",0.0);
+   bool pass=wet.size()==fresh.size()&&wet==repeat&&dry==fresh&&diff(wet,fresh)>1000;
+   pass &= budget_ok();
+   if(out)for(const auto* frame:{&wet,&repeat,&dry})
+     pass &= std::fwrite(frame->data(),1,frame->size(),out)==frame->size();
+   std::cout<<"PIXEL_LIVE_RESIZE "<<W<<"x"<<H<<" stable="<<(wet==repeat)<<" exact_dry="<<(dry==fresh)<<" PASS="<<pass<<"\n";
+   ok &= pass;
+  }
+  if(out)ok &= std::fclose(out)==0;
  }
  obs_source_dec_showing(source);obs_source_filter_remove(source,effect);obs_source_release(effect);obs_source_release(source);obs_shutdown();
  return ok?0:1;

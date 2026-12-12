@@ -166,7 +166,10 @@ HS_PROBE_CURRENT_DISPLAY=1 bash scripts/verify-pixel-art-transient.sh MODULE
 
 The probe compares all RGBA bytes at two independently initialized
 resolutions, including odd dimensions, for three pixel sizes, palette
-quantization and bypass. This is not a live source-resize test.
+quantization and bypass. Each running filter also receives new source
+textures at 233x131 and 257x149 before returning to its initial extent.
+The resize regression checks stable wet output, exact dry bypass,
+reservation accounting and full-frame persistent/transient parity.
 
 ## Immutable procedural pass baking
 

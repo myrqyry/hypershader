@@ -18,11 +18,13 @@ for size in even odd; do
         [[ "$mode" == persistent ]] && copies=2
         extra=()
         [[ "$size" == odd ]] && extra+=(HS_PIXEL_ODD_SIZE=1)
-        env "${extra[@]}" HS_PIXEL_EXPECT_COPIES="$copies" HS_PIXEL_DUMP="$work/$mode-$size.rgba" \
+        env "${extra[@]}" HS_PIXEL_EXPECT_COPIES="$copies" HS_PIXEL_DUMP="$work/$mode-$size.rgba" HS_PIXEL_LIVE_RESIZE=1 HS_PIXEL_RESIZE_DUMP="$work/$mode-$size-resize.rgba" \
           XDG_CONFIG_HOME="$work/$mode/home" \
           bash "$repo/scripts/verify-pixel-art-filter.sh" "$module" "$work/$mode/data" "$work/$mode/data/$shader" > "$work/$mode-$size.log" 2>&1 || { tail -50 "$work/$mode-$size.log"; exit 1; }
-        grep -E 'Loading up OpenGL on adapter|^PIXEL_FILTER|^PIXEL_RESERVATION' "$work/$mode-$size.log"
+        grep -E 'Loading up OpenGL on adapter|^PIXEL_FILTER|^PIXEL_RESERVATION|^PIXEL_LIVE_RESIZE' "$work/$mode-$size.log"
     done
     cmp "$work/persistent-$size.rgba" "$work/transient-$size.rgba"
+    cmp "$work/persistent-$size-resize.rgba" "$work/transient-$size-resize.rgba"
+    echo "PIXEL_LIVE_RESIZE_RGBA_PARITY size=$size PASS=1"
     echo "PIXEL_TRANSIENT_RGBA_PARITY size=$size PASS=1"
 done
