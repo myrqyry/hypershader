@@ -10,12 +10,14 @@ uniform float3 hs_graph_output_resolution;
 uniform int hs_pass_outline_order = 0;
 uniform int hs_pass_outline_divisor = 1;
 uniform texture2d hs_pass_outline;
-uniform texture2d hs_pass_outline_previous;
+uniform int hs_pass_outline_transient = 1;
+uniform int hs_pass_outline_last_use = 1;
 uniform float3 hs_pass_outline_resolution;
 uniform int hs_pass_reduce_order = 1;
 uniform int hs_pass_reduce_divisor = 4;
 uniform texture2d hs_pass_reduce;
-uniform texture2d hs_pass_reduce_previous;
+uniform int hs_pass_reduce_transient = 1;
+uniform int hs_pass_reduce_last_use = 2;
 uniform float3 hs_pass_reduce_resolution;
 
 uniform float pixel_size; // @min 4 @max 16 @step 1 @default 8 @label "Pixel Size" @group "Pixel Art"

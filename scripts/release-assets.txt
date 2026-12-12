@@ -44,7 +44,7 @@ include 67b855eda807a3c30c19aaba11f9c39855c6e27e data/shaders/root/filter.matte_
 include 520d2f7c52eb81642530822ec74057270688dabe data/shaders/root/filter.particle_fountain.effect
 include 25befbcf2713079786ff0f255bbe444c3fa74de2 data/shaders/root/filter.pattern_studio.effect
 include 4d059dda41ae50bd4258a4f195333ca5de5b8f0d data/shaders/root/filter.pattern_studio_living.effect
-include 0b72f85a4b332c85110089612f33e9a187c17be1 data/shaders/root/filter.pixel_art.effect
+include 340ac576a5659e882868d90a8e3b5de3f0829467 data/shaders/root/filter.pixel_art.effect
 include 7408af45408c0685ecb35ed576f4b52d00836224 data/shaders/root/filter.reactive_sprite.effect
 include 5254035f2c5207ec695994266fbeb63ffdde6742 data/shaders/root/filter.ripple_glass.effect
 include ff291ab0da6d8f1e604db10df5cc1a4ebc05ed8f data/shaders/root/filter.sight_baked_pbr.effect

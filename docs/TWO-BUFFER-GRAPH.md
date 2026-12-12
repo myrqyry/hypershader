@@ -149,6 +149,22 @@ The hardware option uses the current display; both runs use isolated
 libobs hosts and temporary fixture shaders. No automatic conversion
 of existing effects, frame-time improvement or measured VRAM claim.
 
+The shipped **Detail Pixel Art** filter now explicitly opts both passes
+into transient storage. Outline is consumed by Reduce; Reduce is consumed
+by Draw. Neither samples history, and their different dimensions mean
+they do not share an allocation. This removes one full-size and one
+quarter-width/height color target. On SDR 1920x1080 the logical reduction
+is 8,812,800 bytes (about 8.4 MiB); actual driver memory is not measured.
+
+```bash
+bash scripts/verify-pixel-art-transient.sh MODULE
+HS_PROBE_CURRENT_DISPLAY=1 bash scripts/verify-pixel-art-transient.sh MODULE
+```
+
+The probe compares all RGBA bytes at two independently initialized
+resolutions, including odd dimensions, for three pixel sizes, palette
+quantization and bypass. This is not a live source-resize test.
+
 ## Immutable procedural pass baking
 
 Inspired by [QuickBaker](https://github.com/EmbarrassingMoment/QuickBaker),

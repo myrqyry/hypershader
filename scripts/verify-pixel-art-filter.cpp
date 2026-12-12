@@ -11,8 +11,9 @@
 #include <chrono>
 #include <iostream>
 #include <cstring>
+#include <cstdlib>
 using namespace std::chrono_literals;
-constexpr unsigned W=240,H=136;
+unsigned W=240,H=136;
 using Frame=std::vector<uint8_t>;
 struct TestSource {gs_texture_t* texture=nullptr;};
 TestSource* active=nullptr;
@@ -93,6 +94,7 @@ size_t diff(const Frame& a,const Frame& b) {
 
 int main(int argc,char** argv) {
  if(argc!=4)return 2;
+ if(std::getenv("HS_PIXEL_ODD_SIZE")){W=237;H=133;}
  if(!obs_startup("en-US",nullptr,nullptr))return 1;
  obs_video_info info{};
  info.graphics_module="libobs-opengl";
@@ -134,6 +136,8 @@ int main(int argc,char** argv) {
   Frame result;for(int i=0;i<8;i++){std::this_thread::sleep_for(40ms);result=render(source);}return result;
  };
  auto small=update("param_pixel_size",4.0);
+ auto large=update("param_pixel_size",16.0);
+ auto palette=update("param_palette_levels",4.0);
  auto off=update("param_effect_mix",0.0);
  bool sizes=on.size()==input.size()&&small.size()==input.size()&&off.size()==input.size();
  unsigned block_errors=0;
@@ -143,7 +147,26 @@ int main(int argc,char** argv) {
  }
  auto changed=diff(on,input),resized=diff(on,small),bypass=diff(off,input);
  std::cout<<"PIXEL_FILTER controls="<<controls<<" sizes="<<sizes<<" block_errors="<<block_errors<<" changed="<<changed<<" resized="<<resized<<" bypass="<<bypass<<"\n";
- bool ok=controls&&sizes&&!block_errors&&changed>1000&&resized>1000&&bypass==0;
+ bool ok=controls&&sizes&&!block_errors&&changed>1000&&resized>1000&&bypass==0&&
+         large.size()==input.size()&&palette.size()==input.size();
+ if(const char* copies=std::getenv("HS_PIXEL_EXPECT_COPIES")){
+  calldata_t call;calldata_init(&call);
+  bool got=proc_handler_call(obs_source_get_proc_handler(effect),"hypershader_graph_budget_v1",&call);
+  auto bytes=calldata_int(&call,"reserved_bytes");calldata_free(&call);
+  auto expected=3LL*W*H*4+4+std::atoi(copies)*4LL*(W*H+((W+3)/4)*((H+3)/4));
+  bool match=got&&bytes==expected;
+  std::cout<<"PIXEL_RESERVATION bytes="<<bytes<<" expected="<<expected<<" PASS="<<match<<"\n";
+  ok &= match;
+ }
+ if(const char* dump=std::getenv("HS_PIXEL_DUMP")){
+  FILE* file=std::fopen(dump,"wb");
+  if(!file)ok=false;
+  else{
+   for(const auto* frame:{&on,&small,&large,&palette,&off})
+    ok &= std::fwrite(frame->data(),1,frame->size(),file)==frame->size();
+   ok &= std::fclose(file)==0;
+  }
+ }
  obs_source_dec_showing(source);obs_source_filter_remove(source,effect);obs_source_release(effect);obs_source_release(source);obs_shutdown();
  return ok?0:1;
 }
