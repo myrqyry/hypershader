@@ -26,6 +26,10 @@ include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
 include aad4f397bd891d206e3cc61129f3fb37ef8d5fe7 data/shaders/README.md
 include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
+include f329b2e15138fa21c7137eceed775d6351bc2dbf data/shaders/root/beauty-studio/filter.complexion.effect
+include 59034551f8649285abb8a7a1814d291be579113c data/shaders/root/beauty-studio/filter.porcelain.effect
+include 8741676a4569c23e02bc7f09c81f3b6415a8df37 data/shaders/root/beauty-studio/filter.rosewater.effect
+include ae566e734369741c3136096b227cd36266b09b56 data/shaders/root/beauty-studio/filter.soft_focus.effect
 include 8e7e62f626ab5b45d4621092f4e66ea1771599c1 data/shaders/root/filter.afterimage_press.effect
 include 5087cee1e59c42d5f1fdc3137b75421843bee8c5 data/shaders/root/filter.baked_etched_glass.effect
 include 7dd2b71a71cd5fb81012adaeae0978b52fa58896 data/shaders/root/filter.boiling_ink.effect

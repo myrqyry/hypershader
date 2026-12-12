@@ -106,6 +106,10 @@ static const Contract contracts[] = {
  {"filter.pattern_studio_living.effect",0,1,0,"1110",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
+ {"filter.porcelain.effect",0,0,1,"0000",1,0},
+ {"filter.complexion.effect",0,0,1,"0000",1,0},
+ {"filter.rosewater.effect",0,0,1,"0000",1,0},
+ {"filter.soft_focus.effect",0,0,0,"0000",0,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},
  {"filter.living_field.effect",0,1,1,"0000",0,0},
@@ -193,11 +197,13 @@ int main(int argc,char**argv){
  auto reference=capture(base);std::vector<fs::path> files;
  auto root=fs::path(argv[2])/"shaders/root";
  for(auto&e:fs::directory_iterator(root))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
+ if(fs::is_directory(root/"beauty-studio"))
+  for(auto&e:fs::directory_iterator(root/"beauty-studio"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){return p.filename()!=argv[3];}),files.end());
  bool all=argc==4?files.size()==1:files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
- char label[512];auto rel="root/"+file.filename().string();
+ char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
  bool source=std::string(label).rfind("Source / ",0)==0;
  auto*settings=obs_data_create();

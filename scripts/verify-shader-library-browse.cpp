@@ -66,6 +66,10 @@ int main(int argc, char **argv)
                 ignored && discover_hypershader_files({}).isEmpty();
     // Only if PR #25 files are present in working tree, require all 56 there.
     const auto source=discover_hypershader_files(QString::fromLocal8Bit(argv[1]));
+    int beauty=0;
+    for(const auto &entry:source)
+        if(entry.category=="Collection / beauty-studio" && entry.path.endsWith(".effect"))++beauty;
+    passes &= beauty==4;
     int sourceRikiya=0;
     for (const auto &entry : source)
         if (entry.category=="Rikiya Daily Practice")++sourceRikiya;

@@ -64,6 +64,13 @@ The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native 
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
 
+### Beauty Studio
+
+The **Beauty Studio** collection contains four native webcam filters:
+[Porcelain, Complexion, Rosewater and Soft Focus](docs/beauty-studio.md).
+The first three use the existing face geometry; Soft Focus needs no tracking.
+All provide an adjustable strength and a zero-strength bypass.
+
 ### Native MediaPipe face surface
 
 When the ONNX **Face Mesh** graph is enabled for a filter, hypershader

@@ -126,8 +126,10 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     run("bash", ROOT / "scripts/verify-shipped-shaders.sh", binary, data, env=env)
     log = (work / "shader-audit.log").read_text(errors="replace")
     expected = {p.name for p in (data / "shaders/root").glob("*.effect")}
+    expected.update(p.name for p in (data / "shaders/root/beauty-studio").glob("*.effect"))
     rows = re.findall(r"^SHIPPED (\S+) .*? PASS=1(?: |$)", log, re.M)
     total = re.findall(r"^SHIPPED_TOTAL (\d+) PASS=1$", log, re.M)
     if len(rows) != len(expected) or set(rows) != expected or total != [str(len(expected))] or len(rows) < minimum:
         raise RuntimeError("Incomplete native shader render audit")
     print(f"Verified {len(rows)} shipped effect render contracts")
+    run("bash", ROOT / "scripts/verify-beauty-gpu.sh", env=env)

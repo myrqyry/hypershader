@@ -1,0 +1,27 @@
+// @label "Complexion"
+// @description "Reduce excess red chroma in tracked facial areas without lifting skin luminance."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.5 @group "Beauty"
+sampler_state beautySampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform texture2d hs_face_surface;
+uniform float hs_face_present;
+float coverage(float2 uv) {
+    return smoothstep(0.2,0.95,hs_face_surface.Sample(beautySampler,uv).a);
+}
+uniform float tolerance; // @label "Redness Threshold" @min 0 @max 0.35 @step 0.01 @default 0.07 @group "Beauty"
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(beautySampler,v.uv);
+    if(effect_mix<=0.0 || hs_face_present<0.5 || c.a<=0.00001)return c;
+    float mask=coverage(v.uv);
+    if(mask<=0.0)return c;
+    float excess=max(c.r-c.g-tolerance*c.a,0.0);
+    float shift=min(excess*0.5,max(c.r,0.0));
+    float3 adjusted=c.rgb+float3(-shift,shift*0.2972595,0.0);
+    return float4(lerp(c.rgb,adjusted,saturate(effect_mix)*mask),c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

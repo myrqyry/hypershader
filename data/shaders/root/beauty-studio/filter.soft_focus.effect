@@ -1,0 +1,32 @@
+// @label "Soft Focus"
+// @description "Tracking-free highlight diffusion with a soft threshold and no opacity changes."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.5 @group "Beauty"
+sampler_state beautySampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float radius; // @label "Radius (pixels at 1080p)" @min 1 @max 40 @step 1 @default 12 @group "Beauty"
+uniform float threshold; // @label "Highlight Threshold" @min 0 @max 1 @step 0.01 @default 0.55 @group "Beauty"
+float3 bright(float4 c) {
+    float y=dot(c.rgb,float3(0.2126,0.7152,0.0722));
+    return c.rgb*smoothstep(threshold,min(threshold+0.2,1.0)+0.0001,y);
+}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(beautySampler,v.uv);
+    if(effect_mix<=0.0||c.a<=0.00001)return c;
+    float2 delta=max(radius,1.0)*max(hs_resolution.y/1080.0,0.25)/max(hs_resolution.xy,float2(1,1));
+    float3 sum=float3(0,0,0);
+    float total=0.0;
+    for(int y=-1;y<=1;y++) {
+        for(int x=-1;x<=1;x++) {
+            float4 n=image.Sample(beautySampler,v.uv+float2(x,y)*delta);
+            float w=(1.0-smoothstep(0.0,0.03,abs(n.a-c.a)))*(x==0&&y==0?2.0:1.0);
+            sum+=bright(n)*w;total+=w;
+        }
+    }
+    float3 glow=saturate(sum/max(total,0.00001));
+    return float4(c.rgb+max(c.a-c.rgb,0.0)*glow*saturate(effect_mix)*0.45,c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
