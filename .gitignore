@@ -25,6 +25,10 @@ __pycache__/
 !/data/shaders/root/beauty-studio/filter.complexion.effect
 !/data/shaders/root/beauty-studio/filter.rosewater.effect
 !/data/shaders/root/beauty-studio/filter.soft_focus.effect
+!/data/shaders/root/beauty-studio/filter.lip_glaze.effect
+!/data/shaders/root/beauty-studio/filter.lashline.effect
+!/data/shaders/root/beauty-studio/filter.bright_eyes.effect
+!/data/shaders/root/beauty-studio/filter.dewdrop.effect
 !/data/shaders/root/vfx-lab/
 /data/shaders/root/vfx-lab/*
 !/data/shaders/root/vfx-lab/transition.vfx_*.effect

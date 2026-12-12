@@ -1,0 +1,71 @@
+// @label "Lashline"
+// @description "Soft eyeliner following upper eyelid landmarks, fading on closed or narrow eyes."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.5 @group "Beauty"
+uniform texture2d hs_face_surface;
+uniform texture2d hs_landmarks;
+uniform float hs_face_present;
+sampler_state beautySampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float coverage(float2 uv){return smoothstep(0.2,0.95,hs_face_surface.Sample(beautySampler,uv).a);}
+float4 pointAt(int id){return hs_landmarks.Load(int3(id,0,0));}
+// Corner-to-corner local frame, oriented using the actual lid points.
+bool eyeFrame(bool left,float2 res,out float2 center,out float2 axis,out float2 down,out float width,out float aperture){
+    float4 a=pointAt(left?362:133),b=pointAt(left?263:33);
+    float4 t=pointAt(left?386:159),u=pointAt(left?374:145);
+    center=(a.xy+b.xy)*res*0.5;
+    float2 edge=(b.xy-a.xy)*res;
+    width=length(edge);
+    axis=edge/max(width,0.001);
+    down=float2(-axis.y,axis.x);
+    float signedAperture=dot((u.xy-t.xy)*res,down);
+    down*=signedAperture<0.0?-1.0:1.0;
+    aperture=abs(signedAperture);
+    return min(min(a.w,b.w),min(t.w,u.w))>0.0&&width>=4.0&&aperture>=0.025*width;
+}
+uniform float4 liner_color; // @label "Liner Color" @default "0.08,0.03,0.09,1.0" @group "Makeup"
+uniform float thickness; // @label "Line Thickness" @min 0.025 @max 0.18 @step 0.005 @default 0.08 @group "Makeup"
+int upperId(bool left,int i){
+    if(i==0)return left?362:133;
+    if(i==1)return left?385:158;
+    if(i==2)return left?386:159;
+    if(i==3)return left?387:160;
+    return left?263:33;
+}
+float linerMask(float2 p,float2 res,bool left){
+    float2 center,axis,down;float width,aperture;
+    if(!eyeFrame(left,res,center,axis,down,width,aperture))return 0.0;
+    if(length(p-center)>width*0.75)return 0.0;
+    float size=max(0.8,width*thickness);
+    float value=0.0;
+    float2 a=pointAt(upperId(left,0)).xy*res;
+    for(int i=1;i<5;i++){
+        float4 next=pointAt(upperId(left,i));
+        if(next.w<=0.0)return 0.0;
+        float2 b=next.xy*res,edge=b-a;
+        float k=saturate(dot(p-a,edge)/max(dot(edge,edge),0.0001));
+        float2 delta=p-(a+edge*k);
+        // Only paint the skin-facing side of the eyelid curve.
+        float side=-dot(delta,down);
+        float d=length(delta);
+        float segment=(1.0-smoothstep(size*0.3,size,d))*smoothstep(0.0,max(0.35,size*0.18),side);
+        value=max(value,segment);
+        a=b;
+    }
+    float other=length((pointAt(left?33:263).xy-pointAt(left?133:362).xy)*res);
+    return value*smoothstep(0.04,0.14,aperture/width)*smoothstep(0.4,0.65,width/max(other,1.0));
+}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(beautySampler,v.uv);
+    if(effect_mix<=0.0||hs_face_present<0.5||c.a<=0.00001)return c;
+    float mask=coverage(v.uv);
+    if(mask<=0.0)return c;
+    float2 res=max(hs_resolution.xy,float2(1,1)),p=v.uv*res;
+    float amount=max(linerMask(p,res,false),linerMask(p,res,true))*mask*saturate(effect_mix)*saturate(liner_color.a);
+    return float4(lerp(c.rgb,liner_color.rgb*c.a,amount),c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -20,11 +20,25 @@ static Frame fixture(){
  }
  return f;
 }
-static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix){
+static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix,int variant=0){
  Frame mask(W*H*4,0);
  for(unsigned y=16;y<80;y++)for(unsigned x=30;x<98;x++)mask[(y*W+x)*4+3]=255;
  std::array<float,468*4> pts{};
- for(int id:{50,280}){pts[id*4]=(id==50?44.f:84.f)/W;pts[id*4+1]=48.f/H;pts[id*4+3]=1;}
+ auto put=[&](int id,float x,float y){
+  if(variant==1){float dx=x-64,dy=y-48;x=64-dy;y=48+dx;}
+  if(variant==3&&id==13)return;
+  pts[id*4]=x/W;pts[id*4+1]=y/H;pts[id*4+3]=1;
+ };
+ put(50,44,48);put(280,84,48);
+ const int eyes[2][8]={{133,158,159,160,33,144,145,153},{362,385,386,387,263,373,374,380}};
+ for(int e=0;e<2;e++)for(int i=0;i<8;i++){
+  float t=3.14159265f+i*3.14159265f/4;
+  put(eyes[e][i],(e?83:45)+10*std::cos(t),34+(variant==2?0:4)*std::sin(t));
+ }
+ const int outer[]={61,40,37,0,267,270,291,321,314,17,84,91};
+ const int inner[]={78,81,13,311,308,402,14,178};
+ for(int i=0;i<12;i++){float t=3.14159265f+i*3.14159265f/6;put(outer[i],64+15*std::cos(t),66+7*std::sin(t));}
+ for(int i=0;i<8;i++){float t=3.14159265f+i*3.14159265f/4;put(inner[i],64+10*std::cos(t),66+2*std::sin(t));}
  const uint8_t *p=src.data(),*m=mask.data(),*l=reinterpret_cast<const uint8_t*>(pts.data());
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*surface=gs_texture_create(W,H,GS_RGBA,1,&m,0);
@@ -45,6 +59,11 @@ static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix){
   val("detail",0.12);val("tolerance",0.07);val("spread",0.2);val("threshold",0.4);
   vec4 blush;vec4_set(&blush,0.9,0.35,0.48,1);
   if(auto*q=gs_effect_get_param_by_name(fx,"blush_color"))gs_effect_set_vec4(q,&blush);
+  vec4 lip;vec4_set(&lip,0.85,0.05,0.3,1);
+  if(auto*q=gs_effect_get_param_by_name(fx,"lip_color"))gs_effect_set_vec4(q,&lip);
+  vec4 liner;vec4_set(&liner,0.08,0.03,0.09,1);
+  if(auto*q=gs_effect_get_param_by_name(fx,"liner_color"))gs_effect_set_vec4(q,&liner);
+  val("gloss",0.4);val("thickness",0.12);val("lift",0.5);val("sheen",0.5);
   while(gs_effect_loop(fx,"Draw"))gs_draw_sprite(nullptr,0,W,H);
   gs_matrix_pop();gs_projection_pop();gs_blend_state_pop();gs_texrender_end(rt);
   gs_stage_texture(stage,gs_texrender_get_texture(rt));
@@ -83,9 +102,34 @@ int main(int argc,char**argv){
   }
   if(mode=="rosewater")behavior=at(wet,44,48,0)>at(src,44,48,0)&&at(wet,74,68,0)==at(src,74,68,0);
   if(mode=="soft_focus")behavior=at(wet,44,12,0)>at(src,44,12,0)&&lost==wet;
+  if(mode=="lip_glaze")behavior=at(wet,66,61,1)<at(src,66,61,1)&&at(wet,66,66,1)==at(src,66,66,1)&&at(wet,44,48,1)==at(src,44,48,1);
+  if(mode=="lashline")behavior=at(wet,45,29,0)<at(src,45,29,0)&&at(wet,45,34,0)==at(src,45,34,0)&&at(wet,45,42,0)==at(src,45,42,0);
+  if(mode=="bright_eyes")behavior=at(wet,45,41,0)>at(src,45,41,0)&&at(wet,45,34,0)==at(src,45,34,0)&&at(wet,45,26,0)==at(src,45,26,0);
+  if(mode=="dewdrop")behavior=at(wet,44,48,0)>at(src,44,48,0)&&at(wet,60,48,0)==at(src,60,48,0);
+ }
+ bool geometry=true;
+ if(mode=="lip_glaze"||mode=="lashline"||mode=="bright_eyes"){
+  auto rotated=draw(fx,src,true,1,1);
+  auto invalid=draw(fx,src,true,1,mode=="lip_glaze"?3:2);
+  geometry=rotated.size()==src.size()&&invalid==src;
+  if(geometry){
+   if(mode=="lip_glaze")geometry=at(rotated,50,50,1)<at(src,50,50,1)&&at(rotated,45,50,1)==at(src,45,50,1);
+   if(mode=="lashline")geometry=at(rotated,82,29,0)<at(src,82,29,0)&&at(rotated,77,29,0)==at(src,77,29,0);
+   if(mode=="bright_eyes")geometry=at(rotated,70,29,0)>at(src,70,29,0)&&at(rotated,77,29,0)==at(src,77,29,0);
+  }
+ }
+ Frame translucent=src;
+ for(size_t i=0;i<translucent.size();i+=4){
+  for(unsigned c=0;c<4;c++)translucent[i+c]/=2;
+ }
+ auto partialDry=draw(fx,translucent,true,0),partialWet=draw(fx,translucent,true,1);
+ bool partial=partialDry==translucent&&partialWet.size()==translucent.size();
+ if(partial)for(size_t i=0;i<partialWet.size();i+=4){
+   partial&=partialWet[i+3]==translucent[i+3];
+   for(unsigned c=0;c<3;c++)partial&=partialWet[i+c]<=partialWet[i+3];
  }
  bool fallback=valid&&(!tracked||lost==src);
- bool ok=bypass&&alpha&&local&&active&&behavior&&fallback;
- printf("BEAUTY_GPU %s dry=%d alpha=%d local=%d active=%d behavior=%d fallback=%d PASS=%d\n",mode.c_str(),bypass,alpha,local,active,behavior,fallback,ok);
+ bool ok=bypass&&alpha&&local&&active&&behavior&&fallback&&geometry&&partial;
+ printf("BEAUTY_GPU %s dry=%d alpha=%d local=%d active=%d behavior=%d fallback=%d geometry=%d partial=%d PASS=%d\n",mode.c_str(),bypass,alpha,local,active,behavior,fallback,geometry,partial,ok);
  gs_effect_destroy(fx);obs_leave_graphics();obs_shutdown();return !ok;
 }

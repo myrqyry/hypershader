@@ -1,0 +1,89 @@
+// @label "Lip Glaze"
+// @description "Landmark-tracked lip tint and gloss with an excluded mouth opening."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.5 @group "Beauty"
+uniform texture2d hs_face_surface;
+uniform texture2d hs_landmarks;
+uniform float hs_face_present;
+sampler_state beautySampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float coverage(float2 uv){return smoothstep(0.2,0.95,hs_face_surface.Sample(beautySampler,uv).a);}
+float4 pointAt(int id){return hs_landmarks.Load(int3(id,0,0));}
+uniform float4 lip_color; // @label "Lip Color" @default "0.75,0.12,0.28,1.0" @group "Makeup"
+uniform float gloss; // @label "Gloss" @min 0 @max 1 @step 0.01 @default 0.25 @group "Makeup"
+int outerId(int i){
+    if(i==0)return 61;
+    if(i==1)return 40;
+    if(i==2)return 37;
+    if(i==3)return 0;
+    if(i==4)return 267;
+    if(i==5)return 270;
+    if(i==6)return 291;
+    if(i==7)return 321;
+    if(i==8)return 314;
+    if(i==9)return 17;
+    if(i==10)return 84;
+    return 91;
+}
+int innerId(int i){
+    if(i==0)return 78;
+    if(i==1)return 81;
+    if(i==2)return 13;
+    if(i==3)return 311;
+    if(i==4)return 308;
+    if(i==5)return 402;
+    if(i==6)return 14;
+    return 178;
+}
+// Signed pixel distance; negative inside, positive outside.
+float lipDistance(float2 p,float2 res,bool inner){
+    int count=inner?8:12;
+    float4 last=pointAt(inner?innerId(count-1):outerId(count-1));
+    if(last.w<=0.0)return 100000.0;
+    float2 prev=last.xy*res;
+    float d=100000.0;
+    bool inside=false;
+    for(int i=0;i<count;i++){
+        float4 lm=pointAt(inner?innerId(i):outerId(i));
+        if(lm.w<=0.0)return 100000.0;
+        float2 next=lm.xy*res;
+        float2 edge=next-prev;
+        float2 delta=p-prev;
+        d=min(d,length(delta-edge*saturate(dot(delta,edge)/max(dot(edge,edge),0.0001))));
+        if((prev.y>p.y)!=(next.y>p.y)){
+            if(p.x<prev.x+(p.y-prev.y)*edge.x/edge.y)inside=!inside;
+        }
+        prev=next;
+    }
+    return inside?-d:d;
+}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(beautySampler,v.uv);
+    if(effect_mix<=0.0||hs_face_present<0.5||c.a<=0.00001)return c;
+    float mask=coverage(v.uv);
+    if(mask<=0.0)return c;
+    float2 res=max(hs_resolution.xy,float2(1,1));
+    float4 a=pointAt(61),b=pointAt(291);
+    float2 p=v.uv*res;
+    float width=length((b.xy-a.xy)*res);
+    if(a.w<=0.0||b.w<=0.0||width<4.0||length(p-(a.xy+b.xy)*res*0.5)>width*0.7)return c;
+    float feather=max(0.65,width*0.035);
+    float outer=lipDistance(p,res,false);
+    if(outer>=0.0)return c;
+    float inner=lipDistance(p,res,true);
+    if(inner<=0.0||inner>=100000.0)return c;
+    float w=smoothstep(0.0,feather,-outer)*smoothstep(0.0,feather,inner)*mask;
+    float3 luma=float3(0.2126,0.7152,0.0722);
+    float y=dot(c.rgb,luma);
+    float3 tint=lip_color.rgb*(y/max(dot(lip_color.rgb,luma),0.1));
+    // Scale toward the chosen chroma while keeping texture from the camera.
+    float3 color=lerp(c.rgb,min(tint,max(c.rgb,float3(c.a,c.a,c.a))),0.65);
+    float highlight=smoothstep(0.25,0.75,y/max(c.a,0.00001));
+    color+=max(c.a-color,0.0)*highlight*saturate(gloss)*0.32;
+    return float4(lerp(c.rgb,color,w*saturate(effect_mix)*saturate(lip_color.a)),c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

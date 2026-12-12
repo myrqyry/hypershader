@@ -26,6 +26,10 @@ include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
 include aad4f397bd891d206e3cc61129f3fb37ef8d5fe7 data/shaders/README.md
 include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
+include d1bd54418e92484a342db42829c565f651fa3247 data/shaders/root/beauty-studio/filter.lip_glaze.effect
+include 0d94bfdf0bc7bf72474e5ca66cf680cd7386d596 data/shaders/root/beauty-studio/filter.lashline.effect
+include 84d70274a9f781f4663552959636ab44acfe6b35 data/shaders/root/beauty-studio/filter.bright_eyes.effect
+include 44f3ae152ea22bce007221a0900a11c21fa995c6 data/shaders/root/beauty-studio/filter.dewdrop.effect
 include f329b2e15138fa21c7137eceed775d6351bc2dbf data/shaders/root/beauty-studio/filter.complexion.effect
 include 59034551f8649285abb8a7a1814d291be579113c data/shaders/root/beauty-studio/filter.porcelain.effect
 include 8741676a4569c23e02bc7f09c81f3b6415a8df37 data/shaders/root/beauty-studio/filter.rosewater.effect

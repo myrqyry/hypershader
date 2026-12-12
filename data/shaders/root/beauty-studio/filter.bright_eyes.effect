@@ -1,0 +1,51 @@
+// @label "Bright Eyes"
+// @description "Feathered under-eye shadow correction following eye orientation."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.5 @group "Beauty"
+uniform texture2d hs_face_surface;
+uniform texture2d hs_landmarks;
+uniform float hs_face_present;
+sampler_state beautySampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float coverage(float2 uv){return smoothstep(0.2,0.95,hs_face_surface.Sample(beautySampler,uv).a);}
+float4 pointAt(int id){return hs_landmarks.Load(int3(id,0,0));}
+// Corner-to-corner local frame, oriented using the actual lid points.
+bool eyeFrame(bool left,float2 res,out float2 center,out float2 axis,out float2 down,out float width,out float aperture){
+    float4 a=pointAt(left?362:133),b=pointAt(left?263:33);
+    float4 t=pointAt(left?386:159),u=pointAt(left?374:145);
+    center=(a.xy+b.xy)*res*0.5;
+    float2 edge=(b.xy-a.xy)*res;
+    width=length(edge);
+    axis=edge/max(width,0.001);
+    down=float2(-axis.y,axis.x);
+    float signedAperture=dot((u.xy-t.xy)*res,down);
+    down*=signedAperture<0.0?-1.0:1.0;
+    aperture=abs(signedAperture);
+    return min(min(a.w,b.w),min(t.w,u.w))>0.0&&width>=4.0&&aperture>=0.025*width;
+}
+uniform float lift; // @label "Shadow Lift" @min 0 @max 1 @step 0.01 @default 0.35 @group "Beauty"
+float underEye(float2 p,float2 res,bool left){
+    float2 center,axis,down;float width,aperture;
+    if(!eyeFrame(left,res,center,axis,down,width,aperture))return 0.0;
+    float2 lower=pointAt(left?374:145).xy*res;
+    float2 delta=p-lower-down*width*0.16;
+    float2 q=float2(dot(delta,axis)/max(width*0.48,1.0),dot(delta,down)/max(width*0.22,1.0));
+    float outside=smoothstep(0.0,max(1.0,width*0.08),dot(p-lower,down));
+    return (1.0-smoothstep(0.1,1.0,length(q)))*outside*smoothstep(0.04,0.14,aperture/width);
+}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(beautySampler,v.uv);
+    if(effect_mix<=0.0||lift<=0.0||hs_face_present<0.5||c.a<=0.00001)return c;
+    float mask=coverage(v.uv);
+    if(mask<=0.0)return c;
+    float2 res=max(hs_resolution.xy,float2(1,1)),p=v.uv*res;
+    float region=max(underEye(p,res,false),underEye(p,res,true));
+    float y=dot(c.rgb,float3(0.2126,0.7152,0.0722))/max(c.a,0.00001);
+    float gain=(1.0-smoothstep(0.25,0.8,y))*saturate(lift)*saturate(effect_mix)*mask*region*0.5;
+    return float4(c.rgb+max(c.a-c.rgb,0.0)*gain,c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
