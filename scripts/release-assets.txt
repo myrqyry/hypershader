@@ -41,7 +41,7 @@ include e7ef8ca18c6ca83a0487514150af48aaee52541b data/shaders/root/filter.ink_cu
 include a08d335369344c5c2ecf2e5340aea74b5bde6b3a data/shaders/root/filter.liquid_light.effect
 include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living_field.effect
 include 67b855eda807a3c30c19aaba11f9c39855c6e27e data/shaders/root/filter.matte_monitor.effect
-include 520d2f7c52eb81642530822ec74057270688dabe data/shaders/root/filter.particle_fountain.effect
+include 122caf24a341f37d234192109c392f9ef9ee0e33 data/shaders/root/filter.particle_fountain.effect
 include 25befbcf2713079786ff0f255bbe444c3fa74de2 data/shaders/root/filter.pattern_studio.effect
 include 4d059dda41ae50bd4258a4f195333ca5de5b8f0d data/shaders/root/filter.pattern_studio_living.effect
 include 340ac576a5659e882868d90a8e3b5de3f0829467 data/shaders/root/filter.pixel_art.effect

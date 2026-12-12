@@ -13,5 +13,14 @@ import sys
 Image.new("RGBA",(16,16),(255,255,255,0)).save(sys.argv[1])
 Image.new("RGBA",(16,16),(255,0,0,255)).save(sys.argv[2])
 PYIMG
-(cd "$work" && HOME="$work/home" XDG_CONFIG_HOME="$work/home" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 85 "$work/test" "$module" "$data" "$work/transparent.png" "$work/red.png") >"$work/log" 2>&1 || { tail -70 "$work/log";exit 1; }
-grep '^PARTICLE_' "$work/log"
+run_probe() {
+    cd "$work"
+    export HOME="$work/home" XDG_CONFIG_HOME="$work/home"
+    if [[ "${HS_PARTICLE_HARDWARE:-0}" == 1 ]]; then
+        timeout 85 "$work/test" "$module" "$data" "$work/transparent.png" "$work/red.png"
+    else
+        LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 85 "$work/test" "$module" "$data" "$work/transparent.png" "$work/red.png"
+    fi
+}
+(run_probe) >"$work/log" 2>&1 || { tail -70 "$work/log";exit 1; }
+grep -E '^PARTICLE_|Loading up OpenGL on adapter' "$work/log"

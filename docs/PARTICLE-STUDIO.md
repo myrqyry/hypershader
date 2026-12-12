@@ -122,7 +122,11 @@ simulation/rendering chain.
 - Named pass particle_sprites (1/4 per dimension) rasterizes the current
   slots into a premultiplied color/coverage field. Fade-in/out, birth/end
   colors and size interpolation use normalized age. Final Draw composites
-  the field over the original input. There is no CPU pixel readback or
+  the field over the original input. The sprite target is transient
+  through Draw (one RGBA16F surface); simulation retains its two
+  history surfaces. At 1080p this saves 1,036,800 bytes of logical
+  texture payload per instance, not measured driver VRAM. Newly
+  compiled Particle Studio recipes inherit this contract. There is no CPU pixel readback or
   separate simulation worker in the production path.
 - Positions and acceleration use normalized UV units; sprite radius uses
   canvas-height units with aspect-correct distance. At the reduced

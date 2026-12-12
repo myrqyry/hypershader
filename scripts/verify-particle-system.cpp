@@ -32,6 +32,14 @@ int main(int argc,char**argv){
  bool ready=false;
  for(int i=0;i<120;i++){step(1);p=obs_source_get_private_settings(filter);std::string state=obs_data_get_string(p,"hypershader_builder_compile_state");std::string error=obs_data_get_string(p,"hypershader_builder_compile_error");obs_data_release(p);if(state=="failed"){std::cerr<<error<<std::endl;CHECK(false);}if(state=="succeeded"){ready=true;break;}}
  CHECK(ready);
+ // The simulation retains two RGBA16F state textures. The presentation
+ // pass has no temporal dependency and owns one RGBA16F sprite texture.
+ step(3);
+ const long long expected=3LL*W*H*4+4+2LL*((W+7)/8)*((H+7)/8)*8+8LL*((W+3)/4)*((H+3)/4);
+ const auto reserved=graphReservation(filter,"reserved_bytes");
+ std::cout<<"PARTICLE_RESERVATION bytes="<<reserved<<" expected="<<expected<<std::endl;
+ CHECK(reserved==expected);
+
  auto*extra=obs_source_properties(filter);
  for(auto key:{"param_emitter2_rate","param_emitter_shape","param_collision_mode","param_turbulence","param_sprite_texture","param_alpha_curve_mid","param_audio_emit_gain"})CHECK(obs_properties_get(extra,key));
  CHECK(obs_property_visible(obs_properties_get(extra,"channel0_group"))&&obs_property_visible(obs_properties_get(extra,"audio_source")));

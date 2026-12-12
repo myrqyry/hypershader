@@ -21,6 +21,7 @@ int main(int argc,char**argv){
  v["emission_rate"]=77.0;v["emitter2_rate"]=45;v["emitter_shape"]=2;n["values"]=v;nodes[0]=n;doc["nodes"]=nodes;
  CHECK(r.compile(doc).contains("// @particle_value emission_rate 77.000000000"));
  CHECK(r.compile(doc).contains("hs_pass_particle_state_previous.Load"));
+ CHECK(r.compile(doc).contains("hs_pass_particle_sprites_transient = 1") && !r.compile(doc).contains("hs_pass_particle_sprites_previous"));
  CHECK(r.compile(doc).contains("// @particle_value emitter2_rate 45.000000000")&&r.compile(doc).contains("// @particle_value emitter_shape 2"));
  CHECK(r.compile(doc).contains("(77.000000000)+audioBirths()")&&!r.compile(doc).contains("uniform float emission_rate;"));
  CHECK(r.catalog()["categories"].toArray()[0].toObject()["nodes"].toArray().size()==4);

@@ -17,7 +17,8 @@ uniform int hs_pass_particle_sprites_order = 1;
 uniform int hs_pass_particle_sprites_divisor = 4;
 uniform int hs_pass_particle_sprites_format = 1;
 uniform texture2d hs_pass_particle_sprites;
-uniform texture2d hs_pass_particle_sprites_previous;
+uniform int hs_pass_particle_sprites_transient = 1;
+uniform int hs_pass_particle_sprites_last_use = 2;
 uniform int particle_count; // @label "Particle slots" @min 1 @max 64 @step 1 @default 48 @group "Emitter"
 uniform float emission_rate; // @label "Emission attempts / second" @min 0 @max 120 @step 1 @default 48 @group "Emitter"
 uniform float emitter_x; // @label "Origin X" @min 0 @max 1 @step 0.01 @default 0.5 @group "Emitter"
