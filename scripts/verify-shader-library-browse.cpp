@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     int beauty=0;
     for(const auto &entry:source)
         if(entry.category=="Collection / beauty-studio" && entry.path.endsWith(".effect"))++beauty;
-    passes &= beauty==8;
+    passes &= beauty==10;
     int sourceRikiya=0;
     for (const auto &entry : source)
         if (entry.category=="Rikiya Daily Practice")++sourceRikiya;

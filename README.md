@@ -66,8 +66,8 @@ The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native 
 
 ### Beauty Studio
 
-The **Beauty Studio** collection contains eight native webcam filters:
-[Porcelain, Complexion, Rosewater, Soft Focus, Lip Glaze, Lashline, Bright Eyes and Dewdrop](docs/beauty-studio.md).
+The **Beauty Studio** collection contains ten native webcam filters:
+[Porcelain, Complexion, Rosewater, Soft Focus, Lip Glaze, Lashline, Bright Eyes, Dewdrop, Studio Light and Face Sculpt](docs/beauty-studio.md).
 All except Soft Focus use the existing face geometry.
 All provide an adjustable strength and a zero-strength bypass.
 

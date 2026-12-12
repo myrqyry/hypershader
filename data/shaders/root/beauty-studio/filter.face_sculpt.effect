@@ -1,0 +1,63 @@
+// @label "Face Sculpt"
+// @description "Bounded, tracked interior facial reshaping with adjustable eyes, nose and cheeks; preserves the background and face outline."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.5 @group "Beauty"
+uniform texture2d hs_face_surface;
+uniform texture2d hs_landmarks;
+uniform float hs_face_present;
+sampler_state beautySampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float coverage(float2 uv){return smoothstep(0.2,0.95,hs_face_surface.Sample(beautySampler,uv).a);}
+float4 pointAt(int id){return hs_landmarks.Load(int3(id,0,0));}
+uniform float eye_size; // @label "Eye Size" @min -0.4 @max 0.4 @step 0.01 @default 0.10 @group "Shape"
+uniform float nose_width; // @label "Nose Width" @min -0.4 @max 0.4 @step 0.01 @default 0 @group "Shape"
+uniform float cheek_shape; // @label "Cheek Contour" @min -0.4 @max 0.4 @step 0.01 @default 0 @group "Shape"
+// Smooth compact-support inverse warp. Outside its radius it is exactly zero.
+float2 radial(float2 p,float2 center,float r,float amount){
+    float2 d=p-center;
+    float w=1.0-smoothstep(0.0,1.0,length(d)/max(r,1.0));
+    return -d*clamp(amount,-0.4,0.4)*w;
+}
+float2 eyeWarp(float2 p,float2 res,bool left){
+    float4 a=pointAt(left?362:133),b=pointAt(left?263:33);
+    float4 t=pointAt(left?386:159),u=pointAt(left?374:145);
+    if(min(min(a.w,b.w),min(t.w,u.w))<=0.0)return float2(0,0);
+    float width=length((b.xy-a.xy)*res);
+    if(width<4.0)return float2(0,0);
+    float aperture=length((t.xy-u.xy)*res)/width;
+    return radial(p,(a.xy+b.xy)*res*0.5,width*0.85,eye_size)*smoothstep(0.025,0.14,aperture);
+}
+float4 PSMain(VertData v):TARGET {
+    float4 c=image.Sample(beautySampler,v.uv);
+    if(effect_mix<=0.0||hs_face_present<0.5||c.a<=0.00001)return c;
+    if(eye_size==0.0&&nose_width==0.0&&cheek_shape==0.0)return c;
+    float mask=coverage(v.uv);
+    if(mask<=0.0)return c;
+    float2 res=max(hs_resolution.xy,float2(1,1)),p=v.uv*res;
+    float4 a=pointAt(50),b=pointAt(280),n=pointAt(1),top=pointAt(10),bottom=pointAt(152);
+    if(min(min(a.w,b.w),min(n.w,min(top.w,bottom.w)))<=0.0)return c;
+    float2 edge=(b.xy-a.xy)*res;
+    float width=length(edge),height=length((bottom.xy-top.xy)*res);
+    if(width<4.0||height<4.0)return c;
+    float2 axis=edge/width;
+    float2 d=eyeWarp(p,res,false)+eyeWarp(p,res,true);
+    float2 noseDelta=p-n.xy*res;
+    float noseFalloff=1.0-smoothstep(0.0,1.0,length(noseDelta)/max(width*0.42,1.0));
+    d-=axis*dot(noseDelta,axis)*clamp(nose_width,-0.4,0.4)*noseFalloff;
+    d+=radial(p,a.xy*res,width*0.4,cheek_shape)+radial(p,b.xy*res,width*0.4,cheek_shape);
+    // Fade the warp toward the geometry edge, never read beyond the face.
+    float2 uv=v.uv+d/res*saturate(effect_mix)*mask;
+    if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0)return c;
+    float sourceMask=coverage(uv);
+    if(sourceMask<=0.0)return c;
+    float4 s=image.Sample(beautySampler,uv);
+    if(s.a<=0.00001)return c;
+    float alphaGuard=1.0-smoothstep(0.0,0.03,abs(c.a-s.a));
+    float3 sampled=s.rgb*c.a/max(s.a,0.00001);
+    return float4(lerp(c.rgb,sampled,mask*sourceMask*alphaGuard),c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

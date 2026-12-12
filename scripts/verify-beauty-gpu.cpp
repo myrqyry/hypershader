@@ -27,9 +27,10 @@ static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix,int var
  auto put=[&](int id,float x,float y){
   if(variant==1){float dx=x-64,dy=y-48;x=64-dy;y=48+dx;}
   if(variant==3&&id==13)return;
+  if(variant==4&&(id==50||id==280||id==1||id==10||id==152))return;
   pts[id*4]=x/W;pts[id*4+1]=y/H;pts[id*4+3]=1;
  };
- put(50,44,48);put(280,84,48);
+ put(50,44,48);put(280,84,48);put(1,64,48);put(10,64,20);put(152,64,76);
  const int eyes[2][8]={{133,158,159,160,33,144,145,153},{362,385,386,387,263,373,374,380}};
  for(int e=0;e<2;e++)for(int i=0;i<8;i++){
   float t=3.14159265f+i*3.14159265f/4;
@@ -63,6 +64,16 @@ static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix,int var
   if(auto*q=gs_effect_get_param_by_name(fx,"lip_color"))gs_effect_set_vec4(q,&lip);
   vec4 liner;vec4_set(&liner,0.08,0.03,0.09,1);
   if(auto*q=gs_effect_get_param_by_name(fx,"liner_color"))gs_effect_set_vec4(q,&liner);
+  val("key",variant==5?-0.65:0.65);val("fill",0.1);val("warmth",0.0);
+  val("eye_size",variant==6?-0.35:0.35);val("nose_width",0.0);val("cheek_shape",0.0);
+  if(variant==7){val("eye_size",0);val("nose_width",0);val("cheek_shape",0);val("key",0);val("fill",0);}
+  if(variant>=8&&variant<=11){
+   val("eye_size",0);val("key",0);val("fill",0);
+   if(variant==8)val("nose_width",0.35);
+   if(variant==9)val("cheek_shape",0.35);
+   if(variant==10)val("warmth",0.7);
+   if(variant==11)val("fill",0.7);
+  }
   val("gloss",0.4);val("thickness",0.12);val("lift",0.5);val("sheen",0.5);
   while(gs_effect_loop(fx,"Draw"))gs_draw_sprite(nullptr,0,W,H);
   gs_matrix_pop();gs_projection_pop();gs_blend_state_pop();gs_texrender_end(rt);
@@ -106,6 +117,20 @@ int main(int argc,char**argv){
   if(mode=="lashline")behavior=at(wet,45,29,0)<at(src,45,29,0)&&at(wet,45,34,0)==at(src,45,34,0)&&at(wet,45,42,0)==at(src,45,42,0);
   if(mode=="bright_eyes")behavior=at(wet,45,41,0)>at(src,45,41,0)&&at(wet,45,34,0)==at(src,45,34,0)&&at(wet,45,26,0)==at(src,45,26,0);
   if(mode=="dewdrop")behavior=at(wet,44,48,0)>at(src,44,48,0)&&at(wet,60,48,0)==at(src,60,48,0);
+  if(mode=="studio_light"){
+   auto reverse=draw(fx,src,true,1,5),neutral=draw(fx,src,true,1,7);
+   behavior=reverse.size()==src.size()&&neutral==src&&at(wet,84,48,0)>at(wet,44,48,0)&&at(reverse,84,48,0)<at(reverse,44,48,0);
+   auto warm=draw(fx,src,true,1,10),fillOnly=draw(fx,src,true,1,11);
+   behavior&=warm.size()==src.size()&&fillOnly.size()==src.size();
+   if(behavior)behavior=at(warm,44,48,0)>at(src,44,48,0)&&at(warm,44,48,2)<at(src,44,48,2)&&at(fillOnly,60,48,0)>at(src,60,48,0);
+  }
+  if(mode=="face_sculpt"){
+   auto reverse=draw(fx,src,true,1,6),neutral=draw(fx,src,true,1,7);
+   behavior=reverse.size()==src.size()&&neutral==src&&reverse!=wet&&at(wet,52,34,0)!=at(src,52,34,0)&&at(wet,44,66,0)==at(src,44,66,0);
+   auto nose=draw(fx,src,true,1,8),cheeks=draw(fx,src,true,1,9);
+   behavior&=nose.size()==src.size()&&cheeks.size()==src.size()&&nose!=src&&cheeks!=src&&nose!=cheeks;
+   if(behavior)behavior=at(nose,59,48,0)!=at(src,59,48,0)&&at(nose,44,48,0)==at(src,44,48,0)&&at(cheeks,49,48,0)!=at(src,49,48,0)&&at(cheeks,64,48,0)==at(src,64,48,0);
+  }
  }
  bool geometry=true;
  if(mode=="lip_glaze"||mode=="lashline"||mode=="bright_eyes"){
@@ -117,6 +142,11 @@ int main(int argc,char**argv){
    if(mode=="lashline")geometry=at(rotated,82,29,0)<at(src,82,29,0)&&at(rotated,77,29,0)==at(src,77,29,0);
    if(mode=="bright_eyes")geometry=at(rotated,70,29,0)>at(src,70,29,0)&&at(rotated,77,29,0)==at(src,77,29,0);
   }
+ }
+ if(mode=="studio_light"||mode=="face_sculpt"){
+  auto invalid=draw(fx,src,true,1,4),rotated=draw(fx,src,true,1,1);
+  geometry=invalid==src&&rotated.size()==src.size()&&rotated!=wet;
+  if(geometry&&mode=="studio_light")geometry=at(rotated,64,68,0)>at(rotated,64,28,0);
  }
  Frame translucent=src;
  for(size_t i=0;i<translucent.size();i+=4){

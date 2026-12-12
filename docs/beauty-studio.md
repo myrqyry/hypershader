@@ -15,6 +15,8 @@ are introduced.
 | Lashline | Strength, liner color, line thickness | Upper eyelid polyline with skin-facing falloff, blink and narrow-eye attenuation. |
 | Bright Eyes | Strength, shadow lift | Rotated under-eye ellipse; lifts darker tones without painting the eye interior in the geometric approximation. |
 | Dewdrop | Strength, sheen, highlight start | Face-local luminance-selective sheen without changing dark shadows below the threshold. |
+| Studio Light | Strength, signed key direction/strength, fill, warm/cool | Face-oriented tonal lighting with a soft gradient that follows the cheek axis. |
+| Face Sculpt | Strength, signed eye size, nose width, cheek contour | Bounded interior inverse warps; fades to the face surface edge, guards source coverage and preserves alpha. |
 
 Use an operational Face Mesh tracking provider (native MediaPipe or compatible
 Sight face geometry) for every filter except Soft Focus. No valid face means exact passthrough for tracked filters.
@@ -35,3 +37,14 @@ Lip Glaze, Lashline and Bright Eyes use the base 468-point topology and
 need no iris model. The masks follow face geometry, not a semantic
 makeup/teeth/skin segmentation or true occlusion detection. Dewdrop is
 image-space tonal enhancement, not physical specular relighting.
+
+Studio Light is an image-space tonal approximation, not physical lighting or
+a shadow reconstruction. Face Sculpt intentionally does not change the face
+silhouette or synthesize missing background. Positive eye/nose size expands
+the selected region and negative values contract it. Cheek contour changes
+the local cheek interior. The controls are bounded and the warp fades near
+the face boundary; the source sample must also have face coverage. Apply
+geometry before landmark-based cosmetics where practical. Actual placement
+depends on how the selected tracking provider aligns its input geometry.
+Synthetic regressions cover both key directions, independent fill and warmth,
+independent eye/nose/cheek warps, rotation, missing landmarks and alpha bounds.
