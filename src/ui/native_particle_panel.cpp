@@ -211,7 +211,12 @@ public:
         layout->addWidget(composeGroup);
         status=new QLabel("Particle authoring initializes when opened.",this);status->setObjectName("hsParticleStatus");status->setWordWrap(true);
         layout->addWidget(status);
-        auto *previewStatus=new QLabel("Preview off",this);previewStatus->setObjectName("hsParticlePreviewStatus");previewStatus->setWordWrap(true);
+        auto *previewStatus=new QLabel("Preview off",this);
+        if (!NativeGraphPreview::supported()) {
+            render->setEnabled(false);
+            render->setToolTip(NativeGraphPreview::unavailableMessage());
+            previewStatus->setText(NativeGraphPreview::unavailableMessage());
+        }previewStatus->setObjectName("hsParticlePreviewStatus");previewStatus->setWordWrap(true);
         layout->addWidget(previewStatus);preview=new NativeGraphPreview(previewStatus,this);layout->addWidget(preview);
         toolbar->setEnabled(false);title->setEnabled(false);
     }

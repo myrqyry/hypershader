@@ -123,6 +123,18 @@ class NativeGraphPreview final : public QWidget {
     }
 
 public:
+    static bool supported() {
+#if defined(__linux__)
+        return obs_get_nix_platform()==OBS_NIX_PLATFORM_X11_EGL && QGuiApplication::platformName()=="xcb";
+#elif defined(_WIN32)
+        return true;
+#else
+        return false;
+#endif
+    }
+    static QString unavailableMessage() {
+        return QStringLiteral("Live preview requires the X11 OBS display backend or Windows. Editing and native validation remain available.");
+    }
     NativeGraphPreview(QLabel *label,QWidget *parent)
         : QWidget(parent),status(label) {
         setObjectName("hsGraphPreviewSurface");

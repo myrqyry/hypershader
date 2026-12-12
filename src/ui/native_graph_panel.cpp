@@ -23,6 +23,7 @@ class GraphPanel final : public QWidget {
     QWidget *toolbar;
     QLabel *status;
     QLineEdit *title;
+    QPushButton *retry = nullptr;
     QProcess *process = nullptr;
     QTimer deadline;
     QByteArray output, errors;
@@ -44,9 +45,10 @@ class GraphPanel final : public QWidget {
         toolbar->setEnabled(bool(graph));
         title->setEnabled(bool(graph));
         if (view) view->setEnabled(true);
-        if (!error.isEmpty()) { status->setText(error); return; }
+        if (!error.isEmpty()) { status->setText(error); retry->setVisible(!loaded); return; }
         try { done(output); }
         catch (const std::exception &e) { status->setText(QString::fromUtf8(e.what())); }
+        retry->setVisible(!loaded);
     }
 
     void run(const QString &op, QByteArray raw, Result done) {
@@ -58,13 +60,14 @@ class GraphPanel final : public QWidget {
         for (const auto *name : {"engine/graph.js","nodes/colormap-kernels.js","engine/codegen.js",
                                  "nodes/catalog.js","nodes/catalog_extended.js","native_bridge.js"}) {
             QFile f(QString(":/hypershader/native-graph/") + name);
-            if (!f.open(QIODevice::ReadOnly)) { status->setText("Bundled compiler resource missing"); return; }
+            if (!f.open(QIODevice::ReadOnly)) { status->setText("Bundled compiler resource missing"); retry->setVisible(!loaded); return; }
             sources.append(QString::fromUtf8(f.readAll()));
         }
         auto node = QStandardPaths::findExecutable("node");
-        if (node.isEmpty()) { status->setText("Install Node.js 20+ and restart OBS; Graph requires a local compiler."); return; }
+        if (node.isEmpty()) { status->setText("Graph requires Node.js 20+ on the OBS PATH. Install Node.js, restart OBS if PATH changed, then click Retry."); retry->show(); return; }
         const QByteArray request = bytes({{"sources",sources},{"op",op},{"raw",QString::fromUtf8(raw)}});
         auto *p = new QProcess(this);
+        retry->hide();
         process = p; completion = std::move(done); output.clear(); errors.clear();
         auto env=QProcessEnvironment::systemEnvironment();
         env.remove("NODE_OPTIONS"); env.remove("NODE_PATH"); p->setProcessEnvironment(env);
@@ -192,15 +195,19 @@ public:
         });
         status=new QLabel("Graph initializes when this tab is opened.",this);status->setObjectName("hsNativeGraphStatus");status->setWordWrap(true);layout->addWidget(status);
         auto *previewStatus=new QLabel("Preview off · click Preview to render a snapshot",this);
+        if (!NativeGraphPreview::supported()) {
+            previewButton->setEnabled(false);
+            previewButton->setToolTip(NativeGraphPreview::unavailableMessage());
+            previewStatus->setText(NativeGraphPreview::unavailableMessage());
+        }
         previewStatus->setObjectName("hsGraphPreviewStatus");previewStatus->setWordWrap(true);
         layout->addWidget(previewStatus);
         preview=new NativeGraphPreview(previewStatus,this);layout->addWidget(preview);
-        auto *retry=new QPushButton("Initialize / retry",this);layout->addWidget(retry);
+        retry=new QPushButton("Retry compiler",this);retry->setObjectName("hsNativeGraphRetry");layout->addWidget(retry);retry->hide();
         connect(retry,&QPushButton::clicked,this,[this]{requestCatalog();});
         connect(&deadline,&QTimer::timeout,this,[this]{finish("Graph compiler timed out");});
         deadline.setSingleShot(true);
         toolbar->setEnabled(false); title->setEnabled(false);
-        connect(title,&QLineEdit::textChanged,this,[retry](const QString &s){retry->setVisible(s.isEmpty());});
     }
     ~GraphPanel() override {
         deadline.stop();

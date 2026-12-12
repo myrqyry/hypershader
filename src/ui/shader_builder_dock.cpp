@@ -55,6 +55,7 @@ extern "C" bool scan_shaders_dir(void);
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QFileDialog>
+#include <QStandardPaths>
 #include <QMessageBox>
 #include <QFont>
 #include <QMetaObject>
@@ -459,7 +460,7 @@ void ShaderBuilderDock::setupUI()
 	builderActions->addWidget(openButton);
 
 	auto *saveButton = new QPushButton(style()->standardIcon(QStyle::SP_DialogSaveButton),
-	                                   "Save", builderWidget);
+	                                   "Save As…", builderWidget);
 	saveButton->setObjectName("shaderBuilderSaveButton");
 	saveButton->setMinimumHeight(28);
 	saveButton->setToolTip("Save shader as a new file");
@@ -517,7 +518,7 @@ void ShaderBuilderDock::setupUI()
 
 	// Like Unscene's inspector, keep the secondary workspace out of the way
 	// until requested. Native tool-button styling follows the OBS theme.
-	auto *aiDisclosure = new QToolButton(builderWidget);
+	auto *aiDisclosure = m_aiDisclosure = new QToolButton(builderWidget);
 	aiDisclosure->setObjectName("shaderBuilderAiDisclosure");
 	aiDisclosure->setText(obs_module_text("AIShaderGenerator"));
 	aiDisclosure->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -541,12 +542,13 @@ void ShaderBuilderDock::setupUI()
 	m_aiGenerateButton = new QPushButton(obs_module_text("GenerateShader"), aiGroup);
 	connect(m_aiGenerateButton, &QPushButton::clicked, this, &ShaderBuilderDock::onGenerateAiClicked);
 	aiControls->addWidget(m_aiGenerateButton);
-	m_aiRepairButton = new QPushButton("Prepare AI Repair", aiGroup);
+	m_aiRepairButton = new QPushButton("Prepare AI Repair", builderWidget);
 	m_aiRepairButton->setObjectName("shaderBuilderPrepareRepairButton");
 	m_aiRepairButton->setToolTip("Put the real compiler error and original draft into the AI prompt. You choose when to generate.");
 	m_aiRepairButton->setEnabled(false);
 	connect(m_aiRepairButton, &QPushButton::clicked, this, &ShaderBuilderDock::onPrepareRepairClicked);
-	aiControls->addWidget(m_aiRepairButton);
+	builderLayout->insertWidget(builderLayout->indexOf(m_compileDiagnostics)+1,m_aiRepairButton);
+	m_aiRepairButton->hide();
 
 	m_aiStatusLabel = new QLabel(aiGroup);
 	m_aiStatusLabel->setObjectName("shaderBuilderAiStatus");
@@ -601,6 +603,7 @@ void ShaderBuilderDock::setupUI()
 		}
 		if (!m_lastFailedCode.isEmpty() && current != m_lastFailedCode) {
 			m_aiRepairButton->setEnabled(false);
+			m_aiRepairButton->hide();
 			if (!m_compilePollTimer->isActive())
 				m_compileStatusLabel->setText("Draft changed since last compiler error; validate again.");
 		}
@@ -619,7 +622,11 @@ void ShaderBuilderDock::setupUI()
 	targetRow->addWidget(targetRefresh);
 	mainLayout->addLayout(targetRow);
 	mainLayout->addWidget(m_activeShadersList);
-	auto *performance = new ShaderPerformancePanel([this] {
+    m_emptyTargetHint = new QLabel("No hypershader instances yet. Add hypershader as an OBS Source, Filter, or Transition, then click Refresh.", mainWidget);
+    m_emptyTargetHint->setObjectName("shaderBuilderEmptyTargetHint");
+    m_emptyTargetHint->setWordWrap(true);
+    mainLayout->addWidget(m_emptyTargetHint);
+    auto *performance = m_performancePanel = new ShaderPerformancePanel([this] {
 		auto *item = m_activeShadersList->currentItem();
 		return item ? item->data(Qt::UserRole).toString() : QString();
 	}, m_tabs);
@@ -779,6 +786,7 @@ void ShaderBuilderDock::setupManagerUI()
     m_shaderPreviewImage->setParent(previewArea);
     m_libraryPreviewStatus = new QLabel("Hover a native effect to preview",m_managerWidget);
     m_libraryPreviewStatus->setObjectName("shaderLibraryLivePreviewStatus");
+    if (!NativeGraphPreview::supported()) m_libraryPreviewStatus->setText("Static previews only. Live preview requires X11 or Windows.");
     m_libraryPreviewStatus->setWordWrap(true);
     m_libraryPreview = new NativeGraphPreview(m_libraryPreviewStatus,previewArea);
     m_libraryPreview->setObjectName("shaderLibraryLivePreview");
@@ -805,7 +813,10 @@ void ShaderBuilderDock::setupManagerUI()
         m_libraryPreviewLimit->start(6000);
         m_libraryPressureTimer->start(250);
     });
-    connect(m_libraryPreviewLimit,&QTimer::timeout,this,&ShaderBuilderDock::stopLibraryPreview);
+    connect(m_libraryPreviewLimit,&QTimer::timeout,this,[this]{
+        stopLibraryPreview();
+        m_libraryPreviewStatus->setText("Preview ended (6s limit) · re-hover to replay");
+    });
     m_libraryPressureTimer=new QTimer(this);
     connect(m_libraryPressureTimer,&QTimer::timeout,this,[this]{
         const auto pressure=synapse::read_render_pressure();
@@ -838,6 +849,11 @@ void ShaderBuilderDock::setupManagerUI()
     m_libraryApplyStatus->setWordWrap(true);
     m_libraryApplyStatus->setTextFormat(Qt::PlainText);
     layout->addWidget(m_libraryApplyStatus);
+    m_libraryApplyReason = new QLabel(m_managerWidget);
+    m_libraryApplyReason->setObjectName("shaderLibraryApplyStatus");
+    m_libraryApplyReason->setWordWrap(true);
+    m_libraryApplyReason->setTextFormat(Qt::PlainText);
+    layout->addWidget(m_libraryApplyReason);
     connect(m_activeShadersList, &QListWidget::currentItemChanged, this,
         [this](QListWidgetItem *, QListWidgetItem *) { updateShaderSelection(); });
     updateShaderViewMode();
@@ -876,7 +892,7 @@ void ShaderBuilderDock::stopLibraryPreview()
 
 void ShaderBuilderDock::queueLibraryPreview(QListWidgetItem *item)
 {
-    if(!m_libraryHoverTimer||!item||item->isHidden())return;
+    if(!NativeGraphPreview::supported()||!m_libraryHoverTimer||!item||item->isHidden())return;
     auto logical=shaderLibraryPreviewPath(getShaderFolderPath(),item->data(Qt::UserRole).toString(),
                                            item->data(Qt::UserRole+1).toString());
     if(!logical.isEmpty()&&logical==m_libraryHoverPath)return;
@@ -957,9 +973,20 @@ void ShaderBuilderDock::updateShaderSelection()
             (role == "Source" && id == "hypershader_source") ||
             (role == "Transition" && id == "hypershader_transition");
         const QString root = QFileInfo(getShaderFolderPath()).canonicalFilePath();
-        m_libraryApplyButton->setEnabled(usable && matching && !root.isEmpty() &&
-            path.startsWith(root + "/") && QFileInfo(path).suffix().compare("effect", Qt::CaseInsensitive) == 0 &&
-            m_pendingRevisionPath.isEmpty());
+        QString reason;
+        if (!usable) reason = "Choose a shader to load.";
+        else if (!m_pendingRevisionPath.isEmpty()) reason = "Wait for the current native compilation to finish.";
+        else if (!target) reason = "Select a target instance above to load this shader.";
+        else if (!matching) reason = QString("This is a %1 shader. Select a hypershader %1 target above.").arg(role);
+        else if (root.isEmpty() || !path.startsWith(root + "/") ||
+                 QFileInfo(path).suffix().compare("effect", Qt::CaseInsensitive) != 0)
+            reason = "Only installed native .effect files load directly. Choose Edit to open in Builder.";
+        m_libraryApplyButton->setEnabled(reason.isEmpty());
+        m_libraryApplyButton->setToolTip(reason.isEmpty() ? "Load the original native effect without changing relative includes" : reason);
+        if (m_libraryApplyReason) {
+            m_libraryApplyReason->setText(reason);
+            m_libraryApplyReason->setVisible(!reason.isEmpty());
+        }
     }
     if (!m_shaderSelectionInfo)
         return;
@@ -1087,6 +1114,16 @@ void ShaderBuilderDock::refreshManagerLists()
         }
     }
 
+    if (previousUuid.isEmpty() && m_activeShadersList->count() == 1)
+        m_activeShadersList->setCurrentRow(0);
+    const bool empty = m_activeShadersList->count() == 0;
+    m_activeShadersList->setVisible(!empty);
+    if (m_emptyTargetHint) m_emptyTargetHint->setVisible(empty);
+    const auto *selected = m_activeShadersList->currentItem();
+    const QString currentUuid = selected ? selected->data(Qt::UserRole).toString() : QString();
+    if (m_performancePanel && currentUuid != previousUuid && m_performancePanel->isVisible())
+        m_performancePanel->refresh(true);
+
     QSet<QString> categories;
     for (const auto &shader : discover_hypershader_files(getShaderFolderPath())) {
         addShaderFileItem(shader.path, shader.category);
@@ -1212,8 +1249,12 @@ void ShaderBuilderDock::onSaveAsClicked()
 		return;
 	}
 
-	QString shaderPath = getShaderFolderPath();
-	QString filePath = QFileDialog::getSaveFileName(this, "Save Shader As", shaderPath,
+    char *config = obs_module_get_config_path(obs_current_module(), "exports");
+    QString shaderPath = config ? QString::fromUtf8(config) : QString();
+    bfree(config);
+    if (shaderPath.isEmpty() || !QDir().mkpath(shaderPath))
+        shaderPath = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QString filePath = QFileDialog::getSaveFileName(this, "Save Shader As", shaderPath,
 							"Effect Files (*.effect);;All Files (*.*)");
 	if (filePath.isEmpty())
 		return;
@@ -1319,6 +1360,7 @@ void ShaderBuilderDock::onValidateClicked()
 	m_lastCompileError.clear();
 	m_lastFailedCode.clear();
 	m_aiRepairButton->setEnabled(false);
+	m_aiRepairButton->hide();
 	m_compileDiagnostics->clear();
 	m_compileDiagnostics->setVisible(false);
 	m_compilePollAttempts = 0;
@@ -1521,6 +1563,7 @@ void ShaderBuilderDock::onApplyClicked()
 	m_lastFailedCode.clear();
 	m_compilePollAttempts = 0;
 	m_aiRepairButton->setEnabled(false);
+	m_aiRepairButton->hide();
 	m_compileDiagnostics->clear();
 	m_compileDiagnostics->setVisible(false);
 	m_compileStatusLabel->setText("Compiling revision with native OBS shader compiler...");
@@ -1643,6 +1686,7 @@ void ShaderBuilderDock::pollCompileFeedback()
 			if (unmodified) {
 				m_lastFailedCode = m_submittedEditorCode;
 				m_aiRepairButton->setEnabled(true);
+				m_aiRepairButton->show();
 			}
 			m_compileStatusLabel->setText(unmodified
 				? (preflight ? (validationDraftSaved
@@ -1671,6 +1715,7 @@ void ShaderBuilderDock::onPrepareRepairClicked()
 	if (m_codeEditor->toPlainText() != m_lastFailedCode) {
 		m_compileStatusLabel->setText("The draft has changed. Apply it again to obtain current compiler diagnostics.");
 		m_aiRepairButton->setEnabled(false);
+		m_aiRepairButton->hide();
 		return;
 	}
 	const QString prompt = makeShaderRepairPrompt(m_lastFailedCode, m_lastCompileError);
@@ -1678,6 +1723,7 @@ void ShaderBuilderDock::onPrepareRepairClicked()
 		m_aiStatusLabel->setText("Repair prompt unavailable: draft is empty or exceeds the supported size.");
 		return;
 	}
+	if (m_aiDisclosure) m_aiDisclosure->setChecked(true);
 	m_aiPrompt->setPlainText(prompt);
 	m_aiPrompt->setFocus();
 	m_aiStatusLabel->setText("Repair prompt prepared from OBS diagnostics. Review it and click Generate when ready.");

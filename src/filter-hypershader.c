@@ -3984,6 +3984,7 @@ static void publish_builder_compile_result(struct shader_load_task_data *task, b
 	if (current && queued && strcmp(current, queued) == 0) {
 		obs_data_set_string(private_data, "hypershader_live_path", current);
 		obs_data_set_string(private_data, "hypershader_live_state", passed ? "ready" : "failed");
+		obs_data_set_string(private_data, "hypershader_live_error", passed ? "" : (error ? error : "Unknown shader load error"));
 		obs_data_set_int(private_data, "hypershader_live_revision",
 			obs_data_get_int(private_data, "hypershader_live_revision") + 1);
 	}
@@ -4388,6 +4389,8 @@ static void shader_load_complete_task(void *param)
 	}
 
 	publish_builder_compile_result(task, compiled, res ? res->error : NULL);
+	if (!compiled)
+		schedule_property_refresh(s);
 	free_shader_resource(res);
 	obs_leave_graphics();
 
@@ -6807,8 +6810,8 @@ static obs_properties_t *hs_exact_filter_properties(void *data)
     if(p){
         obs_property_t *g=obs_properties_get(p,"global_overrides_group");
         obs_properties_t *section=g?obs_property_group_content(g):NULL;
-        obs_property_t *opt=obs_properties_add_bool(section?section:p,"exact_static_composition","Reuse certified static composition");
-        obs_property_set_long_description(opt,"Reuse static scalar effects on a cooperating opaque SDR source. Dynamic or unknown dependencies always render normally.");
+        obs_property_t *opt=obs_properties_add_bool(section?section:p,"exact_static_composition","Cache static shader output (experimental)");
+        obs_property_set_long_description(opt,"Reuse output when the source image and shader controls are unchanged. Only compatible static SDR effects on cooperating opaque sources qualify; other effects render normally.");
     }
     return p;
 }

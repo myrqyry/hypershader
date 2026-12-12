@@ -460,3 +460,19 @@ normalization with/without smoothing storage, and the type-level OBS
 Reset Shader Timer button. The legacy ShaderToy import and mix-probe
 callbacks are not currently registered as property controls; these
 tests do not imply a restored import UI or a qualified LiteRT model.
+
+### First-use native dock regression
+
+Run `bash scripts/verify-cold-start-dock.sh /path/to/hypershader.so`
+against a built Qt module on Linux with OBS, Qt6 development headers,
+Xvfb and Node on PATH. The isolated profile verifies empty and sole
+target states, retained selection, role mismatch explanations, shader
+error and recovery properties, conditional audio diagnostics, actual
+native validation failure and visible repair prompt, writable Save As
+export, and missing/restored compiler prerequisites. It does not
+install into the user's OBS profile. Save As is an export, not an
+automatic registration of unvalidated code as an executable preset.
+Play interaction and variation locks are exercised by
+`scripts/verify-performance-panel.sh`. Unsupported preview backend
+guidance is capability-gated; actual Wayland/macOS/Windows behavior
+and the hover cutoff message still need platform qualification.

@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QCheckBox>
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSlider>
@@ -108,7 +109,11 @@ public:
   if(!force&&((lightPad&&lightPad->dragging())||(fillPad&&fillPad->dragging())))return;
   // Do not replace a control while its editor has focus or a drag is active.
   auto*focus=QApplication::focusWidget();
-  if(!force&&focus&&scroll->isAncestorOf(focus)&&(qobject_cast<QAbstractSpinBox*>(focus)||qobject_cast<QLineEdit*>(focus)))return;
+  if(!force){
+   if(focus&&scroll->isAncestorOf(focus))return;
+   for(auto*slider:scroll->findChildren<QSlider*>())if(slider->isSliderDown())return;
+   for(auto*combo:scroll->findChildren<QComboBox*>())if(combo->view()->isVisible())return;
+  }
   std::unique_ptr<obs_properties_t,decltype(&obs_properties_destroy)> props(obs_source_properties(src.get()),obs_properties_destroy);
   if(!props){setReady(false);return;}
   fields=hsPerformanceFields(props.get());
@@ -411,7 +416,7 @@ private:
     auto*slider=new QSlider(Qt::Horizontal);slider->setRange(0,1000);slider->setValue(qRound((spin->value()-lo)/(hi-lo)*1000));r->addWidget(slider,1);
     connect(slider,&QSlider::valueChanged,spin,[=](int v){QSignalBlocker b(spin);spin->setValue(lo+(hi-lo)*v/1000.);});
     connect(slider,&QSlider::sliderReleased,this,[=]{write(key,spin->value(),token);});
-    auto*lock=new QCheckBox;lock->setToolTip("Protect from random variations");lock->setChecked(locks.contains(key));
+    auto*lock=new QCheckBox("Lock");lock->setAccessibleName("Lock "+label+" from variations");lock->setToolTip("Lock this slider so Vary does not change it");lock->setChecked(locks.contains(key));
     connect(lock,&QCheckBox::toggled,this,[=](bool checked){if(token!=identity)return;if(checked)locks.insert(key);else locks.remove(key);syncLooks();});
     r->addWidget(lock);
    }

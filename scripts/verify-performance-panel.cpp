@@ -70,6 +70,24 @@ int main(int argc,char**argv){
  if(!buttons||!controls){std::cerr<<"PANEL controls="<<controls<<" buttons="<<buttons<<" status="<<(status?status->text().toStdString():"missing")<<std::endl;return 7;}
  auto*spin=gain->findChild<QDoubleSpinBox*>();auto*lock=gain->findChild<QCheckBox*>();
  bool lockExists=spin&&lock;if(!lockExists)return 8;
+ bool lockLabel=lock->text()=="Lock"&&!lock->accessibleName().isEmpty();
+ auto*slider=gain->findChild<QSlider*>();
+ bool interaction=false;
+ if(slider){
+  QPointer<QSlider> retained=slider;
+  slider->setFocus();slider->setSliderDown(true);
+  auto*d=obs_source_get_settings(a);
+  obs_data_set_double(d,"param_gain",before+.1);obs_source_update(a,d);obs_data_release(d);
+  panel.refresh(false);drain();
+  interaction=retained&&retained->isSliderDown();
+  if(retained)retained->setSliderDown(false);
+  d=obs_source_get_settings(a);obs_data_set_double(d,"param_gain",before);obs_source_update(a,d);obs_data_release(d);
+  panel.refresh(true);drain();
+  gain=panel.findChild<QWidget*>("hsLive_param_gain");spin=gain->findChild<QDoubleSpinBox*>();lock=gain->findChild<QCheckBox*>();
+ }
+ std::cout<<"PERFORMANCE_PANEL_INTERACTION lock_label="<<lockLabel<<" active_drag="<<interaction<<std::endl;
+ ok &= lockLabel&&interaction;
+
  setA->click();lock->setChecked(true);
  random->click();drain();bool locked=get(a,"param_gain")==before;
  gain=panel.findChild<QWidget*>("hsLive_param_gain");spin=gain->findChild<QDoubleSpinBox*>();lock=gain->findChild<QCheckBox*>();lock->setChecked(false);
@@ -316,7 +334,7 @@ int main(int argc,char**argv){
  bool modulated=pcmWorks&&baseline>55&&baseline<75&&lfo>baseline+80&&std::abs(absentAudio-baseline)<3&&std::abs(wrong-baseline)<3&&get(c,"param_amount")==.25&&modPicker;
  std::cout<<"PERFORMANCE_MODULATION base="<<baseline<<" lfo="<<lfo<<" missing_audio="<<absentAudio<<" wrong_shader="<<wrong<<" audio_picker="<<modPicker<<" PASS="<<modulated<<std::endl;
  obs_source_dec_showing(c);obs_source_remove(c);obs_source_release(c);
- ok=lightPad&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
+ ok=ok&&lightPad&&modulated&&modUi&&controls&&buttons&&locked&&edit&&middle&&undoWorks&&paused&&resumed&&disabled&&enabled&&telemetry&&switchWorks;
  std::cout<<"PERFORMANCE_PANEL controls="<<controls<<" locked="<<locked<<" edit="<<edit<<" morph="<<middle<<" undo="<<undoWorks<<" pause="<<paused<<" resume="<<resumed<<" bypass="<<(disabled&&enabled)<<" telemetry="<<telemetry<<" mod_ui="<<modUi<<" target_switch="<<switchWorks<<" PASS="<<ok<<std::endl;
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drain();obs_wait_for_destroy_queue();drain();obs_shutdown();return ok?0:1;

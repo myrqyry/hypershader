@@ -482,7 +482,7 @@ void properties_add_header(obs_properties_t *props)
 						OBS_PATH_FILE, "Effect Files (*.effect);;All Files (*.*)",
 						NULL);
 	obs_property_set_long_description(pfile,
-		"Custom shader files must be in hypershader's data folder. "
+		"Custom shader files must be in hypershader's data folder. Open external drafts in Shader Builder instead. "
 		"Absolute paths outside that folder are blocked by the shader loader.");
 	obs_property_set_modified_callback2(pfile, shader_file_changed, NULL);
 }
@@ -601,6 +601,30 @@ static void shader_ui_add_readonly_info(obs_properties_t *props,
     obs_property_set_long_description(field, escaped);
     obs_property_text_set_info_type(field, OBS_TEXT_INFO_NORMAL);
     obs_property_text_set_info_word_wrap(field, true);
+}
+
+/* Display only the completed result for the current selection. The
+ * private compile receipt avoids reading a mutable graphics-thread pointer. */
+static void properties_add_shader_load_error(obs_properties_t *props, struct hypershader_data *s)
+{
+    if (!s || !s->context)
+        return;
+    obs_data_t *settings = obs_source_get_settings(s->context);
+    obs_data_t *receipt = obs_source_get_private_settings(s->context);
+    const char *path = obs_data_get_string(settings, "shader_file");
+    const char *completed = obs_data_get_string(receipt, "hypershader_live_path");
+    const char *state = obs_data_get_string(receipt, "hypershader_live_state");
+    if (*path && strcmp(path, completed) == 0 && strcmp(state, "failed") == 0) {
+        char message[3072];
+        snprintf(message, sizeof(message), "%s\nCustom files must be within the installed shader data folder or applied through Shader Builder. Check the path and shader diagnostics.",
+                 obs_data_get_string(receipt, "hypershader_live_error"));
+        shader_ui_add_readonly_info(props, "shader_load_error", "Shader load failed", message);
+        obs_property_t *field = obs_properties_get(props, "shader_load_error");
+        if (field)
+            obs_property_text_set_info_type(field, OBS_TEXT_INFO_ERROR);
+    }
+    obs_data_release(receipt);
+    obs_data_release(settings);
 }
 
 /* Shader notes are CREATOR-PROVIDED DOCUMENTATION, not user-editable
@@ -906,9 +930,18 @@ static void properties_add_output_test(obs_properties_t *props,struct hypershade
     obs_property_set_long_description(group,"A short, quiet 440 Hz diagnostic sent only to the selected native output. Not shader-generated audio or OBS monitoring. Desktop audio capture may still record it. No output opens until Play is clicked.");
 }
 
+static bool audio_enable_changed(void *priv, obs_properties_t *props, obs_property_t *p,
+                                 obs_data_t *settings)
+{
+    UNUSED_PARAMETER(p);
+    sync_input_visibility(priv, props, settings);
+    return true;
+}
+
 void properties_add_audio_settings(obs_properties_t *props, struct hypershader_data *s)
 {
-	obs_properties_add_bool(props, "enable_sound", obs_module_text("EnableSound"));
+	obs_property_t *enable = obs_properties_add_bool(props, "enable_sound", obs_module_text("EnableSound"));
+	obs_property_set_modified_callback2(enable, audio_enable_changed, s);
 	obs_property_set_long_description(obs_properties_get(props, "enable_sound"),
 						"Enable audio input for this shader. Select an audio source below; the source-mode audio presets can also use the OBS mix.");
 
@@ -1713,6 +1746,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     }
     set_property_visible_if_present(props,"artwork_palette_source",artwork_required||*obs_data_get_string(settings,"artwork_palette_source"));
 	set_property_visible_if_present(props, "enable_sound", audio_required);
+	set_property_visible_if_present(props, "output_test_group", audio_required && obs_data_get_bool(settings, "enable_sound"));
 	set_property_visible_if_present(props, "audio_source", audio_required);
     set_property_visible_if_present(props, "timeline_music_clock", audio_required);
 	set_property_visible_if_present(props, "sight_use_tracking", sight_required);
@@ -1736,7 +1770,7 @@ static void sync_ui_visibility(struct hypershader_data *s, obs_properties_t *pro
 			audio_required = s->metadata_rc->capabilities.audio_required;
 		pthread_mutex_unlock(&s->mutex);
 	}
-	set_property_visible_if_present(props, "global_overrides_group", true);
+	set_property_visible_if_present(props, "global_overrides_group", current_preset != -1 || *obs_data_get_string(settings, "shader_file"));
 	set_property_visible_if_present(props, "preset", true);
 	set_property_visible_if_present(props, "shader_file", is_custom);
 	set_property_visible_if_present(props, "shader_params_group", true);
@@ -3236,6 +3270,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 	pthread_mutex_unlock(&global_metadata_mutex);
 
 	properties_add_header(props);
+	properties_add_shader_load_error(props, s);
 
 	/* External data bindings come first; artistic controls follow. */
 	properties_add_audio_settings(props, s);
@@ -3280,6 +3315,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 		obs_data_release(current_settings);
 	} else {
 		set_property_visible_if_present(props, "shader_file", false);
+        set_property_visible_if_present(props, "global_overrides_group", false);
 		set_property_visible_if_present(props, "enable_sound", false);
 		set_property_visible_if_present(props, "audio_source", false);
         set_property_visible_if_present(props, "timeline_music_clock", false);

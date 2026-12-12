@@ -1,5 +1,6 @@
 #include "native_pipeline_panel.hpp"
 #include <QWidget>
+#include <QShowEvent>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPlainTextEdit>
@@ -60,6 +61,7 @@ class PipelinePanel final : public QWidget {
     QPushButton *expressionEdit,*expressionCopy,*expressionReset;
     QJsonObject expressionReport;
     QLabel *status,*pathLabel;
+    QPushButton *compilerRetry=nullptr;
     QLineEdit *functionName,*arguments;
     QSpinBox *widthBox,*heightBox;
     QComboBox *precision;
@@ -105,13 +107,21 @@ class PipelinePanel final : public QWidget {
         try{done(output);}
         catch(const std::exception&e){status->setText("Compiler: "+QString::fromUtf8(e.what()));}
     }
+    bool checkCompiler() {
+        const bool available=!QStandardPaths::findExecutable("node").isEmpty();
+        compilerRetry->setVisible(!available);
+        expressionPane->setEnabled(available);
+        if(!available)status->setText("Pipeline compilation requires Node.js 20+ on the OBS PATH. Install Node.js, restart OBS if PATH changed, then click Retry. Your document is preserved.");
+        return available;
+    }
     void run(const QString &op,const QByteArray &input,Result done,const QString &cacheRoot={}){
         if(process)return;
         if(input.size()>2000000){status->setText("Compiler: document exceeds size limit");return;}
+        if(!checkCompiler())return;
         try{prepareCompiler();}
         catch(const std::exception&e){status->setText("Compiler: "+QString::fromUtf8(e.what()));return;}
         const auto node=QStandardPaths::findExecutable("node");
-        if(node.isEmpty()){status->setText("Compiler: Node.js 20+ required on OBS PATH");return;}
+        if(node.isEmpty()){checkCompiler();return;}
         QStringList args{compiler->filePath("native_cli.cjs"),op};
         if(!sourcePath.isEmpty()&&op!="pipeline-decompile")args<< "--root"<<QFileInfo(sourcePath).absolutePath();
         if(!cacheRoot.isEmpty())args<<"--cache"<<cacheRoot;
@@ -376,6 +386,10 @@ public:
         });
         split->addWidget(editor);split->addWidget(resourceTabs);split->addWidget(trace);split->setStretchFactor(0,3);split->setStretchFactor(1,1);split->setStretchFactor(2,2);layout->addWidget(split,1);
         status=new QLabel("Edit a pipeline or open an existing document",this);status->setObjectName("hsPipelineStatus");status->setWordWrap(true);layout->addWidget(status);
+        compilerRetry=new QPushButton("Retry compiler",this);compilerRetry->setObjectName("hsPipelineRetry");
+        layout->addWidget(compilerRetry);compilerRetry->hide();
+        connect(compilerRetry,&QPushButton::clicked,this,[this]{if(checkCompiler())status->setText("Compiler found · inspect or build");});
+
         editor->setPlainText(QStringLiteral(R"({
   "version": 1, "kind": "pipeline",
   "passes": [
@@ -468,6 +482,7 @@ public:
         deadline.setSingleShot(true);connect(&deadline,&QTimer::timeout,this,[this]{finish("Compiler: timed out");});
     }
     ~PipelinePanel()override{deadline.stop();if(process){process->disconnect(this);process->kill();process->waitForFinished(1000);}}
+    void showEvent(QShowEvent *e)override{QWidget::showEvent(e);if(!process)checkCompiler();}
     void hideEvent(QHideEvent *e)override{transferAllowed=false;QWidget::hideEvent(e);}
 };
 }
