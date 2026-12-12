@@ -73,4 +73,65 @@ static inline bool hs_graph_budget_bytes(uint32_t width, uint32_t height,
     return hs_graph_budget_bytes_sized(width, height, output_bpp, divisor, 0, 0,
                                        buffer_bpp, count, out);
 }
+/* Inclusive lifetime intervals, evaluated once when compiling a plan.
+ * Compare immutable descriptors, not coincidentally equal resized extents.
+ * Persistent owners never participate in aliasing. */
+static inline bool hs_graph_plan_slots_sized(unsigned count, const uint32_t *divisor,
+    const uint32_t *fixed_w, const uint32_t *fixed_h, const uint32_t *format,
+    const bool *transient, const unsigned *last_use, unsigned *owner)
+{
+    if (!count || count > HS_GRAPH_MAX_PASSES) return false;
+    unsigned end[HS_GRAPH_MAX_PASSES] = {0};
+    for (unsigned i = 0; i < count; ++i) {
+        if (!hs_graph_valid_size(divisor[i], fixed_w[i], fixed_h[i]) || format[i] > 2)
+            return false;
+        owner[i] = i;
+        if (!transient[i]) continue;
+        if (last_use[i] < i || last_use[i] > count) return false;
+        for (unsigned j = 0; j < i; ++j) {
+            if (owner[j] == j && transient[j] && end[j] < i &&
+                divisor[j] == divisor[i] && fixed_w[j] == fixed_w[i] &&
+                fixed_h[j] == fixed_h[i] && format[j] == format[i]) {
+                owner[i] = j;
+                break;
+            }
+        }
+        end[owner[i]] = last_use[i];
+    }
+    return true;
+}
+
+/* Budget reflects physical owners, while retaining the existing conservative
+ * capture/compositor reservation. It is not measured driver VRAM. */
+static inline bool hs_graph_planned_bytes_sized(uint32_t width, uint32_t height,
+    uint32_t output_bpp, const uint32_t *divisor, const uint32_t *fixed_w,
+    const uint32_t *fixed_h, const uint32_t *buffer_bpp, const bool *transient,
+    const unsigned *owner, unsigned count, uint64_t *out)
+{
+    if (!count || count > HS_GRAPH_MAX_PASSES || (output_bpp != 4 && output_bpp != 8))
+        return false;
+    uint64_t total = 4;
+    if (!hs_graph_add_surface(&total, width, height, output_bpp, 3))
+        return false;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!hs_graph_valid_size(divisor[i], fixed_w[i], fixed_h[i]) ||
+            owner[i] > i || owner[owner[i]] != owner[i])
+            return false;
+        if (owner[i] != i) {
+            const unsigned j = owner[i];
+            if (!transient[i] || !transient[j] || divisor[j] != divisor[i] ||
+                fixed_w[j] != fixed_w[i] || fixed_h[j] != fixed_h[i] ||
+                buffer_bpp[j] != buffer_bpp[i])
+                return false;
+            continue;
+        }
+        if (!hs_graph_add_surface(&total,
+            hs_graph_pass_extent(width, divisor[i], fixed_w[i]),
+            hs_graph_pass_extent(height, divisor[i], fixed_h[i]),
+            buffer_bpp[i], transient[i] ? 1 : 2))
+            return false;
+    }
+    *out = total;
+    return true;
+}
 #endif

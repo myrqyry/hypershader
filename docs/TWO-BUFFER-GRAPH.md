@@ -36,11 +36,12 @@ uniform float3 hs_pass_integrate_resolution;
 
 Use lowercase identifiers starting with a letter (up to 24 characters,
 letters, digits and underscores). Resource companion suffixes
-`_order`, `_previous`, `_resolution`, `_divisor`, `_format`, `_bake`, `_width`, `_height` are
+`_order`, `_previous`, `_resolution`, `_divisor`, `_format`, `_bake`, `_width`, `_height`, `_transient`, `_last_use` are
 reserved at the end of pass identifiers. Orders must be unique and
 contiguous from zero, regardless of declaration or technique order.
-For each id, declare a matching `Pass_<id>` technique, the two texture2d
-bindings, and optionally the float3 resolution binding. Use divisor 1,
+For each id, declare a matching `Pass_<id>` technique and a current
+texture2d binding, plus a previous binding for persistent stages, and
+optionally the float3 resolution binding. Use divisor 1,
 2, 4 or 8 and format 0 (source format) or 1 (RGBA16F), as for A/B.
 The final Draw technique renders at full source resolution.
 
@@ -85,8 +86,8 @@ The full-sized original image, controls, external texture inputs and
 resolution/time built-ins are rebound through the existing renderer.
 This is an ordered schedule with implicit texture sampling dependencies,
 not an automatically sorted DAG or shader-language dependency analysis.
-Every declared stage owns two persistent surfaces. Use explicit
-`_previous` for intentional temporal dependencies.
+Persistent stages own two history surfaces. Use explicit
+`_previous` for intentional temporal dependencies. Named filter passes can explicitly opt into current-frame-only transient storage below.
 
 The loader rejects noncontiguous or duplicate orders, out-of-range
 orders, unknown reserved resource names, missing techniques, incorrect
@@ -100,6 +101,53 @@ The native fixture
 contains a complete integrate/diffuse/resolve schedule. The regression
 runner also derives an eight-pass chain and six malformed schedules
 inside an isolated copy of the plugin data directory.
+
+## Transient passes and physical target reuse
+
+For a purely current-frame intermediate in a named filter graph:
+
+```hlsl
+uniform int hs_pass_blur_order = 1;
+uniform int hs_pass_blur_divisor = 2;
+uniform int hs_pass_blur_transient = 1;
+uniform int hs_pass_blur_last_use = 2;
+uniform texture2d hs_pass_blur;
+```
+
+Transient values are 0 (default persistent) or 1. Omit the previous
+texture for a transient pass. Last use is the final consumer's order,
+inclusive; Draw is numbered N for an N-pass graph. Omit last-use to
+retain the result through Draw. Valid values run from the producer's
+order through N. Persistent passes cannot declare last-use. Transient
+passes cannot combine with baking or the transition lane. Invalid
+descriptors retain the previous working effect.
+
+The planner assigns one physical surface per transient owner and may
+reuse it only after the owner's inclusive lifetime ends, with identical
+divisor, fixed width/height and format descriptors. Persistent history
+retains its own two surfaces. Unproduced or expired transient bindings
+receive the existing opaque-black 1x1 fallback, never the active write
+target; resolution uniforms describe the logical pass, so do not sample
+an unavailable texture with integer coordinates. The lifetime is an
+explicit shader-author assertion, not inferred dependency analysis.
+The visual Builder still emits persistent graphs.
+
+The existing logical reservation counts physical owners and the
+conservative capture/compositor allowance; it is not driver VRAM.
+A four-stage reference (one persistent, three transient) uses four
+pass targets rather than eight. The native regression compares every
+RGBA byte for aligned distinct output states, verifies reservation
+counters and malformed descriptor rejection, and also exercises
+fixed-size RGBA32F intermediates.
+
+```bash
+bash scripts/verify-transient-graph.sh MODULE "$PWD/data" all
+HS_TRANSIENT_HARDWARE=1 bash scripts/verify-transient-graph.sh MODULE "$PWD/data" all
+```
+
+The hardware option uses the current display; both runs use isolated
+libobs hosts and temporary fixture shaders. No automatic conversion
+of existing effects, frame-time improvement or measured VRAM claim.
 
 ## Immutable procedural pass baking
 
@@ -295,8 +343,9 @@ The optional shader declaration `uniform int hs_graph_budget_mib = 64;`
 can request a smaller cap (integer 1 through 512). This is immutable
 metadata, not a live control. The calculation reserves the full-size
 input capture, both full-size compositor surfaces, a transparent pixel,
-and both ping-pong textures for each intermediate buffer using its
-actual format and rounded dimensions. Integer arithmetic rejects overflow.
+and both ping-pong textures for each persistent intermediate, or one
+texture per transient physical owner, using the actual format and
+rounded dimensions. Integer arithmetic rejects overflow.
 
 The cap is a conservative logical texture-payload estimate, not a GPU
 VRAM measurement or global limit. Driver allocation overhead, input
@@ -355,7 +404,7 @@ the requested allocation. Graph mode remains intentionally opt-in.
   use explicit per-pass previous textures.
 - Real-time full-resolution performance, HDR correctness on other
   GPU drivers, and Windows/macOS were not established by Mesa tests.
-- No automatic DAG sorting, transient-target reuse, dynamic/adaptive
+- No automatic DAG sorting or lifetime inference, dynamic/adaptive
   per-pass resolution, general compute shaders, or spatial ML input
   integration yet.
 - Graph-enabled audio/animated channels and per-pass audio

@@ -38,7 +38,7 @@ struct hypershader_data {
     struct { bool valid; } exact_composition;
     uint32_t graph_width, graph_height;
     enum gs_color_format graph_format;
-    struct { unsigned count; bool float16[HS_GRAPH_MAX_PASSES], float32[HS_GRAPH_MAX_PASSES]; } graph;
+    struct { unsigned count; bool float16[HS_GRAPH_MAX_PASSES], float32[HS_GRAPH_MAX_PASSES], transient[HS_GRAPH_MAX_PASSES]; unsigned owner[HS_GRAPH_MAX_PASSES]; } graph;
 };
 #include "shader/graph-targets.h"
 
@@ -58,7 +58,7 @@ int main(void)
     for (unsigned capture=0; capture<=1; ++capture) {
         unsigned total=6+capture;
         for (unsigned failure=1; failure<=total; ++failure) {
-            struct hypershader_data s={0}; s.graph.count=3; s.graph.float16[1]=true; s.graph.float32[2]=true;
+            struct hypershader_data s={0}; s.graph.count=3; s.graph.owner[1]=1; s.graph.owner[2]=2; s.graph.float16[1]=true; s.graph.float32[2]=true;
             calls=0; fail_at=failure;
             assert(!graph_prepare(&s,160,96,GS_RGBA,capture,123456));
             empty(&s);
@@ -81,6 +81,20 @@ int main(void)
             empty(&s);assert(owner.refs==0);
             graph_release_targets(&s); empty(&s);
         }
+    }
+    for (unsigned failure=1; failure<=5; ++failure) {
+        struct hypershader_data s={0};
+        s.graph.count=4;
+        s.graph.owner[1]=1; s.graph.owner[2]=2; s.graph.owner[3]=1;
+        s.graph.transient[1]=s.graph.transient[2]=s.graph.transient[3]=true;
+        calls=0; fail_at=failure;
+        assert(!graph_prepare(&s,160,96,GS_RGBA,true,123456)); empty(&s);
+        calls=0; fail_at=0;
+        assert(graph_prepare(&s,160,96,GS_RGBA,true,123456));
+        assert(calls==5 && live==5);
+        assert(!s.graph_history[1][1] && !s.graph_history[2][1]);
+        assert(!s.graph_history[3][0] && !s.graph_history[3][1]);
+        graph_release_targets(&s); empty(&s);
     }
     puts("GRAPH_TARGET_ROLLBACK_PASS");
 }

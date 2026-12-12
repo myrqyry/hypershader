@@ -85,7 +85,9 @@ static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t h
 			goto failed;
 	}
 	for (int buffer = 0; buffer < (int)s->graph.count; buffer++) {
-		for (int frame = 0; frame < 2; frame++) {
+        if (s->graph.owner[buffer] != (unsigned)buffer)
+            continue;
+		for (int frame = 0; frame < (s->graph.transient[buffer] ? 1 : 2); frame++) {
 			if (!s->graph_history[buffer][frame]) {
 				s->graph_history[buffer][frame] =
 					gs_texrender_create(graph_pass_format(s, buffer, format), GS_ZS_NONE);

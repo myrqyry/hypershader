@@ -73,6 +73,8 @@ struct hs_graph_plan {
     uint32_t fixed_width[HS_GRAPH_MAX_PASSES], fixed_height[HS_GRAPH_MAX_PASSES];
     bool float16[HS_GRAPH_MAX_PASSES], float32[HS_GRAPH_MAX_PASSES];
     bool bake[HS_GRAPH_MAX_PASSES];
+    bool transient[HS_GRAPH_MAX_PASSES];
+    unsigned last_use[HS_GRAPH_MAX_PASSES], owner[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *current[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *previous[HS_GRAPH_MAX_PASSES];
     gs_eparam_t *resolution[HS_GRAPH_MAX_PASSES];

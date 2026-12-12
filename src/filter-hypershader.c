@@ -130,7 +130,7 @@ static bool graph_valid_id(const char *id, size_t len)
 		    !(id[i] >= '0' && id[i] <= '9') && id[i] != '_')
 			return false;
 	/* Prevent a resource name from colliding with another's companions. */
-	const char *suffixes[] = {"_order", "_previous", "_resolution", "_divisor", "_format", "_bake", "_width", "_height"};
+	const char *suffixes[] = {"_order", "_previous", "_resolution", "_divisor", "_format", "_bake", "_width", "_height", "_transient", "_last_use"};
 	for (unsigned i = 0; i < sizeof(suffixes)/sizeof(suffixes[0]); ++i) {
 		size_t n = strlen(suffixes[i]);
 		if (len >= n && !memcmp(id + len - n, suffixes[i], n))
@@ -184,7 +184,7 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 		    gs_effect_get_technique(effect, "BufferB"))
 			return false;
 		/* Reject misspelled or orphaned reserved resource uniforms. */
-		const char *suffixes[] = {"", "_order", "_previous", "_resolution", "_divisor", "_format", "_bake", "_width", "_height"};
+		const char *suffixes[] = {"", "_order", "_previous", "_resolution", "_divisor", "_format", "_bake", "_width", "_height", "_transient", "_last_use"};
 		for (size_t i = 0; i < nparams; ++i) {
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(gs_effect_get_param_by_idx(effect, i), &info);
@@ -258,6 +258,21 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
             (bake!=0 && (bake!=1 || !plan->named)))
             goto bad_descriptor;
         plan->bake[i]=bake==1;
+        int transient = 0, last_use = (int)plan->count;
+        if (plan->named) {
+            snprintf(name, sizeof(name), "%s_transient", plan->resource[i]);
+            if (!graph_read_descriptor(effect, name, 0, &transient) ||
+                (transient != 0 && transient != 1) ||
+                (transient && (plan->transition || bake)))
+                goto bad_descriptor;
+            snprintf(name, sizeof(name), "%s_last_use", plan->resource[i]);
+            if ((!transient && gs_effect_get_param_by_name(effect, name)) ||
+                !graph_read_descriptor(effect, name, (int)plan->count, &last_use) ||
+                last_use < (int)i || last_use > (int)plan->count)
+                goto bad_descriptor;
+        }
+        plan->transient[i] = transient != 0;
+        plan->last_use[i] = (unsigned)last_use;
 		plan->current[i] = gs_effect_get_param_by_name(effect, plan->resource[i]);
 		snprintf(name, sizeof(name), "%s_previous", plan->resource[i]);
 		plan->previous[i] = gs_effect_get_param_by_name(effect, name);
@@ -265,7 +280,8 @@ static bool graph_configure(gs_effect_t *effect, struct hs_graph_plan *plan,
 		plan->resolution[i] = gs_effect_get_param_by_name(effect, name);
 		if (!gs_effect_get_technique(effect, plan->technique[i]) ||
 		    !graph_param_type(plan->current[i], GS_SHADER_PARAM_TEXTURE, true) ||
-		    !graph_param_type(plan->previous[i], GS_SHADER_PARAM_TEXTURE, true) ||
+		    (plan->transient[i] ? plan->previous[i] != NULL :
+                 !graph_param_type(plan->previous[i], GS_SHADER_PARAM_TEXTURE, true)) ||
 		    !graph_param_type(plan->resolution[i], GS_SHADER_PARAM_VEC3, false))
 			goto bad_descriptor;
 		continue;
@@ -286,7 +302,12 @@ bad_descriptor:
 			return false;
 	}
 	plan->output_resolution = gs_effect_get_param_by_name(effect, "hs_graph_output_resolution");
-	return graph_param_type(plan->output_resolution, GS_SHADER_PARAM_VEC3, false);
+	uint32_t formats[HS_GRAPH_MAX_PASSES] = {0};
+    for (unsigned i = 0; i < plan->count; ++i)
+        formats[i] = plan->float32[i] ? 2 : plan->float16[i] ? 1 : 0;
+    return graph_param_type(plan->output_resolution, GS_SHADER_PARAM_VEC3, false) &&
+        hs_graph_plan_slots_sized(plan->count, plan->divisor, plan->fixed_width,
+            plan->fixed_height, formats, plan->transient, plan->last_use, plan->owner);
 }
 
 static void graph_set_resolution(gs_eparam_t *param, uint32_t width, uint32_t height)
@@ -2235,7 +2256,7 @@ static shader_resource_t *load_shader_resource(struct hypershader_data *s, const
 
 	res->graph.valid = graph_configure(res->effect, &res->graph, s->kind);
 	if (!res->graph.valid && res->graph.named) {
-		res->error = bstrdup("Invalid named pass graph: require contiguous unique orders 0..7, matching Pass_name techniques and typed current/previous resources; filter or explicitly opted-in transition lane");
+		res->error = bstrdup("Invalid named pass graph: require contiguous unique orders 0..7, matching Pass_name techniques and typed resources and valid lifetime descriptors; filter or explicitly opted-in transition lane");
 		goto cleanup_error;
 	}
 
@@ -5920,9 +5941,9 @@ static bool graph_budget_allows(struct hypershader_data *s, uint32_t width, uint
 		buffer_bpp[i] = s->graph.float32[i] ? 16 : s->graph.float16[i] ? 8 : output_bpp;
 	const uint64_t limit = (uint64_t)s->graph.budget_mib * HS_GRAPH_MIB;
 	uint64_t bytes = 0;
-	const bool valid = hs_graph_budget_bytes_sized(width, height, output_bpp,
+	const bool valid = hs_graph_planned_bytes_sized(width, height, output_bpp,
 						s->graph.divisor, s->graph.fixed_width, s->graph.fixed_height,
-                                                buffer_bpp, s->graph.count, &bytes);
+                                                buffer_bpp, s->graph.transient, s->graph.owner, s->graph.count, &bytes);
 	if (!valid || bytes > limit) {
 		if (!s->graph_budget_rejected) {
 			graph_release_targets(s);
@@ -6034,6 +6055,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 		struct vec4 black;
 		vec4_set(&black, 0.0f, 0.0f, 0.0f, 1.0f);
 		for (unsigned i = 0; i < s->graph.count; ++i) {
+			if (s->graph.transient[i]) continue;
 			gs_texrender_t *history = s->graph_history[i][read];
 			gs_texrender_reset(history);
 			if (!gs_texrender_begin(history, hs_graph_pass_extent(width, s->graph.divisor[i], s->graph.fixed_width[i]),
@@ -6046,6 +6068,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	gs_texture_t *previous[HS_GRAPH_MAX_PASSES] = {0};
 	gs_texture_t *current[HS_GRAPH_MAX_PASSES] = {0};
 	for (unsigned i = 0; i < s->graph.count; ++i) {
+		if (s->graph.transient[i]) continue;
 		previous[i] = gs_texrender_get_texture(s->graph_history[i][read]);
 		if (!previous[i] || gs_texture_get_width(previous[i]) != hs_graph_pass_extent(width, s->graph.divisor[i], s->graph.fixed_width[i]) ||
 		    gs_texture_get_height(previous[i]) != hs_graph_pass_extent(height, s->graph.divisor[i], s->graph.fixed_height[i]) ||
@@ -6054,7 +6077,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	}
 	gs_eparam_t *image = gs_effect_get_param_by_name(s->effect, "image");
 	for (unsigned pass = 0; pass < s->graph.count; pass++) {
-		gs_texrender_t *destination = s->graph_history[pass][write];
+		gs_texrender_t *destination = s->graph_history[s->graph.owner[pass]][s->graph.transient[pass] ? 0 : write];
 		const uint32_t pass_width = hs_graph_pass_extent(width, s->graph.divisor[pass], s->graph.fixed_width[pass]);
 		const uint32_t pass_height = hs_graph_pass_extent(height, s->graph.divisor[pass], s->graph.fixed_height[pass]);
         const bool bake=bake_context&&s->graph.bake[pass];
@@ -6087,8 +6110,15 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 		/* Effect loops may clear sampled texture state between techniques.
 		 * Every graph pass owns the complete previous-frame contract. */
 		for (unsigned i = 0; i < s->graph.count; ++i) {
-			gs_effect_set_texture(s->graph.previous[i], previous[i]);
-			gs_effect_set_texture(s->graph.current[i], i < pass ? current[i] : previous[i]);
+            if (s->graph.transient[i]) {
+                /* Expired/unproduced logical resources must never sample an
+                 * alias of the active render destination. */
+                gs_effect_set_texture(s->graph.current[i],
+                    i < pass && pass <= s->graph.last_use[i] ? current[i] : s->dummy_texture);
+            } else {
+                gs_effect_set_texture(s->graph.previous[i], previous[i]);
+                gs_effect_set_texture(s->graph.current[i], i < pass ? current[i] : previous[i]);
+            }
 		}
 		graph_bind_controls(s);
 		graph_bind_builtins(s, pass_width, pass_height, flow, flow_step, flow_selected);
@@ -6124,8 +6154,10 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
 	if (image)
 		gs_effect_set_texture(image, input);
 	for (unsigned i = 0; i < s->graph.count; ++i) {
-		gs_effect_set_texture(s->graph.current[i], current[i]);
-		gs_effect_set_texture(s->graph.previous[i], previous[i]);
+        gs_effect_set_texture(s->graph.current[i],
+            s->graph.transient[i] && s->graph.last_use[i] < s->graph.count ? s->dummy_texture : current[i]);
+        if (!s->graph.transient[i])
+            gs_effect_set_texture(s->graph.previous[i], previous[i]);
 	}
 	graph_bind_controls(s);
     graph_bind_builtins(s, width, height, flow, flow_step, flow_selected);
