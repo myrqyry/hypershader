@@ -21,6 +21,6 @@ for phase in fresh open closed; do
  grep DOCKCHECK "$root/$phase.log"
  ! grep -q 'DOCKCHECK .*=[0]$' "$root/$phase.log" || exit 1
  expected=6; if [[ "$phase" == closed ]]; then expected=6; fi
- if [[ "$phase" == fresh ]]; then expected=8; fi
+ if [[ "$phase" == fresh ]]; then expected=9; fi
  [[ $(grep -c 'DOCKCHECK .*=[1]$' "$root/$phase.log") == "$expected" ]]
 done

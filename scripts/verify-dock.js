@@ -54,11 +54,11 @@ const checks = [
             !source.includes('aiControls->addWidget(m_aiStatusLabel, 1)'),
     },
     {
-        name: 'allows narrow docks and fits three labelled builder actions',
+        name: 'declares compact dock minimum and three labelled builder actions',
         ok: source.includes('setMinimumSize(280, 300)') &&
             source.includes('setMinimumContentsLength(12)') &&
             source.includes('"Open", builderWidget') &&
-            source.includes('"Save", builderWidget') &&
+            source.includes('"Save As…", builderWidget') &&
             source.includes('"Apply", builderWidget'),
     },
     {

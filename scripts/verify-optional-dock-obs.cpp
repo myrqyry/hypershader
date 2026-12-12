@@ -41,6 +41,16 @@ static void probe(){
          auto *editor=dock->findChild<QPlainTextEdit*>("shaderBuilderCodeEditor");
          if(tabs)for(int i=0;i<tabs->count();++i)if(tabs->tabText(i)=="Builder")tabs->setCurrentIndex(i);
          dock->setFloating(true);dock->resize(360,700);QTest::qWait(100);
+         bool labelled=true;
+         for(const auto&entry:{std::pair<const char*,QString>{"shaderBuilderOpenButton","Open"},
+               {"shaderBuilderSaveButton",QString::fromUtf8("Save As…")},{"shaderBuilderApplyButton","Apply"}}){
+             auto*button=dock->findChild<QPushButton*>(entry.first);
+             labelled &= button&&button->isVisible()&&button->text()==entry.second&&
+                 button->width()>=button->minimumSizeHint().width()&&
+                 dock->rect().contains(QRect(button->mapTo(dock,QPoint(0,0)),button->size()));
+         }
+         blog(LOG_INFO,"DOCK_ACTION_GEOMETRY requested=360 actual=%d",dock->width());
+         check("labelled_builder_actions",labelled);
          check("scrollable_tabs",tabs&&tabs->tabBar()->usesScrollButtons()&&tabs->tabBar()->elideMode()==Qt::ElideRight);
          check("ai_collapsed_default",disclosure&&prompt&&!disclosure->isChecked()&&!prompt->isVisible());
          const int editorHeight=editor?editor->height():0;
