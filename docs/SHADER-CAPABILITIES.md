@@ -117,7 +117,9 @@ The three-stage native fixture checks signed and above-one histories,
 resource dimensions, same-frame dependencies, forward history reads,
 controls, compositing, isolation and resize. Malformed plans reject
 before replacement. This is a bounded ordered scheduler, not an
-automatic dependency sorter or transient-resource allocator. Explicit
+automatic dependency sorter or automatic lifetime inference. Explicit
+transient lifetime descriptors and compatible target reuse are available
+for named filter graphs. Explicit
 immutable UV/resolution-only named pass baking is available in SDR, with
 GPU-resident ping-pong reuse and normal live final composition.
 

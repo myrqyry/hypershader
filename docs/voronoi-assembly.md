@@ -150,16 +150,27 @@ light slope guarantee an intersecting image cannot be farther than half
 the shorter period on either axis. Thus even a view spanning multiple
 periods does not require additional poses, masks or scene history.
 
-Logical persistent pass payload is 2*16*(12*96 + 5*48 + 48*2 + 64*160 +
+Logical pass payload is 2*16*12*96 + 16*(5*48 + 48*2 + 64*160 +
 2*ceil(width/8)*ceil(height/8)) bytes, excluding ordinary input/output
-surfaces and driver overhead. The pose is evaluated every frame, the
-immutable geometry is reused.
+surfaces and driver overhead. The five live RGBA32F passes (pose,
+primary/shadow bins, receivers and environment) are transient through
+Draw; their lifetimes overlap, so they retain distinct physical targets.
+The baked geometry keeps both persistent slots. This reduces 12 pass
+targets to seven and saves 1,206,016 bytes of logical payload at
+1920x1080, not measured driver VRAM. The pose is evaluated every frame,
+the immutable geometry is reused.
 
 ## Reproduction
 
     python3 scripts/generate-voronoi-assembly.py --check
     bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
     HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-assembly.sh /path/to/hypershader.so
+    HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-transient.sh /path/to/hypershader.so
+
+The transient comparison generates a persistent reference from the
+shipped effect, runs the full native probe on each and compares all
+RGBA bytes across 33 deterministic states. Wall-clock motion is
+behavior-tested rather than included in the exact comparison.
 
 The focused probe loads the real module, checks manual determinism,
 binned/unbinned byte parity at different phases and light angles (including

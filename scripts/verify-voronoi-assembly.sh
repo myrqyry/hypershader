@@ -39,5 +39,5 @@ run_probe() {
 }
 (run_probe) > "$work/log" 2>&1 || { tail -90 "$work/log"; exit 1; }
 grep -E 'Loading up OpenGL on adapter|^info:.*OpenGL' "$work/log" | head -5 || true
-grep -E '^ASSEMBLY_(PASS|PERIODIC)' "$work/log"
+grep -E '^ASSEMBLY_(PASS|PERIODIC|RESERVATION)' "$work/log"
 grep -q 'Loaded shader: shaders/root/filter.voronoi_assembly.effect' "$work/log"

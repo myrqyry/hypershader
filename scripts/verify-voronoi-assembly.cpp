@@ -15,6 +15,15 @@ int main(int argc,char** argv){
  auto stats=[&](){calldata_t c;calldata_init(&c);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&c));long long n=calldata_int(&c,"baked_draws");calldata_free(&c);return n;};
  Frame assembled;for(int i=0;i<150;i++){assembled=render(src);drain_ui();if(stats()>=2&&assembled.size()==W*H*4)break;std::this_thread::sleep_for(20ms);}
  REQUIRE(stats()==2);REQUIRE(assembled.size()==W*H*4);
+ // Geometry is baked into both history slots; all five live passes
+ // require only current-frame storage. The reference retains two each.
+ const long long copies=std::getenv("HS_ASSEMBLY_PERSISTENT_REFERENCE")?2:1;
+ const long long expected=3LL*W*H*4+4+2LL*12*96*16+
+   copies*16LL*(5*48+2*((W+7)/8)*((H+7)/8)+48*2+64*160);
+ const auto reserved=graphReservation(filter,"reserved_bytes");
+ std::printf("ASSEMBLY_RESERVATION bytes=%lld expected=%lld\n",reserved,expected);
+ std::fflush(stdout);REQUIRE(reserved==expected);
+
  auto *props=obs_source_properties(filter);REQUIRE(props);for(auto name:{"param_assembly","param_motion_clock","param_effect_mix","param_tile_gap","param_material","param_audio_lift","param_zoom","param_motion_speed","param_use_bins","param_shadow_strength","param_light_angle","param_thickness","param_antialias","param_camera_mode","param_camera_distance","param_camera_yaw","param_camera_pitch","param_shard_shadow","param_lighting_model","param_roughness","param_metalness","param_ambient_occlusion","param_shadow_softness","param_landing_mode","param_landing_bounce","param_environment_mode","param_environment_strength","param_environment_yaw","param_environment_diffuse","param_environment_specular","param_topology","param_stream_x","param_stream_y","param_stream_auto","param_stream_speed_x","param_stream_speed_y"})REQUIRE(obs_properties_get(props,name));obs_properties_destroy(props);
  auto set=[&](const char* key,double value){obs_data_set_double(cfg,key,value);obs_source_update(filter,cfg);};
  auto flag=[&](const char* key,bool value){obs_data_set_bool(cfg,key,value);obs_source_update(filter,cfg);};
@@ -237,6 +246,19 @@ int main(int argc,char** argv){
    if(alphaDry[i+3]==0)for(int k=0;k<3;k++)REQUIRE(alphaEnv[i+k]==0);
  }
  mode(0);REQUIRE(alphaWet==stable());
+ // Compare deterministic manual states, not wall-clock animation frames.
+ if(const char* path=std::getenv("HS_ASSEMBLY_DUMP")){
+   FILE* dump=std::fopen(path,"wb");REQUIRE(dump);
+   for(const auto* frame:{&assembled,&flying,&shadows,&relit,&gapped,&textured,&aa,&zoomed,
+       &orbitAA,&ao,&softOrbit,&softAO,&bounce,&studio,&rotated,&warm,&cool,&diffuse,
+       &mirror,&blurred,&dielectric,&stream,&shifted,&wideStream,&origin,&repeatedX,
+       &repeatedY,&dry,&wet,&empty,&alphaDry,&alphaWet,&alphaEnv}){
+     REQUIRE(frame->size()==W*H*4);
+     REQUIRE(std::fwrite(frame->data(),1,frame->size(),dump)==frame->size());
+   }
+   REQUIRE(std::fclose(dump)==0);
+ }
+
  // Both optional acceleration passes must really execute.
  calldata_t state;calldata_init(&state);REQUIRE(proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_graph_bake_stats_v1",&state));
  const auto live=calldata_int(&state,"live_draws");calldata_free(&state);
