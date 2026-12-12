@@ -85,7 +85,7 @@ else
     sed 's/uniform int hs_pass_state_order = 0;/uniform int hs_pass_state_order = 0; uniform int hs_pass_state_last_use = 4;/' "$work/data/shaders/root/transient.effect" > "$work/data/shaders/root/bad-persistent-end.effect"
 fi
 g++ -std=c++17 -O2 -Wl,--export-dynamic -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-transient-graph.cpp" -o "$work/probe" $(pkg-config --libs libobs) -ldl
-# 96x72 capture + two conservative compositor surfaces + dummy pixel.
+# 96x72 capture + two conservative compositor surfaces + 1x1 black fallback texture (4 bytes).
 # Two persistent state textures, and either six or two physical temporaries.
 bytes=$((96*72*4*3+4+48*36*(8+ (expected-2)*4)))
 if [[ "$mode" == fixed-* ]]; then

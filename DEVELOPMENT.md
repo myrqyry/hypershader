@@ -445,6 +445,9 @@ implementation. Loading validates the vocabulary scope and integer IDs
 before accepting a model; unsupported vocabulary layouts fail rather
 than silently creating an empty tokenizer. Raw escaped token text and
 full model-specific tokenization remain outside this qualification.
+The greedy encoder does not normalize whitespace or perform BPE merges;
+unmatched input bytes are skipped. It is not a qualified Gemma or
+SentencePiece tokenizer.
 
 On Linux with libobs development headers and a built module:
 

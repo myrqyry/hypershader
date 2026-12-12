@@ -228,15 +228,9 @@ size_t llm_tokenize(llm_tokenizer_t *t, const char *text, int32_t *output, size_
 		/* Limit check length to reasonable token size */
 		for (int len = 1; len <= MAX_TOKEN_LEN && ptr[len - 1]; len++) {
 			char buf[MAX_TOKEN_LEN + 1];
-			/* Map space to SPM underscore if needed? 
-               Gemma usually maps space " " to " " (U+2581).
-               We need to duplicate this mapping logic. 
-               Hack: Try exact match first. If fail, maybe try prepending " " if at word start? */
-
-			/* Construct candidate string. 
-               Note: This is VASTLY simplified. Proper SPM handles unicode/bytes. */
-
-			/* Attempt 1: Raw substring (for code tokens like "vec3") */
+			/* Match raw vocabulary bytes. This greedy encoder does not
+			 * implement SentencePiece whitespace normalization, byte
+			 * fallback, BPE merges or model-specific pretokenization. */
 			strncpy(buf, ptr, len);
 			buf[len] = '\0';
 
@@ -246,9 +240,6 @@ size_t llm_tokenize(llm_tokenizer_t *t, const char *text, int32_t *output, size_
 				best_id = id;
 			}
 
-			/* Attempt 2: Prepend space (Gemma specific) */
-			/* If we are at start of word (previous was space or BOS), try " " + token */
-			/* This is harder without state. */
 		}
 
 		if (best_id != -1) {
