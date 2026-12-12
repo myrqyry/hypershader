@@ -83,6 +83,16 @@ set(
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c ${PLUGIN_SOURCES})
+# Isolate the exact HyperDSP C++20 formula compiler from the plugin's C++17 ABI.
+add_library(hs_formula_core STATIC src/interop/formula_cache.cpp
+    vendor/formula-core/formula-curve.cpp vendor/formula-core/tinyexpr/tinyexpr.c)
+set_target_properties(hs_formula_core PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+target_include_directories(hs_formula_core PRIVATE vendor/formula-core vendor/formula-core/tinyexpr)
+find_package(Threads REQUIRED)
+target_link_libraries(hs_formula_core PRIVATE Threads::Threads)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hs_formula_core)
+
 if(NOT ENABLE_FRONTEND_API AND NOT ENABLE_QT)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE HYPERSHADER_HEADLESS_ABI=1)
 endif()

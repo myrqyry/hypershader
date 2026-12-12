@@ -261,14 +261,18 @@ routing, shader identity, or discrete modes. Undo restores the preceding
 variation/morph values. These working looks and locks are session-local.
 
 The **Modulation matrix** supports up to eight bounded float controls per
-instance, each with an oscillator, audio level/bass/kick/beat, Sight
-motion, hand pinch, optional Data Source value, or shared JKPS gesture
-X/Y driver. Select a parameter and Bind/Update route; Clear route affects
+instance, each with an oscillator, custom formula, audio level/bass/kick/beat,
+Sight motion, hand pinch, optional Data Source value, shared JKPS gesture
+X/Y or authored Timeline music driver. Select a parameter and Bind/Update route; Clear route affects
 only the selected parameter. The same gesture axis can drive several
 controls, and both axes can be mapped at once.
 The runtime evaluates the modulation at draw time, never overwriting the
 stored base value. Missing/stale signals return to the base value; mappings
 are tied to the exact shader selection. Audio/Sight capture remains opt-in.
+Choose **Custom formula** to enter a periodic expression such as
+`sin(2*pi*p)^3`. A source-owned worker prepares the curve; invalid or
+pending formulas keep the saved slider value. See the [Performance dock
+guide](docs/performance-dock.md#custom-formula-driver).
 
 For Data Source, enable **Share parsed data with OBS plugins** on a compatible
 URL Source provider, select a numeric/boolean JSON Pointer result, then use

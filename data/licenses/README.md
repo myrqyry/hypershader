@@ -12,6 +12,7 @@ This is a partial notice inventory, not a blanket licensing clearance.
 | miniaudio | [miniaudio](https://github.com/mackron/miniaudio), vendored header in src/audio; the header contains alternative Unlicense / MIT No Attribution terms | [Verbatim header notice](miniaudio.txt) |
 | FastNoise2 (optional) | [v1.1.1 / 903c1f2](https://github.com/Auburn/FastNoise2/tree/903c1f2d2f9d53ddce94cd223f32727d9ab3aeaa); separately provisioned static library | [MIT notice](FastNoise2.txt) |
 | FastSIMD (optional) | [16450da](https://github.com/Auburn/FastSIMD/tree/16450dae9528727e500e7254f635a671f9c7ee2d), the dependency pin of the selected FastNoise2 release | [MIT notice](FastSIMD.txt) |
+| TinyExpr | [ba2e32b](https://github.com/codeplea/tinyexpr/tree/ba2e32bbcc2d1e644a7e132d24c2f542821cabe0); exact C source from HyperDSP | [Zlib notice](TinyExpr.txt) |
 | TransitionFX | [TransitionFX_Dev](https://github.com/EmbarrassingMoment/TransitionFX_Dev); independently authored A/B effect recreations from documented visual behavior, no Unreal assets or engine code included | [Upstream MIT notice](TransitionFX.txt) |
 | Colormap tables | kbinani; existing MIT notice in the standard library | [Colormaps](../stdlib/COLORMAPS-LICENSE.txt) |
 | Face triangulation | [Shadertastic](https://github.com/xurei/shadertastic); local src/mediapipe/face_surface_triangles.h credits xurei and GPL-2.0-or-later | [GPL text](GPL-2.0.txt); retain source credit; all 898 index triples match upstream commit 10edbee3ec9d2b1812307b3b02e11f366c30d483; [upstream LICENSE](Shadertastic.txt) |

@@ -10,7 +10,8 @@ echo "Evidence: $work"
 inc="$(pkg-config --variable=includedir libobs)/obs"
 g++ -std=c++17 -pthread -DHS_DATA_DRIVER_TEST -I"$repo/src" -I"$inc" "$repo/scripts/verify-data-driver.cpp" "$repo/src/interop/data_driver.cpp" -o "$work/driver" -lobs
 "$work/driver"
-g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-data-binding-obs.cpp" -o "$work/probe" $(pkg-config --libs Qt6Widgets libobs)
+"$repo/scripts/build-formula-test-core.sh" "$work"
+g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-data-binding-obs.cpp" "$work/libformula-test.a" -pthread -o "$work/probe" $(pkg-config --libs Qt6Widgets libobs)
 mkdir "$work/home"
 cp -a "$data" "$work/data"
 mkdir -p "$work/data/shaders/tests"

@@ -5,15 +5,17 @@
 #include <math.h>
 #include "data_driver.h"
 #include "music-intent-v1.h"
+#include "formula_cache.h"
 #define HS_MOD_INTENT_FIRST 11
 #define HS_MOD_INTENT_LAST (HS_MOD_INTENT_FIRST+SYNAPSE_MUSIC_INTENT_FIELDS-1)
+#define HS_MOD_FORMULA (HS_MOD_INTENT_LAST+1)
 
 // The legacy scalar fields are always the first route. Extra routes share
 // its shader identity; an older client setting the primary driver Off
 // disables the entire matrix. At most one driver per bounded float.
 #define HS_MOD_MAX_ROUTES HS_DATA_MAX_REQUESTS
 typedef struct hs_mod_route {
-    char param[256],uuid[37];
+    char param[256],uuid[37],formula[HS_FORMULA_LENGTH+1];
     int driver,age;
     double depth,hz;
 } hs_mod_route;
@@ -26,7 +28,7 @@ static inline int hs_mod_find(const hs_mod_matrix *m,const char *param){
     return -1;
 }
 static inline bool hs_mod_upsert(hs_mod_matrix *m,const hs_mod_route *r){
-    if(!r->param[0]||r->driver<1||r->driver>HS_MOD_INTENT_LAST)return false;
+    if(!r->param[0]||r->driver<1||r->driver>HS_MOD_FORMULA)return false;
     int i=hs_mod_find(m,r->param);
     if(i<0){if(m->count>=HS_MOD_MAX_ROUTES)return false;i=(int)m->count++;}
     m->routes[i]=*r;return true;
@@ -38,7 +40,7 @@ static inline bool hs_mod_remove(hs_mod_matrix *m,const char *param){
 static inline bool hs_mod_read_route(obs_data_t *settings,hs_mod_route *r){
     const long long driver=obs_data_get_int(settings,"perf_mod_source");
     const char *param=obs_data_get_string(settings,"perf_mod_param");
-    if(driver<1||driver>HS_MOD_INTENT_LAST||strncmp(param,"param_",6)||strlen(param)>=sizeof(r->param))return false;
+    if(driver<1||driver>HS_MOD_FORMULA||strncmp(param,"param_",6)||strlen(param)>=sizeof(r->param))return false;
     memset(r,0,sizeof(*r));r->driver=(int)driver;
     snprintf(r->param,sizeof(r->param),"%s",param);
     const char *uuid=obs_data_get_string(settings,"perf_mod_data_uuid");
@@ -47,6 +49,9 @@ static inline bool hs_mod_read_route(obs_data_t *settings,hs_mod_route *r){
     r->age=driver>=9&&driver<=10?250:age<=0?5000:age<100?100:age>60000?60000:(int)age;
     r->depth=obs_data_get_double(settings,"perf_mod_depth");
     r->hz=obs_data_get_double(settings,"perf_mod_hz");
+    const char *formula=obs_data_get_string(settings,"perf_mod_formula");
+    if(strlen(formula)<=HS_FORMULA_LENGTH)
+        memcpy(r->formula,formula,strlen(formula)+1);
     return true;
 }
 static inline hs_mod_matrix hs_mod_read(obs_data_t *settings){
@@ -78,6 +83,7 @@ static inline void hs_mod_write_route(obs_data_t *cfg,const hs_mod_route *r){
     obs_data_set_int(cfg,"perf_mod_source",r?r->driver:0);
     obs_data_set_double(cfg,"perf_mod_depth",r?r->depth:0);
     obs_data_set_double(cfg,"perf_mod_hz",r?r->hz:0);
+    obs_data_set_string(cfg,"perf_mod_formula",r?r->formula:"");
     obs_data_set_string(cfg,"perf_mod_data_uuid",r?r->uuid:"");
     obs_data_set_int(cfg,"perf_mod_data_age_ms",r?r->age:5000);
 }

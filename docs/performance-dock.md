@@ -36,6 +36,62 @@ the edit. Variation locks have visible labels.
   tracking and rollback on failure are shared with Builder. Other files
   remain editable through Builder. No new assets or models shipped.
 
+## Custom formula driver
+
+Select a bounded float parameter, choose **Custom formula**, enter a
+mathematical expression and Bind/Update route. Rate is 0.01–10 Hz,
+depth is 0–100% of the declared parameter range. The signed curve is
+added to the saved base slider and the result clamps to that range.
+The existing time accumulator supplies phase, so Freeze time also
+freezes custom curves. The original cosine oscillator is unchanged.
+
+Examples: `sin(2*pi*p)`, `sin(2*pi*p)^3`, `1-4*abs(p-0.5)`,
+`sin(2*pi*p)+0.25*sin(6*pi*p)`, `floor(4*p)/2-1`, `0.5`.
+Here p is cycle phase 0–1; pi and e are available. Same bounded
+scalar grammar as HyperDSP: arithmetic, parentheses, sin, cos, abs,
+sqrt, floor, ceil, exp, ln, log, tan, atan and tanh. No scripts,
+arbitrary code, callbacks or comma sequences. Formula text is at
+most 256 UTF-8 bytes; the 256-point curve is clamped to ±1 and
+linearly interpolated across the seam. Nonfinite sampled values,
+including the right endpoint, reject the expression. Sampling
+does not establish continuous finiteness between points.
+
+The Qt editor validates on its UI thread before binding. A lazy
+source-owned worker compiles saved settings and deduplicates the
+eight possible expressions, without holding its mutex during
+parsing. On draw, the renderer takes one nonblocking fixed-size
+snapshot and matches the current expression exactly. Invalid,
+pending, unavailable or contended snapshots leave the saved
+parameter unchanged. No parser, evaluation of expression trees,
+worker wait, or heap allocation is added to the formula sampling
+path. Settings updates use a short control mutex; the pre-existing
+matrix settings reader remains unchanged in its ownership.
+Changing formula or frequency is not crossfaded.
+
+The new driver ID is 19 and existing IDs 0–18 remain unchanged.
+Each route persists optional perf_mod_formula text in the existing
+primary/extra route format and is still bound to the exact shader
+path. Older builds cannot read driver 19; if it is the primary
+route, the old reader will not load the extra routes either.
+Saved non-formula routes remain compatible.
+
+The compiler is an exact pinned HyperDSP source snapshot, not a
+separately rewritten grammar. TinyExpr notices accompany the
+runtime package; see vendor/formula-core/PROVENANCE.md. The C++20
+core is isolated behind a C ABI from the C17/C++17 plugin code.
+
+Verification: actual Qt/libobs Performance panel and Mesa draw
+fixture. Old module produced base red 64 for both custom values.
+New module produced 128 for 0.5, 64 for sqrt(-1), 32 for -0.25
+(base 0.25, depth 50%). Formula edit/invalid Bind/saved restoration,
+existing lighting, audio, oscillator and look controls passed.
+Standalone cache and matrix tests passed, including deduplication,
+replacement, invalid entries and clearing. Other panel harnesses
+(data, gesture, Timeline) compiled and linked; their external
+provider runtime suites were not repeated. No hardware GPU formula
+run, full native suite, live installation or cross-platform
+qualification in this pass.
+
 ## Data Source driver
 
 The optional provider ABI comes from the local URL/API Source fork

@@ -36,7 +36,8 @@ uniform float amount; // @min 0 @max 1 @step 0.01 @default 0.25
 void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,hs_transition_progress,0,1);}
 HYPERSHADER_PIXEL_WRAPPER
 SHADER
-g++ -std=c++17 -fPIC -shared -I"$repo/src" -I/usr/include/obs "$repo/scripts/verify-timeline-transport-obs.cpp" -o "$cfg/plugins/transport-probe/bin/64bit/transport-probe.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test) -lobs -lobs-frontend-api
+"$repo/scripts/build-formula-test-core.sh" "$root"
+g++ -std=c++17 -fPIC -shared -I"$repo/src" -I/usr/include/obs "$repo/scripts/verify-timeline-transport-obs.cpp" "$root/libformula-test.a" -pthread -o "$cfg/plugins/transport-probe/bin/64bit/transport-probe.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test) -lobs -lobs-frontend-api
 ffmpeg -hide_banner -loglevel error -f lavfi -i 'sine=frequency=440:duration=8' -ar 48000 "$root/clock.wav"
 cp "$root/clock.wav" "$root/replacement.wav"
 printf '[General]\nFirstRun=true\nConfirmOnExit=false\n' >"$cfg/user.ini"

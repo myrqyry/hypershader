@@ -302,6 +302,8 @@ struct hypershader_data {
     synapse_artwork_palette_v1 render_artwork;
     gs_eparam_t *ep_artwork[SYNAPSE_ARTWORK_COLOR_COUNT];
     hs_mod_matrix render_mod_matrix;
+    hs_formula_cache *formula_cache;
+    hs_formula_bank render_formulas;
     hs_data_snapshot render_mod_snapshot;
     hs_transport_driver *transport_driver;
     bool audience_acquired;

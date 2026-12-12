@@ -290,7 +290,7 @@ static void run(){
    ShaderPerformancePanel panel([&]{return QString::fromUtf8(obs_source_get_uuid(sem));});
    panel.resize(420,740);panel.show();panel.refresh(true);QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QTest::qWait(100);
    auto *scroll=panel.findChild<QScrollArea*>();auto *form=scroll?scroll->widget():nullptr;auto *param=form?form->findChild<QComboBox*>("hsModParameter"):nullptr;auto *driver=form?form->findChild<QComboBox*>("hsModDriver"):nullptr;auto *bind=form?form->findChild<QPushButton*>("hsModBind"):nullptr;auto *depth=form?form->findChild<QDoubleSpinBox*>("hsModDepth"):nullptr;
-   bool ui=param&&driver&&bind&&depth&&driver->count()==19&&driver->itemText(15).contains("chorus");
+   bool ui=param&&driver&&bind&&depth&&driver->count()==HS_MOD_FORMULA+1&&driver->itemText(15).contains("chorus");
    if(ui){param->setCurrentIndex(param->findData("param_amount"));driver->setCurrentIndex(15);depth->setValue(50);ui=bind->isEnabled();if(ui)bind->click();}
    settle();auto *d=obs_source_get_settings(sem);
    check("semantic_ui_bind",ui&&obs_data_get_int(d,"perf_mod_source")==15&&!obs_data_get_bool(d,"timeline_music_clock")&&obs_data_get_double(d,"param_amount")==.25);obs_data_release(d);

@@ -137,6 +137,22 @@ int main(int argc,char**argv){
  bool modUi=modParam&&modDriver&&modBind;
  if(modUi){modParam->setCurrentIndex(modParam->findData("param_gain"));modDriver->setCurrentIndex(1);modBind->click();drain();
   modUi=text(a,"perf_mod_param")=="param_gain"&&get(a,"perf_mod_source")==1;
+  auto*formulaDriver=panel.findChild<QComboBox*>("hsModDriver");
+  auto*expression=panel.findChild<QLineEdit*>("hsModFormula");
+  auto*bind=panel.findChild<QPushButton*>("hsModBind");
+  bool formulaUi=formulaDriver&&expression&&bind&&formulaDriver->count()==HS_MOD_FORMULA+1;
+  if(formulaUi){
+   formulaDriver->setCurrentIndex(HS_MOD_FORMULA);
+   expression->setText("sqrt(-1)");
+   formulaUi=expression->isVisible()&&!bind->isEnabled()&&get(a,"perf_mod_source")==1;
+   expression->setText("sin(2*pi*p)^3");
+   formulaUi=formulaUi&&bind->isEnabled();
+   bind->click();drain();
+   auto*restored=panel.findChild<QLineEdit*>("hsModFormula");
+   formulaUi=formulaUi&&get(a,"perf_mod_source")==HS_MOD_FORMULA&&text(a,"perf_mod_formula")=="sin(2*pi*p)^3"&&restored&&restored->text()=="sin(2*pi*p)^3";
+  }
+  std::cout<<"PERFORMANCE_FORMULA_UI PASS="<<formulaUi<<std::endl;
+  modUi=modUi&&formulaUi;
   auto*clear=panel.findChild<QPushButton*>("hsModClear");if(clear){clear->click();drain();modUi&=get(a,"perf_mod_source")==0;}else modUi=false;
  }
  auto*freeze=panel.findChild<QPushButton*>("hsPerformanceFreeze");freeze->click();bool paused=get(a,"speed")==0;freeze->click();bool resumed=get(a,"speed")>0;
@@ -364,6 +380,19 @@ int main(int argc,char**argv){
  int stale=red(c);
  cfg=obs_source_get_settings(c);obs_data_set_bool(cfg,"enable_sound",false);obs_data_set_string(cfg,"audio_source","");obs_source_update(c,cfg);obs_data_release(cfg);
  obs_set_output_source(1,nullptr);obs_source_dec_showing(pcm);obs_source_remove(pcm);obs_source_release(pcm);
+ // Constant custom formula must survive save/reload and change real pixels.
+ auto formula=[&](const char*text){
+  auto*settings=obs_source_get_settings(c);
+  obs_data_set_string(settings,"perf_mod_formula",text);
+  obs_source_update(c,settings);obs_data_release(settings);
+  for(int i=0;i<25;++i){drain();render(c);std::this_thread::sleep_for(8ms);}
+  return red(c);
+ };
+ configure(19,"shaders/tests/performance_modulation_probe.effect");
+ int custom=formula("0.5"), invalidFormula=formula("sqrt(-1)"), negative=formula("-0.25");
+ bool formulaOk=std::abs(custom-128)<=3&&std::abs(invalidFormula-baseline)<=3&&std::abs(negative-32)<=3;
+ std::cout<<"PERFORMANCE_FORMULA custom="<<custom<<" invalid="<<invalidFormula<<" negative="<<negative<<" PASS="<<formulaOk<<std::endl;
+ ok=ok&&formulaOk;
  configure(1,"shaders/root/other.effect");int wrong=red(c);
  bool pcmWorks=pcmPeak>baseline+8&&pcmLive&&std::abs(stale-baseline)<3;
  std::cout<<"PERFORMANCE_PCM peak="<<pcmPeak<<" baseline="<<baseline<<" stale="<<stale<<" fresh="<<pcmLive<<" PASS="<<pcmWorks<<std::endl;

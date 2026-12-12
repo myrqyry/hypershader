@@ -5,7 +5,8 @@ include af70600c6d1ba1a6ed8ea72b521c6450af462548 data/licenses/FastNoise2.txt
 include 46a7412f68fe302ab3bd1aaf948fc48cf51669ad data/licenses/FastSIMD.txt
 include 1b8a5cdd20283d6673d4fcc0c0cbbce7eb919d8d data/licenses/GPL-2.0.txt
 include acb5a9a1ed3719af63a06d1c0e8017803caf562b data/licenses/QtNodes.txt
-include fc0f4b16b4de61b312af687f5f4d3704291e06f5 data/licenses/README.md
+include 996f8a5f837c07342cc3e2dd12adb342d5c84fa4 data/licenses/README.md
+include 5d5aa43b31fb66518928371bf2dec7d6adf1fd86 data/licenses/TinyExpr.txt
 include d159169d1050894d3ea3b98e1c965c4058208fe1 data/licenses/Shadertastic.txt
 include e8ed948694fbfff14b1a7ebdea9da16b5917aad0 data/licenses/TransitionFX.txt
 include c84fb2e973dd885ea5fd426aedf6e5a1849feeaa data/licenses/jsmn.txt

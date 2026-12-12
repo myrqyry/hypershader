@@ -310,9 +310,12 @@ private:
   const hs_mod_matrix matrix=hs_mod_read(s);
   for(const auto&field:fields){QString label=field.key.mid(6);label.replace('_',' ');param->addItem(label,field.key);}
   auto*driver=new QComboBox(g);driver->setObjectName("hsModDriver");
-  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","Gesture · X","Gesture · Y","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
+  driver->addItems({"Off","Oscillator","Audio · level","Audio · bass","Audio · kick","Audio · beat","Sight · motion","Sight · pinch","Data Source · value","Gesture · X","Gesture · Y","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension","Custom formula"});
   auto*depth=new QDoubleSpinBox(g);depth->setObjectName("hsModDepth");depth->setRange(0,100);depth->setSuffix("%");depth->setValue(25);
   auto*hz=new QDoubleSpinBox(g);hz->setRange(.01,10);hz->setDecimals(2);hz->setSingleStep(.1);hz->setSuffix(" Hz");hz->setValue(.5);
+  auto*formula=new QLineEdit(g);formula->setObjectName("hsModFormula");formula->setMaxLength(256);
+  formula->setText("sin(2*pi*p)");
+  formula->setToolTip("p = cycle phase (0–1); pi is available. Try sin(2*pi*p)^3. 256 samples, clamped to ±1. Invalid input cannot be bound.");
   auto*provider=new QComboBox(g);provider->setObjectName("hsModDataSource");
   provider->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   provider->setMinimumContentsLength(7);
@@ -348,23 +351,32 @@ private:
    routes<<label+" → "+driver->itemText(r.driver);
   }
   summary->setText(QString("%1 / %2 routes").arg(matrix.count).arg(HS_MOD_MAX_ROUTES)+(routes.isEmpty()?"":"\n"+routes.join("\n")));
-  f->addRow(summary);f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Data Source",provider);f->addRow("Gesture source",gesture);f->addRow("Max age",age);f->addRow(row);f->addRow(description);
+  f->addRow(summary);f->addRow("Parameter",param);f->addRow("Driver",driver);f->addRow("Depth",depth);f->addRow("Frequency",hz);f->addRow("Formula",formula);f->addRow("Data Source",provider);f->addRow("Gesture source",gesture);f->addRow("Max age",age);f->addRow(row);f->addRow(description);
   auto selectedIndex=[=](){return hs_mod_find(&matrix,param->currentData().toString().toUtf8().constData());};
   auto visibility=[=](int i){
    auto show=[&](QWidget*w,bool visible){w->setVisible(visible);if(auto*label=f->labelForField(w))label->setVisible(visible);};
-   show(hz,i==1);show(depth,i>0&&(i<8||i>=HS_MOD_INTENT_FIRST));show(provider,i==8);show(gesture,i>=9&&i<=10);show(age,i==8);
+   show(hz,i==1||i==HS_MOD_FORMULA);show(formula,i==HS_MOD_FORMULA);show(depth,i>0&&(i<8||i>=HS_MOD_INTENT_FIRST));show(provider,i==8);show(gesture,i>=9&&i<=10);show(age,i==8);
    const bool bound=selectedIndex()>=0,full=matrix.count>=HS_MOD_MAX_ROUTES;
    apply->setText(bound?"Update route":"Bind route");clear->setEnabled(bound);
    const bool available=std::any_of(fields.begin(),fields.end(),[&](const HSPerformanceField&field){return field.key==param->currentData().toString();});
    apply->setEnabled(available&&param->currentIndex()>=0&&(bound||!full)&&i>0&&(i<8||i>=HS_MOD_INTENT_FIRST||(i==8?!provider->currentData().toString().isEmpty():!gesture->currentData().toString().isEmpty())));
+   if(i==HS_MOD_FORMULA){
+    float points[HS_FORMULA_POINTS];
+    const auto bytes=formula->text().toUtf8();
+    const bool valid=bytes.size()<=HS_FORMULA_LENGTH&&size_t(bytes.size())==strlen(bytes.constData())&&hs_formula_compile(bytes.constData(),points);
+    apply->setEnabled(apply->isEnabled()&&valid);
+    description->setText(valid?"Valid periodic curve · pending worker compilation uses saved slider.":"Invalid formula · correct it before binding.");
+    return;
+   }
    description->setText(!available?"This parameter is no longer available; clear its saved route.":!bound&&full?"Matrix full. Clear an existing route before adding another.":i==8?"Shared URL Source value; missing or stale data uses the saved slider.":i>=HS_MOD_INTENT_FIRST?"Authored Timeline cue adds depth to the saved value; missing or paused cues retain the base.":i>=9?"Maps shared JKPS playback across the parameter range. Missing data uses the saved slider.":"One driver per bounded parameter. Other routes and base sliders stay unchanged.");
   };
   auto loadRoute=[=](int){
-   QSignalBlocker db(driver),pb(provider),gb(gesture);
+   QSignalBlocker db(driver),pb(provider),gb(gesture),fb(formula);
    const int idx=selectedIndex();
    driver->setCurrentIndex(idx>=0?matrix.routes[idx].driver:0);
    depth->setValue(idx>=0?matrix.routes[idx].depth*100:25);
    hz->setValue(idx>=0?matrix.routes[idx].hz:.5);
+   formula->setText(idx>=0&&matrix.routes[idx].driver==HS_MOD_FORMULA?QString::fromUtf8(matrix.routes[idx].formula):QString("sin(2*pi*p)"));
    age->setValue(idx>=0?matrix.routes[idx].age:5000);
    provider->setCurrentIndex(0);gesture->setCurrentIndex(0);
    if(idx>=0&&matrix.routes[idx].driver>=8&&matrix.routes[idx].driver<=10){
@@ -381,6 +393,7 @@ private:
   param->setCurrentIndex(std::max(0,initial));loadRoute(param->currentIndex());
   connect(param,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int i){modulationSelection=param->currentData().toString();loadRoute(i);});
   connect(driver,qOverload<int>(&QComboBox::currentIndexChanged),g,visibility);
+  connect(formula,&QLineEdit::textChanged,g,[=]{visibility(driver->currentIndex());});
   connect(provider,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(gesture,qOverload<int>(&QComboBox::currentIndexChanged),g,[=](int){visibility(driver->currentIndex());});
   connect(apply,&QPushButton::clicked,this,[=]{
@@ -393,6 +406,11 @@ private:
     if(key.size()>=int(sizeof r.param)||id.size()>=int(sizeof r.uuid))return;
     snprintf(r.param,sizeof r.param,"%s",key.constData());snprintf(r.uuid,sizeof r.uuid,"%s",id.constData());
     r.driver=driver->currentIndex();r.depth=depth->value()/100.;r.hz=hz->value();r.age=r.driver>=9?250:age->value();
+    if(r.driver==HS_MOD_FORMULA){
+     const auto bytes=formula->text().toUtf8();float points[HS_FORMULA_POINTS];
+     if(bytes.size()>HS_FORMULA_LENGTH||size_t(bytes.size())!=strlen(bytes.constData())||!hs_formula_compile(bytes.constData(),points))return;
+     memcpy(r.formula,bytes.constData(),bytes.size()+1);
+    }
     if(!hs_mod_upsert(&current,&r))return;
     hs_mod_write(cfg,path.toUtf8().constData(),&current);
     obs_source_update(src,cfg);

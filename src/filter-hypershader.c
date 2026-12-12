@@ -1557,6 +1557,8 @@ static void filter_destroy(void *data)
     s->audience_acquired = false;
 	hs_transport_driver_destroy(s->transport_driver);
     s->transport_driver = NULL;
+    hs_formula_cache_destroy(s->formula_cache);
+    s->formula_cache=NULL;
     hs_data_driver_destroy(s->data_driver);
     hs_artwork_driver_destroy(s->artwork_driver);
     s->artwork_driver = NULL;
@@ -2388,6 +2390,11 @@ static void filter_update(void *data, obs_data_t *settings)
 
 	hyper_ui_migrate_legacy_preset(settings);
     const hs_mod_matrix matrix=hs_mod_read(settings);
+    hs_formula_bank formulas={0};
+    for(size_t i=0;i<matrix.count;++i)
+        if(matrix.routes[i].driver==HS_MOD_FORMULA)
+            hs_formula_add(&formulas,matrix.routes[i].formula);
+    hs_formula_cache_configure(s->formula_cache,&formulas);
     hs_data_request requests[HS_MOD_MAX_ROUTES];
     size_t count=0;
     for(size_t i=0;i<matrix.count;++i){
@@ -2996,6 +3003,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->live_audio_permille, 0);
 	s->context = context;
 	s->data_driver = hs_data_driver_create();
+    s->formula_cache = hs_formula_cache_create();
     s->artwork_driver = hs_artwork_driver_create();
     s->transport_driver = hs_transport_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
@@ -5281,6 +5289,9 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     s->render_mod_matrix=hs_mod_read(mod_settings);
     if(!mod_settings||!s->performance_compiled_path||strcmp(s->performance_compiled_path,obs_data_get_string(mod_settings,"shader_file")))s->render_mod_matrix.count=0;
     if(mod_settings)obs_data_release(mod_settings);
+    s->render_formulas.count=0;
+    if(hs_mod_uses(&s->render_mod_matrix,HS_MOD_FORMULA,HS_MOD_FORMULA))
+        hs_formula_cache_snapshot(s->formula_cache,&s->render_formulas);
     s->render_mod_snapshot.count=0;
     if(hs_mod_uses(&s->render_mod_matrix,8,10))hs_data_driver_snapshot(s->data_driver,&s->render_mod_snapshot);
     /* Reassert saved/default shader parameters before every native Draw,
@@ -5346,6 +5357,10 @@ static float performance_modulated_value(struct hypershader_data *s,
 		const float hz = (float)route->hz;
 		signal = cosf(6.28318530718f * s->time_accumulator *
 			(isfinite(hz) ? fmaxf(.01f, fminf(hz, 10.f)) : 1.f));
+    } else if(driver==HS_MOD_FORMULA){
+        const double hz=isfinite(route->hz)?fmax(.01,fmin(route->hz,10.)):1.;
+        if(!hs_formula_signal(&s->render_formulas,route->formula,(double)s->time_accumulator*hz,&signal))
+            return base;
 	} else if(driver>=HS_MOD_INTENT_FIRST&&driver<=HS_MOD_INTENT_LAST){
         if(!s->render_music_intent_present)return base;
         for(int i=0;i<AUDIO_MAP_SLOTS;i++)

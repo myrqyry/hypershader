@@ -9,7 +9,8 @@ export MESA_SHADER_CACHE_DISABLE=true
 inc="$(pkg-config --variable=includedir libobs)/obs"
 g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Core) "$repo/scripts/verify-performance-controls.cpp" -o "$work/model" $(pkg-config --libs Qt6Core libobs)
 "$work/model"
-g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets Qt6Test) "$repo/scripts/verify-performance-panel.cpp" -o "$work/panel" $(pkg-config --libs Qt6Widgets Qt6Test libobs)
+"$repo/scripts/build-formula-test-core.sh" "$work"
+g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets Qt6Test) "$repo/scripts/verify-performance-panel.cpp" "$work/libformula-test.a" -pthread -o "$work/panel" $(pkg-config --libs Qt6Widgets Qt6Test libobs)
 g++ -std=c++17 -fPIC -shared -I"$inc" "$repo/scripts/program-color-fixture.cpp" -o "$work/aftermarket.so" $(pkg-config --libs libobs)
 mkdir "$work/home"
 cp -a "$data" "$work/data"
@@ -24,4 +25,4 @@ if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWAR
  grep -E '^PERFORMANCE_PANEL_INTERACTION|^PERFORMANCE_PANEL controls' "$work/result.log" || true
  tail -65 "$work/result.log";exit 1
 fi
-grep -E '^(PERFORMANCE_(PANEL|MODULATION|PCM)|LIGHT_PAD)' "$work/result.log"
+grep -E '^(PERFORMANCE_(PANEL|MODULATION|PCM|FORMULA)|LIGHT_PAD)' "$work/result.log"

@@ -6,7 +6,8 @@ provider="$(realpath "$3")"; providerData="$(realpath "$4")"
 work="$(mktemp -d /tmp/hs-gesture-binding.XXXXXX)"
 echo "Evidence: $work"
 inc="$(pkg-config --variable=includedir libobs)/obs"
-g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-gesture-binding-obs.cpp" -o "$work/probe" $(pkg-config --libs Qt6Widgets libobs x11 xtst)
+"$repo/scripts/build-formula-test-core.sh" "$work"
+g++ -std=c++17 -fPIC -O2 -I"$repo/src" -I"$inc" $(pkg-config --cflags Qt6Widgets) "$repo/scripts/verify-gesture-binding-obs.cpp" "$work/libformula-test.a" -pthread -o "$work/probe" $(pkg-config --libs Qt6Widgets libobs x11 xtst)
 mkdir "$work/home"
 cp -a "$data" "$work/data"
 mkdir -p "$work/data/shaders/tests"
