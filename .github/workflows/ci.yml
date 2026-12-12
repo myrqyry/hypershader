@@ -55,6 +55,12 @@ jobs:
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
           node scripts/verify-dock.js
+      - name: Verify complete-document JSON parsing
+        run: |
+          cc -std=c17 -Wall -Wextra -Werror -Isrc scripts/test-jsmn.c src/jsmn.c -o "$RUNNER_TEMP/hs-json-test"
+          "$RUNNER_TEMP/hs-json-test"
+          cc -std=c17 -Wall -Wextra -Werror -DJSMN_PARENT_LINKS -Isrc scripts/test-jsmn.c src/jsmn.c -o "$RUNNER_TEMP/hs-json-parents-test"
+          "$RUNNER_TEMP/hs-json-parents-test"
       - name: Verify graph allocation budget
         run: |
           cc -std=c17 -Wall -Wextra -Werror -Isrc scripts/test-graph-budget.c -o "$RUNNER_TEMP/hs-graph-budget-test"

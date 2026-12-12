@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
+#include <limits.h>
 
 #define MAX_TOKEN_LEN 128
 #define INITIAL_BUCKETS 262144
@@ -64,7 +64,7 @@ static char *read_file(const char *path)
 		return NULL;
 	fseek(f, 0, SEEK_END);
 	long len = ftell(f);
-	if (len <= 0) {
+	if (len <= 0 || len > INT_MAX) {
 		fclose(f);
 		return NULL;
 	}
@@ -75,131 +75,116 @@ static char *read_file(const char *path)
 		return NULL;
 	}
 	size_t read_bytes = fread(data, 1, len, f);
-	if (read_bytes != (size_t)len) {
-		blog(LOG_WARNING, "[LLM Tokenizer] Partial read: expected %ld, got %zu", len, read_bytes);
+	if (read_bytes != (size_t)len || memchr(data, '\0', read_bytes)) {
+		bfree(data);
+		fclose(f);
+		return NULL;
 	}
 	data[read_bytes] = '\0';
 	fclose(f);
 	return data;
 }
 
+/* Return the first token after a complete preorder subtree. */
+static int next_token(const jsmntok_t *tokens, int count, int i)
+{
+    int end = tokens[i].end;
+    if (tokens[i].type != JSMN_OBJECT && tokens[i].type != JSMN_ARRAY)
+        return i + 1;
+    for (++i; i < count && tokens[i].start < end; ++i) {}
+    return i;
+}
+
+static int object_member(const char *json, const jsmntok_t *tokens, int count,
+                         int object, const char *key)
+{
+    if (object < 0 || tokens[object].type != JSMN_OBJECT)
+        return -1;
+    for (int i = object + 1; i + 1 < count && tokens[i].start < tokens[object].end;
+         i = next_token(tokens, count, i + 1)) {
+        size_t len = (size_t)(tokens[i].end - tokens[i].start);
+        if (tokens[i].type == JSMN_STRING && len == strlen(key) &&
+            !memcmp(json + tokens[i].start, key, len))
+            return i + 1;
+    }
+    return -1;
+}
+
 llm_tokenizer_t *llm_tokenizer_create(const char *json_path)
 {
-	char *json_str = read_file(json_path);
-	if (!json_str)
-		return NULL;
+    char *json_str = read_file(json_path);
+    if (!json_str)
+        return NULL;
+    const size_t length = strlen(json_str);
+    jsmn_parser p;
+    jsmn_init(&p);
+    int count = jsmn_parse(&p, json_str, length, NULL, 0);
+    if (count <= 0 || (size_t)count > SIZE_MAX / sizeof(jsmntok_t)) {
+        bfree(json_str);
+        return NULL;
+    }
+    jsmntok_t *tokens = bmalloc(sizeof(*tokens) * (size_t)count);
+    jsmn_init(&p);
+    if (jsmn_parse(&p, json_str, length, tokens, (unsigned)count) != count) {
+        bfree(tokens);
+        bfree(json_str);
+        return NULL;
+    }
 
-	llm_tokenizer_t *t = bzalloc(sizeof(llm_tokenizer_t));
-	t->num_buckets = INITIAL_BUCKETS;
-	t->buckets = bzalloc(t->num_buckets * sizeof(token_node_t *));
-	/* Max vocab size safe alloc (260k for Gemma) */
-	t->vocab_size = 262144;
-	t->reverse_map = bzalloc(t->vocab_size * sizeof(char *));
+    int model = object_member(json_str, tokens, count, 0, "model");
+    int vocab = object_member(json_str, tokens, count, model >= 0 ? model : 0, "vocab");
+    llm_tokenizer_t *t = NULL;
+    if (vocab < 0 || tokens[vocab].type != JSMN_OBJECT || !tokens[vocab].size)
+        goto done;
 
-	t->unk_id = 1; // Default fallback
-	t->bos_id = 2;
-	t->eos_id = 1; // Usually
+    t = bzalloc(sizeof(*t));
+    t->num_buckets = INITIAL_BUCKETS;
+    t->buckets = bzalloc(t->num_buckets * sizeof(token_node_t *));
+    t->vocab_size = 262144;
+    t->reverse_map = bzalloc(t->vocab_size * sizeof(char *));
+    t->unk_id = 1;
+    t->bos_id = 2;
+    t->eos_id = 1;
 
-	jsmn_parser p;
-	jsmn_init(&p);
-	int res = jsmn_parse(&p, json_str, strlen(json_str), NULL, 0);
-	if (res < 0) {
-		bfree(json_str);
-		bfree(t);
-		return NULL;
-	}
+    size_t inserted = 0;
+    for (int i = vocab + 1; i + 1 < count && tokens[i].start < tokens[vocab].end; i += 2) {
+        const jsmntok_t *key = &tokens[i], *value = &tokens[i + 1];
+        if (key->type != JSMN_STRING || value->type != JSMN_PRIMITIVE ||
+            value->start >= tokens[vocab].end)
+            goto invalid;
+        int32_t id = 0;
+        /* IDs are nonnegative decimal integers within the actual reverse map. */
+        for (int pos = value->start; pos < value->end; ++pos) {
+            char ch = json_str[pos];
+            if (ch < '0' || ch > '9' || id > (t->vocab_size - 1 - (ch - '0')) / 10)
+                goto invalid;
+            id = id * 10 + (ch - '0');
+        }
+        size_t key_len = (size_t)(key->end - key->start);
+        /* The current greedy encoder supports raw keys up to MAX_TOKEN_LEN.
+         * Longer or empty keys are not representable; never insert an empty alias. */
+        if (!key_len || key_len > MAX_TOKEN_LEN)
+            continue;
+        char key_buf[MAX_TOKEN_LEN + 1];
+        memcpy(key_buf, json_str + key->start, key_len);
+        key_buf[key_len] = '\0';
+        if (t->reverse_map[id] || ht_lookup(t, key_buf) >= 0)
+            goto invalid;
+        ht_insert(t, key_buf, id);
+        t->reverse_map[id] = bstrdup(key_buf);
+        ++inserted;
+    }
+    if (!inserted)
+        goto invalid;
+    goto done;
 
-	jsmntok_t *tokens = bmalloc(sizeof(jsmntok_t) * res);
-	jsmn_init(&p);
-	jsmn_parse(&p, json_str, strlen(json_str), tokens, res);
-
-	/* Very naive traversal to find "vocab" inside "model" */
-	/* Check structure: model -> vocab -> [token: id] OR {token: id} */
-	/* Gemma tokenizer.json usually: {"model": {"vocab": {"<pad>": 0, ...}}} */
-
-	int i = 0;
-	/* Find model object */
-	bool in_vocab = false;
-
-	/* Skip root object */
-	if (tokens[0].type == JSMN_OBJECT)
-		i++;
-
-	for (; i < res; i++) {
-		if (tokens[i].type == JSMN_STRING) {
-			char *key = json_str + tokens[i].start;
-			int key_len = tokens[i].end - tokens[i].start;
-			char key_buf[MAX_TOKEN_LEN];
-			if (key_len < MAX_TOKEN_LEN) {
-				strncpy(key_buf, key, key_len);
-				key_buf[key_len] = '\0';
-			} else
-				key_buf[0] = '\0';
-
-			if (!in_vocab && strcmp(key_buf, "vocab") == 0) {
-				in_vocab = true;
-				i++; // Skip key
-				// Next should be object start
-				continue;
-			}
-
-			if (in_vocab) {
-				/* We are inside vocab object. Key is token, Value is ID */
-				/* Handle token escaping? JSON string might contain escaped chars.
-                   For simplicity, we use raw string segment for now. 
-                   Real tokenizer.json uses specialized char replacements (e.g. whitespace) */
-
-				// key is extracted above (key_buf).
-				// But jsmntok points to raw JSON, including quotes/escapes?
-				// JSMN gives content inside quotes.
-
-				int32_t val_id = 0;
-				// Move to value
-				if (i + 1 < res) {
-					// Check if value is integer (ID) or map (score/id)
-					if (tokens[i + 1].type == JSMN_PRIMITIVE) {
-						// Parse int
-						char *val_str = json_str + tokens[i + 1].start;
-						char scratch[32];
-						int vlen = tokens[i + 1].end - tokens[i + 1].start;
-						if (vlen < 32) {
-							strncpy(scratch, val_str, vlen);
-							scratch[vlen] = '\0';
-							val_id = atoi(scratch);
-
-							/* Insert */
-							/* Important: Handle " " (sentencepiece underscore) replacement */
-							/* Gemma uses " " (U+2581) for space */
-							/* For simplicity in this greedy tokenizer, we will manually handle input mapping */
-
-							ht_insert(t, key_buf, val_id);
-
-							if (val_id >= 0 && val_id < t->vocab_size) {
-								/* Replace SPIECE_UNDERLINE (0xE2 0x96 0x81) with space for readable decode?
-                                    Or keep raw? For Shader code, we want raw usually, but standard text needs space.
-                                    Let's store raw for now. */
-								if (t->reverse_map[val_id])
-									bfree(t->reverse_map[val_id]);
-								t->reverse_map[val_id] = bstrdup(key_buf);
-							}
-						}
-					}
-					// Skip value
-					i++;
-				}
-
-				/* Check if vocab object ended? 
-                    JSMN flattened structure limits effective scope tracking without nesting count. 
-                    We assume vocab is the big map and we iterate until end or weird generic structure. */
-			}
-		} else if (tokens[i].type == JSMN_OBJECT || tokens[i].type == JSMN_ARRAY) {
-			/* Nested structures handling omitted for strict "vocab": { map } structure assumption */
-		}
-	}
-
-	bfree(tokens);
-	bfree(json_str);
-	return t;
+invalid:
+    llm_tokenizer_destroy(t);
+    t = NULL;
+done:
+    bfree(tokens);
+    bfree(json_str);
+    return t;
 }
 
 void llm_tokenizer_destroy(llm_tokenizer_t *t)

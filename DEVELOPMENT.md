@@ -430,3 +430,33 @@ provisioned data directory; no OBS Studio installation is required.
 This is the same filter/source/transition implementation, not a forked
 rendering engine. The host is responsible for restricting its exposed
 shader settings and for verifying actual native render results.
+
+### JSON, vocabulary and audio audit regressions
+
+The small native JSON parser accepts one complete document (maximum
+nesting depth 128), with identical count-only and token-emitting
+grammar, raw string offsets and direct-child counts. It rejects
+malformed separators, incomplete containers and insufficient token
+capacity. Initialize the parser for each pass.
+
+The optional local tokenizer still implements a simplified greedy
+encoder over a vocabulary object, not a complete SentencePiece/BPE
+implementation. Loading validates the vocabulary scope and integer IDs
+before accepting a model; unsupported vocabulary layouts fail rather
+than silently creating an empty tokenizer. Raw escaped token text and
+full model-specific tokenization remain outside this qualification.
+
+On Linux with libobs development headers and a built module:
+
+```bash
+bash scripts/verify-audit-regressions.sh /path/to/hypershader.so
+HS_AUDIT_UBSAN=1 bash scripts/verify-audit-regressions.sh /path/to/hypershader.so
+```
+
+The isolated tests exercise the parser in both parent-link modes,
+vocabulary encode/decode and allocation balance on failed loads,
+the real no-audio-output probe and repeated thread joining, FFT
+normalization with/without smoothing storage, and the type-level OBS
+Reset Shader Timer button. The legacy ShaderToy import and mix-probe
+callbacks are not currently registered as property controls; these
+tests do not imply a restored import UI or a qualified LiteRT model.

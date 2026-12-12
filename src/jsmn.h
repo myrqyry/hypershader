@@ -2,6 +2,8 @@
 #ifndef JSMN_H
 #define JSMN_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,7 +28,10 @@ typedef struct {
 
 void jsmn_init(jsmn_parser *parser);
 
-/* Run JSON parser. It parses a JSON data string into an array of tokens, each describing a single JSON object. */
+/* Parse one complete JSON document with a freshly initialized parser.
+ * NULL tokens validates and counts, otherwise emits preorder raw slices.
+ * Container sizes count direct children (object keys and values separately).
+ * Returns 0 for whitespace, -1 for malformed input, excessive depth or capacity. */
 int jsmn_parse(jsmn_parser *parser, const char *js, size_t len, jsmntok_t *tokens, unsigned int num_tokens);
 
 #ifdef __cplusplus
