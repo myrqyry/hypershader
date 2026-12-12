@@ -280,6 +280,8 @@ struct hypershader_data {
 
 	pthread_t probe_thread; /* thread for mix probing */
 	_Atomic bool probe_running;
+	pthread_mutex_t probe_mutex;
+	bool probe_joinable;
 
 	pthread_mutex_t mutex;                 /* General lock for effect/metadata sync */
 	_Atomic bool refreshing_properties;    /* Re-entrancy guard for property callbacks */

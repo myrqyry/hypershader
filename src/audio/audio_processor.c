@@ -127,6 +127,8 @@ void *probe_audio_mixes_thread(void *param)
 	audio_t *a = obs_get_audio();
 	if (!a) {
 		blog(LOG_WARNING, "[hypershader] No audio output handler available to probe mixes");
+		if (s)
+			atomic_store(&s->probe_running, false);
 		return NULL;
 	}
 
@@ -156,6 +158,43 @@ void *probe_audio_mixes_thread(void *param)
 	if (s)
 		s->probe_running = false;
 	return NULL;
+}
+
+/* Worker completion and pthread ownership are separate states. The
+ * lifecycle mutex is never taken by the worker or the render thread. */
+bool hs_mix_probe_start(struct hypershader_data *s)
+{
+    if (!s)
+        return false;
+    pthread_mutex_lock(&s->probe_mutex);
+    if (atomic_load(&s->probe_running)) {
+        pthread_mutex_unlock(&s->probe_mutex);
+        return false;
+    }
+    if (s->probe_joinable) {
+        pthread_join(s->probe_thread, NULL);
+        s->probe_joinable = false;
+    }
+    atomic_store(&s->probe_running, true);
+    s->probe_joinable = pthread_create(&s->probe_thread, NULL, probe_audio_mixes_thread, s) == 0;
+    if (!s->probe_joinable)
+        atomic_store(&s->probe_running, false);
+    bool started = s->probe_joinable;
+    pthread_mutex_unlock(&s->probe_mutex);
+    return started;
+}
+
+void hs_mix_probe_stop(struct hypershader_data *s)
+{
+    if (!s)
+        return;
+    pthread_mutex_lock(&s->probe_mutex);
+    if (s->probe_joinable) {
+        pthread_join(s->probe_thread, NULL);
+        s->probe_joinable = false;
+    }
+    atomic_store(&s->probe_running, false);
+    pthread_mutex_unlock(&s->probe_mutex);
 }
 
 /* ============================================================================
@@ -678,75 +717,48 @@ void compute_audio_features(struct hypershader_data *s, float *window, int n)
 	int nbins = s->audio_window_size / 2;
 	float smooth_factor = 0.5f; // Texture smoothing
 
-	if (s->fft_texture_history) {
-		for (int i = 0; i < AUDIO_TEX_WIDTH; i++) {
-			/* Map pixel X to frequency bin with improved interpolation for small FFT sizes */
-			float findex = (float)i * (float)nbins / (float)AUDIO_TEX_WIDTH;
-			int i0 = (int)findex;
-			int i1 = (i0 + 1 < nbins) ? i0 + 1 : i0;
-			float t = findex - (float)i0;
+	for (int i = 0; i < AUDIO_TEX_WIDTH; i++) {
+		/* Map pixel X to frequency bin with improved interpolation for small FFT sizes */
+		float findex = (float)i * (float)nbins / (float)AUDIO_TEX_WIDTH;
+		int i0 = (int)findex;
+		int i1 = (i0 + 1 < nbins) ? i0 + 1 : i0;
+		float t = findex - (float)i0;
 
-			/* Handle edge cases for small FFT sizes */
-			if (nbins <= 1) {
-				/* Not enough bins for interpolation, use single bin */
-				i0 = 0;
-				i1 = 0;
-				t = 0.0f;
-			} else if (i0 >= nbins) {
-				/* Clamp to last bin */
-				i0 = nbins - 1;
-				i1 = nbins - 1;
-				t = 0.0f;
-			}
+		/* Handle edge cases for small FFT sizes */
+		if (nbins <= 1) {
+			/* Not enough bins for interpolation, use single bin */
+			i0 = 0;
+			i1 = 0;
+			t = 0.0f;
+		} else if (i0 >= nbins) {
+			/* Clamp to last bin */
+			i0 = nbins - 1;
+			i1 = nbins - 1;
+			t = 0.0f;
+		}
 
-			float mag0 = sqrtf(s->fft_out[i0].r * s->fft_out[i0].r + s->fft_out[i0].i * s->fft_out[i0].i);
-			float mag1 = sqrtf(s->fft_out[i1].r * s->fft_out[i1].r + s->fft_out[i1].i * s->fft_out[i1].i);
-			float mag = (mag0 * (1.0f - t) + mag1 * t);
+		float mag0 = sqrtf(s->fft_out[i0].r * s->fft_out[i0].r + s->fft_out[i0].i * s->fft_out[i0].i);
+		float mag1 = sqrtf(s->fft_out[i1].r * s->fft_out[i1].r + s->fft_out[i1].i * s->fft_out[i1].i);
+		float mag = (mag0 * (1.0f - t) + mag1 * t);
 
-			/* Normalize and scale */
-			mag /= (float)s->audio_window_size;
-			mag *= 0.15f;
+		/* Normalize and scale */
+		mag /= (float)s->audio_window_size;
+		mag *= 0.15f;
 
-			/* Apply temporal smoothing */
+		/* Optional temporal smoothing, with the same normalization in
+		 * both paths when no history allocation is available. */
+		if (s->fft_texture_history) {
 			s->fft_texture_history[i] =
 				s->fft_texture_history[i] * smooth_factor + mag * (1.0f - smooth_factor);
 			mag = s->fft_texture_history[i];
-
-			int spectrum = (int)(mag * 255.0f);
-			if (spectrum < 0)
-				spectrum = 0;
-			if (spectrum > 255)
-				spectrum = 255;
-			s->audio_texture_data[i] = (uint8_t)spectrum;
 		}
-	} else {
-		/* Fallback if no history buffer (should not happen) */
-		for (int i = 0; i < AUDIO_TEX_WIDTH; i++) {
-			float findex = (float)i * (float)nbins / (float)AUDIO_TEX_WIDTH;
-			int i0 = (int)findex;
-			int i1 = (i0 + 1 < nbins) ? i0 + 1 : i0;
-			float t = findex - (float)i0;
 
-			/* Handle edge cases for small FFT sizes */
-			if (nbins <= 1) {
-				/* Not enough bins for interpolation, use single bin */
-				i0 = 0;
-				i1 = 0;
-				t = 0.0f;
-			} else if (i0 >= nbins) {
-				/* Clamp to last bin */
-				i0 = nbins - 1;
-				i1 = nbins - 1;
-				t = 0.0f;
-			}
-
-			float mag0 = sqrtf(s->fft_out[i0].r * s->fft_out[i0].r + s->fft_out[i0].i * s->fft_out[i0].i);
-			float mag1 = sqrtf(s->fft_out[i1].r * s->fft_out[i1].r + s->fft_out[i1].i * s->fft_out[i1].i);
-			float mag = (mag0 * (1.0f - t) + mag1 * t) * 0.15f;
-
-			int spectrum = (int)(mag * 255.0f);
-			s->audio_texture_data[i] = (uint8_t)(spectrum > 255 ? 255 : (spectrum < 0 ? 0 : spectrum));
-		}
+		int spectrum = (int)(mag * 255.0f);
+		if (spectrum < 0)
+			spectrum = 0;
+		if (spectrum > 255)
+			spectrum = 255;
+		s->audio_texture_data[i] = (uint8_t)spectrum;
 	}
 
 	/* The second row is the actual latest PCM waveform. A zero sample is

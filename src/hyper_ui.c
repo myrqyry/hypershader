@@ -2893,9 +2893,10 @@ bool reset_time_clicked(obs_properties_t *props, obs_property_t *property, void 
 	UNUSED_PARAMETER(props);
 	UNUSED_PARAMETER(property);
 	struct hypershader_data *s = data;
-	if (s)
-		s->time_accumulator = 0.0f;
-        s->shader_frame_count = 0.0f;
+	if (!s)
+		return false;
+	s->time_accumulator = 0.0f;
+	s->shader_frame_count = 0.0f;
 	blog(LOG_INFO, "[hypershader] Time reset");
 	return false;
 }
@@ -2904,24 +2905,16 @@ bool reset_time_clicked(obs_properties_t *props, obs_property_t *property, void 
 
 bool log_audio_mixes_clicked(obs_properties_t *props, obs_property_t *property, void *data)
 {
-	(void)props;
-	(void)property;
-	struct hypershader_data *s = data;
-
-	if (s->probe_running) {
-		blog(LOG_INFO, "[hypershader] Audio mix probe already in progress");
-		return false;
-	}
-
-	s->probe_running = true; /* set BEFORE create so filter_destroy always joins */
-	if (pthread_create(&s->probe_thread, NULL, probe_audio_mixes_thread, s) == 0) {
-		blog(LOG_INFO, "[hypershader] Started audio mix probe in background");
-	} else {
-		s->probe_running = false;
-		blog(LOG_ERROR, "[hypershader] Failed to start audio mix probe thread");
-	}
-
-	return false;
+    (void)props;
+    (void)property;
+    struct hypershader_data *s = data;
+    if (hs_mix_probe_start(s))
+        blog(LOG_INFO, "[hypershader] Started audio mix probe in background");
+    else if (s && atomic_load(&s->probe_running))
+        blog(LOG_INFO, "[hypershader] Audio mix probe already in progress");
+    else if (s)
+        blog(LOG_ERROR, "[hypershader] Failed to start audio mix probe thread");
+    return false;
 }
 
 bool channel_type_changed(void *priv, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)

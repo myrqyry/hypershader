@@ -17,6 +17,8 @@ void *audio_worker(void *p);
 
 /* Audio mix probing thread */
 void *probe_audio_mixes_thread(void *param);
+bool hs_mix_probe_start(struct hypershader_data *s);
+void hs_mix_probe_stop(struct hypershader_data *s);
 
 /* Explicit isolated output diagnostic, never changes OBS audio routes. */
 bool hs_output_test_refresh(obs_property_t *picker, const char *saved);

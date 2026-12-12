@@ -1572,11 +1572,7 @@ static void filter_destroy(void *data)
 
 	hs_output_test_stop(s);
 
-	if (s->probe_running) {
-		log_debug_direct("filter_destroy: Stop mix probe");
-		s->probe_running = false;
-		pthread_join(s->probe_thread, NULL);
-	}
+	hs_mix_probe_stop(s);
 
 	/* 2. Stop shader load worker BEFORE entering graphics context.
 	 * If we join inside obs_enter_graphics(), queued graphics tasks may stall
@@ -1854,6 +1850,7 @@ static void filter_destroy(void *data)
 
 	/* Destroy mutexes (note: mutex was unlocked earlier to prevent deadlock) */
 	pthread_mutex_destroy(&s->sound_preview_mutex);
+	pthread_mutex_destroy(&s->probe_mutex);
 	pthread_mutex_destroy(&s->mutex);
 
 	log_debug_direct("filter_destroy: bfree(s)");
@@ -3014,6 +3011,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
 	pthread_mutex_init(&s->mutex, &attr);
 	pthread_mutex_init(&s->sound_preview_mutex, NULL);
+	pthread_mutex_init(&s->probe_mutex, NULL);
+	atomic_init(&s->probe_running, false);
 	atomic_init(&s->sound_preview_running, false);
 	pthread_mutexattr_destroy(&attr);
 
