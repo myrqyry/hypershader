@@ -13,6 +13,7 @@ A fixed-height region replaces the still with native output while it
 is visible; the still returns when the preview stops. Scroll/leave,
 catalog refresh/filtering, view change and tab/dock hide retire it.
 Six seconds from submission (including compile time) limits the work.
+At the cutoff the status explains the limit and invites re-hover to replay.
 The Qt-thread pressure check reads the byte-identical Synapse
 render_pressure_v1.hpp at admission and every 250 ms during the
 preview. At >=90% of the configured frame budget, it defers or retires
@@ -23,6 +24,13 @@ outside the installed root are excluded. Includes retain the normal
 native loader's security rules. Unsupported platforms use still images.
 
 ## Evidence
+
+2026-12-11 follow-up: the native X11 hover regression passed all seven
+checks after the cutoff-message change. Measured hover-to-retirement
+intervals were 6.435 and 6.952 seconds, including the 650 ms dwell.
+The test confirms actual pixels, replay, cleanup and live-target isolation;
+not physical GPU throughput or unsupported-platform rendering.
+
 
 - Red catalog test failed before shaderLibraryPreviewPath existed.
   Green test passed path/type exclusions and existing catalog checks.

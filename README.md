@@ -237,11 +237,22 @@ this implementation uses our existing instance lifecycle directly.
 
 ## Play dock
 
-The hypershader dock has a shared target-instance selector and three tabs:
+The hypershader dock has a shared target-instance selector and three core tabs:
 **Play**, **Library**, and **Builder**. Play builds its controls from the
 selected instance's compiled native OBS property schema. It provides
 requested audio/Sight/texture bindings, the shader's own typed controls,
 global compositing/time controls, bypass, freeze, and live input activity.
+
+A new dock explains how to add an instance and automatically selects the
+sole available target. Library explains role mismatches and unavailable
+loads. Builder provides native compiler diagnostics, a visible repair
+action for the failed draft, and **Save As** into a writable user export
+folder (not automatic preset registration). Failed shader loads display
+an error in OBS properties and refresh even on inactive instances.
+Play preserves active edits, dropdowns and slider drags during polling
+and restores focus after a same-instance edit commit.
+Optional Graph and Pipeline tabs explain missing Node.js and provide
+a Retry action without discarding the draft.
 
 Use **Vary** to perturb bounded artist float controls by a percentage of
 their declared range. Individual locks protect controls from variations.
@@ -479,14 +490,27 @@ installation, activation, or model transfer is performed.
 | --- | --- |
 | Linux | Primary development and real libobs/OpenGL verification target |
 | Windows | Both OBS32/33 native build/package targets passed |
-| macOS | Both Intel and Apple Silicon targets failed in the latest shared run; no current qualified package |
+| macOS | Intel and Apple Silicon passed the last completed shared build/package matrix; interactive rendering remains unqualified |
 | OBS 31 / 32 | Main development compatibility baseline |
-| OBS 33 | Linux and Windows passed the shared OBS33 SDK build; macOS qualification pending |
+| OBS 33 | Linux, Windows and both macOS architectures passed the last completed shared SDK build/package matrix |
 | HDR / 4K / diverse GPUs | Not comprehensively characterized yet |
 
-At `593a4a1`, the [verified Actions run](https://github.com/myrqyry/hypershader/actions/runs/45915623946) produced four downloadable Linux/Windows test packages across OBS 32.2.0 and 33.0.3. All four macOS jobs failed. These packages are preview artifacts, not fully qualified interactive runtimes.
+At `744b27b`, the [shared CI run](https://github.com/myrqyry/hypershader/actions/runs/48789305255) passed all eight OBS 32.2.0/33.0.3 platform build/package jobs; the [baseline CI](https://github.com/myrqyry/hypershader/actions/runs/48789304445) also passed. These results apply to that commit, not subsequent local changes or interactive Qt/ML qualification. The aggregate collection job was skipped; these are not published releases.
 
 Generated platform variants are currently local-only pending review. Their previously documented direct-load include limitations remain unresolved.
+
+## Render target lifetime reuse
+
+Named filter graphs support explicit current-frame transient targets.
+Compatible nonoverlapping lifetimes can share a physical texture;
+persistent history and baked geometry remain separate. Detail Pixel Art,
+Particle Fountain and Voronoi Assembly now use this allocation contract.
+Native Linux tests on Mesa and NVIDIA verified the converted effects;
+exact pixel comparisons cover Pixel Art and deterministic Voronoi states,
+and the particle simulation passed its behavioral regression. At 1080p
+SDR one instance of each saves about 10.55 MiB of logical texture payload,
+not measured driver VRAM or a frame-rate improvement.
+See [render graph lifetime rules](docs/TWO-BUFFER-GRAPH.md).
 
 ## Declarative multipass authoring
 
@@ -706,6 +730,12 @@ bash scripts/verify-shader-builder-browser.sh
 scripts/verify-two-buffer-graph.sh
 scripts/verify-two-buffer-example.sh
 scripts/verify-global-compositor.sh
+# Recent native regressions (pass an actual built module path)
+bash scripts/verify-transient-graph.sh /path/to/hypershader.so "$PWD/data" all
+bash scripts/verify-audit-regressions.sh /path/to/hypershader.so
+bash scripts/verify-cold-start-dock.sh /path/to/hypershader.so
+bash scripts/verify-performance-panel.sh /path/to/hypershader.so
+
 
 # Shared Sight signal and hand ripple integration (explicit fixtures for live checks)
 bash scripts/verify-sight-interop.sh

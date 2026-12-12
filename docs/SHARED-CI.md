@@ -32,8 +32,8 @@ are not public releases or automatic licensing clearance.
 
 Local: fresh Release-like build with installed OBS 32.2.0 SDK and
 optional backends disabled. All 37 native render contracts passed on
-isolated OpenGL; package-layout fixture tests passed. The private
-repository stays private. Hosted qualification is pending.
+isolated OpenGL; package-layout fixture tests passed. The historical local result predates hosted qualification.
+At `744b27b`, [shared CI run 48789305255](https://github.com/myrqyry/hypershader/actions/runs/48789305255) passed all eight platform/SDK build-package jobs and all four shared engine jobs; the collection job was skipped. [Baseline CI](https://github.com/myrqyry/hypershader/actions/runs/48789304445) passed at the same commit. This does not qualify optional Qt/ML runtime behavior or later commits.
 
 ## PR #1 follow-up
 

@@ -2,11 +2,17 @@
 
 ## Design
 
-One shared UUID-selected instance across Play, Library and Builder. Never
-guess a live target. Read compiled native property schema only after the
+One shared UUID-selected instance across Play, Library and Builder. Automatically select the sole available
+instance, otherwise retain the explicit UUID selection. Never guess among
+multiple live targets. Read compiled native property schema only after the
 selected logical path has completed compilation. Every edit checks the
 current UUID, path and compile revision. A pending/failed compile disables
 the editor. The normal OBS property panel remains available.
+Empty targets and incompatible Library roles have explicit guidance.
+Polling does not replace a focused editor, active slider drag or open
+combo popup. A completed edit can rebuild the form while restoring focus
+to the same control and compiled instance; stale targets cannot receive
+the edit. Variation locks have visible labels.
 
 - Play: bypass, global time freeze/resume, typed controls and requested
   input routing; the status strip reflects actual recent render and PCM

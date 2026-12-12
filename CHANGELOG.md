@@ -3,6 +3,28 @@
 Changes listed here describe the current development branch, not a
 published binary release or a promise of platform parity.
 
+## Unreleased — transient render targets and first-use reliability
+
+- Explicit transient lifetime descriptors and compatible physical target
+  reuse for named filter graphs; no automatic lifetime inference.
+- Convert Detail Pixel Art, Particle Fountain sprite rendering and Voronoi
+  Assembly live passes, preserving actual history and baked geometry.
+  Calculated combined 1080p SDR payload savings: about 10.55 MiB.
+- Complete-document JSON parsing, validated vocabulary loading and cleanup,
+  null-safe timer reset, audio mix-probe thread joining and consistent FFT
+  normalization with or without smoothing storage.
+- Improve dock onboarding, compatible target guidance, compiler error
+  recovery, visible AI repair, writable Save As exports, compiler Retry,
+  and conditional audio diagnostics.
+- Preserve slider, keyboard and combo interaction; restore focus after
+  same-instance commits. Deliver compile completion notifications to
+  inactive sources on the UI thread.
+- Native Linux checks: cold-start dock 18/18, live catalog 15/15, Play and
+  Library hover regression 7/7; Mesa/NVIDIA graph and effect checks.
+  Transient allocator and Pixel Art live resizing passed. Particle and
+  Voronoi effect-specific live resizing, measured VRAM/timing, optional
+  LiteRT inference and cross-platform interactive previews remain open.
+
 ## Unreleased — organic materials, native geometry and shader authoring
 
 ### Added
