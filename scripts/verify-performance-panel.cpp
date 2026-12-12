@@ -157,6 +157,8 @@ int main(int argc,char**argv){
  }
  auto*freeze=panel.findChild<QPushButton*>("hsPerformanceFreeze");freeze->click();bool paused=get(a,"speed")==0;freeze->click();bool resumed=get(a,"speed")>0;
  auto*bypass=panel.findChild<QPushButton*>("hsPerformanceBypass");bypass->click();bool disabled=!obs_source_enabled(a);bypass->click();bool enabled=obs_source_enabled(a);
+ // The preceding UI-only interactions can exceed the one-second freshness window.
+ drain();render(a);
  calldata_t cd;calldata_init(&cd);bool telemetry=proc_handler_call(obs_source_get_proc_handler(a),"hypershader_live_status",&cd)&&calldata_bool(&cd,"rendering");calldata_free(&cd);
  target=QString::fromUtf8(obs_source_get_uuid(b));panel.refresh(true);drain();
  bool switchWorks=!morph->isEnabled()&&get(b,"param_audio_gain")==other&&panel.findChild<QWidget*>("hsLive_param_audio_gain");

@@ -3,7 +3,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 module="$(realpath "${1:-$repo/build_x86_64/hypershader.so}")"
 data="$(realpath "${2:-$repo/data}")"
-work="$(mktemp -d /tmp/hs-performance-panel.XXXXXX)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/hs-performance-panel.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 export MESA_SHADER_CACHE_DISABLE=true
 inc="$(pkg-config --variable=includedir libobs)/obs"
@@ -18,11 +18,20 @@ mkdir -p "$work/data/shaders/tests"
 cat > "$work/data/shaders/tests/performance_modulation_probe.effect" <<'SHADER'
 #include "../../stdlib/hypershader_standard.glsl"
 uniform float amount; // @min 0 @max 1 @step 0.01 @default 0.25
-void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,0,0,1);}
+// Keep TEXCOORD0 live even on drivers optimizing unused vertex inputs.
+void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amount,saturate(fragCoord.x/128.),0,1);}
 HYPERSHADER_PIXEL_WRAPPER
 SHADER
-if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 35 "$work/panel" "$module" "$work/data" "$work/aftermarket.so") >"$work/result.log" 2>&1; then
+# Default isolated Mesa run; explicit hardware mode uses the caller's display.
+runner=(xvfb-run -a)
+if [[ "${HS_TEST_SOFTWARE_GL:-1}" == 0 ]]; then
+  : "${DISPLAY:?Hardware test requires an active GPU-backed display}"
+  runner=()
+fi
+if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE="${HS_TEST_SOFTWARE_GL:-1}" "${runner[@]}" timeout 35 "$work/panel" "$module" "$work/data" "$work/aftermarket.so") >"$work/result.log" 2>&1; then
+ if [[ -n "${HS_TEST_LOG:-}" ]]; then cp "$work/result.log" "$HS_TEST_LOG"; fi
  grep -E '^PERFORMANCE_PANEL_INTERACTION|^PERFORMANCE_PANEL controls' "$work/result.log" || true
  tail -65 "$work/result.log";exit 1
 fi
-grep -E '^(PERFORMANCE_(PANEL|MODULATION|PCM|FORMULA)|LIGHT_PAD)' "$work/result.log"
+if [[ -n "${HS_TEST_LOG:-}" ]]; then cp "$work/result.log" "$HS_TEST_LOG"; fi
+grep -E 'Loading up OpenGL|OpenGL loaded successfully|Adapter:|OpenGL renderer|^(PERFORMANCE_(PANEL|MODULATION|PCM|FORMULA)|LIGHT_PAD)' "$work/result.log"

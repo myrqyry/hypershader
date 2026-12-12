@@ -168,3 +168,39 @@ fixture also tests inactive polling, mismatched UUID/age and scalar parsing.
 The previous oscillator/PCM/Play tests remain separately runnable.
 Linux Qt/no-ML only; other platforms and full production OBS sessions are
 not qualified by these tests.
+
+### Hardware and installed-package qualification
+
+On 2026-12-11, the formula feature at 6f208bb passed the full
+Performance-panel probe on both Mesa llvmpipe and NVIDIA RTX 2070
+SUPER (620.73.04). The old and new modules originally produced black
+probe pixels on NVIDIA because its compiler removed unused TEXCOORD0;
+the test fixture now uses the coordinate in the unmeasured green
+channel. The probe explicitly renders before checking the one-second
+telemetry freshness window. Neither change modifies production code.
+
+To repeat the hardware probe from a GPU-backed X display:
+```sh
+HS_TEST_SOFTWARE_GL=0 HS_TEST_LOG=/path/to/full.log \
+  scripts/verify-performance-panel.sh /path/to/hypershader.so /path/to/data
+```
+Default remains isolated software Xvfb. Set TMPDIR to a spacious drive
+for disposable fixtures. Verify the adapter in the log, not just the
+requested setting.
+
+Mesa formula pixels 128/64/32 and NVIDIA 127/64/32 (positive,
+invalid, negative). URL Source provider integration passed; Timeline
+passed 65/65 checks. Installed JKPS provider did not expose its
+gesture recording buttons and failed its path tests on both the
+previous installed binary and the new module. This separate provider
+compatibility issue is unresolved, not counted as a pass.
+
+Installed the qualified module in both existing module locations,
+plus TinyExpr notice and updated notice index, preserving all other
+installed assets (including two installed-only shaders). Previous
+package retained for rollback. Installed NVIDIA repeat passed the
+entire panel probe, with checksum verification; the first installed
+run passed formula, lighting and audio but failed bypass/freshness.
+The intermittent bypass/telemetry failure has not been root-caused.
+The full native suite, actual Colorway visual audit and other OS
+builds have not been rerun. No push.
