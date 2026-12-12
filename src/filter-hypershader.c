@@ -390,8 +390,9 @@ static void check_and_refresh_ui(struct hypershader_data *s)
 	/* Use atomic exchange to ensure we only refresh once per update */
 	if (atomic_compare_exchange_strong(&s->needs_properties_refresh, &expected, false)) {
 		/* Defer to UI thread - never call obs_source_update_properties from render path */
-		obs_source_get_ref(s->context);
-		obs_queue_task(OBS_TASK_UI, deferred_properties_refresh, s->context, false);
+		obs_source_t *source = obs_source_get_ref(s->context);
+		if (source)
+			obs_queue_task(OBS_TASK_UI, deferred_properties_refresh, source, false);
 	}
 }
 
@@ -4338,8 +4339,6 @@ static void shader_load_complete_task(void *param)
 			}
 		}
 
-		schedule_property_refresh(s);
-
 		/* Free old resources */
 		if (old_effect) {
 			gs_effect_destroy(old_effect);
@@ -4389,10 +4388,14 @@ static void shader_load_complete_task(void *param)
 	}
 
 	publish_builder_compile_result(task, compiled, res ? res->error : NULL);
-	if (!compiled)
-		schedule_property_refresh(s);
 	free_shader_resource(res);
 	obs_leave_graphics();
+
+	/* Publish the complete receipt before notifying the UI. An inactive
+	 * filter/source may never render again, so do not leave this update
+	 * pending until the next video frame. The queued task owns a ref. */
+	schedule_property_refresh(s);
+	check_and_refresh_ui(s);
 
 	/* Cleanup task data */
 	if (task->path)

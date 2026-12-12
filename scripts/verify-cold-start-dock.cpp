@@ -18,6 +18,8 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QDir>
+#include <QThread>
+#include <atomic>
 #include <functional>
 OBS_DECLARE_MODULE()
 static void check(const char *name,bool ok){blog(ok?LOG_INFO:LOG_ERROR,"COLD_DOCK %s=%d",name,ok);}
@@ -45,8 +47,29 @@ static void probe(){
  auto *output=props?obs_properties_get(props,"output_test_group"):nullptr;
  check("initial_properties",global&&output&&!obs_property_visible(global)&&!obs_property_visible(output));
  if(props)obs_properties_destroy(props);
+ // A filter which is not attached or rendered must still notify an
+ // existing properties view of its completed load result.
+ struct Notice {
+   obs_source_t* source;
+   std::atomic<bool> failed{false},ready{false},wrongThread{false};
+ } notice{a};
+ auto onProperties=[](void*opaque,calldata_t*){
+   auto*n=static_cast<Notice*>(opaque);
+   if(QThread::currentThread()!=qApp->thread()){n->wrongThread=true;return;}
+   auto*receipt=obs_source_get_private_settings(n->source);
+   const QString state=QString::fromUtf8(obs_data_get_string(receipt,"hypershader_live_state"));
+   obs_data_release(receipt);
+   auto*p=obs_source_properties(n->source);
+   if(!p)return;
+   auto*error=obs_properties_get(p,"shader_load_error");
+   if(state=="failed"&&error&&obs_property_text_info_type(error)==OBS_TEXT_INFO_ERROR)n->failed=true;
+   if(state=="ready"&&!error)n->ready=true;
+   obs_properties_destroy(p);
+ };
+ auto*propertySignals=obs_source_get_signal_handler(a);
+ signal_handler_connect(propertySignals,"update_properties",onProperties,&notice);
  QTemporaryFile outside;
- bool rejected=false,cleared=false;
+ bool rejected=false,cleared=false,notifiedFailure=false,notifiedRecovery=false;
  if(outside.open()){
    outside.write("invalid effect");outside.flush();
    auto *cfg=obs_source_get_settings(a);
@@ -61,6 +84,8 @@ static void probe(){
          obs_property_text_info_type(error)==OBS_TEXT_INFO_ERROR;
       if(p)obs_properties_destroy(p);return ok;
    },5000);
+   notifiedFailure=until([&]{return notice.failed.load();},2500);
+   notice.ready=false;
    cfg=obs_source_get_settings(a);
    obs_data_set_string(cfg,"shader_file","shaders/root/filter.pixel_art.effect");
    obs_source_update(a,cfg);obs_data_release(cfg);
@@ -72,7 +97,11 @@ static void probe(){
       bool ok=ready&&p&&!obs_properties_get(p,"shader_load_error");
       if(p)obs_properties_destroy(p);return ok;
    },8000);
+   notifiedRecovery=until([&]{return notice.ready.load();},2500);
  }
+ signal_handler_disconnect(propertySignals,"update_properties",onProperties,&notice);
+ check("inactive_failure_notification",notifiedFailure&&!notice.wrongThread.load()&&!obs_source_showing(a));
+ check("inactive_recovery_notification",notifiedRecovery&&!notice.wrongThread.load()&&!obs_source_showing(a));
  check("custom_error",rejected);
  check("error_clears",cleared);
  refresh->click();

@@ -467,7 +467,8 @@ Run `bash scripts/verify-cold-start-dock.sh /path/to/hypershader.so`
 against a built Qt module on Linux with OBS, Qt6 development headers,
 Xvfb and Node on PATH. The isolated profile verifies empty and sole
 target states, retained selection, role mismatch explanations, shader
-error and recovery properties, conditional audio diagnostics, actual
+error and recovery properties (including UI-thread notifications for an
+unattached, non-rendering filter), conditional audio diagnostics, actual
 native validation failure and visible repair prompt, writable Save As
 export, and missing/restored compiler prerequisites. It does not
 install into the user's OBS profile. Save As is an export, not an

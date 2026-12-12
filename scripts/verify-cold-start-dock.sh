@@ -15,4 +15,4 @@ timeout -k 5 55 xvfb-run -a -s '-screen 0 1280x960x24' env HOME="$root/home" XDG
 rc=$?
 set -e
 grep -E "COLD_DOCK|COLD_REPAIR|COLD_EXPORT" "$root/obs.log" || true
-if [[ "$rc" != 0 ]] || [[ $(grep -c 'COLD_DOCK .*=[1]$' "$root/obs.log") != 16 ]] || grep -q 'COLD_DOCK .*=[0]$' "$root/obs.log"; then tail -45 "$root/obs.log";exit 1;fi
+if [[ "$rc" != 0 ]] || [[ $(grep -c 'COLD_DOCK .*=[1]$' "$root/obs.log") != 18 ]] || grep -q 'COLD_DOCK .*=[0]$' "$root/obs.log"; then tail -45 "$root/obs.log";exit 1;fi
