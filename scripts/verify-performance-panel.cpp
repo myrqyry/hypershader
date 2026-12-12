@@ -85,8 +85,44 @@ int main(int argc,char**argv){
   panel.refresh(true);drain();
   gain=panel.findChild<QWidget*>("hsLive_param_gain");spin=gain->findChild<QDoubleSpinBox*>();lock=gain->findChild<QCheckBox*>();
  }
- std::cout<<"PERFORMANCE_PANEL_INTERACTION lock_label="<<lockLabel<<" active_drag="<<interaction<<std::endl;
- ok &= lockLabel&&interaction;
+ // Real keyboard focus and a visible combo popup must survive external
+ // value changes and the ordinary polling refresh. Commit a spin edit
+ // separately to check focus restoration across an intentional rebuild.
+ auto external=[&](double value){
+  auto*d=obs_source_get_settings(a);
+  obs_data_set_double(d,"param_gain",value);obs_source_update(a,d);obs_data_release(d);
+ };
+ panel.activateWindow();spin->setFocus();QTest::qWait(80);
+ QPointer<QDoubleSpinBox> retainedSpin=spin;
+ bool focused=spin->hasFocus();
+ external(before+.1);panel.refresh(false);drain();
+ bool keyboard=focused&&retainedSpin&&retainedSpin->hasFocus();
+ external(before);panel.refresh(true);drain();
+ gain=panel.findChild<QWidget*>("hsLive_param_gain");spin=gain->findChild<QDoubleSpinBox*>();lock=gain->findChild<QCheckBox*>();
+ auto*combo=panel.findChild<QComboBox*>("hsLive_audio_source");
+ bool popup=false;
+ if(combo){
+  QPointer<QComboBox> retainedCombo=combo;
+  combo->showPopup();QTest::qWait(60);
+  bool shown=combo->view()->isVisible();
+  external(before+.2);panel.refresh(false);drain();
+  popup=shown&&retainedCombo&&retainedCombo->view()->isVisible();
+  if(retainedCombo)retainedCombo->hidePopup();
+ }
+ external(before);panel.refresh(true);drain();
+ gain=panel.findChild<QWidget*>("hsLive_param_gain");spin=gain->findChild<QDoubleSpinBox*>();lock=gain->findChild<QCheckBox*>();
+ spin->setFocus();QTest::qWait(30);
+ bool hadFocus=spin->hasFocus();
+ const double desired=std::min(spin->maximum(),before+.3);
+ spin->setValue(desired);
+ QTest::keyClick(spin,Qt::Key_Return);drain();
+ auto*afterRow=panel.findChild<QWidget*>("hsLive_param_gain");
+ auto*afterSpin=afterRow?afterRow->findChild<QDoubleSpinBox*>():nullptr;
+ bool committedFocus=hadFocus&&afterSpin&&afterSpin->hasFocus()&&std::abs(get(a,"param_gain")-desired)<.001;
+ external(before);panel.refresh(true);drain();
+ gain=panel.findChild<QWidget*>("hsLive_param_gain");spin=gain->findChild<QDoubleSpinBox*>();lock=gain->findChild<QCheckBox*>();
+ std::cout<<"PERFORMANCE_PANEL_INTERACTION lock_label="<<lockLabel<<" active_drag="<<interaction<<" keyboard="<<keyboard<<" popup="<<popup<<" commit_focus="<<committedFocus<<std::endl;
+ ok &= lockLabel&&interaction&&keyboard&&popup&&committedFocus;
 
  setA->click();lock->setChecked(true);
  random->click();drain();bool locked=get(a,"param_gain")==before;

@@ -473,6 +473,10 @@ export, and missing/restored compiler prerequisites. It does not
 install into the user's OBS profile. Save As is an export, not an
 automatic registration of unvalidated code as an executable preset.
 Play interaction and variation locks are exercised by
-`scripts/verify-performance-panel.sh`. Unsupported preview backend
-guidance is capability-gated; actual Wayland/macOS/Windows behavior
-and the hover cutoff message still need platform qualification.
+`scripts/verify-performance-panel.sh`, including external updates
+during slider drags, focused numeric edits and open combo popups,
+and same-instance focus restoration after an Enter commit.
+`scripts/verify-library-hover-obs.sh` checks the actual preview pixels,
+six-second cutoff message, replay, cleanup and live-target isolation
+on X11. Unsupported preview backend guidance is capability-gated;
+actual Wayland/macOS/Windows behavior remains unqualified.

@@ -21,6 +21,7 @@ void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord){fragColor=float4(amoun
 HYPERSHADER_PIXEL_WRAPPER
 SHADER
 if ! (cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 35 "$work/panel" "$module" "$work/data" "$work/aftermarket.so") >"$work/result.log" 2>&1; then
+ grep -E '^PERFORMANCE_PANEL_INTERACTION|^PERFORMANCE_PANEL controls' "$work/result.log" || true
  tail -65 "$work/result.log";exit 1
 fi
 grep -E '^(PERFORMANCE_(PANEL|MODULATION|PCM)|LIGHT_PAD)' "$work/result.log"

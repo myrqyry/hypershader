@@ -168,7 +168,24 @@ private:
     obs_data_set_string(s,(key.left(key.size()-7)+"_uuid").toUtf8().constData(),"");
    obs_source_update(src,s);
   });
-  if(changed)QTimer::singleShot(0,this,[this]{refresh(true);});
+  if(changed){
+   // Only restore focus for the field that initiated this edit. If the
+   // user has already moved elsewhere or switched targets, do not steal it.
+   QPointer<QWidget> focused=QApplication::focusWidget();
+   QString name;
+   for(auto*w=focused.data();w&&w!=scroll;w=w->parentWidget()){
+    if(w->objectName()=="hsLiveEditor_"+key||w->objectName()=="hsLiveSlider_"+key||
+       w->objectName()=="hsLive_"+key){name=w->objectName();break;}
+   }
+   QTimer::singleShot(0,this,[this,token,focused,name]{
+    if(token!=identity)return;
+    bool restore=focused&&QApplication::focusWidget()==focused&&!name.isEmpty();
+    refresh(true);
+    if(restore&&token==identity)
+     if(auto*w=scroll->widget()->findChild<QWidget*>(name);w&&w->isEnabled()&&w->isVisible())
+      w->setFocus(Qt::OtherFocusReason);
+   });
+  }
  }
  void replaceForm(obs_properties_t*p,obs_data_t*s){
   int y=scroll->verticalScrollBar()->value();
@@ -225,7 +242,13 @@ private:
    for(const char*key:{"shader_params_group","global_overrides_group"})
     if(auto*v=obs_properties_get(p,key))addGroup(l,v,s);
   }
-  l->addStretch();auto*old=scroll->takeWidget();scroll->setWidget(body);if(old){for(auto*child:old->findChildren<QWidget*>())child->blockSignals(true);old->deleteLater();}scroll->verticalScrollBar()->setValue(y);
+  l->addStretch();
+  // Disable old editors before removing them: focus-out must not commit
+  // stale settings while the replacement form is being installed.
+  if(auto*old=scroll->widget())for(auto*child:old->findChildren<QWidget*>())child->blockSignals(true);
+  auto*old=scroll->takeWidget();scroll->setWidget(body);
+  if(old)old->deleteLater();
+  scroll->verticalScrollBar()->setValue(y);
  }
  void addLightingRhythm(QVBoxLayout*l,obs_data_t*s){
   auto*g=new QGroupBox("Lighting rhythm");auto*form=new QVBoxLayout(g);
@@ -405,7 +428,7 @@ private:
   if(type==OBS_PROPERTY_BOOL){auto*c=new QCheckBox;c->setChecked(obs_data_get_bool(s,k.constData()));connect(c,&QCheckBox::toggled,this,[=](bool v){write(key,v,token);});w=c;}
   else if(type==OBS_PROPERTY_FLOAT||type==OBS_PROPERTY_INT){
    auto*row=new QWidget;auto*r=new QHBoxLayout(row);r->setContentsMargins(0,0,0,0);r->setSpacing(3);
-   auto*spin=new QDoubleSpinBox;bool integer=type==OBS_PROPERTY_INT;
+   auto*spin=new QDoubleSpinBox;spin->setObjectName("hsLiveEditor_"+key);bool integer=type==OBS_PROPERTY_INT;
    double lo=integer?obs_property_int_min(p):obs_property_float_min(p),hi=integer?obs_property_int_max(p):obs_property_float_max(p);
    double step=integer?obs_property_int_step(p):obs_property_float_step(p);
    spin->setDecimals(integer?0:4);spin->setRange(lo,hi);spin->setSingleStep(step>0?step:1);spin->setKeyboardTracking(false);
@@ -413,10 +436,10 @@ private:
    connect(spin,&QDoubleSpinBox::editingFinished,this,[=]{write(key,integer?QVariant::fromValue((qlonglong)spin->value()):QVariant(spin->value()),token);});
    auto it=std::find_if(fields.begin(),fields.end(),[&](const auto&f){return f.key==key;});
    if(it!=fields.end()){
-    auto*slider=new QSlider(Qt::Horizontal);slider->setRange(0,1000);slider->setValue(qRound((spin->value()-lo)/(hi-lo)*1000));r->addWidget(slider,1);
+    auto*slider=new QSlider(Qt::Horizontal);slider->setObjectName("hsLiveSlider_"+key);slider->setRange(0,1000);slider->setValue(qRound((spin->value()-lo)/(hi-lo)*1000));r->addWidget(slider,1);
     connect(slider,&QSlider::valueChanged,spin,[=](int v){QSignalBlocker b(spin);spin->setValue(lo+(hi-lo)*v/1000.);});
     connect(slider,&QSlider::sliderReleased,this,[=]{write(key,spin->value(),token);});
-    auto*lock=new QCheckBox("Lock");lock->setAccessibleName("Lock "+label+" from variations");lock->setToolTip("Lock this slider so Vary does not change it");lock->setChecked(locks.contains(key));
+    auto*lock=new QCheckBox("Lock");lock->setObjectName("hsLiveLock_"+key);lock->setAccessibleName("Lock "+label+" from variations");lock->setToolTip("Lock this slider so Vary does not change it");lock->setChecked(locks.contains(key));
     connect(lock,&QCheckBox::toggled,this,[=](bool checked){if(token!=identity)return;if(checked)locks.insert(key);else locks.remove(key);syncLooks();});
     r->addWidget(lock);
    }

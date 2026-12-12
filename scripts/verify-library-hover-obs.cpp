@@ -49,7 +49,11 @@ static void run(){
    },2000);
    tabs->setCurrentIndex(0);QTest::qWait(150);retired=!surface->isVisible()&&status->text().contains("stopped",Qt::CaseInsensitive);
    tabs->setCurrentIndex(1);QTest::qWait(150);
-   timeout=hover()&&until([&]{return status->text().startsWith("Preview running");})&&until([&]{return !surface->isVisible()&&status->text().contains("stopped",Qt::CaseInsensitive);},7500);
+   QElapsedTimer cutoff;cutoff.start();
+   timeout=hover()&&until([&]{return status->text().startsWith("Preview running");})&&until([&]{return !surface->isVisible()&&status->text().contains("6s limit")&&status->text().contains("re-hover");},7500);
+   const auto elapsed=cutoff.elapsed();
+   timeout &= elapsed>=5500&&elapsed<=8000;
+   blog(LOG_INFO,"LIBRARY_HOVER_CUTOFF elapsed_ms=%lld PASS=%d",static_cast<long long>(elapsed),timeout);
   }
   search->setText("boiling_ink");
   if(hover()&&until([&]{return status->text().startsWith("Preview running")&&surface->isVisible();})){
