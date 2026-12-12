@@ -10,12 +10,14 @@ case "$mode" in
         compare="$(mktemp -d /tmp/hs-transient-parity.XXXXXX)"
         trap 'rm -rf "$compare"' EXIT
         for variant in persistent transient fixed-persistent fixed-transient; do
-            HS_TRANSIENT_DUMP="$compare/$variant.rgba" bash "$0" "$module" "$data" "$variant" > "$compare/$variant.log" 2>&1 || { cat "$compare/$variant.log"; exit 1; }
-            grep -E '^TRANSIENT_GRAPH(_BUDGET| valid|_REJECT)|Loading up OpenGL on adapter' "$compare/$variant.log"
+            HS_TRANSIENT_DUMP="$compare/$variant.rgba" HS_TRANSIENT_RESIZE_DUMP="$compare/$variant-resize.rgba" bash "$0" "$module" "$data" "$variant" > "$compare/$variant.log" 2>&1 || { cat "$compare/$variant.log"; exit 1; }
+            grep -E '^TRANSIENT_GRAPH(_BUDGET| valid|_REJECT|_RESIZE)|Loading up OpenGL on adapter' "$compare/$variant.log"
         done
         for prefix in "" fixed-; do
             diff -u <(grep '^TRANSIENT_GRAPH_HASH' "$compare/${prefix}persistent.log") <(grep '^TRANSIENT_GRAPH_HASH' "$compare/${prefix}transient.log")
             cmp "$compare/${prefix}persistent.rgba" "$compare/${prefix}transient.rgba"
+            cmp "$compare/${prefix}persistent-resize.rgba" "$compare/${prefix}transient-resize.rgba"
+            echo "${prefix}LIVE_RESIZE_RGBA_PARITY_PASS"
             echo "${prefix}FULL_FRAME_RGBA_PARITY_PASS $(grep -c '^TRANSIENT_GRAPH_HASH' "$compare/${prefix}transient.log") unique frame states"
         done
         exit 0 ;;
@@ -63,6 +65,7 @@ technique Draw {pass {vertex_shader=VS(v);pixel_shader=Final(v);}}
 SHADER
 expected=4
 if [[ "$mode" == fixed-* ]]; then
+    export HS_TRANSIENT_FIXED=1
     # Exercise newer fixed-size RGBA32F intermediates, including exact
     # geometry compatibility for the reused A/C physical target.
     sed -i -E 's/^uniform int (hs_pass_[abc])_divisor = 2;/uniform int \1_width = 48; uniform int \1_height = 36; uniform int \1_format = 2;/' "$work/data/shaders/root/transient.effect"

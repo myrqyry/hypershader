@@ -138,7 +138,10 @@ A four-stage reference (one persistent, three transient) uses four
 pass targets rather than eight. The native regression compares every
 RGBA byte for aligned distinct output states, verifies reservation
 counters and malformed descriptor rejection, and also exercises
-fixed-size RGBA32F intermediates.
+fixed-size RGBA32F intermediates. The same running source is resized
+through two odd extents and back to its original dimensions; each
+resize checks reset history, target count, reservation and exact output
+parity with the persistent reference for 20 frames.
 
 ```bash
 bash scripts/verify-transient-graph.sh MODULE "$PWD/data" all

@@ -14,32 +14,53 @@
 #include <set>
 #include <map>
 #include <inttypes.h>
-constexpr uint32_t W=96,H=72;
+#include <atomic>
+static uint32_t W=96,H=72;
+static bool fixed_passes=false;
 static thread_local bool measuring=false;
 static std::set<gs_texrender_t*> surfaces;
 extern "C" bool gs_texrender_begin(gs_texrender_t* target,uint32_t w,uint32_t h){
     using Fn=bool(*)(gs_texrender_t*,uint32_t,uint32_t);
     static auto real=reinterpret_cast<Fn>(dlsym(RTLD_NEXT,"gs_texrender_begin"));
-    if(measuring&&w==W/2&&h==H/2)surfaces.insert(target);
+    if(measuring&&((w==(W+1)/2&&h==(H+1)/2)||(fixed_passes&&w==48&&h==36)))surfaces.insert(target);
     return real(target,w,h);
 }
 using namespace std::chrono_literals;
 static const char* fixture_name(void*) {return "Transient input fixture";}
-static uint32_t fixture_width(void*) {return W;}
-static uint32_t fixture_height(void*) {return H;}
-static void* fixture_create(obs_data_t*,obs_source_t*) {
-    std::vector<uint8_t> pixels(W*H*4,255);
+struct Fixture {
+    gs_texture_t* tex=nullptr;
+    std::atomic<uint32_t> width{96},height{72};
+};
+static Fixture* fixture=nullptr;
+static uint32_t fixture_width(void* p) {return static_cast<Fixture*>(p)->width.load();}
+static uint32_t fixture_height(void* p) {return static_cast<Fixture*>(p)->height.load();}
+static bool resize_fixture(uint32_t w,uint32_t h) {
+    std::vector<uint8_t> pixels(size_t(w)*h*4,255);
     const uint8_t* data=pixels.data();
     obs_enter_graphics();
-    auto* tex=gs_texture_create(W,H,GS_RGBA,1,&data,0);
+    auto* tex=gs_texture_create(w,h,GS_RGBA,1,&data,0);
+    if(tex){
+        if(fixture->tex)gs_texture_destroy(fixture->tex);
+        fixture->tex=tex;
+        fixture->width=w;fixture->height=h;
+        W=w;H=h;
+    }
     obs_leave_graphics();
-    return tex;
+    return tex!=nullptr;
+}
+static void* fixture_create(obs_data_t*,obs_source_t*) {
+    fixture=new Fixture;
+    if(!resize_fixture(W,H)){delete fixture;fixture=nullptr;return nullptr;}
+    return fixture;
 }
 static void fixture_destroy(void* p) {
-    obs_enter_graphics();gs_texture_destroy(static_cast<gs_texture_t*>(p));obs_leave_graphics();
+    auto* f=static_cast<Fixture*>(p);
+    obs_enter_graphics();gs_texture_destroy(f->tex);obs_leave_graphics();
+    delete f;fixture=nullptr;
 }
 static void fixture_render(void* p,gs_effect_t*) {
-    obs_source_draw(static_cast<gs_texture_t*>(p),0,0,W,H,false);
+    auto* f=static_cast<Fixture*>(p);
+    obs_source_draw(f->tex,0,0,f->width.load(),f->height.load(),false);
 }
 static obs_source_info fixture_info={
     .id="hs_transient_fixture",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_VIDEO,
@@ -92,6 +113,7 @@ Stats render(obs_source_t* source) {
 
 int main(int argc,char**argv){
     if(argc!=5||!obs_startup("en-US",nullptr,nullptr))return 2;
+    fixed_passes=std::getenv("HS_TRANSIENT_FIXED")!=nullptr;
     obs_video_info vi={};
     vi.graphics_module="libobs-opengl";vi.fps_num=30;vi.fps_den=1;
     vi.base_width=W;vi.base_height=H;vi.output_width=W;vi.output_height=H;
@@ -169,6 +191,40 @@ int main(int argc,char**argv){
             pass&=ok;
         }
     }
+    // A real source-size change on the same filter, with fresh target
+    // allocations and history, including a return to the original extent.
+    FILE* resize_dump=nullptr;
+    if(const char* path=std::getenv("HS_TRANSIENT_RESIZE_DUMP")){
+        resize_dump=std::fopen(path,"wb");
+        pass &= resize_dump!=nullptr;
+    }
+    for(const auto& extent:{std::pair<uint32_t,uint32_t>{93,69},{121,83},{96,72}}){
+        bool ok=resize_fixture(extent.first,extent.second);
+        surfaces.clear();
+        int reset=-1,previous=-1;
+        for(int n=0;n<20&&ok;++n){
+            auto st=render(visible);
+            if(n==0)reset=st.red;
+            ok=st.valid&&abs(st.green-153)<=2&&st.red>previous&&
+                st.rgba.size()==size_t(W)*H*4;
+            previous=st.red;
+            if(resize_dump)ok &= std::fwrite(st.rgba.data(),1,st.rgba.size(),resize_dump)==st.rgba.size();
+        }
+        calldata_t budget;calldata_init(&budget);
+        bool got=proc_handler_call(obs_source_get_proc_handler(source),"hypershader_graph_budget_v1",&budget);
+        const long long actual=calldata_int(&budget,"reserved_bytes");
+        calldata_free(&budget);
+        const long long half=1LL*((W+1)/2)*((H+1)/2);
+        const long long count=std::atoi(argv[3]);
+        const long long expected=12LL*W*H+4+8*half+
+            (count-2)*(fixed_passes?48LL*36*16:half*4);
+        ok &= reset>0&&reset<=6&&previous>reset+15&&got&&actual==expected&&
+            surfaces.size()==size_t(count);
+        printf("TRANSIENT_GRAPH_RESIZE %ux%u reset=%d last=%d targets=%zu bytes=%lld expected=%lld PASS=%d\n",
+               W,H,reset,previous,surfaces.size(),actual,expected,ok);
+        pass &= ok;
+    }
+    if(resize_dump)pass &= std::fclose(resize_dump)==0;
     obs_source_dec_showing(visible);
     if(filterLane){obs_source_filter_remove(visible,source);obs_source_release(visible);}
     obs_source_remove(source);obs_source_release(source);
