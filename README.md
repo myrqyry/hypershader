@@ -874,3 +874,14 @@ readback. Project-specific rendering/functional gates, asset rules and
 source selection remain in the small caller hooks. The original OBS31
 workflow remains available until the replacement is qualified. This
 candidate needs hosted qualification on Windows and macOS as well as Linux.
+
+### Stream Restoration
+
+The Stream Restoration collection contains an original, lightweight
+SDR filter for compressed video: edge-aware four-neighbor smoothing,
+locally bounded detail enhancement and adjustable vibrance. Compare
+amount and Split position reveal the original on the left and enhanced
+image on the right. It does not resize, perform learned reconstruction,
+or guarantee removal of codec blocks/banding. Translucent pixels pass
+through unchanged. The effect uses only five source samples and no
+additional runtime or history buffer.

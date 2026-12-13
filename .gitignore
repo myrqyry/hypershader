@@ -16,6 +16,9 @@ __pycache__/
 /data/shaderfilter/
 /data/shaders/platform/
 /data/shaders/root/*
+!/data/shaders/root/stream-restoration/
+/data/shaders/root/stream-restoration/*
+!/data/shaders/root/stream-restoration/filter.stream_restoration.effect
 !/data/shaders/root/transitionfx/
 /data/shaders/root/transitionfx/*
 !/data/shaders/root/transitionfx/transition.tfx_*.effect

@@ -1,0 +1,183 @@
+#include <obs.h>
+#include <obs-module.h>
+#include <mutex>
+#include <thread>
+#include <chrono>
+#include <string>
+#include <graphics/graphics.h>
+#include <util/bmem.h>
+#include <vector>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+constexpr unsigned W=128,H=96;
+using Frame=std::vector<uint8_t>;
+static Frame fixture(){
+ Frame f(W*H*4);
+ for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+  auto i=(y*W+x)*4;
+  int n=(x%2?6:-6);
+  int v=100+n;
+  if(y>=24&&y<48)v=x<64?24:232;
+  if(y>=48&&y<72)v= x%16<5?60:x%16==5?80:x%16<11?110:160;
+  f[i]=f[i+1]=f[i+2]=uint8_t(v);f[i+3]=255;
+  if(y<24&&x>=96){f[i]=150;f[i+1]=100;f[i+2]=80;}
+  if(y>=72){f[i]=95;f[i+1]=75;f[i+2]=60;f[i+3]=128;}
+ }
+ return f;
+}
+static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split){
+ const uint8_t *p=src.data();
+ auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
+ auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
+ auto*stage=gs_stagesurface_create(W,H,GS_RGBA);
+ Frame out;
+ if(im&&rt&&stage&&gs_texrender_begin(rt,W,H)){
+  vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);
+  gs_blend_state_push();gs_enable_blending(false);gs_set_cull_mode(GS_NEITHER);
+  gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,W,0,H,-100,100);
+  auto set=[&](const char*n,float x){if(auto*q=gs_effect_get_param_by_name(fx,n))gs_effect_set_float(q,x);};
+  vec3 res;vec3_set(&res,W,H,float(W)/H);
+  gs_effect_set_vec3(gs_effect_get_param_by_name(fx,"hs_resolution"),&res);
+  gs_effect_set_texture(gs_effect_get_param_by_name(fx,"image"),im);
+  set("effect_mix",mix);set("cleanup",clean);set("detail",detail);set("vibrance",vibrance);
+  set("edge_threshold",.08f);set("compare",compare);set("split",split);
+  while(gs_effect_loop(fx,"Draw"))gs_draw_sprite(nullptr,0,W,H);
+  gs_matrix_pop();gs_projection_pop();gs_blend_state_pop();gs_texrender_end(rt);
+  gs_stage_texture(stage,gs_texrender_get_texture(rt));
+  uint8_t*data=nullptr;uint32_t stride=0;
+  if(gs_stagesurface_map(stage,&data,&stride)){
+   out.resize(W*H*4);for(unsigned y=0;y<H;y++)memcpy(out.data()+y*W*4,data+y*stride,W*4);
+   gs_stagesurface_unmap(stage);
+  }
+ }
+ if(im)gs_texture_destroy(im);if(stage)gs_stagesurface_destroy(stage);if(rt)gs_texrender_destroy(rt);
+ return out;
+}
+static int at(const Frame&f,unsigned x,unsigned y,unsigned c=0){return f[(y*W+x)*4+c];}
+static std::mutex uiMutex;
+static std::vector<std::pair<obs_task_t,void*>> uiTasks;
+static void queueUI(obs_task_t task,void*arg,bool wait){
+ if(wait)std::abort();
+ std::lock_guard<std::mutex> lock(uiMutex);uiTasks.emplace_back(task,arg);
+}
+static void drainUI(){
+ std::vector<std::pair<obs_task_t,void*>> tasks;
+ {std::lock_guard<std::mutex> lock(uiMutex);tasks.swap(uiTasks);}
+ for(auto&t:tasks)t.first(t.second);
+}
+static const char* inputName(void*){return "Restoration fixture";}
+static unsigned width(void*){return W;}static unsigned height(void*){return H;}
+static void* create(obs_data_t*,obs_source_t*){
+ auto f=fixture();for(size_t i=3;i<f.size();i+=4)f[i]=255;
+ const uint8_t*p=f.data();obs_enter_graphics();
+ auto* texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return texture;
+}
+static void destroy(void*p){obs_enter_graphics();gs_texture_destroy(static_cast<gs_texture_t*>(p));obs_leave_graphics();}
+static void render(void*p,gs_effect_t*){obs_source_draw(static_cast<gs_texture_t*>(p),0,0,W,H,false);}
+static Frame capture(obs_source_t*source){
+ Frame out;obs_enter_graphics();auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(W,H,GS_RGBA);
+ if(rt&&stage&&gs_texrender_begin(rt,W,H)){
+  vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);
+  gs_projection_push();gs_matrix_push();gs_matrix_identity();gs_ortho(0,W,0,H,-100,100);
+  obs_source_video_render(source);gs_matrix_pop();gs_projection_pop();gs_texrender_end(rt);
+  if(auto*texture=gs_texrender_get_texture(rt)){
+   gs_stage_texture(stage,texture);uint8_t*data=nullptr;uint32_t stride=0;
+   if(gs_stagesurface_map(stage,&data,&stride)){
+    out.resize(W*H*4);for(unsigned y=0;y<H;y++)memcpy(out.data()+y*W*4,data+y*stride,W*4);
+    gs_stagesurface_unmap(stage);
+   }
+  }
+ }
+ if(stage)gs_stagesurface_destroy(stage);if(rt)gs_texrender_destroy(rt);obs_leave_graphics();return out;
+}
+static bool native(const char*module,const char*data){
+ obs_source_info si{};si.id="hs_stream_restore_fixture";si.type=OBS_SOURCE_TYPE_INPUT;si.output_flags=OBS_SOURCE_VIDEO;
+ si.get_name=inputName;si.create=create;si.destroy=destroy;si.get_width=width;si.get_height=height;si.video_render=render;obs_register_source(&si);
+ obs_module_t*mod=nullptr;if(obs_open_module(&mod,module,data)!=MODULE_SUCCESS||!obs_init_module(mod))return false;
+ auto*base=obs_source_create(si.id,"Restoration fixture",nullptr,nullptr);if(!base)return false;
+ obs_source_inc_showing(base);obs_set_output_source(0,base);
+ auto reference=capture(base);
+ auto*settings=obs_data_create();obs_data_set_int(settings,"preset",-1);obs_data_set_int(settings,"preset_schema",2);
+ obs_data_set_string(settings,"shader_category","all");
+ auto*filter=obs_source_create("hypershader_filter","Stream restoration probe",settings,nullptr);obs_data_release(settings);
+ if(!filter){obs_set_output_source(0,nullptr);obs_source_dec_showing(base);obs_source_release(base);return false;}
+ auto*props=obs_source_properties(filter);auto*picker=props?obs_properties_get(props,"preset"):nullptr;
+ bool catalog=false;
+ for(size_t i=0;picker&&i<obs_property_list_item_count(picker);++i)
+  catalog|=std::string(obs_property_list_item_name(picker,i)).find("Stream Restoration")!=std::string::npos;
+ if(props)obs_properties_destroy(props);
+ obs_source_filter_add(base,filter);
+ settings=obs_source_get_settings(filter);
+ obs_data_set_string(settings,"shader_file","shaders/root/stream-restoration/filter.stream_restoration.effect");
+ obs_data_set_double(settings,"param_effect_mix",1);obs_data_set_double(settings,"param_cleanup",1);
+ obs_data_set_double(settings,"param_detail",0);obs_data_set_double(settings,"param_vibrance",0);
+ obs_data_set_double(settings,"param_edge_threshold",.08);obs_data_set_double(settings,"param_compare",0);obs_data_set_double(settings,"param_split",.5);
+ obs_source_update(filter,settings);obs_data_release(settings);
+ Frame wet;bool behavior=false;
+ for(int i=0;i<80&&!behavior;++i){
+  drainUI();wet=capture(base);
+  behavior=wet.size()==reference.size()&&!wet.empty()&&std::abs(at(wet,40,12)-at(wet,41,12))<std::abs(at(reference,40,12)-at(reference,41,12));
+  std::this_thread::sleep_for(std::chrono::milliseconds(25));
+ }
+ props=obs_source_properties(filter);
+ bool controls=props&&obs_properties_get(props,"param_cleanup")&&obs_properties_get(props,"param_compare")&&obs_properties_get(props,"param_split");
+ if(props)obs_properties_destroy(props);
+ settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",1);
+ obs_source_update(filter,settings);obs_data_release(settings);
+ bool comparison=false;
+ for(int i=0;i<80&&!comparison;++i){
+  drainUI();auto frame=capture(base);
+  if(frame.size()==reference.size()&&!frame.empty()&&behavior){
+   comparison=true;
+   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++)for(unsigned c=0;c<4;c++)
+    comparison&=std::abs(at(frame,x,y,c)-at(x<64?reference:wet,x,y,c))<=1;
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(25));
+ }
+ printf("STREAM_RESTORE_NATIVE catalog=%d controls=%d cleanup=%d compare=%d\n",catalog,controls,behavior,comparison);
+ obs_source_filter_remove(base,filter);obs_source_release(filter);obs_set_output_source(0,nullptr);
+ obs_source_dec_showing(base);obs_source_release(base);drainUI();
+ return catalog&&controls&&behavior&&comparison;
+}
+int main(int argc,char**argv){
+ if((argc!=2&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
+ obs_set_ui_task_handler(queueUI);
+ obs_audio_info audio{};audio.samples_per_sec=48000;audio.speakers=SPEAKERS_STEREO;if(!obs_reset_audio(&audio))return 3;
+ obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
+ v.output_width=v.base_width=W;v.output_height=v.base_height=H;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
+ if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS)return 3;
+ obs_enter_graphics();char*err=nullptr;auto*fx=gs_effect_create_from_file(argv[1],&err);
+ if(err){fprintf(stderr,"%s\n",err);bfree(err);}
+ if(!fx){obs_leave_graphics();obs_shutdown();return 4;}
+ auto src=fixture();
+ auto dry=draw(fx,src,0,1,1,1,0,.5);
+ auto wet=draw(fx,src,1,1,0,0,0,.5);
+ auto sharp=draw(fx,src,1,0,1,0,0,.5);
+ auto color=draw(fx,src,1,0,0,1,0,.5);
+ auto split=draw(fx,src,1,1,0,0,1,.5);
+ auto shifted=draw(fx,src,1,1,0,0,1,.25);
+ bool valid=dry.size()==src.size()&&wet.size()==src.size()&&sharp.size()==src.size()&&split.size()==src.size()&&shifted.size()==src.size()&&color.size()==src.size();
+ bool bypass=valid&&dry==src,alpha=valid,edge=valid,cleanup=valid,sharpen=valid,comparison=valid,vibrance=valid;
+ if(valid){
+  cleanup=std::abs(at(wet,40,12)-at(wet,41,12))<std::abs(at(src,40,12)-at(src,41,12));
+  edge=at(wet,63,36)==24&&at(wet,64,36)==232;
+  sharpen=at(sharp,69,60)<at(src,69,60)&&at(sharp,68,60)>=60;
+  vibrance=at(color,105,12,0)>at(src,105,12,0)&&at(color,105,12,2)<at(src,105,12,2)&&at(color,40,12)==at(src,40,12);
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+   auto i=(y*W+x)*4;
+   for(const auto* f:{&wet,&sharp,&split,&shifted,&color}){
+    alpha&=(*f)[i+3]==src[i+3];
+    if(src[i+3]<255)for(unsigned c=0;c<4;c++)alpha&=(*f)[i+c]==src[i+c];
+   }
+   for(unsigned c=0;c<4;c++){
+    comparison&=split[i+c]==(x<64?src[i+c]:wet[i+c]);
+    comparison&=shifted[i+c]==(x<32?src[i+c]:wet[i+c]);
+   }
+  }
+ }
+ printf("STREAM_RESTORE dry=%d alpha=%d cleanup=%d strong_edge=%d sharpen=%d vibrance=%d compare=%d\n",bypass,alpha,cleanup,edge,sharpen,vibrance,comparison);
+ gs_effect_destroy(fx);obs_leave_graphics();
+ bool host=argc==2||native(argv[2],argv[3]);obs_shutdown();return !(bypass&&alpha&&cleanup&&edge&&sharpen&&vibrance&&comparison&&host);
+}
