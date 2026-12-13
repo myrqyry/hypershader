@@ -57,7 +57,7 @@ float4 PSHistory(VertData v):TARGET{
     float valid=correspondence(v.uv,from)*(1.0-smoothstep(0.01,0.04,abs(old.a-fresh.a)));
     return float4(lerp(fresh.rgb,old.rgb,valid*decay()),fresh.a);
 }
-float4 PSMain(VertData v):TARGET{
+float4 PSAssociated(VertData v){
     float4 src=image.Sample(linearClamp,v.uv);
     if(!available())return src;
     float4 stored=hs_buffer_b.Sample(linearClamp,v.uv);
@@ -65,4 +65,8 @@ float4 PSMain(VertData v):TARGET{
 }
 technique BufferA {pass {vertex_shader=VSDefault(v);pixel_shader=PSDepth(v);}}
 technique BufferB {pass {vertex_shader=VSDefault(v);pixel_shader=PSHistory(v);}}
+float4 PSMain(VertData v):TARGET{
+    float4 c=PSAssociated(v);
+    return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);
+}
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

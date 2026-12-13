@@ -29,7 +29,7 @@ float4 guardedWarp(float2 uv,float2 dest,float4 src,float weight){
 uniform float amount; // @label "Orbit Amount" @min -1 @max 1 @step 0.01 @default 0.45 @group "Camera"
 uniform float direction; // @label "Arc Angle" @min -180 @max 180 @step 1 @default 0 @group "Camera"
 uniform float depth_pivot; // @label "Anchor Depth" @min 0 @max 1 @step 0.01 @default 0.2 @group "Camera"
-float4 PSMain(VertData v):TARGET{
+float4 PSAssociated(VertData v){
     float2 uv=v.uv;
     float4 src=image.Sample(linearClamp,uv);
     if(hs_sight_depth_present<0.5||effect_mix<=0.0||src.a<=0.0001)return src;
@@ -41,5 +41,9 @@ float4 PSMain(VertData v):TARGET{
     float shift=amount*d*(0.12+0.12*abs(dot(centered,axis)));
     float2 dest=uv+axis*shift*float2(res.y/res.x,1);
     return guardedWarp(uv,dest,src,1);
+}
+float4 PSMain(VertData v):TARGET{
+    float4 c=PSAssociated(v);
+    return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);
 }
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -392,13 +392,15 @@ commands and limitations.
 
 ## Tessera — Spatial Instruments
 
-Ten original depth-, matte- and flow-driven shader filters in the **Tessera**
+Fourteen original depth-, matte- and flow-driven shader filters in the **Tessera**
 collection. Add a compatible Sight producer upstream, enable shared snapshots,
-and select the matching channel. Includes camera dolly/orbit approximations,
-mask-confined puppet transforms, RGB spatial coordinates, depth fragments,
-stipple, dissolve, and three temporal ink/memory/trail instruments.
+and select the matching channel. Includes dolly/orbit and camera morph,
+mask-confined puppet transforms, full transparent subject choreography,
+RGB spatial coordinates, fragments, stipple, dissolve, depth-projected point
+clouds, two-capture sculpture and temporal ink/memory/trail instruments.
 See the [Tessera guide](docs/tessera.md) for setup, controls and limitations.
-These are screen-space video effects, not 3D reconstruction or diffusion.
+Uses screen-space warps and bounded relative-depth projection, not a calibrated
+3D reconstruction or diffusion model.
 
 ## Reusing Live Latent Lab Sight signals
 

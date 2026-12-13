@@ -61,7 +61,7 @@ float4 PSHistory(VertData v):TARGET{
     float mark=hs_sight_flow_step>0.5?saturate(length(m.xy)*8.0*saturate(m.b)*max(ink_density,0.1)*(0.25+edge)):0.0;
     return float4(max(mark,old),0,0,1);
 }
-float4 PSMain(VertData v):TARGET{
+float4 PSAssociated(VertData v){
     float4 src=image.Sample(linearClamp,v.uv);
     if(!available())return src;
     float ink=hs_buffer_b.Sample(linearClamp,v.uv).r;
@@ -69,4 +69,8 @@ float4 PSMain(VertData v):TARGET{
 }
 technique BufferA {pass {vertex_shader=VSDefault(v);pixel_shader=PSDepth(v);}}
 technique BufferB {pass {vertex_shader=VSDefault(v);pixel_shader=PSHistory(v);}}
+float4 PSMain(VertData v):TARGET{
+    float4 c=PSAssociated(v);
+    return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);
+}
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

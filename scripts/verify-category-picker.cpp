@@ -41,14 +41,15 @@ static bool tesseraPicker(obs_properties_t*props,obs_data_t*settings){
      obs_data_set_string(settings,"shader_category","collection:tessera");
      good &=check(obs_property_modified(category,settings),"Tessera category callback");
      set<string> expected={"Depth Dolly","Parallax Orbit","Spatial Puppet","Chromatic Geometry",
-       "Depth Fracture","Depth Stipple","Spatial Dissolve","Tracking Ink","Surface Memory","Geometry Trails"};
+       "Depth Fracture","Depth Stipple","Spatial Dissolve","Tracking Ink","Surface Memory","Geometry Trails",
+       "Point Cloud","Subject Choreography","Perspective Morph","Temporal Sculpture"};
      long long dolly=0;
      for(size_t i=1;i+1<obs_property_list_item_count(preset);i++){
        string label=obs_property_list_item_name(preset,i);
        if(label=="Depth Dolly")dolly=obs_property_list_item_int(preset,i);
        expected.erase(label);
      }
-     good &=check(expected.empty()&&dolly!=0,"All ten Tessera presets visible");
+     good &=check(expected.empty()&&dolly!=0,"All fourteen Tessera presets visible");
      obs_data_set_int(settings,"preset",dolly);
      good &=check(obs_property_modified(preset,settings),"Select Depth Dolly");
      good &=check(string(obs_data_get_string(settings,"shader_file")).find("tessera/filter.tessera_depth_dolly.effect")!=string::npos,

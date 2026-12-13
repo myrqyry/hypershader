@@ -13,11 +13,15 @@ VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj
 float depthAt(float2 uv){return saturate(hs_sight_depth.Sample(linearClamp,uv).r);}
 float2 pixelSize(){return 1.0/max(hs_resolution.xy,float2(1,1));}
 bool inside(float2 uv){return uv.x>=0.0&&uv.y>=0.0&&uv.x<=1.0&&uv.y<=1.0;}
-float4 PSMain(VertData v):TARGET{
+float4 PSAssociated(VertData v){
     float2 uv=v.uv;
     float4 src=image.Sample(linearClamp,uv);
     if(hs_sight_depth_present<0.5||effect_mix<=0.0||src.a<=0.0001)return src;
     float3 coordinates=float3(saturate(uv),depthAt(uv));
     return float4(lerp(src.rgb,coordinates*src.a,saturate(effect_mix)),src.a);
+}
+float4 PSMain(VertData v):TARGET{
+    float4 c=PSAssociated(v);
+    return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);
 }
 technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
