@@ -105,6 +105,7 @@ static const Contract contracts[] = {
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
+ {"filter.type_video_fill.effect",0,0,0,"1000",1,0},
  {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
  {"source.foundry_extrema.effect",1,0,0,"0000",0,0},
  {"source.lookdev_splat_bokeh.effect",1,0,0,"0000",0,0},

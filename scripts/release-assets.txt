@@ -267,3 +267,5 @@ include 2b08d4e8eee7380c57c4d15219d1c0a2609afbc9 data/shaders/root/filter.lookde
 include e4e6c6aa2672f490da7ae493b77dbf61e36b1b2a data/shaders/root/source.lookdev_boids.effect
 include 367c7ffb4e7b6c63e4465c43b6f1fa79ca176099 data/shaders/root/source.lookdev_cleave.effect
 include 384cc03170c1b6ed2ae3de6437dbf7fd35fdde36 data/shaders/root/source.lookdev_splat_bokeh.effect
+include 98d83c0ea6033199a4b02158900ba7ab8545ff34 data/effects/type_studio.effect
+include 7d6ca5749f2940c13b8c81ea7ffcf36214f3fbd3 data/shaders/root/filter.type_video_fill.effect

@@ -313,6 +313,14 @@ Six original procedural scene-inspection, splat-inspired and video effects
 based on the supplied image-blaster shader brief. See the
 [Lookdev guide](docs/lookdev.md) for controls and scope.
 
+### Type Studio — live typography
+
+Qt-enabled builds include a dedicated **HyperShader: Type Studio** OBS source:
+real installed-font text, a cached signed-distance text mask, five GPU
+materials, adjustable stroke weight, outline and glow, plus video-filled
+lettering and compatibility with the existing Living Field reaction graph.
+See the [Type Studio guide](docs/type-studio.md).
+
 ### Foundry typographic collection
 
 Six original procedural drafting and video-filter effects inspired by

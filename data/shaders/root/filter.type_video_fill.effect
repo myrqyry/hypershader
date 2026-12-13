@@ -1,0 +1,31 @@
+// @label "Type Studio - Video Fill"
+// @description "Fill any transparent text or graphic with an independently selected live source, preserving coverage."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform texture2d fill_frame; // @input 0 @label "Fill Source"
+uniform float4 fill_frame_resolution;
+uniform float effect_mix; // @label "Fill Mix" @min 0 @max 1 @step 0.01 @default 1
+uniform int fit_mode; // @label "Fit" @list "Cover,Contain,Stretch" @default 0
+uniform float zoom; // @label "Zoom" @min 0.5 @max 4 @step 0.01 @default 1
+uniform float offset_x; // @label "Offset X" @min -1 @max 1 @step 0.01 @default 0
+uniform float offset_y; // @label "Offset Y" @min -1 @max 1 @step 0.01 @default 0
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float4 PSMain(VertData v):TARGET{
+    float4 src=image.Sample(samp,v.uv);
+    float3 dry=src.rgb/max(src.a,0.00001);
+    if(src.a<=0.00001)return float4(0,0,0,0);
+    if(effect_mix<=0||fill_frame_resolution.x<1||fill_frame_resolution.y<1)return float4(dry,src.a);
+    float aspect=(hs_resolution.x/max(hs_resolution.y,1))/(fill_frame_resolution.x/max(fill_frame_resolution.y,1));
+    float2 fit=float2(1,1);
+    if(fit_mode==0)fit=float2(min(aspect,1.0),min(1.0/max(aspect,0.00001),1.0));
+    else if(fit_mode==1)fit=float2(max(aspect,1.0),max(1.0/max(aspect,0.00001),1.0));
+    float2 uv=(v.uv-.5)*fit/max(zoom,.01)+.5+float2(offset_x,offset_y);
+    if(uv.x<0||uv.x>1||uv.y<0||uv.y>1)return float4(dry,src.a);
+    float4 tap=fill_frame.Sample(samp,uv);
+    float3 fill=tap.rgb/max(tap.a,0.00001);
+    return float4(lerp(dry,fill,saturate(effect_mix*tap.a)),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

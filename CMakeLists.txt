@@ -200,6 +200,7 @@ if(ENABLE_QT)
     ${CMAKE_PROJECT_NAME}
     PRIVATE
       src/ui/shader_builder_dock.cpp
+      src/ui/type_studio.cpp
       src/ui/shader_builder_dock.hpp
       src/ui/shader_performance_model.hpp
       src/ui/shader_performance_panel.hpp

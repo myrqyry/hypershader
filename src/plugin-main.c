@@ -56,6 +56,7 @@ extern struct obs_source_info hypershader_transition_info;
 /* Shader Builder Dock (Qt WebEngine) */
 #ifdef HAVE_SHADER_BUILDER_DOCK
 extern void register_shader_builder_dock(void);
+extern void hs_register_type_studio(void);
 extern void unregister_shader_builder_dock(void);
 #endif
 
@@ -81,6 +82,9 @@ bool obs_module_load(void)
 	obs_register_source(&hypershader_filter_info);
 	obs_register_source(&hypershader_source_info);
 	obs_register_source(&hypershader_transition_info);
+#ifdef HAVE_SHADER_BUILDER_DOCK
+	hs_register_type_studio();
+#endif
 	log_runtime_status();
 
 	return true;
