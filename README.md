@@ -919,6 +919,14 @@ extra source samples (25 total with all stages enabled). Economy and
 Balanced skip it, including when Auto is capped. This is a bounded
 local patch-similarity approximation, not a full non-local means
 implementation. Existing settings retain their original behavior.
+Suspend during seek defaults on for Adaptive Restoration attached to
+Streaming Media Source. The existing worker polls the exact parent's
+read-only seek activity hint at 4 Hz; the native shader temporarily
+returns its input unchanged. This affects all quality tiers unless
+explicitly disabled. A direct seek has a 750 ms advisory window,
+not a decoder-completion guarantee. Indexed reopening also reports
+activity. Missing, stale or differently bound hints do not suspend.
+No playback settings or source enabled state are changed.
 This is frame-budget pressure, not GPU utilization,
 automatic content classification or a guaranteed FPS target. Band smoothing is a lightweight spatial heuristic,
 not a port of hdeband or NLMeans. HDR, unknown native color metadata,

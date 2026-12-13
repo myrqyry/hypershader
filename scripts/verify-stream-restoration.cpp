@@ -30,7 +30,7 @@ static Frame fixture(){
  }
  return f;
 }
-static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0,float patch=0){
+static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0,float patch=0,float seeking=0,float suspend=1){
  const uint8_t *p=src.data();
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
@@ -48,7 +48,7 @@ static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float d
   set("edge_threshold",.08f);set("compare",compare);set("split",split);
   if(auto*q=gs_effect_get_param_by_name(fx,"content_profile"))gs_effect_set_int(q,profile);
   if(auto*q=gs_effect_get_param_by_name(fx,"quality"))gs_effect_set_int(q,quality);
-  set("patch_denoise",patch);set("deband",band);set("hs_restoration_pressure",pressure);
+  set("hs_restoration_seeking",seeking);set("suspend_on_seek",suspend);set("patch_denoise",patch);set("deband",band);set("hs_restoration_pressure",pressure);
   if(auto*q=gs_effect_get_param_by_name(fx,"hs_color_info")){
    vec4 color;vec4_set(&color,encoding,203,1000,0);gs_effect_set_vec4(q,&color);
   }
@@ -78,12 +78,23 @@ static void drainUI(){
 }
 static const char* inputName(void*){return "Restoration fixture";}
 static unsigned width(void*){return W;}static unsigned height(void*){return H;}
-static void* create(obs_data_t*,obs_source_t*){
+struct FixtureSource {
+ gs_texture_t *texture;
+ std::atomic<bool> seeking{false};
+};
+static void seekActivity(void *data,calldata_t *call){
+ calldata_set_bool(call,"active",static_cast<FixtureSource*>(data)->seeking.load());
+}
+static void* create(obs_data_t*,obs_source_t *source){
  auto f=fixture();for(size_t i=3;i<f.size();i+=4)f[i]=255;
  const uint8_t*p=f.data();obs_enter_graphics();
- auto* texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return texture;
+ auto* texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();
+ auto *fixture=new FixtureSource{texture};
+ if(!strcmp(obs_source_get_unversioned_id(source),"streaming_media_youtube"))
+  proc_handler_add(obs_source_get_proc_handler(source),"void streaming_media_seek_activity_v1(out bool active)",seekActivity,fixture);
+ return fixture;
 }
-static void destroy(void*p){obs_enter_graphics();gs_texture_destroy(static_cast<gs_texture_t*>(p));obs_leave_graphics();}
+static void destroy(void*p){obs_enter_graphics();auto *fixture=static_cast<FixtureSource*>(p);gs_texture_destroy(fixture->texture);obs_leave_graphics();delete fixture;}
 static std::atomic<bool> loadPressure{false};
 static std::atomic<unsigned> stressFrames{0},rawFrames{0};
 static void rawFrame(void*,video_data*){++rawFrames;}
@@ -92,7 +103,7 @@ static void render(void*p,gs_effect_t*){
  if(loadPressure.load()&&std::this_thread::get_id()!=probeThread){
   ++stressFrames;std::this_thread::sleep_for(std::chrono::milliseconds(45));
  }
- obs_source_draw(static_cast<gs_texture_t*>(p),0,0,W,H,false);}
+ obs_source_draw(static_cast<FixtureSource*>(p)->texture,0,0,W,H,false);}
 static Frame capture(obs_source_t*source){
  Frame out;obs_enter_graphics();auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(W,H,GS_RGBA);
  if(rt&&stage&&gs_texrender_begin(rt,W,H)){
@@ -112,8 +123,9 @@ static Frame capture(obs_source_t*source){
 static bool native(const char*module,const char*data,bool adaptive=false){
  obs_source_info si{};si.id="hs_stream_restore_fixture";si.type=OBS_SOURCE_TYPE_INPUT;si.output_flags=OBS_SOURCE_VIDEO;
  si.get_name=inputName;si.create=create;si.destroy=destroy;si.get_width=width;si.get_height=height;si.video_render=render;obs_register_source(&si);
+ si.id="streaming_media_youtube";obs_register_source(&si);
  obs_module_t*mod=nullptr;if(obs_open_module(&mod,module,data)!=MODULE_SUCCESS||!obs_init_module(mod))return false;
- auto*base=obs_source_create(si.id,"Restoration fixture",nullptr,nullptr);if(!base)return false;
+ auto*base=obs_source_create(adaptive?"streaming_media_youtube":"hs_stream_restore_fixture","Restoration fixture",nullptr,nullptr);if(!base)return false;
  obs_source_inc_showing(base);obs_set_output_source(0,base);
  auto reference=capture(base);
  auto*settings=obs_data_create();obs_data_set_int(settings,"preset",-1);obs_data_set_int(settings,"preset_schema",2);
@@ -141,7 +153,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
  }
  props=obs_source_properties(filter);
  bool controls=props&&obs_properties_get(props,"param_cleanup")&&obs_properties_get(props,"param_compare")&&obs_properties_get(props,"param_split");
- if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&obs_properties_get(props,"param_patch_denoise")&&!obs_properties_get(props,"param_hs_restoration_pressure");
+ if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&obs_properties_get(props,"param_patch_denoise")&&obs_properties_get(props,"param_suspend_on_seek")&&!obs_properties_get(props,"param_hs_restoration_seeking")&&!obs_properties_get(props,"param_hs_restoration_pressure");
  if(props)obs_properties_destroy(props);
  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",1);
  obs_source_update(filter,settings);obs_data_release(settings);
@@ -181,6 +193,55 @@ static bool native(const char*module,const char*data,bool adaptive=false){
   settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_cleanup",1);
   obs_source_update(filter,settings);obs_data_release(settings);
 
+  auto waitPixels=[&](const Frame &expected){
+   for(int i=0;i<100;++i){
+    drainUI();
+    if(capture(base)==expected)return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+   }
+   return false;
+  };
+  const bool restored=waitPixels(wet);
+  auto *fixture=static_cast<FixtureSource*>(obs_obj_get_data(base));
+  if(!fixture)return false;
+  fixture->seeking=true;
+  const bool suspended=waitPixels(reference);
+  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_suspend_on_seek",0);
+  obs_source_update(filter,settings);obs_data_release(settings);
+  const bool override=waitPixels(wet);
+  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_suspend_on_seek",1);
+  obs_source_update(filter,settings);obs_data_release(settings);
+  const bool resuspended=waitPixels(reference);
+  fixture->seeking=false;
+  const bool resumed=waitPixels(wet);
+  printf("SEEK_NATIVE restored=%d suspended=%d override=%d resuspended=%d resumed=%d\n",restored,suspended,override,resuspended,resumed);
+  comparison&=restored&&suspended&&override&&resuspended&&resumed;
+  fixture->seeking=true;
+  const bool originalActive=waitPixels(reference);
+  auto *other=obs_source_create("streaming_media_youtube","Other media fixture",nullptr,nullptr);
+  auto *plain=obs_source_create("hs_stream_restore_fixture","Non-media fixture",nullptr,nullptr);
+  bool isolated=false,nonMedia=false,rebound=false;
+  if(other&&plain){
+   obs_source_inc_showing(other);obs_source_inc_showing(plain);
+   auto waitForSource=[&](obs_source_t *source,const Frame &expected){
+    for(int i=0;i<100;++i){drainUI();if(capture(source)==expected)return true;
+     std::this_thread::sleep_for(std::chrono::milliseconds(25));}
+    return false;
+   };
+   obs_source_filter_remove(base,filter);obs_source_filter_add(other,filter);
+   isolated=waitForSource(other,wet);
+   obs_source_filter_remove(other,filter);obs_source_filter_add(plain,filter);
+   nonMedia=waitForSource(plain,wet);
+   obs_source_filter_remove(plain,filter);obs_source_filter_add(base,filter);
+   rebound=waitPixels(reference);
+   obs_source_dec_showing(other);obs_source_dec_showing(plain);
+  }
+  if(other)obs_source_release(other);
+  if(plain)obs_source_release(plain);
+  fixture->seeking=false;
+  const bool finalResume=waitPixels(wet);
+  printf("SEEK_BINDING original=%d independent=%d non_media=%d rebound=%d resumed=%d\n",originalActive,isolated,nonMedia,rebound,finalResume);
+  comparison&=originalActive&&isolated&&nonMedia&&rebound&&finalResume;
   if(std::getenv("HS_TEST_PRESSURE")){
    obs_add_raw_video_callback(nullptr,rawFrame,nullptr);
    auto selectQuality=[&](int quality){
@@ -299,6 +360,12 @@ int main(int argc,char**argv){
   auto capped=draw(fx,src,1,1,0,0,0,.5,0,3,1,1,1);
   auto manual=draw(fx,src,1,1,0,0,0,.5,0,2,1,1,1);
   bool pressure=capped==economical&&manual==high;
+  auto seeking=draw(fx,src,1,1,1,1,0,.5,0,2,1,1,0,1,1,1);
+  auto unsuspended=draw(fx,src,1,1,1,1,0,.5,0,2,1,1,0,1,1,0);
+  auto normal=draw(fx,src,1,1,1,1,0,.5,0,2,1,1,0,1,0,1);
+  bool seekBypass=seeking==src&&unsuspended==normal&&normal!=src;
+  printf("SEEK_DIRECT bypass=%d\n",seekBypass);
+
   bool tiers=economical.size()==src.size()&&high.size()==src.size()&&economical!=high&&automatic==high&&withoutBand==economical;
   bool bands=high.size()==src.size()&&std::abs(at(high,79,12)-at(high,80,12))<std::abs(at(src,79,12)-at(src,80,12));
   bool edgeSafety=high.size()==src.size()&&at(high,63,36)==24&&at(high,64,36)==232;
@@ -333,7 +400,7 @@ int main(int argc,char**argv){
   extra=patchQuality&&patchBypass&&patchAlpha;
 
   printf("ADAPTIVE_DIRECT profiles=%d tiers=%d hdr_unknown_bypass=%d bands=%d edge_safety=%d pressure=%d\n",profiles,tiers,guard,bands,edgeSafety,pressure);
-  extra=extra&&profiles&&tiers&&guard&&bands&&edgeSafety&&pressure;
+  extra=extra&&profiles&&tiers&&guard&&bands&&edgeSafety&&pressure&&seekBypass;
  }
  gs_effect_destroy(fx);obs_leave_graphics();
  bool host=argc==2||native(argv[2],argv[3],adaptive);obs_shutdown();return !(bypass&&alpha&&cleanup&&edge&&sharpen&&vibrance&&comparison&&host&&extra);

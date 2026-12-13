@@ -5,6 +5,8 @@ uniform texture2d image;
 uniform float3 hs_resolution;
 uniform float4 hs_color_info;
 uniform float hs_restoration_pressure;
+uniform float hs_restoration_seeking;
+uniform float suspend_on_seek; // @label "Suspend during seek" @min 0 @max 1 @step 1 @default 1 @group "Restoration"
 uniform int content_profile; // @label "Content profile" @list "Compressed video,Anime,Live action,Retro / bypass" @default 0 @group "Restoration"
 uniform int quality; // @label "Quality" @list "Economy,Balanced,High,Auto" @default 3 @group "Restoration"
 uniform float patch_denoise; // @label "Patch denoise (High)" @min 0 @max 1 @step 0.01 @default 0 @group "Restoration"
@@ -50,7 +52,7 @@ void patch_candidate(float2 uv,float2 offset,float2 axis,float4 center,
 float4 PSMain(VertData v):TARGET{
     float4 c=image.Sample(pix,v.uv);
     // SDR opaque-only processing. Preserve transparent and translucent pixels exactly.
-    if(effect_mix<=0||c.a<0.99999||hs_color_info.x<0.5||hs_color_info.x>1.5||content_profile==3)return c;
+    if((suspend_on_seek>0.5&&hs_restoration_seeking>0.5)||effect_mix<=0||c.a<0.99999||hs_color_info.x<0.5||hs_color_info.x>1.5||content_profile==3)return c;
     if(content_profile<0||content_profile>3)return c;
     int tier=quality;
     if(tier==3)tier=hs_restoration_pressure>0.5?0:((hs_resolution.x*hs_resolution.y>2073600.0)?0:((hs_resolution.x*hs_resolution.y>921600.0)?1:2));

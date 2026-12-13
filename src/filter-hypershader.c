@@ -2899,6 +2899,15 @@ static void hs_sight_coordinate_assertion(void *data,calldata_t *out)
     calldata_set_bool(out,"preserves_coordinates",hs_sight_flag_load(&s->sight_preserve_coordinates));
 }
 
+static void hs_restoration_seek_proc(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    bool available,active;
+    hs_restoration_seek_status(s->restoration_pressure,&available,&active);
+    calldata_set_bool(out,"available",available);
+    calldata_set_bool(out,"active",active);
+}
+
 static void hs_restoration_pressure_status(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
@@ -3193,6 +3202,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_restoration_pressure_v1(out bool available, out bool limited)",hs_restoration_pressure_status,s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_restoration_seek_v1(out bool available, out bool active)",hs_restoration_seek_proc,s);
     atomic_init(&s->exact_composition_draws,0);
     atomic_init(&s->exact_composition_hits,0);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -4163,6 +4174,12 @@ static void shader_load_complete_task(void *param)
             gs_effect_get_param_info(s->ep_restoration_pressure,&info);
             if(info.type!=GS_SHADER_PARAM_FLOAT)s->ep_restoration_pressure=NULL;
         }
+        s->ep_restoration_seeking=gs_effect_get_param_by_name(s->effect,"hs_restoration_seeking");
+        if(s->ep_restoration_seeking){
+            struct gs_effect_param_info info;
+            gs_effect_get_param_info(s->ep_restoration_seeking,&info);
+            if(info.type!=GS_SHADER_PARAM_FLOAT)s->ep_restoration_seeking=NULL;
+        }
         s->ep_color_info=gs_effect_get_param_by_name(s->effect,"hs_color_info");
         if(s->ep_color_info) {
             struct gs_effect_param_info info;
@@ -4930,6 +4947,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     if (s->ep_history_associated)
         gs_effect_set_float(s->ep_history_associated, 0.f);
     if(s->ep_restoration_pressure)gs_effect_set_float(s->ep_restoration_pressure,0.f);
+    if(s->ep_restoration_seeking)gs_effect_set_float(s->ep_restoration_seeking,0.f);
     if(s->ep_color_info) {
         struct vec4 unavailable;
         vec4_zero(&unavailable);
@@ -6576,6 +6594,10 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 
     if(s->ep_restoration_pressure)
         gs_effect_set_float(s->ep_restoration_pressure,hs_restoration_pressure_render(s->restoration_pressure)?1.f:0.f);
+    if(s->ep_restoration_seeking)
+        gs_effect_set_float(s->ep_restoration_seeking,
+            hs_restoration_seek_render(s->restoration_pressure,obs_filter_get_parent(s->context))?1.f:0.f);
+
     if(s->ep_color_info) {
         struct vec4 info;
         const float encoding=space==GS_CS_SRGB?1.f:

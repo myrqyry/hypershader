@@ -4,6 +4,10 @@
 extern "C" {
 #endif
 typedef struct hs_restoration_pressure hs_restoration_pressure;
+struct obs_source;
+bool hs_restoration_seek_render(hs_restoration_pressure *driver,struct obs_source *parent);
+// Control lane only. Reports cached parent hint, not actual effect enable state.
+void hs_restoration_seek_status(hs_restoration_pressure *driver,bool *available,bool *active);
 hs_restoration_pressure *hs_restoration_pressure_create(void);
 void hs_restoration_pressure_destroy(hs_restoration_pressure *driver);
 // Only the selected adaptive restoration effect requests this worker;
