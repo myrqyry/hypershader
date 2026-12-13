@@ -307,6 +307,14 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Taiko rhythm and PCB collection
+
+Six original hardware-inspired native effects: Capacitive Drum Resonance,
+Timing Window Caustics, SPI1 Bus Arbiter Lattice, DMA Strip and RGB565,
+Percussive Structure Tensor and Capacitive Touch Field Relief.
+See the [Taiko guide](docs/taiko.md) for controls, suggested presets,
+alpha behavior and the distinction between simulated rhythm and live input.
+
 ### Aurelia atmosphere collection
 
 Five original procedural sources: Aurora Veil, Stellar Nursery, Event Horizon, Cloud Sea and Karman Sky. See [Aurelia controls and limitations](docs/aurelia.md).

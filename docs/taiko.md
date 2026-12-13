@@ -69,3 +69,9 @@ contracts, all 31 exposed scalar controls, changed opaque output for the
 filters, and exact zero-mix output and alpha preservation including the
 semi-transparent fixture. This is pixel/loader qualification, not a
 real-hardware timing or GPU-budget measurement.
+
+The six-effect regression passed both Mesa software OpenGL and NVIDIA
+RTX 2070 SUPER OpenGL, using isolated libobs sessions at 160×96. The
+release source-export and shared CI contract tests also passed. Hosted
+CI, high-resolution performance and live OBS installation are not yet
+qualified.
