@@ -1,5 +1,7 @@
 """Export a self-contained native filter with a persistent harmonic GPU graph."""
 import numpy as np
+import io
+from pathlib import Path
 import diffusion_curves as dc
 import diffusion_harmonic as dh
 
@@ -13,15 +15,15 @@ def grid_size(doc, extent=48):
     a=doc["aspect"]
     return max(2,min(extent,round(extent*a))),max(2,min(extent,round(extent/a)))
 
-def effect(doc, extent=48):
+def _effect(doc, extent=48, texture=False):
     doc=dc.validate(doc)
     w,h=grid_size(doc,extent)
-    fixed,colors=dh.rasterize(doc,w,h)
-    # Bake immutable constraints in the generated effect. No texture file,
-    # runtime file access, or CPU solve is required by the OBS graph.
     def f(v):return f"{v:.9f}"
     def rgb(c):return "float3("+",".join(map(f,c))+")"
-    mean=rgb(np.mean(colors[fixed],axis=0))
+    if not texture:
+        # Compact exports bake immutable constraints into shader code.
+        fixed,colors=dh.rasterize(doc,w,h)
+        mean=rgb(np.mean(colors[fixed],axis=0))
     s="""// @label "Imported Harmonic Curves"
 // @description "Persistent floating-point GPU harmonic reconstruction on a fixed grid."
 uniform float4x4 ViewProj;
@@ -32,11 +34,15 @@ uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect 
 uniform float reset_field; // @min 0 @max 1 @step 1 @default 0 @label "Reset Field" @group "Solver"
 uniform float diagnostics; // @min 0 @max 3 @step 1 @default 0 @label "Diagnostic (1 Mask, 2 Field, 3 Residual)" @group "Solver"
 """
+    if texture:
+        s+='uniform texture2d constraint_atlas; // @input 0 @label "Harmonic Constraint Atlas"\nuniform float4 constraint_atlas_resolution;\n'
     names=["seed","r1","b1","r2","b2","r3","state"]
     for i,name in enumerate(names):
         prefix=f"hs_pass_{name}"
         s+=f"uniform int {prefix}_order = {i};\nuniform int {prefix}_width = {w};\nuniform int {prefix}_height = {h};\nuniform int {prefix}_format = 2;\nuniform texture2d {prefix};\n"
-        if i==0:
+        if i==0 and texture:
+            s+=f"uniform int {prefix}_transient = 1;\nuniform int {prefix}_last_use = 7;\n"
+        elif i==0:
             s+=f"uniform int {prefix}_bake = 1;\nuniform texture2d {prefix}_previous;\n"
         elif name=="state":
             s+=f"uniform texture2d {prefix}_previous;\n"
@@ -50,59 +56,75 @@ int2 cell(float2 uv){{return min(int2(uv*float2({w},{h})),int2({w-1},{h-1}));}}
 float4 PSSeed(VertData v):TARGET{{
  int2 p=cell(v.uv);
 """
-    # Encode constant or affine neighboring runs. Interpolation must
-    # match every rasterized sample within 2e-9 before GPU rounding.
-    # Choose the smaller of row-major and column-major encodings.
-    def encode(transposed):
-        mask=fixed.T if transposed else fixed
-        field=colors.transpose(1,0,2) if transposed else colors
-        outer,inner=("x","y") if transposed else ("y","x")
-        def condition(axis,start,end):
-            return f"p.{axis}=={start}" if start==end else f"p.{axis}>={start}&&p.{axis}<={end}"
-        rows=[]
-        for mask_row,color_row in zip(mask,field):
-            runs=[]
-            indices=np.flatnonzero(mask_row)
-            cursor=0
-            while cursor<len(indices):
-                lo=int(indices[cursor]);end=cursor
-                # A gap in the mask is never filled by a color run.
-                while end+1<len(indices) and indices[end+1]==indices[end]+1:
+    if texture:
+        # Avoid alpha premultiplication and sRGB metadata: three opaque
+        # byte planes store RGB high/low bytes and a binary constraint mask.
+        s+=f""" if(constraint_atlas_resolution.x!={3*w}||constraint_atlas_resolution.y!={h+1})return float4(0,0,0,0);
+ float3 hi=round(constraint_atlas.Load(int3(p,0)).rgb*255);
+ float3 lo=round(constraint_atlas.Load(int3(p+int2({w},0),0)).rgb*255);
+ float mask=step(.5,constraint_atlas.Load(int3(p+int2({2*w},0),0)).r);
+ return float4((hi*256+lo)/65535,mask);
+}}
+bool atlasValid(){{
+ if(constraint_atlas_resolution.x!={3*w}||constraint_atlas_resolution.y!={h+1})return false;
+ float3 marker=round(constraint_atlas.Load(int3(0,{h},0)).rgb*255);
+ return marker.r==68&&marker.g==67&&marker.b==1;
+}}
+"""
+    else:
+        # Encode constant or affine neighboring runs. Interpolation must
+        # match every rasterized sample within 2e-9 before GPU rounding.
+        # Choose the smaller of row-major and column-major encodings.
+        def encode(transposed):
+            mask=fixed.T if transposed else fixed
+            field=colors.transpose(1,0,2) if transposed else colors
+            outer,inner=("x","y") if transposed else ("y","x")
+            def condition(axis,start,end):
+                return f"p.{axis}=={start}" if start==end else f"p.{axis}>={start}&&p.{axis}<={end}"
+            rows=[]
+            for mask_row,color_row in zip(mask,field):
+                runs=[]
+                indices=np.flatnonzero(mask_row)
+                cursor=0
+                while cursor<len(indices):
+                    lo=int(indices[cursor]);end=cursor
+                    # A gap in the mask is never filled by a color run.
+                    while end+1<len(indices) and indices[end+1]==indices[end]+1:
+                        end+=1
+                    hi=int(indices[end])
+                    while lo<=hi:
+                        last=lo
+                        # Merge only when EVERY interior sample agrees with
+                        # interpolation of the emitted endpoint literals.
+                        first=np.round(color_row[lo],9)
+                        for candidate in range(lo+1,hi+1):
+                            final=np.round(color_row[candidate],9)
+                            t=np.arange(candidate-lo+1,dtype=float)[:,None]/(candidate-lo)
+                            expected=first+(final-first)*t
+                            if np.max(np.abs(expected-color_row[lo:candidate+1]))>2e-9:
+                                break
+                            last=candidate
+                        start_rgb=rgb(color_row[lo]);end_rgb=rgb(color_row[last])
+                        runs.append((lo,last,start_rgb,end_rgb))
+                        lo=last+1
+                    cursor=end+1
+                rows.append(tuple(runs))
+            out=[]
+            start=0
+            while start<len(rows):
+                end=start
+                while end+1<len(rows) and rows[end+1]==rows[start]:
                     end+=1
-                hi=int(indices[end])
-                while lo<=hi:
-                    last=lo
-                    # Merge only when EVERY interior sample agrees with
-                    # interpolation of the emitted endpoint literals.
-                    first=np.round(color_row[lo],9)
-                    for candidate in range(lo+1,hi+1):
-                        final=np.round(color_row[candidate],9)
-                        t=np.arange(candidate-lo+1,dtype=float)[:,None]/(candidate-lo)
-                        expected=first+(final-first)*t
-                        if np.max(np.abs(expected-color_row[lo:candidate+1]))>2e-9:
-                            break
-                        last=candidate
-                    start_rgb=rgb(color_row[lo]);end_rgb=rgb(color_row[last])
-                    runs.append((lo,last,start_rgb,end_rgb))
-                    lo=last+1
-                cursor=end+1
-            rows.append(tuple(runs))
-        out=[]
-        start=0
-        while start<len(rows):
-            end=start
-            while end+1<len(rows) and rows[end+1]==rows[start]:
-                end+=1
-            if rows[start]:
-                out.append(f" if({condition(outer,start,end)}){{\n")
-                for lo,hi,first,last in rows[start]:
-                    value=first if first==last else f"lerp({first},{last},float(p.{inner}-{lo})/{hi-lo}.0)"
-                    out.append(f"  if({condition(inner,lo,hi)})return float4({value},1);\n")
-                out.append(" }\n")
-            start=end+1
-        return "".join(out)
-    s+=min((encode(False),encode(True)),key=len)
-    s+=f" return float4({mean},0);\n}}\n"
+                if rows[start]:
+                    out.append(f" if({condition(outer,start,end)}){{\n")
+                    for lo,hi,first,last in rows[start]:
+                        value=first if first==last else f"lerp({first},{last},float(p.{inner}-{lo})/{hi-lo}.0)"
+                        out.append(f"  if({condition(inner,lo,hi)})return float4({value},1);\n")
+                    out.append(" }\n")
+                start=end+1
+            return "".join(out)
+        s+=min((encode(False),encode(True)),key=len)
+        s+=f" return float4({mean},0);\n}}\n"
     for i,name in enumerate(names[1:],1):
         prev="state_previous" if i==1 else names[i-1]
         t=f"hs_pass_{prev}"
@@ -127,6 +149,7 @@ float4 PSSeed(VertData v):TARGET{{
  float4 src=image.Sample(pointS,v.uv);
  float3 base=src.a>.00001?src.rgb/src.a:float3(0,0,0);
  if(effect_mix<=0)return float4(base,src.a);
+ { "if(!atlasValid())return float4(base,src.a);" if texture else "" }
  float aspect={f(doc["aspect"])},outAspect=max(hs_graph_output_resolution.z,.000001);
  float2 fit=float2(min(1,aspect/outAspect),min(1,outAspect/aspect));
  float2 uv=(v.uv-.5)/fit+.5;
@@ -156,3 +179,50 @@ float4 PSSeed(VertData v):TARGET{{
     if len(s.encode("utf-8"))>MAX_EFFECT_BYTES:
         raise ValueError("GPU constraint shader exceeds the conservative authoring budget; reduce the grid size or curve complexity")
     return s
+
+
+def effect(doc, extent=48):
+    """Compact, self-contained legacy export."""
+    return _effect(doc,extent)
+
+
+def texture_effect(doc, extent=48):
+    """Fixed-size shader plus an opaque, 16-bit RGB constraint atlas."""
+    doc=dc.validate(doc)
+    w,h=grid_size(doc,extent)
+    fixed,colors=dh.rasterize(doc,w,h)
+    field=np.broadcast_to(colors[fixed].mean(axis=0),colors.shape).copy()
+    field[fixed]=colors[fixed]
+    codes=np.rint(np.clip(field,0,1)*65535).astype(np.uint16)
+    atlas=np.zeros((h+1,3*w,3),np.uint8)
+    atlas[:h,:w]=codes>>8
+    atlas[:h,w:2*w]=codes&255
+    atlas[:h,2*w:]=np.repeat(fixed[:,:,None],3,axis=2)*255
+    atlas[h,0]=[68,67,1]
+    return _effect(doc,extent,texture=True),atlas
+
+
+def export_texture(doc, destination, extent=48):
+    """Create a new bundle directory. Never overwrite existing artwork."""
+    from PIL import Image
+    destination=Path(destination)
+    shader,atlas=texture_effect(doc,extent)
+    buffer=io.BytesIO()
+    Image.fromarray(atlas).save(buffer,format="PNG")
+    entries={"filter.harmonic.effect":shader.encode(),
+             "constraints.png":buffer.getvalue(),
+             "README.txt":b"Apply filter.harmonic.effect to a HyperShader filter.\nIn Inputs, choose Image for Harmonic Constraint Atlas and select constraints.png.\nKeep both files; toggle Reset Field on and off after changing an atlas.\n"}
+    destination.mkdir()
+    created=[]
+    try:
+        for name,data in entries.items():
+            path=destination/name
+            with path.open("xb") as fp:
+                created.append(path)
+                fp.write(data)
+    except Exception:
+        for path in created:
+            path.unlink(missing_ok=True)
+        try:destination.rmdir()
+        except OSError:pass
+        raise

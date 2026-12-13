@@ -62,9 +62,21 @@ int main(int argc,char**argv){
  auto set=[&](const char*k,double v){auto*d=obs_source_get_settings(filter);obs_data_set_double(d,k,v);obs_source_update(filter,d);obs_data_release(d);};
  for(int i=0;i<200;i++){wait(1);priv=obs_source_get_private_settings(filter);state=obs_data_get_string(priv,"hypershader_builder_compile_state");obs_data_release(priv);if(state=="failed"||state=="succeeded")break;}
  auto ref=read(std::string(argv[3])+"/field.rgba"),mask=read(std::string(argv[3])+"/mask.rgba");
+ const std::string caseName=argv[4];
+ bool texture=caseName=="texture",missing_ok=true,wrong_ok=true,wrong_size_ok=true,recovery_ok=true;
+ auto bind=[&](const std::string& file){
+   auto*d=obs_source_get_settings(filter);
+   obs_data_set_int(d,"channel0_type",file.empty()?0:1);
+   obs_data_set_string(d,"channel0_file",file.c_str());
+   obs_source_update(filter,d);obs_data_release(d);
+ };
+ if(texture){
+   missing_ok=worst(dry,wait(8))==0;
+   bind(std::string(argv[3])+"/constraints.png");
+   wait(30);
+ }
  auto initial=wait(8);set("param_reset_field",0);
  auto early=wait(4),final=early;
- const std::string caseName=argv[4];
  const int budget=caseName=="linear"?110:600;
  int captures=0;
  const auto started=std::chrono::steady_clock::now();
@@ -82,8 +94,18 @@ int main(int argc,char**argv){
  unsigned fixed_error=0;if(final.size()==ref.size()&&ref.size()==mask.size()&&ref.size()==W*H*4){for(size_t i=0;i<ref.size();i+=4)if(mask[i]==255)for(int c=0;c<3;c++)fixed_error=std::max(fixed_error,unsigned(std::abs(int(final[i+c])-int(ref[i+c]))));}else fixed_error=1000;
  set("param_diagnostics",3);auto residual=wait(6);unsigned maxres=0;for(size_t i=0;i<residual.size();i++)if(i%4!=3)maxres=std::max(maxres,unsigned(residual[i]));
  set("param_diagnostics",2);set("param_reset_field",1);auto reset=wait(8);
+ if(texture){
+   bind(std::string(argv[3])+"/wrong.png");
+   wrong_ok=worst(dry,wait(35))==0;
+   bind(std::string(argv[3])+"/wrong-size.png");
+   wrong_size_ok=worst(dry,wait(35))==0;
+   bind(std::string(argv[3])+"/constraints.png");
+   recovery_ok=worst(initial,wait(35))<=1;
+   bind("");
+   missing_ok&=worst(dry,wait(8))==0;
+ }
  set("param_effect_mix",0);auto bypass=wait(6);
- bool ok=state=="succeeded"&&((caseName=="dense"||caseName=="gradient"||caseName=="random")|| (initial_error>20&&early_error<initial_error))&&final_error<=3&&display_error<=3&&mask_error==0&&fixed_error<=1&&maxres<=5&&worst(initial,reset)<=1&&worst(dry,bypass)==0;
- std::cout<<"HARMONIC_GPU case="<<caseName<<" captures="<<captures<<" seconds="<<seconds<<" state="<<state<<" initial_error="<<initial_error<<" early_error="<<early_error<<" final_error="<<final_error<<" display_error="<<display_error<<" mask_error="<<mask_error<<" fixed_error="<<fixed_error<<" residual_code="<<maxres<<" reset_error="<<worst(initial,reset)<<" dry_error="<<worst(dry,bypass)<<" PASS="<<ok<<std::endl;
+ bool ok=state=="succeeded"&&((caseName=="dense"||caseName=="gradient"||caseName=="random")|| (initial_error>20&&early_error<initial_error))&&final_error<=3&&display_error<=3&&mask_error==0&&fixed_error<=1&&maxres<=5&&worst(initial,reset)<=1&&worst(dry,bypass)==0&&missing_ok&&wrong_ok&&wrong_size_ok&&recovery_ok;
+ std::cout<<"HARMONIC_GPU case="<<caseName<<" captures="<<captures<<" seconds="<<seconds<<" state="<<state<<" initial_error="<<initial_error<<" early_error="<<early_error<<" final_error="<<final_error<<" display_error="<<display_error<<" mask_error="<<mask_error<<" fixed_error="<<fixed_error<<" residual_code="<<maxres<<" reset_error="<<worst(initial,reset)<<" dry_error="<<worst(dry,bypass)<<" missing="<<missing_ok<<" wrong="<<wrong_ok<<" wrong_size="<<wrong_size_ok<<" recovery="<<recovery_ok<<" PASS="<<ok<<std::endl;
  obs_source_filter_remove(src,filter);obs_source_remove(filter);obs_source_release(filter);obs_set_output_source(0,nullptr);obs_source_dec_showing(src);obs_source_remove(src);obs_source_release(src);drain();obs_wait_for_destroy_queue();obs_shutdown();return ok?0:1;
 }

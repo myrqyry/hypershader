@@ -138,7 +138,8 @@ class Editor(QWidget):
         button("Export analytic source…",self.choose_export)
         panel.addWidget(QLabel("GPU solver grid (longest axis)"))
         self.gpu_grid=QSpinBox();self.gpu_grid.setRange(16,64);self.gpu_grid.setValue(48);panel.addWidget(self.gpu_grid)
-        button("Export harmonic GPU filter…",self.choose_gpu)
+        button("Export compact GPU filter…",self.choose_gpu)
+        button("Export GPU texture bundle…",self.choose_gpu_texture)
         panel.addWidget(QLabel("Selected curve"))
         self.choice=QComboBox();self.choice.currentIndexChanged.connect(self.select);panel.addWidget(self.choice)
         button("Add curve",self.add_curve);button("Delete selected",self.delete_curve)
@@ -291,6 +292,22 @@ class Editor(QWidget):
 
     def choose_gpu(self):
         self.perform(self.export_gpu,QFileDialog.getSaveFileName(self,"Export harmonic GPU filter","filter.imported_harmonic.effect","Native effect (*.effect)")[0])
+
+    def export_gpu_texture(self,path):
+        import diffusion_gpu as dg
+        dg.export_texture(self.document,path,self.gpu_grid.value())
+        self.status.setText(f"Exported {path.name} · apply effect and select constraints.png in Inputs")
+
+    def choose_gpu_texture(self):
+        parent=QFileDialog.getExistingDirectory(self,"Choose a parent folder for the new bundle")
+        if parent:
+            from PyQt6.QtWidgets import QInputDialog
+            name,ok=QInputDialog.getText(self,"New texture bundle","New folder name:",text="harmonic-curves")
+            if ok:
+                if not name or Path(name).name!=name or name in (".",".."):
+                    QMessageBox.warning(self,"Curve editor","Choose a single new folder name")
+                    return
+                self.perform(self.export_gpu_texture,str(Path(parent)/name))
 
     def confirm_replace(self):
         return not self.dirty or QMessageBox.question(self,"Unsaved edits","Discard unsaved document edits?")==QMessageBox.StandardButton.Yes

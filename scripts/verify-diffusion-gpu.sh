@@ -4,7 +4,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 module="$(realpath "${1:?module path required}")"
 data="$(realpath "${2:-$repo/data}")"
 case_name="${3:-linear}"
-case "$case_name" in linear|curved|dense|gradient|random) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
+case "$case_name" in linear|curved|dense|gradient|random|texture) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
 w="$(mktemp -d "${TMPDIR:-/tmp}/hs-harmonic-gpu.XXXXXX")"
 trap 'rm -rf "$w"' EXIT
 mkdir "$w/home"
@@ -40,8 +40,8 @@ elif case=="gradient":
   c["left"][1]=[.1,.9,(i+.5)/32]
   c["right"][1]=[.3,(i+.5)/32,.1]
   doc["curves"].append(c)
-elif case=="random":
- extent=16
+elif case in ("random","texture"):
+ extent=64 if case=="texture" else 16
  rng=np.random.default_rng(73)
  doc={"version":1,"aspect":1,"curves":[
  {"points":rng.random((4,2)).tolist(),"left":rng.random((2,3)).tolist(),"right":rng.random((2,3)).tolist()} for _ in range(32)]}
@@ -58,7 +58,16 @@ def save(name,rgb,mode=cv2.INTER_NEAREST):
 save("field.rgba",field)
 save("mask.rgba",np.repeat(fixed[:,:,None],3,axis=2))
 save("display.rgba",field,cv2.INTER_LINEAR)
-(root/"harmonic.effect").write_text(dg.effect(doc,extent))
+if case=="texture":
+ from PIL import Image
+ shader,atlas=dg.texture_effect(doc,extent)
+ Image.fromarray(atlas).save(root/"constraints.png")
+ wrong=atlas.copy();wrong[-1,0]=[0,0,0]
+ Image.fromarray(wrong).save(root/"wrong.png")
+ Image.fromarray(atlas[:,:-1]).save(root/"wrong-size.png")
+ (root/"harmonic.effect").write_text(shader)
+else:
+ (root/"harmonic.effect").write_text(dg.effect(doc,extent))
 print("case",case,"grid",w,h,"fixed",int(fixed.sum()),"shader bytes",(root/"harmonic.effect").stat().st_size,flush=True)
 (root/"blank.effect").write_text("""uniform float4x4 ViewProj;
 struct VertData{float4 pos:POSITION;float2 uv:TEXCOORD0;};

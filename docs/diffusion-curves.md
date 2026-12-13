@@ -244,3 +244,53 @@ The Python and Qt regression suites now contain 21 tests. No change to
 the OBS module binary or filter graph runtime is required. Existing
 exports are not modified automatically. Full-resolution performance
 and automatic convergence stopping remain unqualified.
+
+
+### Texture-backed constraint export (complex artwork)
+
+Choose **Export GPU texture bundle** in the local curve editor or run:
+
+    python3 tools/diffusion_curves.py export-gpu-texture artwork.json artwork-bundle --grid 64
+
+This creates a new directory containing filter.harmonic.effect,
+constraints.png and setup instructions. The compact single-file export
+remains available. Apply the effect to a HyperShader filter, select
+Image for the **Harmonic Constraint Atlas** input, and select the
+exported constraints.png. Keep both files. Toggle Reset Field on and
+off after replacing the atlas. The exported image is data, not a
+displayable artwork or an ordinary color texture.
+
+The opaque RGB PNG stores the high and low bytes of each 16-bit
+normalized RGB component in two horizontal planes and the binary
+constraint mask in a third plane. Unconstrained RGB samples contain
+the mean fixed color, used for initialization. A version marker occupies
+the final row. The native shader checks the expected dimensions and
+marker before displaying any reconstruction; missing/wrong-size or
+wrong-marker textures give exact dry output. This is a format check,
+not an integrity hash. As with other HyperShader image inputs, an
+unsuccessful asynchronous file replacement can retain the previous
+valid image; explicitly clearing the channel removes it.
+
+The seed is refreshed each graph frame so the existing image-channel
+loader can supply a newly selected atlas. The solver still uses seven
+passes and RGBA32F persistent history. Constraint encoding introduces
+at most 0.5/65535 normalized RGB error before GPU arithmetic (not
+lossless float precision). Texture size and shader complexity depend
+on grid size rather than curve density. The grid is still limited to
+16–64 on its longest axis. No new native module or image decoder is
+required.
+
+The installed module on Linux passed the previously oversized
+32-random-curve fixture at 64x64, with 2405 fixed and 1691 free cells.
+The texture-backed shader is 9113 bytes versus 187177 bytes for the
+unguarded compact export. Both Mesa and RTX 2070 SUPER reached <=1
+byte maximum field and display error versus the independent
+double-precision CPU solve, with exact masks, reset, bypass, missing
+input, wrong-marker, wrong-size and valid-input recovery. Fixed cells
+matched within one byte. The authoring tests check every encoded
+constraint's quantization, bundle contents, exclusive destination
+creation, CLI and Qt editor export. The actual Builder dock
+click-through, full-resolution timing, arbitrary malformed atlases,
+non-Linux backends and automatic convergence stopping are unqualified.
+
+    bash scripts/verify-diffusion-gpu.sh MODULE DATA texture

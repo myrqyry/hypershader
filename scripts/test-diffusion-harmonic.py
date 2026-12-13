@@ -129,6 +129,37 @@ class Harmonic(unittest.TestCase):
             dg.effect(d,64)
         self.assertLess(len(dg.effect(d,16)),dg.MAX_EFFECT_BYTES)
 
+    def test_texture_bundle_dense_random(self):
+        import diffusion_gpu as dg
+        import tempfile,subprocess,json
+        from PIL import Image
+        rng=np.random.default_rng(73)
+        d=doc(*({"points":rng.random((4,2)).tolist(),
+                 "left":rng.random((2,3)).tolist(),
+                 "right":rng.random((2,3)).tolist()}
+                for _ in range(32)),aspect=1)
+        fixed,colors=dh.rasterize(d,64,64)
+        shader,atlas=dg.texture_effect(d,64)
+        self.assertLess(len(shader),16000)
+        self.assertEqual(shader.count("technique Pass_"),7)
+        self.assertNotIn("hs_pass_seed_bake",shader)
+        self.assertIn("constraint_atlas_resolution",shader)
+        self.assertEqual(atlas.shape,(65,192,3))
+        self.assertEqual(atlas.dtype,np.uint8)
+        np.testing.assert_array_equal(atlas[:64,128:,0]>127,fixed)
+        decoded=(atlas[:64,:64].astype(np.uint32)*256+atlas[:64,64:128])/65535
+        np.testing.assert_allclose(decoded[fixed],colors[fixed],atol=.5/65535+1e-12)
+        np.testing.assert_allclose(decoded[~fixed],np.broadcast_to(colors[fixed].mean(axis=0),decoded[~fixed].shape),atol=.5/65535+1e-12)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/"art.json";dest=root/"bundle"
+            source.write_text(json.dumps(d))
+            cmd=[sys.executable,dc.__file__,"export-gpu-texture",str(source),str(dest),"--grid","64"]
+            result=subprocess.run(cmd,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual((dest/"filter.harmonic.effect").read_text(),shader)
+            np.testing.assert_array_equal(np.array(Image.open(dest/"constraints.png")),atlas)
+            self.assertNotEqual(subprocess.run(cmd,capture_output=True).returncode,0)
+
     def test_cancel(self):
         fixed=np.zeros((16,32),bool);fixed[:,3]=True;fixed[:,28]=True
         colors=np.zeros((16,32,3));colors[:,28]=1

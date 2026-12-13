@@ -72,6 +72,14 @@ class Editor(unittest.TestCase):
                 w.export_gpu(gpu)
                 import diffusion_gpu as dg
                 self.assertEqual(gpu.read_text(),dg.effect(w.document,w.gpu_grid.value()))
+                bundle=Path(tmp)/"texture-bundle"
+                w.export_gpu_texture(bundle)
+                shader,atlas=dg.texture_effect(w.document,w.gpu_grid.value())
+                from PIL import Image
+                self.assertEqual((bundle/"filter.harmonic.effect").read_text(),shader)
+                np.testing.assert_array_equal(np.array(Image.open(bundle/"constraints.png")),atlas)
+                with self.assertRaises(FileExistsError):w.export_gpu_texture(bundle)
+
 
                 original=dc.read_document(path)
                 self.assertEqual(original,w.document)

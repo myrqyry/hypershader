@@ -264,6 +264,7 @@ def main():
     r.add_argument("--max-iterations",type=int,default=2500)
     e=sub.add_parser("export");e.add_argument("document",type=Path);e.add_argument("output",type=Path)
     g=sub.add_parser("export-gpu");g.add_argument("document",type=Path);g.add_argument("output",type=Path);g.add_argument("--grid",type=int,default=48)
+    t=sub.add_parser("export-gpu-texture");t.add_argument("document",type=Path);t.add_argument("output",type=Path);t.add_argument("--grid",type=int,default=48)
     args=ap.parse_args()
     try:
         if args.command=="vectorize":
@@ -281,6 +282,10 @@ def main():
             ok,encoded=cv2.imencode(".png",img[:,:,::-1])
             if not ok:raise ValueError("PNG encoding failed")
             data=encoded.tobytes()
+        elif args.command=="export-gpu-texture":
+            import diffusion_gpu as dg
+            dg.export_texture(read_document(args.document),args.output,args.grid)
+            return
         elif args.command=="export-gpu":
             import diffusion_gpu as dg
             data=dg.effect(read_document(args.document),args.grid).encode()
