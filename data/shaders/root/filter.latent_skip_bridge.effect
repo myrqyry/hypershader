@@ -1,0 +1,76 @@
+// @label "Latent Studio - U-Net Skip-Bridge Hallucinator"
+// @description "Structure-tensor-guided pigment blocks, tangent smoothing and fine contour ink."
+// Original procedural interpretation of the supplied Pix2Pix architecture design; no learned model.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 latentPalette(float x,float domain){
+ float3 a=lerp(float3(.12,.07,.025),float3(.95,.57,.04),saturate(x));
+ float3 b=lerp(float3(.035,.06,.25),float3(.92,.21,.12),saturate(x));
+ float3 c=lerp(float3(.025,.15,.10),float3(.60,.86,.30),saturate(x));
+ float3 d=lerp(float3(.075,.045,.20),float3(.65,.36,.91),saturate(x));
+ return domain<1?lerp(a,b,domain):domain<2?lerp(b,c,domain-1):lerp(c,d,saturate(domain-2));
+}
+float3 bipolar(float a,float palette){float m=abs(a)/(1+abs(a));
+ float3 neg=lerp(float3(.015,.035,.18),float3(.16,.96,.62),m);
+ float3 pos=lerp(float3(.16,.015,.07),float3(1,.72,.18),m);
+ return lerp(float3(.009,.018,.03),(a<0?lerp(neg,float3(.18,.44,1)*m,palette):lerp(pos,float3(1,.34,.66)*m,palette)),smoothstep(0,.12,m));
+}
+float sdBox(float2 p,float2 b){float2 q=abs(p)-b;return length(max(q,0))+min(max(q.x,q.y),0);}
+float segment(float2 p,float2 a,float2 b){float2 d=b-a;return length(p-a-d*saturate(dot(p-a,d)/max(dot(d,d),.000001)));}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float4 straight(float4 c){return float4(c.a>.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+float3 rgb(float2 uv){return straight(image.Sample(samp,uv)).rgb;}
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float luma(float2 p){return lum(rgb(p));}
+float2 px(){return 1/max(hs_resolution.xy,float2(1,1));}
+float4 tensor(float2 q,float2 p){
+ float a=luma(q-p),b=luma(q+float2(0,-p.y)),c=luma(q+float2(p.x,-p.y));
+ float d=luma(q-float2(p.x,0)),e=luma(q),f=luma(q+float2(p.x,0));
+ float g=luma(q+float2(-p.x,p.y)),h=luma(q+float2(0,p.y)),i=luma(q+p);
+ float4 gx=float4(b-a+e-d,c-b+f-e,e-d+h-g,f-e+i-h)*.5;
+ float4 gy=float4(d-a+e-b,e-b+f-c,g-d+h-e,h-e+i-f)*.5;
+ float xx=dot(gx,gx)*.25,yy=dot(gy,gy)*.25,xy=dot(gx,gy)*.25;
+ float rad=sqrt(max((xx-yy)*(xx-yy)+4*xy*xy,0));
+ float ang=.5*atan2(2*xy,xx-yy+.000001);
+ return float4(cos(ang),sin(ang),rad/max(xx+yy,.00001),sqrt(max((xx+yy+rad)*.5,0)));
+}
+
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float domain; // @label "Pigment Domain" @min 0 @max 3 @step 0.01 @default 1 @group "Appearance"
+uniform float palette_strength; // @label "Palette Strength" @min 0 @max 1 @step 0.01 @default 0.55 @group "Appearance"
+uniform float block_size; // @label "Decoder Block Size" @min 1 @max 9 @step 0.1 @default 3 @group "Appearance"
+uniform float flow_smooth; // @label "Tangent Smoothing" @min 0 @max 6 @step 0.1 @default 2.2 @group "Appearance"
+uniform float compression; // @label "Tanh-like Compression" @min 0.3 @max 3 @step 0.05 @default 1.35 @group "Appearance"
+uniform float skip_strength; // @label "Skip Ink Strength" @min 0 @max 1.5 @step 0.01 @default 0.8 @group "Appearance"
+uniform float skip_threshold; // @label "Contour Threshold" @min 0.01 @max 0.35 @step 0.005 @default 0.08 @group "Appearance"
+uniform float detail_preserve; // @label "Detail Preservation" @min 0 @max 1 @step 0.01 @default 0.25 @group "Appearance"
+uniform float output_gamma; // @label "Output Gamma" @min 0.6 @max 2 @step 0.01 @default 1.2 @group "Appearance"
+
+float4 PSMain(VertData v):TARGET{
+ float4 src=straight(image.Sample(samp,v.uv));if(effect_mix<=0||src.a<.999)return src;
+ float2 p=px();float4 st=tensor(v.uv,p);
+ float2 tang=float2(-st.y,st.x),normal=st.xy;
+ float2 cell=max(block_size,1)*p,q=(floor(v.uv/cell)+.5)*cell;
+ q=lerp(q,v.uv,saturate(st.w*5)*detail_preserve);
+ float3 pigment=rgb(q)*.4;
+ for(int k=1;k<=2;k++){float2 o=tang*p*flow_smooth*float(k);pigment+=(rgb(q+o)+rgb(q-o))*.15;}
+ float3 graded=lerp(pigment,latentPalette(lum(pigment),domain),palette_strength);
+ graded=graded*compression/(1+max(graded,0)*max(compression-1,0));
+ float fine=.5*lum(src.rgb)+.25*(luma(v.uv+normal*p)+luma(v.uv-normal*p));
+ float wide=.5*(luma(v.uv+normal*p*2.6)+luma(v.uv-normal*p*2.6));
+ float ink=saturate(smoothstep(skip_threshold,skip_threshold+.13,st.w+abs(fine-wide))*(.35+.65*st.z)*skip_strength);
+ graded=lerp(graded,float3(.018,.013,.025),ink);
+ return float4(lerp(src.rgb,film(pow(max(graded,0),float3(output_gamma,output_gamma,output_gamma))),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

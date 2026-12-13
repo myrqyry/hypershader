@@ -307,6 +307,13 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Latent Studio collection
+
+Three procedural sources and three native video effects inspired by the
+supplied Pix2Pix architecture analysis, with 61 adjustable controls.
+See [Latent Studio](docs/latent-studio.md) for the controls, presets and
+scope. These are visual effects, not learned image-to-image inference.
+
 ### Stratos atmospheric scattering collection
 
 Six original curved-shell, analytic optics and image-space scattering

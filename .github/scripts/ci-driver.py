@@ -138,6 +138,7 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     env["HS_FINISH_LOG"] = str(work / "reference-finish.log")
     run("bash", ROOT / "scripts/verify-reference-finish.sh", binary, data, env=env)
     run("bash", ROOT / "scripts/verify-aurelia-gpu.sh", env=env)
+    run("bash", ROOT / "scripts/verify-latent-gpu.sh", env=env)
     run("python3", ROOT / "scripts/generate-tessera.py", "--check", env=env)
     run("bash", ROOT / "scripts/verify-tessera.sh", env=env)
     run("bash", ROOT / "scripts/verify-twigl-native.sh", binary, data, env=env)

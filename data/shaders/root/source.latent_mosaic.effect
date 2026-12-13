@@ -1,0 +1,80 @@
+// @label "Latent Studio - U-Net Mosaic Cascade"
+// @description "Fourteen encoder and decoder activation panels, six skip paths and clocked telemetry."
+// Original procedural interpretation of the supplied Pix2Pix architecture design; no learned model.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 latentPalette(float x,float domain){
+ float3 a=lerp(float3(.12,.07,.025),float3(.95,.57,.04),saturate(x));
+ float3 b=lerp(float3(.035,.06,.25),float3(.92,.21,.12),saturate(x));
+ float3 c=lerp(float3(.025,.15,.10),float3(.60,.86,.30),saturate(x));
+ float3 d=lerp(float3(.075,.045,.20),float3(.65,.36,.91),saturate(x));
+ return domain<1?lerp(a,b,domain):domain<2?lerp(b,c,domain-1):lerp(c,d,saturate(domain-2));
+}
+float3 bipolar(float a,float palette){float m=abs(a)/(1+abs(a));
+ float3 neg=lerp(float3(.015,.035,.18),float3(.16,.96,.62),m);
+ float3 pos=lerp(float3(.16,.015,.07),float3(1,.72,.18),m);
+ return lerp(float3(.009,.018,.03),(a<0?lerp(neg,float3(.18,.44,1)*m,palette):lerp(pos,float3(1,.34,.66)*m,palette)),smoothstep(0,.12,m));
+}
+float sdBox(float2 p,float2 b){float2 q=abs(p)-b;return length(max(q,0))+min(max(q.x,q.y),0);}
+float segment(float2 p,float2 a,float2 b){float2 d=b-a;return length(p-a-d*saturate(dot(p-a,d)/max(dot(d,d),.000001)));}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+
+
+uniform float speed; // @label "Motif Evolution" @min 0 @max 3 @step 0.01 @default 1 @group "Motion"
+uniform float cascade_rate; // @label "Cascade Rate" @min 0.1 @max 4 @step 0.01 @default 1 @group "Motion"
+uniform float domain; // @label "Pigment Domain" @min 0 @max 3 @step 0.01 @default 1 @group "Appearance"
+uniform float palette; // @label "Bipolar Palette" @min 0 @max 1 @step 0.01 @default 0 @group "Appearance"
+uniform float activation_gain; // @label "Activation Gain" @min 0.2 @max 4 @step 0.05 @default 1.6 @group "Appearance"
+uniform float leaky_alpha; // @label "Encoder Negative Slope" @min 0 @max 1 @step 0.01 @default 0.2 @group "Appearance"
+uniform float norm_boost; // @label "Normalization Pulse" @min 0 @max 2 @step 0.01 @default 0.75 @group "Appearance"
+uniform float skip_glow; // @label "Skip Conduits" @min 0 @max 2 @step 0.01 @default 0.8 @group "Appearance"
+uniform float bezel; // @label "Panel Bezel" @min 0 @max 1 @step 0.01 @default 0.7 @group "Appearance"
+uniform float zoom; // @label "Atlas Zoom" @min 0.6 @max 1.6 @step 0.01 @default 1 @group "Appearance"
+uniform float tick_stall; // @label "Tick 10 Highlight" @min 0 @max 1 @step 1 @default 1 @group "Motion"
+uniform float exposure; // @label "Exposure" @min 0.3 @max 2.5 @step 0.01 @default 1.1 @group "Appearance"
+
+float motif(float2 p,float d,float t){
+ p=rotate2(p,.17*sin(t));
+ float a=length(p*float2(1,1.2))-.53+.13*sin(p.x*6+t);
+ float b=sdBox(p,float2(.45,.30))+.12*sin(p.y*9+t);
+ float c=length(p-float2(.25*sin(t),-.15))-.35+.12*cos(p.x*11+p.y*5);
+ float e=abs(length(p*float2(1.2,.8))-.49)-.04;
+ return d<1?lerp(a,b,d):d<2?lerp(b,c,d-1):lerp(c,e,d-2);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv)/zoom+float2(.5,.5);
+ float t=phase(speed*.7),tick=frac(hs_time*cascade_rate*.22)*58;
+ float3 col=float3(.008,.013,.023);
+ float2 panel=(q-float2(.02,.12))/float2(.96,.70)*float2(7,2);
+ if(panel.x>=0&&panel.x<7&&panel.y>=0&&panel.y<2){
+  float row=floor(panel.y),k=floor(panel.x),layer=row<1?k+1:14-k;
+  float res=exp2(8-min(layer,15-layer)),tiles=clamp(exp2(min(layer,15-layer)-1),1,8);
+  float2 uv=frac(panel),cell=floor(uv*tiles),p=(floor(frac(uv*tiles)*res)+.5)/res*2-1;
+  float angle=hash(cell+layer*19)*6.2831853;float2 dir=float2(cos(angle),sin(angle));
+  float e=motif(p,domain,t),a=(motif(p+dir*.035,domain,t)-motif(p-dir*.035,domain,t))*12;
+  a+=.55*sin(dot(p,dir)*8+t+layer)*exp(-abs(e)*4);
+  a=layer<8?max(a,0)+min(a,0)*leaky_alpha:max(a,0)-.2;
+  float beat=exp(-abs(tick-layer*4)*.45);
+  col=bipolar(a*activation_gain*(1+beat*norm_boost),palette)*(1+beat*.8);
+  col*=1-bezel*(1-smoothstep(.005,.055,min(min(uv.x,1-uv.x),min(uv.y,1-uv.y))));
+ }
+ for(int i=0;i<6;i++){
+  float x=.02+(float(i)+.5)*.96/7;
+  float2 a=float2(x,.28),b=float2(x,.66),m=float2(x-.045*sin(float(i+1)),.47);
+  float d=min(segment(q,a,m),segment(q,m,b));
+  col+=float3(.14,.8,.85)*exp(-d*240)*skip_glow*(.12+exp(-abs(tick-(32+float(i)*5))*.45));
+ }
+ float bar=frac(q.x*58);float pos=floor(q.x*58);
+ if(q.y>.88&&q.y<.925&&q.x>0&&q.x<1)col+=float3(.15,.75,.43)*(pos<tick?.8:.12)*smoothstep(.08,.18,bar);
+ if(tick_stall>.5&&pos==10&&q.y>.87&&q.y<.94)col+=float3(1,.25,.035);
+ return float4(film(col*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

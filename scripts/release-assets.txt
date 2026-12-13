@@ -275,3 +275,9 @@ include 1332cef01bfc4bde9ac6f68e2c5d5625cf9f03b4 data/shaders/root/filter.strato
 include d18726a8737a615739d689529fa6dc00b5ee58cc data/shaders/root/source.stratos_baroclinic.effect
 include 26ac3c9fc3e482c2b8e6b68bc4659a10efa72a50 data/shaders/root/source.stratos_interferometer.effect
 include 1dfddcaf920ab71cad63cc384bf0dc9af6551254 data/shaders/root/source.stratos_orbital_limb.effect
+include 8759c64a938aeab6d2214ff056e5696c7beaee9c data/shaders/root/filter.latent_batchnorm.effect
+include 03b019ac11cbbb966fad64973672172167db17ff data/shaders/root/filter.latent_critic.effect
+include 7545138469ff56abbec8f68dfb95e003fac30760 data/shaders/root/filter.latent_skip_bridge.effect
+include db38aa0556947f0b9187ac0bacb15155cde5f8e1 data/shaders/root/source.latent_lattice.effect
+include 8a00d030448e151d4a7d8c98eced2aca5762367b data/shaders/root/source.latent_manifold.effect
+include 2e93402e6355143c05759eed0fdda98d36536c7e data/shaders/root/source.latent_mosaic.effect

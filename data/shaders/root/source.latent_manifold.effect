@@ -1,0 +1,73 @@
+// @label "Latent Studio - Bottleneck Manifold Lens"
+// @description "Fourteen projected dielectric slabs and six luminous curved skip conduits."
+// Original procedural interpretation of the supplied Pix2Pix architecture design; no learned model.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 latentPalette(float x,float domain){
+ float3 a=lerp(float3(.12,.07,.025),float3(.95,.57,.04),saturate(x));
+ float3 b=lerp(float3(.035,.06,.25),float3(.92,.21,.12),saturate(x));
+ float3 c=lerp(float3(.025,.15,.10),float3(.60,.86,.30),saturate(x));
+ float3 d=lerp(float3(.075,.045,.20),float3(.65,.36,.91),saturate(x));
+ return domain<1?lerp(a,b,domain):domain<2?lerp(b,c,domain-1):lerp(c,d,saturate(domain-2));
+}
+float3 bipolar(float a,float palette){float m=abs(a)/(1+abs(a));
+ float3 neg=lerp(float3(.015,.035,.18),float3(.16,.96,.62),m);
+ float3 pos=lerp(float3(.16,.015,.07),float3(1,.72,.18),m);
+ return lerp(float3(.009,.018,.03),(a<0?lerp(neg,float3(.18,.44,1)*m,palette):lerp(pos,float3(1,.34,.66)*m,palette)),smoothstep(0,.12,m));
+}
+float sdBox(float2 p,float2 b){float2 q=abs(p)-b;return length(max(q,0))+min(max(q.x,q.y),0);}
+float segment(float2 p,float2 a,float2 b){float2 d=b-a;return length(p-a-d*saturate(dot(p-a,d)/max(dot(d,d),.000001)));}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+
+
+uniform float speed; // @label "Orbit Speed" @min 0 @max 2 @step 0.01 @default 0.35 @group "Motion"
+uniform float pulse_rate; // @label "Pulse Rate" @min 0.1 @max 3 @step 0.01 @default 1 @group "Motion"
+uniform float domain; // @label "Latent Domain" @min 0 @max 3 @step 0.01 @default 1 @group "Appearance"
+uniform float aperture; // @label "Hourglass Aperture" @min 0.5 @max 1.5 @step 0.01 @default 1 @group "Appearance"
+uniform float spacing; // @label "Layer Spacing" @min 0.6 @max 1.4 @step 0.01 @default 1 @group "Appearance"
+uniform float glass_density; // @label "Glass Density" @min 0.1 @max 2 @step 0.01 @default 0.85 @group "Appearance"
+uniform float dispersion; // @label "Chromatic Dispersion" @min 0 @max 2 @step 0.01 @default 0.8 @group "Appearance"
+uniform float conduit; // @label "Skip Conduit Glow" @min 0 @max 2 @step 0.01 @default 0.8 @group "Appearance"
+uniform float core_glow; // @label "Latent Core Glow" @min 0 @max 2 @step 0.01 @default 1 @group "Appearance"
+uniform float tilt; // @label "Camera Tilt" @min -0.65 @max 0.65 @step 0.01 @default 0.28 @group "Appearance"
+uniform float exposure; // @label "Exposure" @min 0.3 @max 2.5 @step 0.01 @default 1 @group "Appearance"
+
+float4 PSMain(VertData v):TARGET{
+ float2 p=canvas(v.uv)*2.1;float t=phase(speed);
+ p=rotate2(p,.12*sin(t)+tilt);
+ float pulse=frac(hs_time*pulse_rate*.24)*14;
+ float3 col=float3(.006,.012,.025);float aa=2.1/max(hs_resolution.y,1);
+ for(int i=0;i<14;i++){
+  float k=float(i),z=(k-6.5)*.115*spacing;
+  float w=(.11+.40*pow(abs(k-6.5)/6.5,1.35))*aperture;
+  float2 r=p-float2(.09*sin(t)*z,z);
+  r.x+=r.y*(.52+.2*sin(t));
+  float shape=sdBox(r,float2(w,.034));
+  float inside=1-smoothstep(-aa,aa,shape),edge=exp(-abs(shape)*85);
+  float fresnel=pow(saturate(abs(r.x)/max(w,.01)),3);
+  float3 c=latentPalette(.3+.7*fresnel,domain);
+  float b=exp(-abs(pulse-k)*.65);
+  col=lerp(col,col*.55+c*(.12+.18*b),inside*saturate(glass_density*.45));
+  col+=c*edge*(.18+.65*b)*glass_density;
+  col+=float3(.16,.45,1)*exp(-abs(shape+dispersion*.012)*95)*dispersion*.16;
+ }
+ for(int i=0;i<6;i++){
+  float k=float(i),z=(6.5-k)*.115*spacing,w=(.11+.40*pow(abs(k-6.5)/6.5,1.35))*aperture;
+  float side=frac(k*.5)<.1?-1:1;
+  float2 a=float2(side*w,-z),b=float2(side*w,z),mid=float2(side*(w+.13),0);
+  float d=min(segment(p,a,mid),segment(p,mid,b));
+  col+=float3(.15,.72,1)*exp(-d*90)*conduit*(.16+.55*exp(-abs(pulse-(13-k))*.7));
+ }
+ float r=length(p*float2(1,1.3));float core=exp(-r*16)*(1+.4*cos(t*3));
+ col+=latentPalette(.95,domain)*core*core_glow;
+ return float4(film(col*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
