@@ -148,6 +148,7 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     run("bash", ROOT / "scripts/verify-latent-gpu.sh", env=env)
     run("bash", ROOT / "scripts/verify-latent-gpu.sh", "cel", env=env)
     run("bash", ROOT / "scripts/verify-latent-gpu.sh", "numo", env=env)
+    run("bash", ROOT / "scripts/verify-latent-gpu.sh", "diffusion", env=env)
     run("python3", ROOT / "scripts/generate-tessera.py", "--check", env=env)
     run("bash", ROOT / "scripts/verify-tessera.sh", env=env)
     run("bash", ROOT / "scripts/verify-twigl-native.sh", binary, data, env=env)

@@ -238,6 +238,8 @@ static const Contract contracts[] = {
  {"filter.voronoi_assembly.effect",0,1,0,"1000",0,0},
  {"filter.pixel_art.effect",0,0,0,"0000",0,0},
  {"filter.palette_vote.effect",0,0,0,"0000",0,0},
+ {"filter.diffusion_paint.effect",0,0,0,"0000",0,0},
+ {"source.diffusion_ribbons.effect",1,0,0,"0000",0,0},
  {"filter.reactive_sprite.effect",0,1,0,"1110",1,0},
  {"filter.ripple_glass.effect",0,0,0,"0000",0,0},
  {"filter.sight_depth_glass.effect",0,1,1,"0000",1,0},
@@ -330,14 +332,15 @@ int main(int argc,char**argv){
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
+ const bool diffusionOnly=argc==4&&std::string(argv[3])=="--diffusion";
  const bool numoOnly=argc==4&&std::string(argv[3])=="--numo";
  const bool celOnly=argc==4&&std::string(argv[3])=="--cel";
  const bool latentOnly=argc==4&&std::string(argv[3])=="--latent";
  const bool stratosOnly=argc==4&&std::string(argv[3])=="--stratos";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
+     return diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==((taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==(diffusionOnly?2:(taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -397,6 +400,63 @@ int main(int argc,char**argv){
    }
    behavior=expected>=10&&found==expected&&opaque==W*H&&max>min;
    std::cout<<"AURELIA_NATIVE_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<"\n";
+ }
+ if(file.filename()=="filter.diffusion_paint.effect"&&state=="succeeded"){
+   auto update=[&](double diagnostic,double edge,double anchor,double mix){
+     auto*d=obs_source_get_settings(effect);
+     obs_data_set_double(d,"param_diagnostics",diagnostic);
+     obs_data_set_double(d,"param_edge_threshold",edge);
+     obs_data_set_double(d,"param_anchor_spacing",anchor);
+     obs_data_set_double(d,"param_effect_mix",mix);
+     obs_source_update(effect,d);obs_data_release(d);
+   };
+   auto wait=[&](obs_source_t*src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+   update(1,.35,8,1);auto mask=wait(base);
+   update(2,.35,8,1);auto solved=wait(base);
+   update(3,.35,8,1);auto guide=wait(base);
+   bool valid=mask.size()==W*H*4&&solved.size()==mask.size()&&guide.size()==mask.size();
+   size_t fixed=0,free=0,violations=0,changed_free=0;
+   // Diagnostics explicitly sample texel centers, including odd extents.
+   constexpr unsigned gw=(W+3)/4,gh=(H+3)/4;
+   if(valid)for(unsigned gy=0;gy<gh;gy++)for(unsigned gx=0;gx<gw;gx++){
+     unsigned x=std::min(W-1,(2*gx+1)*W/(2*gw)),y=std::min(H-1,(2*gy+1)*H/(2*gh));
+     auto i=4*(y*W+x);
+     if(mask[i]>250){
+       fixed++;
+       bool same=true;
+       for(int c=0;c<3;c++)same&=std::abs(int(solved[i+c])-int(guide[i+c]))<=1;
+       if(!same&&violations<5)std::cout<<"DIFFUSION_MISMATCH x="<<x<<" y="<<y<<" guide="<<int(guide[i])<<","<<int(guide[i+1])<<","<<int(guide[i+2])<<" solved="<<int(solved[i])<<","<<int(solved[i+1])<<","<<int(solved[i+2])<<std::endl;
+       violations+=!same;
+     }else{free++;bool diff=false;for(int c=0;c<3;c++)diff|=std::abs(int(solved[i+c])-int(guide[i+c]))>5;changed_free+=diff;}
+   }
+   update(1,.02,8,1);auto dense=wait(base);
+   auto count=[](const Frame& f){size_t n=0;for(size_t i=0;i+3<f.size();i+=4)n+=f[i]>250;return n;};
+   bool threshold=count(dense)>count(mask);
+   update(1,.35,4,1);auto anchors=wait(base);
+   bool anchorResponse=count(anchors)>count(mask);
+   auto set=[&](const char* key,double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,key,value);obs_source_update(effect,d);obs_data_release(d);};
+   update(2,.35,8,1);set("param_relaxation",0);auto zero=wait(base);
+   set("param_relaxation",1);auto relaxed=wait(base);
+   bool relaxResponse=zero.size()==relaxed.size()&&zero!=relaxed;
+   set("param_relaxation",.85);set("param_edge_stop",0);auto noStop=wait(base);
+   set("param_edge_stop",16);auto withStop=wait(base);
+   bool guideResponse=noStop.size()==withStop.size()&&noStop!=withStop;
+   set("param_edge_stop",5);update(0,.12,8,1);
+   set("param_edge_detail",0);auto plain=wait(base);
+   set("param_edge_detail",1);auto detail=wait(base);
+   bool detailResponse=plain.size()==detail.size()&&plain!=detail;
+   set("param_edge_detail",.65);
+   std::cout<<"DIFFUSION_CONTROLS anchors="<<anchorResponse<<" relaxation="<<relaxResponse<<" guide="<<guideResponse<<" detail="<<detailResponse<<std::endl;
+   auto*d=obs_data_create();obs_data_set_bool(d,"solid_fixture",true);
+   auto*solid=obs_source_create("hs_audit_input","Diffusion constant",d,nullptr);obs_data_release(d);obs_source_inc_showing(solid);
+   auto solidDry=capture(solid);obs_source_filter_remove(base,effect);obs_source_filter_add(solid,effect);obs_set_output_source(0,solid);
+   update(0,.35,8,1);auto solidWet=wait(solid);
+   bool constant=solidWet.size()==solidDry.size()&&!solidDry.empty();
+   for(size_t i=0;constant&&i<solidDry.size();i++)constant&=std::abs(int(solidWet[i])-int(solidDry[i]))<=1;
+   obs_source_filter_remove(solid,effect);obs_set_output_source(0,base);obs_source_dec_showing(solid);obs_source_remove(solid);obs_source_release(solid);obs_source_filter_add(base,effect);
+   update(0,.12,8,1);
+   behavior=valid&&fixed>0&&free>0&&violations==0&&changed_free>0&&threshold&&constant&&anchorResponse&&relaxResponse&&guideResponse&&detailResponse;
+   std::cout<<"DIFFUSION_PAINT fixed="<<fixed<<" free="<<free<<" violations="<<violations<<" changed_free="<<changed_free<<" threshold="<<threshold<<" constant="<<constant<<" PASS="<<behavior<<std::endl;
  }
  if(file.filename()=="filter.simulation_fluid.effect"&&state=="succeeded"){
    auto update=[&](double mix,double diagnostics,double pressure,double injection){
@@ -1211,7 +1271,7 @@ int main(int argc,char**argv){
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
- if((file.filename().string().find(".numo_")!=std::string::npos||file.filename()=="filter.palette_vote.effect"||file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
+ if((file.filename().string().find(".diffusion_")!=std::string::npos||file.filename().string().find(".numo_")!=std::string::npos||file.filename()=="filter.palette_vote.effect"||file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;
      for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
@@ -1226,7 +1286,7 @@ int main(int argc,char**argv){
    while(std::getline(text,line)){std::smatch m;if(std::regex_search(line,m,control)){
      ++expected;if(find(find,props,"param_"+m[1].str()))++found;
    }}
-   behavior=expected>=(file.filename().string().find(".foundry_")!=std::string::npos?4:5)&&found==expected&&max>min&&opaque==W*H;
+   behavior&=expected>=(file.filename().string().find(".foundry_")!=std::string::npos?4:5)&&found==expected&&max>min&&opaque==W*H;
    if(!source){
      if(file.filename()!="filter.lookdev_kinetic_bloom.effect"&&file.filename()!="filter.cel_residual.effect")behavior&=changed>W*H/20;
      auto updateMix=[&](double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",value);obs_source_update(effect,d);obs_data_release(d);};

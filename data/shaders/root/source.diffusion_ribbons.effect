@@ -1,0 +1,42 @@
+// @label "Diffusion Studio - Chromatic Ribbons"
+// @description "Animated two-sided cubic Bezier color ribbons with analytic distance-weighted reconstruction."
+// Analytic source; native named-pass graphs are currently filter-only.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform float speed; // @min 0 @max 2 @step 0.01 @default 0.35 @label "Speed" @group "Curves"
+uniform float curvature; // @min 0.1 @max 1.5 @step 0.01 @default 0.8 @label "Curvature" @group "Curves"
+uniform float spacing; // @min 0.2 @max 0.8 @step 0.01 @default 0.45 @label "Curve Spacing" @group "Curves"
+uniform float hue; // @min 0 @max 1 @step 0.01 @default 0.18 @label "Hue" @group "Pigment"
+uniform float diffusion; // @min 0.05 @max 0.8 @step 0.01 @default 0.35 @label "Color Spread" @group "Pigment"
+uniform float gap; // @min 0.001 @max 0.08 @step 0.001 @default 0.018 @label "Boundary Softness" @group "Curves"
+uniform float ink; // @min 0 @max 1 @step 0.01 @default 0.25 @label "Curve Ink" @group "Pigment"
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 bezier(float2 a,float2 b,float2 c,float2 d,float t){float u=1-t;return u*u*u*a+3*u*u*t*b+3*u*t*t*c+t*t*t*d;}
+float3 palette(float v){return .52+.45*cos(6.2831853*(v+float3(.03,.31,.58)));}
+float4 PSMain(VertData v):TARGET{
+ float2 p=(v.uv-.5)*float2(hs_resolution.z,1);
+ float t=fmod(hs_time*speed,200),span=max(hs_resolution.z,.4);
+ float3 sum=float3(0,0,0);float weight=0,nearD=10;
+ for(int j=0;j<4;j++){
+  float k=float(j),y=(k-1.5)*spacing;
+  float2 a=float2(-span*.7,y),b=float2(-span*.24,y+curvature*.32*sin(t+k*1.7));
+  float2 c=float2(span*.24,y+curvature*.32*cos(t*.83+k*1.4)),d=float2(span*.7,y);
+  float best=100,side=0,along=0;float2 prev=a;
+  for(int i=1;i<=16;i++){
+   float q=float(i)/16;float2 next=bezier(a,b,c,d,q),dir=next-prev;
+   float u=saturate(dot(p-prev,dir)/max(dot(dir,dir),.000001));float2 delta=p-prev-dir*u;
+   float dis=dot(delta,delta);if(dis<best){best=dis;side=dir.x*delta.y-dir.y*delta.x;along=(float(i-1)+u)/16;}prev=next;
+  }
+  float dist=sqrt(max(best,0));nearD=min(nearD,dist);
+  float signedDist=side<0?-dist:dist;
+  float3 left=palette(hue+k*.16+along*.16),right=palette(hue+k*.16+.44-along*.11);
+  float3 color=lerp(left,right,smoothstep(-gap,gap,signedDist));
+  float w=1/(.002+dist*dist+diffusion*diffusion*.3);
+  sum+=color*w;weight+=w;
+ }
+ float3 col=sum/max(weight,.00001);col*=1-ink*exp(-nearD/max(gap*.45,.001));
+ return float4(saturate(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

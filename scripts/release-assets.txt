@@ -304,3 +304,5 @@ include 944ad8a8165a3d932f0ec2453fcee2c6a7ec01e6 data/shaders/root/filter.numo_r
 include 44f445eb1d7e558cc39493a7bba286aaca81ccba data/shaders/root/source.numo_braid.effect
 include af3aad5585bf715f5f7290c5a09eda4e523b6d2a data/shaders/root/source.numo_portal.effect
 include f1143dff684b51bb2647cd2865ad1a9b2c4cc69f data/shaders/root/source.numo_voxel.effect
+include 694bdc6a3883f6919b080bfbde90075603a85b4b data/shaders/root/filter.diffusion_paint.effect
+include 2af1830c1ff7ba69122da189128acc6baeb7860f data/shaders/root/source.diffusion_ribbons.effect

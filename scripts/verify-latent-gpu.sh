@@ -7,12 +7,17 @@ c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scr
 runner=(xvfb-run -a)
 if [[ "${HS_LATENT_CURRENT_DISPLAY:-0}" == 1 ]]; then : "${DISPLAY:?Current display required}"; runner=(); fi
 family="${1:-latent}"
-case "$family" in latent|cel|numo) ;; *) exit 2;; esac
+case "$family" in latent|cel|numo|diffusion) ;; *) exit 2;; esac
 if [[ "$family" == cel ]]; then python3 "$repo/scripts/test-cel-tensor-projection.py"; fi
 python3 "$repo/scripts/test-tensor-axis.py"
 shopt -s nullglob
 files=("$repo"/data/shaders/root/*."$family"_*.effect)
-[[ "${#files[@]}" == 6 ]]
+if [[ "$family" == diffusion ]]; then
+ files=("$repo"/data/shaders/root/source.diffusion_ribbons.effect)
+ [[ -f "${files[0]}" ]]
+else
+ [[ "${#files[@]}" == 6 ]]
+fi
 for f in "${files[@]}"; do
  (cd "$work" && HOME="$work" XDG_CONFIG_HOME="$work" MESA_SHADER_CACHE_DISABLE=true "${runner[@]}" timeout 30 "$work/probe" "$f") >"$work/log" 2>&1 || { cat "$work/log"; exit 1; }
  grep -E 'Loading up OpenGL on adapter|^CEL_RESIDUAL|^LATENT_GPU' "$work/log"
