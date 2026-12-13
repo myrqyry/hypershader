@@ -31,7 +31,17 @@ int main(int argc,char**argv){
  for(int k=0;k<4;k++)CHECK(base[k]==input[k]);
  auto*props=obs_source_properties(filter);CHECK(props);
  for(auto*key:{"param_pbr_mix","param_pbr_metal","param_pbr_rough","param_pbr_coat","param_pbr_angle","param_pbr_intensity"})CHECK(findProperty(props,key));
+ const bool layered=findProperty(props,"param_layer_gradient")!=nullptr;
+ if(layered){CHECK(findProperty(props,"param_layer_texture"));CHECK(findProperty(props,"param_layer_rim"));}
  obs_properties_destroy(props);
+ if(layered){
+  set("param_layer_gradient",0);auto gradient=draw();CHECK(diff(base,gradient)>100);
+  set("param_layer_texture",0);auto texture=draw();CHECK(diff(gradient,texture)>100);
+  set("param_layer_rim",0);auto rim=draw();CHECK(diff(texture,rim)>100);
+  set("param_layer_gradient",0.35);set("param_layer_texture",0.25);set("param_layer_rim",0.4);
+  CHECK(draw()==base);
+  printf("LAYER_CONTROLS_PASS controls=3 independent_changes=3 restored=exact\n");
+ }
  set("param_pbr_rough",0.8);auto rough=draw();CHECK(diff(base,rough)>100);
  set("param_pbr_metal",1);auto metal=draw();CHECK(diff(rough,metal)>100);
  set("param_pbr_coat",1);auto coat=draw();CHECK(diff(metal,coat)>100);

@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "kind": "module",
+  "functions": [
+    {
+      "name": "lib_layer_normal",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),saturate(layer),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_add",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),saturate(saturate(base)+saturate(layer)),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_multiply",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),saturate(base)*saturate(layer),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_screen",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),1.0-(1.0-saturate(base))*(1.0-saturate(layer)),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_overlay",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),lerp(2.0*saturate(base)*saturate(layer),1.0-2.0*(1.0-saturate(base))*(1.0-saturate(layer)),step(0.5,saturate(base))),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_subtract",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),saturate(saturate(base)-saturate(layer)),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_difference",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "base",
+          "type": "float3"
+        },
+        {
+          "name": "layer",
+          "type": "float3"
+        },
+        {
+          "name": "opacity",
+          "type": "float"
+        }
+      ],
+      "expression": "lerp(saturate(base),abs(saturate(base)-saturate(layer)),saturate(opacity))"
+    },
+    {
+      "name": "lib_layer_preview",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "uv",
+          "type": "float2"
+        }
+      ],
+      "expression": "lib_layer_screen(lib_layer_multiply(lib_layer_normal(float3(0.12,0.24,0.36),float3(uv.x,0.3,1.0-uv.x),0.65),float3(0.5,0.8,0.3),0.5),float3(0.8,0.4,0.2),uv.y*uv.y)"
+    }
+  ]
+}

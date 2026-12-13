@@ -607,3 +607,41 @@ resize, slider changes where applicable, exact baked/live/hit counts,
 and original slider label. Mesa and NVIDIA OpenGL returned byte-identical
 pixels across these comparisons. Static negative tests reject unsupported
 forms. This qualification is limited to these fixtures and tested states.
+
+## Ordered SDR material layers
+
+`examples/modules/material-layers.json` supplies pure typed RGB blend
+functions: normal, add, multiply, screen, overlay, subtract and difference.
+Each takes (base, layer, opacity). RGB and opacity are clamped to [0,1];
+blend the result with the clamped base by opacity. Opacity is a layer weight,
+not surface alpha. Callers own working-space conversion, masks and final
+premultiplication. This is an SDR artistic compositor, not a physical BSDF.
+Build a stack by nesting the calls in bottom-to-top order. For example:
+
+    lib_layer_screen(lib_layer_multiply(base, grain, textureWeight), rimColor, rimWeight)
+
+The `layered-material-lab.pipeline.json` baked reference verifies all seven
+modes and ordering against an independent scalar reference.
+`layered-pbr-sphere.pipeline.json` uses the existing PBR lighting, then a
+normal-mixed spatial gradient, overlay procedural grain and screen-mixed
+Fresnel rim in one material pass. Three new independent strength controls
+are grouped under Layers. Zero weights restore the original PBR calculation;
+global Mix zero and transparent/outside-sphere pixels remain dry.
+No displacement, background warp or separate per-layer framebuffer is added.
+
+Open the pipeline JSON in Pipeline Studio or compile it as usual:
+
+    node tools/shader-builder/native_cli.cjs pipeline-compile --root tools/shader-builder/examples < tools/shader-builder/examples/layered-pbr-sphere.pipeline.json
+    node scripts/test-pipeline-layers.cjs
+    bash scripts/verify-pipeline-layers.sh /path/to/hypershader.so
+    HS_PIPELINE_HARDWARE=1 bash scripts/verify-pipeline-layers.sh /path/to/hypershader.so
+
+Qualification on 2026-12-12: Mesa llvmpipe and NVIDIA RTX 2070 SUPER
+each compared 64 independent samples expanded into 32,640 real libobs
+pixels (max channel delta 0 and 1 respectively, zero outliers above one).
+The live sphere registered nine controls; all three layer weights visibly
+changed pixels independently, returning to the original values restored
+the image exactly, and the existing dry/alpha checks passed on both.
+The general shader-builder JS regression suite passed. No new host runtime,
+dependency or upstream Lamina code was imported. Reordering is currently
+authoring-time, not a drag-and-drop runtime layer editor.

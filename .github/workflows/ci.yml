@@ -52,6 +52,7 @@ jobs:
           node scripts/test-pipeline-cache.cjs
           node scripts/test-pipeline-expression-graph.cjs
           node scripts/test-pipeline-pbr.cjs
+          node scripts/test-pipeline-layers.cjs
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
           node scripts/verify-dock.js
