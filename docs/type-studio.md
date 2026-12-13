@@ -88,3 +88,10 @@ NVIDIA RTX 2070 SUPER OpenGL on Linux, with the Qt 6.4.2/OBS 32.2.0
 development build. The standalone video-fill catalog contract passed
 as well. These are isolated rendering and lifecycle tests, not
 live production scene qualification or a render-budget benchmark.
+
+A separate Windows-volume staging rehearsal copied the Qt module and
+its runtime data. Both Type Studio effect files matched the committed
+bytes, and the staged module passed all 13 native checks. Release
+source-export (269 included data files), shared CI contracts and
+README link checks passed. This was an isolated staged install, not
+replacement of the user's running OBS plugin.
