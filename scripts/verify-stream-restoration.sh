@@ -20,4 +20,4 @@ run_probe() {
 run_probe 25 "$work/log" "$data/shaders/root/stream-restoration/filter.stream_restoration.effect" "$@" || { cat "$work/log"; exit 1; }
 grep -E '^(STREAM_RESTORE|info: Loading up OpenGL on adapter)' "$work/log"
 run_probe 55 "$work/adaptive.log" --adaptive "$data/shaders/root/stream-restoration/filter.adaptive_restoration.effect" "$@" || { cat "$work/adaptive.log"; exit 1; }
-grep -E '^(SEEK_|PATCH_|ADAPTIVE_|PRESSURE_LOAD|STREAM_RESTORE|info: Loading up OpenGL on adapter)' "$work/adaptive.log"
+grep -E '^(NLM_|SEEK_|PATCH_|ADAPTIVE_|PRESSURE_LOAD|STREAM_RESTORE|info: Loading up OpenGL on adapter)' "$work/adaptive.log"

@@ -9,6 +9,8 @@ uniform float hs_restoration_seeking;
 uniform float suspend_on_seek; // @label "Suspend during seek" @min 0 @max 1 @step 1 @default 1 @group "Restoration"
 uniform int content_profile; // @label "Content profile" @list "Compressed video,Anime,Live action,Retro / bypass" @default 0 @group "Restoration"
 uniform int quality; // @label "Quality" @list "Economy,Balanced,High,Auto" @default 3 @group "Restoration"
+uniform float nlm_denoise; // @label "Non-local means (High)" @min 0 @max 1 @step 0.01 @default 0 @group "Restoration"
+uniform float nlm_bandwidth; // @label "NLM similarity bandwidth" @min 0.01 @max 0.15 @step 0.005 @default 0.06 @group "Restoration"
 uniform float patch_denoise; // @label "Patch denoise (High)" @min 0 @max 1 @step 0.01 @default 0 @group "Restoration"
 uniform float deband; // @label "Band smoothing" @min 0 @max 1 @step 0.01 @default 0.35 @group "Restoration"
 uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 1 @group "Restoration"
@@ -48,6 +50,44 @@ void patch_candidate(float2 uv,float2 offset,float2 axis,float4 center,
     float w=exp2(-4*error/max(threshold*threshold,0.000001));
     sum+=middle.rgb*w;
     weight+=w;
+}
+// Full 5x5 candidate window and 3x3 RGB patches; the center has weight 1.
+// Cache reference samples, reject incomplete alpha patches, and normalize
+// squared patch distance by the number of RGB components.
+float3 nonlocal_means(float2 uv,float2 p,float4 c,float sigma){
+    float4 reference[9];
+    for(int y=-1;y<=1;y++){
+        for(int x=-1;x<=1;x++){
+            int i=(y+1)*3+x+1;
+            reference[i]=image.Sample(pix,uv+float2(x,y)*p);
+            if(reference[i].a<0.99999)return c.rgb;
+        }
+    }
+    float3 sum=c.rgb;
+    float weight=1;
+    float inverse=1.0/(27.0*sigma*sigma);
+    for(int dy=-2;dy<=2;dy++){
+        for(int dx=-2;dx<=2;dx++){
+            if(dx==0&&dy==0)continue;
+            float2 pos=uv+float2(dx,dy)*p;
+            float error=0;
+            float coverage=1;
+            float3 candidate=c.rgb;
+            for(int py=-1;py<=1;py++){
+                for(int px=-1;px<=1;px++){
+                    float4 sampleValue=image.Sample(pix,pos+float2(px,py)*p);
+                    float3 delta=sampleValue.rgb-reference[(py+1)*3+px+1].rgb;
+                    error+=dot(delta,delta);
+                    coverage=min(coverage,sampleValue.a);
+                    if(px==0&&py==0)candidate=sampleValue.rgb;
+                }
+            }
+            float w=exp(-error*inverse)*step(0.99999,coverage);
+            sum+=candidate*w;
+            weight+=w;
+        }
+    }
+    return sum/max(weight,1.0);
 }
 float4 PSMain(VertData v):TARGET{
     float4 c=image.Sample(pix,v.uv);
@@ -92,7 +132,9 @@ float4 PSMain(VertData v):TARGET{
             soft=lerp(soft,broad/max(broadWeight,1.0),bands);
         }
     }
-    if(tier==2&&patch_denoise>0){
+    if(tier==2&&nlm_denoise>0){
+        soft=lerp(soft,nonlocal_means(v.uv,p,c,clamp(nlm_bandwidth,0.01,0.15)),saturate(nlm_denoise));
+    }else if(tier==2&&patch_denoise>0){
         float3 patchSum=c.rgb;
         float patchWeight=1;
         float patchThreshold=max(threshold,0.04);

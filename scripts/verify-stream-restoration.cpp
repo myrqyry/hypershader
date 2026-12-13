@@ -30,7 +30,7 @@ static Frame fixture(){
  }
  return f;
 }
-static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0,float patch=0,float seeking=0,float suspend=1){
+static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0,float patch=0,float seeking=0,float suspend=1,float nlm=0,float bandwidth=.06f){
  const uint8_t *p=src.data();
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
@@ -48,7 +48,7 @@ static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float d
   set("edge_threshold",.08f);set("compare",compare);set("split",split);
   if(auto*q=gs_effect_get_param_by_name(fx,"content_profile"))gs_effect_set_int(q,profile);
   if(auto*q=gs_effect_get_param_by_name(fx,"quality"))gs_effect_set_int(q,quality);
-  set("hs_restoration_seeking",seeking);set("suspend_on_seek",suspend);set("patch_denoise",patch);set("deband",band);set("hs_restoration_pressure",pressure);
+  set("hs_restoration_seeking",seeking);set("suspend_on_seek",suspend);set("nlm_denoise",nlm);set("nlm_bandwidth",bandwidth);set("patch_denoise",patch);set("deband",band);set("hs_restoration_pressure",pressure);
   if(auto*q=gs_effect_get_param_by_name(fx,"hs_color_info")){
    vec4 color;vec4_set(&color,encoding,203,1000,0);gs_effect_set_vec4(q,&color);
   }
@@ -65,6 +65,28 @@ static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float d
  return out;
 }
 static int at(const Frame&f,unsigned x,unsigned y,unsigned c=0){return f[(y*W+x)*4+c];}
+// Independent scalar NLM oracle for the exact bounded search.
+static double nlmExpected(const Frame &f,int x,int y,int channel,double sigma){
+ auto pixel=[&](int px,int py,int c){return at(f,std::clamp(px,0,int(W)-1),std::clamp(py,0,int(H)-1),c);};
+ double total=pixel(x,y,channel),weights=1;
+ for(int py=-1;py<=1;++py)for(int px=-1;px<=1;++px)
+  if(pixel(x+px,y+py,3)!=255)return pixel(x,y,channel);
+ for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){
+  if(dx==0&&dy==0)continue;
+  double error=0;bool opaque=true;
+  for(int py=-1;py<=1;++py)for(int px=-1;px<=1;++px){
+   opaque&=pixel(x+dx+px,y+dy+py,3)==255;
+   for(int c=0;c<3;++c){
+    double delta=(pixel(x+px,y+py,c)-pixel(x+dx+px,y+dy+py,c))/255.;
+    error+=delta*delta;
+   }
+  }
+  if(!opaque)continue;
+  double w=std::exp(-error/(27*sigma*sigma));
+  total+=pixel(x+dx,y+dy,channel)*w;weights+=w;
+ }
+ return total/weights;
+}
 static std::mutex uiMutex;
 static std::vector<std::pair<obs_task_t,void*>> uiTasks;
 static void queueUI(obs_task_t task,void*arg,bool wait){
@@ -153,7 +175,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
  }
  props=obs_source_properties(filter);
  bool controls=props&&obs_properties_get(props,"param_cleanup")&&obs_properties_get(props,"param_compare")&&obs_properties_get(props,"param_split");
- if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&obs_properties_get(props,"param_patch_denoise")&&obs_properties_get(props,"param_suspend_on_seek")&&!obs_properties_get(props,"param_hs_restoration_seeking")&&!obs_properties_get(props,"param_hs_restoration_pressure");
+ if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&obs_properties_get(props,"param_patch_denoise")&&obs_properties_get(props,"param_nlm_denoise")&&obs_properties_get(props,"param_nlm_bandwidth")&&obs_properties_get(props,"param_suspend_on_seek")&&!obs_properties_get(props,"param_hs_restoration_seeking")&&!obs_properties_get(props,"param_hs_restoration_pressure");
  if(props)obs_properties_destroy(props);
  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",1);
  obs_source_update(filter,settings);obs_data_release(settings);
@@ -190,6 +212,21 @@ static bool native(const char*module,const char*data,bool adaptive=false){
   for(int i=0;i<80&&!patchOff;++i){drainUI();patchOff=capture(base)==reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
   printf("PATCH_NATIVE enabled=%d disabled=%d\n",patchChanged,patchOff);
   comparison&=patchChanged&&patchOff;
+  auto nlmSettings=[&](double amount){
+   auto*cfg=obs_source_get_settings(filter);
+   obs_data_set_double(cfg,"param_nlm_denoise",amount);
+   obs_data_set_double(cfg,"param_nlm_bandwidth",.06);
+   obs_source_update(filter,cfg);obs_data_release(cfg);
+  };
+  nlmSettings(1);
+  bool nlmChanged=false;
+  for(int i=0;i<80&&!nlmChanged;++i){drainUI();auto f=capture(base);nlmChanged=f.size()==reference.size()&&f!=reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
+  nlmSettings(0);
+  bool nlmOff=false;
+  for(int i=0;i<80&&!nlmOff;++i){drainUI();nlmOff=capture(base)==reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
+  printf("NLM_NATIVE enabled=%d disabled=%d\n",nlmChanged,nlmOff);
+  comparison&=nlmChanged&&nlmOff;
+
   settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_cleanup",1);
   obs_source_update(filter,settings);obs_data_release(settings);
 
@@ -247,7 +284,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
    auto selectQuality=[&](int quality){
     auto *settings=obs_source_get_settings(filter);
     obs_data_set_int(settings,"param_content_profile",0);obs_data_set_int(settings,"param_quality",quality);
-    obs_data_set_double(settings,"param_deband",1);obs_data_set_double(settings,"param_patch_denoise",1);obs_data_set_double(settings,"param_compare",0);
+    obs_data_set_double(settings,"param_deband",1);obs_data_set_double(settings,"param_patch_denoise",1);obs_data_set_double(settings,"param_nlm_denoise",1);obs_data_set_double(settings,"param_compare",0);
     obs_source_update(filter,settings);obs_data_release(settings);
    };
    auto wait=[&](auto predicate,int milliseconds){
@@ -398,6 +435,33 @@ int main(int argc,char**argv){
   bool patchBypass=patchDisabled==noisy&&patchCapped==noisy&&patchBalanced==noisy&&patchHdr==noisy;
   printf("PATCH_DIRECT texture=%d bypass=%d alpha=%d mse_ratio=%.4f\n",patchQuality,patchBypass,patchAlpha,wetError/dryError);
   extra=patchQuality&&patchBypass&&patchAlpha;
+  auto nlm=draw(fx,noisy,1,0,0,0,0,.5,0,2,0,1,0,0,0,1,1);
+  auto nlmCapped=draw(fx,noisy,1,0,0,0,0,.5,0,3,0,1,1,0,0,1,1);
+  auto nlmSeek=draw(fx,noisy,1,0,0,0,0,.5,0,2,0,1,0,0,1,1,1);
+  auto nlmBalanced=draw(fx,noisy,1,0,0,0,0,.5,0,1,0,1,0,0,0,1,1);
+  auto nlmBoth=draw(fx,noisy,1,0,0,0,0,.5,0,2,0,1,0,1,0,1,1);
+  auto nlmColor=draw(fx,src,1,0,0,0,0,.5,0,2,0,1,0,0,0,1,1);
+  bool oracle=nlm.size()==noisy.size()&&nlmColor.size()==src.size(),alphaNlm=oracle;
+  double err=0,loNlm=0,hiNlm=0;
+  if(oracle){
+   for(unsigned y=4;y<68;++y)for(unsigned x=4;x<60;++x){
+    double delta=at(nlm,x,y)-at(clean,x,y);err+=delta*delta;
+    if(x/4%2)hiNlm+=at(nlm,x,y);else loNlm+=at(nlm,x,y);
+   }
+   for(int y:{0,4,12,24,36,68,70,71,72,95})for(int x:{0,5,17,32,63,64,79,95,96,127})for(int c=0;c<3;++c){
+    oracle&=std::abs(at(nlm,x,y,c)-nlmExpected(noisy,x,y,c,.06))<=1.1;
+    oracle&=std::abs(at(nlmColor,x,y,c)-nlmExpected(src,x,y,c,.06))<=1.1;
+   }
+   for(size_t i=0;i<noisy.size();i+=4){
+    alphaNlm&=nlm[i+3]==noisy[i+3];
+    if(noisy[i+3]<255)for(int c=0;c<4;++c)alphaNlm&=nlm[i+c]==noisy[i+c];
+   }
+  }
+  bool nlmQuality=oracle&&err<dryError*.65&&(hiNlm-loNlm)/(count/2)>75;
+  bool nlmBypass=nlmCapped==noisy&&nlmSeek==noisy&&nlmBalanced==noisy&&nlmBoth==nlm;
+  printf("NLM_DIRECT oracle=%d texture=%d alpha=%d bypass=%d mse_ratio=%.4f\n",oracle,nlmQuality,alphaNlm,nlmBypass,err/dryError);
+  extra&=oracle&&nlmQuality&&alphaNlm&&nlmBypass;
+
 
   printf("ADAPTIVE_DIRECT profiles=%d tiers=%d hdr_unknown_bypass=%d bands=%d edge_safety=%d pressure=%d\n",profiles,tiers,guard,bands,edgeSafety,pressure);
   extra=extra&&profiles&&tiers&&guard&&bands&&edgeSafety&&pressure&&seekBypass;

@@ -918,7 +918,17 @@ nearby candidate offsets. It is off by default and costs up to twelve
 extra source samples (25 total with all stages enabled). Economy and
 Balanced skip it, including when Auto is capped. This is a bounded
 local patch-similarity approximation, not a full non-local means
-implementation. Existing settings retain their original behavior.
+implementation. For stronger denoising, optional Non-local means (High)
+uses every candidate in a 5×5 search window and compares 3×3 RGB patches
+using an adjustable similarity bandwidth. NLM takes precedence over
+Patch denoise when both are nonzero, not an additional stacked stage.
+It defaults off; the full search can add 225 source samples (238 total
+with the other stages), so it is considerably more expensive. Use Auto
+to allow the existing frame-budget cap to bypass it. Manual High is
+explicitly ungoverned. Economy, Balanced, seek suspension and non-SDR
+bypass NLM; non-opaque reference patches are untouched by NLM and
+non-opaque candidates are excluded. Existing settings retain their
+original behavior.
 Suspend during seek defaults on for Adaptive Restoration attached to
 Streaming Media Source. The existing worker polls the exact parent's
 read-only seek activity hint at 4 Hz; the native shader temporarily
