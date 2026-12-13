@@ -175,5 +175,35 @@ The amplified residual displayed zero (not proof of zero float error).
 The existing Python and Qt tests cover deterministic export, valid
 grid limits, no overwrite, and editor export. The native GPU test is
 runnable separately with a matching libobs module. Windows/macOS,
-maximum-grid performance, complex geometry in the native runtime, and
-the Builder click-through are not qualified.
+full-resolution performance, arbitrary dense varying-color geometry, and
+the Builder click-through are not qualified. See the additional maximum-grid
+qualification below.
+
+
+### Maximum-grid qualification
+
+The exporter now groups adjacent identical constraint runs and repeated
+rows (or columns, whichever encoding is shorter). Equality compares the
+same nine-decimal RGB literals used by the original encoder, so no
+additional color quantization is introduced.
+
+The native audit accepts a third argument: linear (default), curved, or
+dense. The curved fixture uses two intersecting cubic curves with
+different endpoint color ramps, a 64x64 grid and square artwork fitted
+into the 128x64 output. The dense fixture uses all 32 curves and 4096
+fixed cells with constant bilateral colors. On the installed Linux
+module, Mesa and RTX 2070 SUPER both passed all three cases. The curved
+field reached <=3 byte maximum error in 50 additional captures after
+the four early captures, final display <=2 bytes, fixed colors <=1,
+and exact mask, reset and dry bypass. The dense shader previously
+generated 316076 bytes and produced incorrect output despite reporting
+successful compilation on Mesa. The compact version generates 13253
+bytes and matches the CPU reference exactly on Mesa and within one byte
+on NVIDIA. These are captured-output tests, not GPU frame-time or
+arbitrary dense gradient qualification; documents with many distinct
+rasterized colors may still generate large shaders. The early-stop
+criterion is an independent CPU reference comparison in the test
+harness, not an automatic convergence stop in the actual filter.
+
+    bash scripts/verify-diffusion-gpu.sh MODULE DATA curved
+    bash scripts/verify-diffusion-gpu.sh MODULE DATA dense

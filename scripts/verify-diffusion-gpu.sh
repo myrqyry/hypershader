@@ -3,13 +3,15 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 module="$(realpath "${1:?module path required}")"
 data="$(realpath "${2:-$repo/data}")"
+case_name="${3:-linear}"
+case "$case_name" in linear|curved|dense) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
 w="$(mktemp -d "${TMPDIR:-/tmp}/hs-harmonic-gpu.XXXXXX")"
 trap 'rm -rf "$w"' EXIT
 mkdir "$w/home"
 cp -a "$data" "$w/data"
 fixture="$w/data/shaders/curve-import-test"
 mkdir -p "$fixture"
-PYTHONPATH="$repo/tools" python3 - "$fixture" <<'PY'
+PYTHONPATH="$repo/tools" python3 - "$fixture" "$case_name" <<'PY'
 import sys
 from pathlib import Path
 import numpy as np
@@ -19,18 +21,32 @@ import diffusion_gpu as dg
 root=Path(sys.argv[1])
 def line(x,left,right):
  return {"points":[[x,0],[x,1/3],[x,2/3],[x,1]],"left":[left,left],"right":[right,right]}
+case=sys.argv[2]
 doc={"version":1,"aspect":2,"curves":[line(.25,[1,0,0],[0,1,0]),line(.75,[0,0,1],[1,1,0])]}
-fixed,colors=dh.rasterize(doc,32,16)
+extent=32
+if case=="curved":
+ extent=64
+ doc={"version":1,"aspect":1,"curves":[
+ {"points":[[.18,0],[.18,.65],[.82,.35],[.82,1]],"left":[[.9,.1,.2],[.2,.8,.4]],"right":[[.1,.2,.9],[.9,.8,.2]]},
+ {"points":[[0,.72],[.35,.2],[.65,.8],[1,.28]],"left":[[.2,.3,.9],[.8,.4,.2]],"right":[[.8,.9,.1],[.1,.5,.8]]}]}
+elif case=="dense":
+ extent=64
+ doc={"version":1,"aspect":1,"curves":[line((i+.5)/32,[i/32,.2,.8],[.8,.5,1-i/32]) for i in range(32)]}
+w,h=dg.grid_size(doc,extent)
+fixed,colors=dh.rasterize(doc,w,h)
 field,stats=dh.solve(fixed,colors,tolerance=1e-9)
-def save(name,rgb):
- rgba=np.concatenate((np.rint(np.clip(rgb,0,1)*255).astype(np.uint8),np.full((16,32,1),255,np.uint8)),axis=2)
- (root/name).write_bytes(np.repeat(np.repeat(rgba,4,axis=0),4,axis=1).tobytes())
+fw,fh=(128,64) if case=="linear" else (64,64)
+def save(name,rgb,mode=cv2.INTER_NEAREST):
+ resized=cv2.resize(rgb.astype(np.float64),(fw,fh),interpolation=mode)
+ rgba=np.zeros((64,128,4),np.uint8);rgba[:,:,3]=255
+ x,y=(128-fw)//2,(64-fh)//2
+ rgba[y:y+fh,x:x+fw,:3]=np.rint(np.clip(resized,0,1)*255).astype(np.uint8)
+ (root/name).write_bytes(rgba.tobytes())
 save("field.rgba",field)
 save("mask.rgba",np.repeat(fixed[:,:,None],3,axis=2))
-rgb=np.rint(np.clip(cv2.resize(field,(128,64),interpolation=cv2.INTER_LINEAR),0,1)*255).astype(np.uint8)
-(root/"display.rgba").write_bytes(np.concatenate((rgb,np.full((64,128,1),255,np.uint8)),axis=2).tobytes())
-
-(root/"harmonic.effect").write_text(dg.effect(doc,32))
+save("display.rgba",field,cv2.INTER_LINEAR)
+(root/"harmonic.effect").write_text(dg.effect(doc,extent))
+print("case",case,"grid",w,h,"fixed",int(fixed.sum()),"shader bytes",(root/"harmonic.effect").stat().st_size,flush=True)
 (root/"blank.effect").write_text("""uniform float4x4 ViewProj;
 struct VertData{float4 pos:POSITION;float2 uv:TEXCOORD0;};
 VertData VS(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
@@ -41,7 +57,7 @@ print("CPU reference",stats,flush=True)
 PY
 c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-diffusion-gpu.cpp" -o "$w/probe" $(pkg-config --libs libobs)
 if [[ "${HS_PROBE_CURRENT_DISPLAY:-0}" == 1 ]]; then
- HOME="$w/home" XDG_CONFIG_HOME="$w/home" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" timeout 75 "$w/probe" "$module" "$w/data" "$fixture"
+ HOME="$w/home" XDG_CONFIG_HOME="$w/home" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" timeout 90 "$w/probe" "$module" "$w/data" "$fixture" "$case_name"
 else
- HOME="$w/home" XDG_CONFIG_HOME="$w/home" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 75 "$w/probe" "$module" "$w/data" "$fixture"
+ HOME="$w/home" XDG_CONFIG_HOME="$w/home" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 90 "$w/probe" "$module" "$w/data" "$fixture" "$case_name"
 fi

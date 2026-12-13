@@ -95,6 +95,15 @@ class Harmonic(unittest.TestCase):
             self.assertEqual(out.read_text(),shader)
             self.assertNotEqual(subprocess.run(cmd,capture_output=True).returncode,0)
 
+    def test_dense_gpu_seed_compaction(self):
+        import diffusion_gpu as dg
+        d=doc(*(line((i+.5)/32,[i/32,.2,.8],[.8,.5,1-i/32]) for i in range(32)),aspect=1)
+        fixed,colors=dh.rasterize(d,64,64)
+        self.assertTrue(fixed.all())
+        shader=dg.effect(d,64)
+        self.assertLess(len(shader),20000)
+        self.assertEqual(shader,dg.effect(d,64))
+
     def test_cancel(self):
         fixed=np.zeros((16,32),bool);fixed[:,3]=True;fixed[:,28]=True
         colors=np.zeros((16,32,3));colors[:,28]=1

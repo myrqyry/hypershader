@@ -47,13 +47,40 @@ int2 cell(float2 uv){{return min(int2(uv*float2({w},{h})),int2({w-1},{h-1}));}}
 float4 PSSeed(VertData v):TARGET{{
  int2 p=cell(v.uv);
 """
-    for y in range(h):
-        xs=np.flatnonzero(fixed[y])
-        if not len(xs):continue
-        s+=f" if(p.y=={y}){{\n"
-        for x in xs:
-            s+=f"  if(p.x=={x})return float4({rgb(colors[y,x])},1);\n"
-        s+=" }\n"
+    # Encode equal neighboring constraint runs without changing the
+    # nine-decimal RGB values emitted by the original per-cell encoder.
+    # Choose the smaller of row-major and column-major encodings.
+    def encode(transposed):
+        mask=fixed.T if transposed else fixed
+        field=colors.transpose(1,0,2) if transposed else colors
+        outer,inner=("x","y") if transposed else ("y","x")
+        def condition(axis,start,end):
+            return f"p.{axis}=={start}" if start==end else f"p.{axis}>={start}&&p.{axis}<={end}"
+        rows=[]
+        for mask_row,color_row in zip(mask,field):
+            runs=[]
+            for index in np.flatnonzero(mask_row):
+                index=int(index)
+                value=rgb(color_row[index])
+                if runs and runs[-1][1]+1==index and runs[-1][2]==value:
+                    runs[-1]=(runs[-1][0],index,value)
+                else:
+                    runs.append((index,index,value))
+            rows.append(tuple(runs))
+        out=[]
+        start=0
+        while start<len(rows):
+            end=start
+            while end+1<len(rows) and rows[end+1]==rows[start]:
+                end+=1
+            if rows[start]:
+                out.append(f" if({condition(outer,start,end)}){{\n")
+                for lo,hi,value in rows[start]:
+                    out.append(f"  if({condition(inner,lo,hi)})return float4({value},1);\n")
+                out.append(" }\n")
+            start=end+1
+        return "".join(out)
+    s+=min((encode(False),encode(True)),key=len)
     s+=f" return float4({mean},0);\n}}\n"
     for i,name in enumerate(names[1:],1):
         prev="state_previous" if i==1 else names[i-1]
