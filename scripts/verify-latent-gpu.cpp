@@ -28,7 +28,11 @@ static Frame draw(gs_effect_t*fx,const std::vector<Control>& controls,int change
    if(c.color){vec3 val;if(int(i)==changed)vec3_set(&val,endpoint?1:0,endpoint?0:1,endpoint?1:0);else vec3_set(&val,c.r,c.g,c.b);gs_effect_set_vec3(q,&val);}
    else gs_effect_set_float(q,int(i)==changed?(endpoint?c.hi:c.lo):c.value);
   }
-  if(input)gs_effect_set_texture(gs_effect_get_param_by_name(fx,"image"),input);
+  if(input){
+   if(auto*image=gs_effect_get_param_by_name(fx,"image"))gs_effect_set_texture(image,input);
+   if(auto*history=gs_effect_get_param_by_name(fx,"hs_history"))gs_effect_set_texture(history,input);
+  }
+  if(auto*dt=gs_effect_get_param_by_name(fx,"hs_delta_time"))gs_effect_set_float(dt,1.f/60.f);
   while(gs_effect_loop(fx,"Draw"))gs_draw_sprite(input,0,W,H);
   gs_matrix_pop();gs_projection_pop();gs_blend_state_pop();gs_texrender_end(rt);
   gs_stage_texture(stage,gs_texrender_get_texture(rt));uint8_t*data=nullptr;uint32_t pitch=0;
@@ -55,7 +59,8 @@ int main(int argc,char**argv){
  obs_enter_graphics();char*error=nullptr;std::ifstream shader(argv[1]);std::string text((std::istreambuf_iterator<char>(shader)),{});
  const bool filter=text.find("uniform texture2d image;")!=std::string::npos;
  Frame fixture(W*H*4);
- if(filter){
+ const bool history=text.find("uniform texture2d hs_history;")!=std::string::npos;
+ if(filter||history){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
    auto i=(y*W+x)*4;fixture[i]=uint8_t((x*3+y*7)%256);fixture[i+1]=uint8_t((x*9+y*2)%256);fixture[i+2]=uint8_t((x*11+y*13)%256);fixture[i+3]=255;
   }
@@ -72,6 +77,12 @@ int main(int argc,char**argv){
   const auto&a=controls[i];auto lo=draw(fx,controls,int(i),0),hi=draw(fx,controls,int(i),1);
   const size_t changes=std::max({delta(lo,hi),delta(base,lo),delta(base,hi)});bool pass=changes>0;
   if(a.name=="effect_mix")pass=pass&&lo==fixture;
+  if(history&&a.name=="hold")pass=pass&&hi==fixture;
+  if(history&&a.name=="clear"){
+   bool black=hi.size()==fixture.size();
+   for(size_t j=0;black&&j<hi.size();j+=4)black&=hi[j]==0&&hi[j+1]==0&&hi[j+2]==0&&hi[j+3]==255;
+   pass&=black;
+  }
   printf("LATENT_CONTROL %s delta=%zu PASS=%d\n",a.name.c_str(),changes,pass);ok&=pass;responsive+=pass;
  }
  if(std::string(argv[1]).find("filter.cel_residual.effect")!=std::string::npos){

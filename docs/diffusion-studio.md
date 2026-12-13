@@ -1,6 +1,6 @@
 # Diffusion Studio
 
-Two independently implemented native effects inspired by
+Four independently implemented native effects inspired by
 [DiffusionCurveRenderer](https://github.com/berkbavas/DiffusionCurveRenderer).
 No Windows-specific UI, assets or code from that renderer were imported.
 
@@ -50,7 +50,7 @@ calls reliably.
 ## Verification
 
 Run the existing native audit with the module and data arguments followed
-by --diffusion; the regular shipped catalog audit also includes both.
+by --diffusion; the regular shipped catalog audit also includes all four.
 The independent source probe is:
 
     bash scripts/verify-latent-gpu.sh diffusion
@@ -67,5 +67,46 @@ on arbitrary scenes or convergence. No full-resolution performance,
 visual review or non-Linux qualification. The source and filter are
 not installed by this checkpoint.
 
-Remaining: dedicated Liquid Pigment source and Chromatic Contours
-filter/preset, editable vectorization/import, source multipass support.
+
+
+
+## Liquid Pigment (source)
+
+Uses actual native source ping-pong history rather than an eight-pass
+source graph. Two wall-tangent analytic curl-flow modes advect the old
+pigment with a clamped time step; a bounded convex four-neighbor
+diffusion stencil and retention decay are applied before deposition
+along two independently colored moving ribbons. This is not the
+pressure-projected solver or a measured physical fluid. Its SDR
+feedback uses the existing source output storage, so 8-bit rounding
+can leave small residuals at high retention. Clear is explicit and
+exact; Hold freezes history, including when injection changes.
+Controls: flow, speed, diffusion, retention, injection, hue, ribbon
+width, hold, clear. The native source is opaque.
+
+## Chromatic Contours (filter)
+
+Shares the exact Diffusion Paint reconstruction passes in
+data/stdlib/diffusion_reconstruct.glsl; both effects retain discoverable
+wrapper controls. Gradient-gated luminance isolines are drawn on the
+reconstructed field with adjustable strength, levels, width and hue.
+Flat colors remain unchanged. Width is in phase units, with derivative
+antialiasing; lines are not extracted editable vector curves.
+The original Diffusion Paint output is unchanged.
+
+## Extension qualification
+
+The native --diffusion audit now expects four effects. Mesa llvmpipe
+and RTX 2070 SUPER passed all four, including the existing fixed-point
+regression after extracting the shared include, contour response and
+constant-color preservation, alpha and dry bypass for both filters,
+and persistent source motion, hold, no-injection decay, clear, quiet
+state and reseeding. The deterministic direct GPU probe binds an
+asymmetric previous-frame texture and sets a fixed step for the pigment
+source; all nine controls and exact hold/clear passed on both drivers.
+Chromatic Ribbons retained all seven control responses. These are small
+fixtures, not a broadcast throughput or visual-quality qualification.
+
+Remaining: editable diffusion-curve import/vectorization, general
+named multipass source support, visual and full-resolution performance
+qualification. No install or publication in this checkpoint.

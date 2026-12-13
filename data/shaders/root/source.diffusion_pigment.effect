@@ -1,0 +1,52 @@
+// @label "Diffusion Studio - Liquid Pigment"
+// @description "Persistent GPU pigment advected by an analytic divergence-free flow, diffused and replenished along colored ribbons."
+// Single history surface pair: no separate velocity or pressure field.
+uniform float4x4 ViewProj;
+uniform texture2d hs_history;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform float hs_delta_time;
+uniform float flow; // @min 0 @max 2 @step 0.01 @default 1 @label "Flow Strength" @group "Flow"
+uniform float speed; // @min 0 @max 2 @step 0.01 @default .45 @label "Evolution Speed" @group "Flow"
+uniform float diffusion; // @min 0 @max .12 @step .005 @default .08 @label "Pigment Diffusion" @group "Flow"
+uniform float retention; // @min .75 @max .995 @step .005 @default .98 @label "Pigment Retention" @group "Flow"
+uniform float injection; // @min 0 @max 2 @step .01 @default 1 @label "Pigment Injection" @group "Pigment"
+uniform float hue; // @min 0 @max 1 @step .01 @default .18 @label "Pigment Hue" @group "Pigment"
+uniform float ribbon_width; // @min .015 @max .15 @step .005 @default .065 @label "Ribbon Width" @group "Pigment"
+uniform float hold; // @min 0 @max 1 @step 1 @default 0 @label "Hold Pigment" @group "History"
+uniform float clear; // @min 0 @max 1 @step 1 @default 0 @label "Clear Pigment" @group "History"
+sampler_state pointS {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+sampler_state linearS {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float3 palette(float h){return .52+.46*cos(6.2831853*(h+float3(.03,.31,.58)));}
+float4 PSMain(VertData v):TARGET{
+ float2 uv=v.uv,px=1/max(hs_resolution.xy,float2(1,1));
+ if(clear>.5)return float4(0,0,0,1);
+ if(hold>.5)return float4(hs_history.Sample(pointS,uv).rgb,1);
+ float dt=clamp(hs_delta_time*60,0,2);
+ float t=fmod(hs_time*speed,200);
+ // Curl of sin(2*pi*x)*sin(2*pi*y) in UV units. The normal
+ // velocity is zero on each outer wall.
+ float ax=6.2831853*uv.x,ay=6.2831853*uv.y;
+ float sx=sin(ax),sy=sin(ay),cx=cos(ax),cy=cos(ay);
+ float m=.7+.3*sin(t);
+ float2 velocity=float2(sx*cy,-cx*sy)*(.006*m*flow);
+ // A second wall-tangent divergence-free mode changes the flow topology.
+ velocity+=float2(sin(2*ax)*cos(2*ay),-cos(2*ax)*sin(2*ay))*(.002*flow*cos(t*.83));
+ float2 back=uv-velocity*dt;
+ float3 old=hs_history.Sample(linearS,back).rgb;
+ if(diffusion>0&&dt>0){
+  float3 neighbors=hs_history.Sample(linearS,back+float2(px.x,0)).rgb+hs_history.Sample(linearS,back-float2(px.x,0)).rgb+hs_history.Sample(linearS,back+float2(0,px.y)).rgb+hs_history.Sample(linearS,back-float2(0,px.y)).rgb;
+  old+=min(diffusion*dt,.24)*(neighbors-4*old);
+ }
+ old*=pow(retention,dt);
+ float y1=.33+.10*sin(uv.x*6.2831853+t),y2=.67+.10*cos(uv.x*6.2831853-t*.8);
+ float q1=(uv.y-y1)/ribbon_width,q2=(uv.y-y2)/ribbon_width;
+ float a=exp(-q1*q1),b=exp(-q2*q2);
+ float3 p1=palette(hue+uv.x*.19),p2=palette(hue+.43-uv.x*.12);
+ float3 pigment=(p1*a+p2*b)/max(a+b,.00001);
+ float rate=1-exp(-injection*dt*.12*(a+b));
+ return float4(saturate(lerp(old,pigment,rate)),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

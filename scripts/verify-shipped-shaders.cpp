@@ -240,6 +240,8 @@ static const Contract contracts[] = {
  {"filter.palette_vote.effect",0,0,0,"0000",0,0},
  {"filter.diffusion_paint.effect",0,0,0,"0000",0,0},
  {"source.diffusion_ribbons.effect",1,0,0,"0000",0,0},
+ {"source.diffusion_pigment.effect",1,0,0,"0000",0,0},
+ {"filter.diffusion_contours.effect",0,0,0,"0000",0,0},
  {"filter.reactive_sprite.effect",0,1,0,"1110",1,0},
  {"filter.ripple_glass.effect",0,0,0,"0000",0,0},
  {"filter.sight_depth_glass.effect",0,1,1,"0000",1,0},
@@ -340,7 +342,7 @@ int main(int argc,char**argv){
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
      return diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==(diffusionOnly?2:(taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==(diffusionOnly?4:(taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -400,6 +402,46 @@ int main(int argc,char**argv){
    }
    behavior=expected>=10&&found==expected&&opaque==W*H&&max>min;
    std::cout<<"AURELIA_NATIVE_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<"\n";
+ }
+ if(file.filename()=="source.diffusion_pigment.effect"&&state=="succeeded"){
+   auto set=[&](const char* key,double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,key,value);obs_source_update(effect,d);obs_data_release(d);};
+   auto wait=[&](int n){Frame f;for(int i=0;i<n;i++){drainUI();f=capture(effect);std::this_thread::sleep_for(20ms);}return f;};
+   auto a=wait(8),b=wait(8);
+   bool moving=!a.empty()&&a.size()==b.size()&&a!=b;
+   set("param_hold",1);auto held=wait(5),held2=wait(8);
+   bool hold=!held.empty()&&held==held2;
+   set("param_injection",0);auto still=wait(4);
+   bool hold_retains=still==held;
+   set("param_hold",0);set("param_flow",0);set("param_diffusion",0);set("param_retention",.75);
+   auto decayed=wait(25);
+   auto energy=[](const Frame& f){double e=0;for(size_t i=0;i+3<f.size();i+=4)e+=f[i]+f[i+1]+f[i+2];return e;};
+   bool decay=energy(held)>1000&&energy(decayed)<energy(held)*.5;
+   set("param_clear",1);auto empty=wait(5);
+   bool clear=empty.size()==W*H*4&&energy(empty)==0;
+   set("param_clear",0);auto noSeed=wait(6);bool quiet=empty==noSeed;
+   set("param_injection",1);auto newPigment=wait(15);bool reseed=energy(newPigment)>1000;
+   set("param_flow",1);set("param_diffusion",.08);set("param_retention",.98);
+   bool alpha=true;for(size_t i=3;i<newPigment.size();i+=4)alpha&=newPigment[i]==255;
+   behavior=moving&&hold&&hold_retains&&decay&&clear&&quiet&&reseed&&alpha;
+   std::cout<<"DIFFUSION_PIGMENT moving="<<moving<<" hold="<<hold<<" retained="<<hold_retains<<" decay="<<decay<<" clear="<<clear<<" quiet="<<quiet<<" reseed="<<reseed<<" alpha="<<alpha<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.diffusion_contours.effect"&&state=="succeeded"){
+   auto set=[&](const char* key,double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,key,value);obs_source_update(effect,d);obs_data_release(d);};
+   auto wait=[&](obs_source_t*src){Frame f;for(int i=0;i<10;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+   set("param_line_strength",0);auto plain=wait(base);
+   set("param_line_strength",1);auto lined=wait(base);
+   set("param_line_count",3);auto low=wait(base);set("param_line_count",16);auto high=wait(base);
+   set("param_line_width",.03);auto thin=wait(base);set("param_line_width",.3);auto thick=wait(base);
+   set("param_line_hue",.1);auto warm=wait(base);set("param_line_hue",.65);auto cool=wait(base);
+   bool responses=!plain.empty()&&plain!=lined&&low!=high&&thin!=thick&&warm!=cool;
+   auto*d=obs_data_create();obs_data_set_bool(d,"solid_fixture",true);
+   auto*solid=obs_source_create("hs_audit_input","Contour constant",d,nullptr);obs_data_release(d);obs_source_inc_showing(solid);auto dry=capture(solid);
+   obs_source_filter_remove(base,effect);obs_source_filter_add(solid,effect);obs_set_output_source(0,solid);
+   auto wet=wait(solid);bool constant=wet.size()==dry.size()&&!dry.empty();
+   for(size_t i=0;constant&&i<dry.size();i++)constant&=std::abs(int(wet[i])-int(dry[i]))<=1;
+   obs_source_filter_remove(solid,effect);obs_set_output_source(0,base);obs_source_dec_showing(solid);obs_source_remove(solid);obs_source_release(solid);obs_source_filter_add(base,effect);
+   behavior=responses&&constant;
+   std::cout<<"DIFFUSION_CONTOURS responses="<<responses<<" constant="<<constant<<" PASS="<<behavior<<std::endl;
  }
  if(file.filename()=="filter.diffusion_paint.effect"&&state=="succeeded"){
    auto update=[&](double diagnostic,double edge,double anchor,double mix){

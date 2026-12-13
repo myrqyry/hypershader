@@ -13,8 +13,8 @@ python3 "$repo/scripts/test-tensor-axis.py"
 shopt -s nullglob
 files=("$repo"/data/shaders/root/*."$family"_*.effect)
 if [[ "$family" == diffusion ]]; then
- files=("$repo"/data/shaders/root/source.diffusion_ribbons.effect)
- [[ -f "${files[0]}" ]]
+ files=("$repo"/data/shaders/root/source.diffusion_ribbons.effect "$repo"/data/shaders/root/source.diffusion_pigment.effect)
+ for f in "${files[@]}"; do [[ -f "$f" ]]; done
 else
  [[ "${#files[@]}" == 6 ]]
 fi

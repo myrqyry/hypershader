@@ -957,4 +957,4 @@ voting in a reduced GPU atlas. See [Palette Voting](docs/palette-voting.md).
 
 **NuMo Studio** adds three native procedural sources and three video filters inspired by the supplied NuMo9 portfolio. See [NuMo Studio](docs/numo-studio.md).
 
-**Diffusion Studio** includes an analytic animated Bézier ribbon source and an eight-pass, coarse-to-fine constrained video-paint filter. See [Diffusion Studio](docs/diffusion-studio.md).
+**Diffusion Studio** includes animated Bézier ribbons, persistent Liquid Pigment, and two eight-pass constrained video-paint and chromatic contour filters. See [Diffusion Studio](docs/diffusion-studio.md).
