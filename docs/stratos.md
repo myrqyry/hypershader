@@ -70,3 +70,9 @@ contracts, all 43 control properties, opaque output, and three
 exact zero-mix/alpha-preservation paths. The preimplementation test
 found no Stratos effects and failed. The new six-effect native
 regression passed on Mesa software OpenGL.
+
+The same six native tests passed on NVIDIA RTX 2070 SUPER OpenGL,
+including all 43 parameters and the three alpha/zero-mix paths.
+Local source-export, shared CI contract and README link checks passed.
+Full catalog, hosted CI and high-resolution performance remain
+unqualified. Evidence: isolated logs on the Windows storage volume.
