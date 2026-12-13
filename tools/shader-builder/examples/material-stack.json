@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "kind": "material-stack",
+  "base": [0.08, 0.16, 0.28],
+  "layers": [
+    {"name":"Warm gradient","enabled":true,"mode":"normal","color":[0.82,0.25,0.12],"opacity":0.65,"mask":"vertical","audio":0},
+    {"name":"Surface grain","enabled":true,"mode":"overlay","color":[0.3,0.7,0.45],"opacity":0.45,"mask":"grain","audio":0},
+    {"name":"Cool rim","enabled":true,"mode":"screen","color":[0.2,0.6,0.95],"opacity":0.8,"mask":"rim","audio":0.25},
+    {"name":"Disabled","enabled":false,"mode":"difference","color":[1,1,1],"opacity":1,"mask":"uniform","audio":0}
+  ]
+}

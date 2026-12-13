@@ -40,3 +40,46 @@ const sphere=prepare(JSON.parse(fs.readFileSync(path.join(root,'layered-pbr-sphe
 const packaged=fs.readFileSync(path.join(__dirname,'../data/shaders/root/filter.layered_material_sphere.effect'),'utf8');
 assert.equal(packaged.split('\n').slice(2).join('\n').trimEnd(),sphere.trimEnd(),'packaged shader must match canonical pipeline');
 console.log('PASS seven SDR blend modes, bounds, opacity, order, 64 independent swatches');
+
+// A portable stack is data only; layer names never enter shader source.
+const {validateMaterialStack,compileMaterialStack}=require('../tools/shader-builder/engine/material_stack.cjs');
+const portable=JSON.parse(fs.readFileSync(path.join(root,'material-stack.json')));
+assert.deepEqual(validateMaterialStack(portable),portable);
+const portablePipeline=compileMaterialStack(portable);
+assert.equal(portablePipeline.passes.length,1);
+assert.equal(portablePipeline.parameters.length,6);
+assert.ok(portablePipeline.passes[0].body.includes('audio_envelope'));
+assert.ok(!portablePipeline.passes[0].body.includes('lib_layer_difference'));
+assert.ok(!portablePipeline.passes[0].body.includes('Warm gradient'));
+const portableArtifact=prepare(portablePipeline,root);
+assert.ok(portableArtifact.generated.effect.includes('lib_layer_overlay'));
+for(const change of [
+ s=>s.layers.push(...Array(8).fill(s.layers[0])),
+ s=>s.layers[0].opacity=NaN,
+ s=>s.layers[0].mode='invalid',
+ s=>s.layers[0].mask='texture;code',
+ s=>s.layers[0].color=[1,0,2],
+ s=>s.layers[0].extra='unknown',
+ s=>s.base=[0,0],
+ s=>s.version=2,
+]){const s=structuredClone(portable);change(s);assert.throws(()=>compileMaterialStack(s));}
+const empty={...portable,layers:[]};
+assert.equal(compileMaterialStack(empty).parameters.length,0);
+const reordered=structuredClone(portable);reordered.layers.reverse();
+assert.notEqual(compileMaterialStack(reordered).passes[0].body,portablePipeline.passes[0].body);
+console.log('PASS portable stack validation, order, disabled layers, audio mapping and one-pass compilation');
+if(process.env.HS_LAYER_FIXTURE_DIR){
+ const fixturePipeline=structuredClone(portablePipeline);
+ fixturePipeline.passes[0].size={width:8,height:8};
+ const pixelBytes=[];
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+  const u=(x+.5)/8,v=(y+.5)/8,r=Math.min(1,4*((u-.5)**2+(v-.5)**2));
+  const masks={uniform:1,vertical:v,rim:(1-Math.sqrt(1-r))**2,grain:.5+.5*Math.sin(u*64)*Math.sin(v*64)};
+  let rgb=portable.base;
+  for(const l of portable.layers)if(l.enabled)rgb=blend(rgb,l.color,l.opacity*masks[l.mask]*(1-l.audio),l.mode);
+  pixelBytes.push(...rgb.map(v=>Math.round(v*255)),255);
+ }
+ const {generated}=prepare(fixturePipeline,root);
+ fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'portable.effect'),generated.effect);
+ fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'portable.rgba'),Buffer.from(pixelBytes));
+}

@@ -22,3 +22,5 @@ grep -E '^info: Loading up OpenGL on adapter|^MATERIAL_COMPARE' "$work/material.
 "${runner[@]}" "$work/pbr-sphere" "$module" "$work/data" "$work/data/shaders/sphere.effect" > "$work/sphere.log" 2>&1 || { tail -90 "$work/sphere.log"; exit 1; }
 grep '^LAYER_CONTROLS_PASS' "$work/sphere.log"
 grep '^PBR_SPHERE_PASS' "$work/sphere.log"
+"${runner[@]}" "$work/material" "$module" "$work/data" "$work/data/shaders/portable.effect" "$work/data/shaders/portable.rgba" live > "$work/portable.log" 2>&1 || { tail -90 "$work/portable.log"; exit 1; }
+grep '^MATERIAL_COMPARE' "$work/portable.log" | sed 's/^MATERIAL_COMPARE/PORTABLE_COMPARE/'

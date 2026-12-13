@@ -645,3 +645,45 @@ the image exactly, and the existing dry/alpha checks passed on both.
 The general shader-builder JS regression suite passed. No new host runtime,
 dependency or upstream Lamina code was imported. Reordering is currently
 authoring-time, not a drag-and-drop runtime layer editor.
+
+### Portable material stack v1
+
+The opt-in Material Stack Studio in Droplette Music exports the same strict
+JSON structure accepted by HyperShader's offline compiler. Start from
+`tools/shader-builder/examples/material-stack.json` (identical fixture in
+Droplette's material-layers experiment):
+
+    node scripts/compile-material-stack.cjs --pipeline < material-stack.json > stack.pipeline.json
+    node scripts/compile-material-stack.cjs --effect < material-stack.json > stack.effect
+
+The first output can be opened in Pipeline Studio with
+`tools/shader-builder/examples` as its module root; the second is a native
+effect ready to load directly. This is an opaque artistic color swatch, not
+a PBR/geometry/refraction model or a source-preserving filter. For the latter
+use the separately packaged Layered Material Sphere preset.
+
+The document has exactly version=1, kind="material-stack", base (three
+finite working-space RGB numbers in [0,1]), and layers (0–8 entries in
+bottom-to-top order). Each layer has name (1–60 characters, nonblank, no
+control characters; never inserted into shader source), enabled, mode
+(one of the seven SDR modes), color (three RGB components), opacity and
+audio (finite [0,1]), and mask ("uniform", "vertical", "rim", "grain").
+Unknown fields, invalid values, and oversized stacks fail closed. Disabled
+layers are skipped. Each enabled layer contributes independently adjustable
+native opacity and audio-response controls; reorder/mode/color/mask changes
+require recompilation.
+
+Canonical coordinates u,v are bounded to [0,1], v increasing top to bottom.
+The masks are 1, v, (1-sqrt(1-saturate(4*dot(uv-0.5,uv-0.5))))^2, and
+0.5+0.5*sin(64*u)*sin(64*v), respectively. Effective weight is
+opacity * mask * (1-audio+audio*clamp(envelope,0,1)). The native envelope
+is the existing audio_envelope uniform; the studio supplies a manual
+preview value. No live audio or new runtime dependency is installed by
+the authoring tool.
+
+2026-12-12: both native backends rendered the portable fixture at 64 sample
+centers (8x8 live fixture expanded to 32,640 pixels); Mesa and RTX 2070
+SUPER each had maximum 8-bit channel delta 1, zero outliers. The browser
+implementation independently checked the same formulas at multiple UV and
+envelope values. A serialized swatch is not a calibrated cross-device
+color-management or full 3D material contract.
