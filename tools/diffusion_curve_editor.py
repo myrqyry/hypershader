@@ -135,7 +135,10 @@ class Editor(QWidget):
         button("Open curve document",self.choose_open)
         button("Trace local image",self.choose_image)
         button("Save document as…",self.choose_save)
-        button("Export native source…",self.choose_export)
+        button("Export analytic source…",self.choose_export)
+        panel.addWidget(QLabel("GPU solver grid (longest axis)"))
+        self.gpu_grid=QSpinBox();self.gpu_grid.setRange(16,64);self.gpu_grid.setValue(48);panel.addWidget(self.gpu_grid)
+        button("Export harmonic GPU filter…",self.choose_gpu)
         panel.addWidget(QLabel("Selected curve"))
         self.choice=QComboBox();self.choice.currentIndexChanged.connect(self.select);panel.addWidget(self.choice)
         button("Add curve",self.add_curve);button("Delete selected",self.delete_curve)
@@ -280,6 +283,14 @@ class Editor(QWidget):
     def export_effect(self,path):
         dc.write_new(path,dc.effect(self.document).encode())
         self.status.setText(f"Exported {path.name} · load via HyperShader Builder")
+
+    def export_gpu(self,path):
+        import diffusion_gpu as dg
+        dc.write_new(path,dg.effect(self.document,self.gpu_grid.value()).encode())
+        self.status.setText(f"Exported {path.name} · apply to a HyperShader filter")
+
+    def choose_gpu(self):
+        self.perform(self.export_gpu,QFileDialog.getSaveFileName(self,"Export harmonic GPU filter","filter.imported_harmonic.effect","Native effect (*.effect)")[0])
 
     def confirm_replace(self):
         return not self.dirty or QMessageBox.question(self,"Unsaved edits","Discard unsaved document edits?")==QMessageBox.StandardButton.Yes

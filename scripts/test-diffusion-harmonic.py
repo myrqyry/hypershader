@@ -73,6 +73,28 @@ class Harmonic(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertIn("converge",result.stderr)
             self.assertFalse(rejected.exists())
+    def test_gpu_export_contract(self):
+        import diffusion_gpu as dg
+        d=doc(line(.5,[1,0,0],[0,0,1]))
+        shader=dg.effect(d,32)
+        self.assertEqual(shader,dg.effect(d,32))
+        self.assertIn("hs_pass_state_format = 2",shader)
+        self.assertIn("hs_pass_state_previous",shader)
+        self.assertIn("hs_pass_seed_bake = 1",shader)
+        self.assertIn("hs_graph_frame",shader)
+        self.assertEqual(shader.count("technique Pass_"),7)
+        self.assertEqual(dg.grid_size(d,32),(32,16))
+        with self.assertRaises(ValueError):dg.effect(d,65)
+        import tempfile,json,subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);src=root/"art.json";out=root/"filter.effect"
+            src.write_text(json.dumps(d))
+            cmd=[sys.executable,dc.__file__,"export-gpu",str(src),str(out),"--grid", "32"]
+            result=subprocess.run(cmd,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(out.read_text(),shader)
+            self.assertNotEqual(subprocess.run(cmd,capture_output=True).returncode,0)
+
     def test_cancel(self):
         fixed=np.zeros((16,32),bool);fixed[:,3]=True;fixed[:,28]=True
         colors=np.zeros((16,32,3));colors[:,28]=1

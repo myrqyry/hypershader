@@ -68,6 +68,11 @@ class Editor(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 path=Path(tmp)/"curves.json";effect=Path(tmp)/"curves.effect"
                 w.save_document(path);w.export_effect(effect)
+                gpu=Path(tmp)/"filter.harmonic.effect"
+                w.export_gpu(gpu)
+                import diffusion_gpu as dg
+                self.assertEqual(gpu.read_text(),dg.effect(w.document,w.gpu_grid.value()))
+
                 original=dc.read_document(path)
                 self.assertEqual(original,w.document)
                 self.assertEqual(effect.read_text(),dc.effect(original))
