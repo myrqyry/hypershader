@@ -942,3 +942,11 @@ automatic content classification or a guaranteed FPS target. Band smoothing is a
 not a port of hdeband or NLMeans. HDR, unknown native color metadata,
 partial alpha and retro mode bypass. Existing Stream Restoration
 settings are unchanged.
+
+### Optional RAVU-Zoom scaler
+
+The separate native Local RAVU-Zoom (RGB) filter scales SDR inputs
+1.25–2x using locally prepared upstream reconstruction and anti-ringing
+LUTs. Missing assets use ordinary bilinear scaling. The optional
+converter and host are included; LGPL upstream weights and generated
+shader are not bundled. See [local preparation and qualification](docs/ravu-local.md).

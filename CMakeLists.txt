@@ -61,6 +61,7 @@ set(
   PLUGIN_SOURCES
   src/filter-hypershader.c
   src/shader/anime4k_upscale.cpp
+  src/shader/ravu_local.cpp
   src/interop/data_driver.cpp
   src/interop/restoration-pressure.cpp
   src/interop/artwork_driver.cpp
