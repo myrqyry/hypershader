@@ -18,9 +18,15 @@ function validateMaterialStack(doc){
 }
 const n=x=>{const s=String(x);return /[.eE]/.test(s)?s:s+'.0';};
 const color=x=>'float3('+x.map(n).join(',')+')';
-function compileMaterialStack(input){
+function compileMaterialStack(input,{target="swatch"}={}){
+ if(!["swatch","filter"].includes(target))throw Error("invalid material stack target");
  const stack=validateMaterialStack(input),parameters=[];
  const lines=['float2 coord=saturate(v.uv);','float2 q=(coord-0.5)*2.0;','float radial=saturate(dot(q,q));','float rim=1.0-sqrt(max(0.0,1.0-radial));','float grain=0.5+0.5*sin(coord.x*64.0)*sin(coord.y*64.0);','float3 rgb='+color(stack.base)+';'];
+ if(target==='filter'){
+  parameters.push({name:'stack_mix',type:'float',default:1,min:0,max:1,step:0.01,label:'Mix',group:'Material'});
+  lines.unshift('float4 src=image.Sample(dataSampler,v.uv);','if(stack_mix<=0.0||src.a<=0.000001) return src;');
+  lines[lines.length-1]='float3 rgb=saturate(src.rgb/src.a);';
+ }
  const expressions={uniform:'1.0',vertical:'coord.y',rim:'rim*rim',grain:'grain'};
  for(const [i,layer] of stack.layers.entries()){
   if(!layer.enabled)continue;
@@ -30,7 +36,8 @@ function compileMaterialStack(input){
   }
   lines.push('rgb=lib_layer_'+layer.mode+'(rgb,'+color(layer.color)+','+prefix+'_opacity*('+expressions[layer.mask]+')*lerp(1.0,saturate(audio_envelope),'+prefix+'_audio));');
  }
- lines.push('return float4(rgb,1.0);');
+ if(target==='filter'&&!stack.layers.some(l=>l.enabled))lines.splice(0,lines.length,'float4 src=image.Sample(dataSampler,v.uv);','return src;');
+ if(target!=='filter'||stack.layers.some(l=>l.enabled))lines.push(target==='filter'?'return float4(lerp(src.rgb,rgb*src.a,saturate(stack_mix)),src.a);':'return float4(rgb,1.0);');
  return {version:1,kind:'pipeline',imports:['modules/material-layers.json'],parameters,passes:[{id:'material',size:{divisor:1},format:'rgba16f',reads:[],body:lines.join('\n')}],draw:{reads:[{pass:'material',frame:'current'}],body:'return hs_pass_material.Sample(dataSampler,v.uv);'}};
 }
 module.exports={validateMaterialStack,compileMaterialStack};

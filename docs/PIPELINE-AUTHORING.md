@@ -687,3 +687,28 @@ SUPER each had maximum 8-bit channel delta 1, zero outliers. The browser
 implementation independently checked the same formulas at multiple UV and
 envelope values. A serialized swatch is not a calibrated cross-device
 color-management or full 3D material contract.
+
+### Apply a portable stack to live video
+
+For an artistic SDR color filter (rather than an opaque swatch):
+
+    node scripts/compile-material-stack.cjs --filter --effect < material-stack.json > stack-filter.effect
+
+Load the resulting effect using hypershader Filter's shader-file picker.
+Use `--filter --pipeline` for the editable pipeline representation.
+The existing source RGB, unpremultiplied and clamped to SDR [0,1], replaces
+the portable preset's base RGB. The ordered layers and spatial/audio
+masks remain the same; the base color from the studio is intentionally
+not used in filter mode. Final RGB is premultiplied by the input alpha.
+The global Mix control defaults to 100%; zero is dry. Empty/entirely
+disabled stacks return the source without evaluating any blend operation.
+This is full-frame color styling, not semantic segmentation, geometry,
+or HDR color management. No background displacement or UV warp is
+performed. Apply a separate matte upstream if selective styling is needed.
+
+Native verification on 2026-12-12 used the installed libobs module:
+both Mesa llvmpipe and RTX 2070 SUPER passed observable styling, exact
+8-bit dry and restored frames, exact transparent frames and preserved
+partial alpha/premultiplication. The CPU authoring tests cover empty
+stacks, CLI arguments and both compilation targets. Live audio input
+delivery was not independently exercised by this filter probe.

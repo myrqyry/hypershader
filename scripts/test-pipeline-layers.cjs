@@ -83,3 +83,24 @@ if(process.env.HS_LAYER_FIXTURE_DIR){
  fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'portable.effect'),generated.effect);
  fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'portable.rgba'),Buffer.from(pixelBytes));
 }
+const filtered=compileMaterialStack(portable,{target:'filter'});
+assert.ok(filtered.parameters.some(p=>p.name==='stack_mix'));
+assert.match(filtered.passes[0].body,/src\.rgb\/src\.a/);
+assert.match(filtered.passes[0].body,/src\.a/);
+assert.throws(()=>compileMaterialStack(portable,{target:'invalid'}));
+assert.ok(prepare(filtered,root).generated.effect.includes('stack_mix'));
+if(process.env.HS_LAYER_FIXTURE_DIR){
+ fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'portable-filter.effect'),prepare(filtered,root).generated.effect);
+}
+const emptyFilter=compileMaterialStack(empty,{target:'filter'});
+assert.match(emptyFilter.passes[0].body,/return src;/);
+assert.doesNotMatch(emptyFilter.passes[0].body,/src\.rgb\/src\.a/);
+const {spawnSync}=require('node:child_process');
+const cli=path.join(__dirname,'compile-material-stack.cjs');
+const cliRun=(args)=>spawnSync(process.execPath,[cli,...args],{input:JSON.stringify(portable),encoding:'utf8'});
+const cliFilter=cliRun(['--filter','--pipeline']);
+assert.equal(cliFilter.status,0,cliFilter.stderr);
+assert.deepEqual(JSON.parse(cliFilter.stdout),filtered);
+assert.equal(cliRun(['--filter','--effect']).status,0);
+assert.notEqual(cliRun(['--filter','--filter']).status,0);
+assert.notEqual(cliRun(['--unknown']).status,0);
