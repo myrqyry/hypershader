@@ -29,6 +29,35 @@ static bool countPicker(obs_properties_t*p, obs_data_t*settings,
      <<" expected="<<expected<<" PASS="<<pass<<"\n";
  return check(pass,category);
 }
+static bool tesseraPicker(obs_properties_t*props,obs_data_t*settings){
+ bool good=true;
+ auto*category=props?obs_properties_get(props,"shader_category"):nullptr;
+ auto*preset=props?obs_properties_get(props,"preset"):nullptr;
+ if(!category||!preset)return false;
+     bool tessera=false;
+     for(size_t i=0;i<obs_property_list_item_count(category);i++)
+       tessera |= string(obs_property_list_item_name(category,i))=="Tessera";
+     good &=check(tessera,"Tessera collection category");
+     obs_data_set_string(settings,"shader_category","collection:tessera");
+     good &=check(obs_property_modified(category,settings),"Tessera category callback");
+     set<string> expected={"Depth Dolly","Parallax Orbit","Spatial Puppet","Chromatic Geometry",
+       "Depth Fracture","Depth Stipple","Spatial Dissolve","Tracking Ink","Surface Memory","Geometry Trails"};
+     long long dolly=0;
+     for(size_t i=1;i+1<obs_property_list_item_count(preset);i++){
+       string label=obs_property_list_item_name(preset,i);
+       if(label=="Depth Dolly")dolly=obs_property_list_item_int(preset,i);
+       expected.erase(label);
+     }
+     good &=check(expected.empty()&&dolly!=0,"All ten Tessera presets visible");
+     obs_data_set_int(settings,"preset",dolly);
+     good &=check(obs_property_modified(preset,settings),"Select Depth Dolly");
+     good &=check(string(obs_data_get_string(settings,"shader_file")).find("tessera/filter.tessera_depth_dolly.effect")!=string::npos,
+       "Tessera selection resolves exact file");
+     cout<<"CATEGORY_PICKER_TESSERA all="<<expected.empty()<<" selected="<<(dolly!=0)<<"\n";
+
+ cout<<"CATEGORY_TESSERA_NATIVE PASS="<<good<<"\n";
+ return good;
+}
 struct CatalogCounts{
  size_t all=0,source=0,filter=0,transition=0,shabon=0,rikiya=0;
 };
@@ -63,7 +92,8 @@ static CatalogCounts countActualShaders(const std::filesystem::path&data) {
  return counts;
 }
 int main(int argc,char**argv) {
- if(argc!=3)return 2;
+ const bool tesseraOnly=argc==4&&string(argv[3])=="--tessera";
+ if(argc!=3&&!tesseraOnly)return 2;
  if(!obs_startup("en-US",nullptr,nullptr))return 3;
  obs_video_info v{};
  v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;
@@ -73,6 +103,18 @@ int main(int argc,char**argv) {
  obs_module_t*module=nullptr;
  if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||
     !obs_init_module(module)){obs_shutdown();return 5;}
+ if(tesseraOnly){
+   auto*source=obs_source_create("hypershader_filter","Tessera picker",nullptr,nullptr);
+   auto*settings=source?obs_source_get_settings(source):nullptr;
+   auto*props=source?obs_source_properties(source):nullptr;
+   bool good=settings&&tesseraPicker(props,settings);
+   if(props)obs_properties_destroy(props);
+   if(settings)obs_data_release(settings);
+   if(source)obs_source_release(source);
+   obs_shutdown();
+   cout<<"CATEGORY_NATIVE_INTEGRATION PASS="<<good<<"\n";
+   return good?0:1;
+ }
  bool good=true;
  const auto count=countActualShaders(argv[2]);
  good &=check(count.all==count.source+count.filter+count.transition,
@@ -138,6 +180,8 @@ int main(int argc,char**argv) {
      obs_data_set_string(settings,"shader_category","all");
      good &=check(obs_property_modified(category,settings),"All category callback");
      good &=countPicker(props,settings,"all",count.all);
+     good &=tesseraPicker(props,settings);
+
    }
    if(props)obs_properties_destroy(props);
    obs_data_release(settings);

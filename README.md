@@ -386,6 +386,16 @@ builder**, and it is not a Shadertastic compatibility layer.
 See [portable native effect bundles](tools/effect-packager/README.md) for
 commands and limitations.
 
+## Tessera — Spatial Instruments
+
+Ten original depth-, matte- and flow-driven shader filters in the **Tessera**
+collection. Add a compatible Sight producer upstream, enable shared snapshots,
+and select the matching channel. Includes camera dolly/orbit approximations,
+mask-confined puppet transforms, RGB spatial coordinates, depth fragments,
+stipple, dissolve, and three temporal ink/memory/trail instruments.
+See the [Tessera guide](docs/tessera.md) for setup, controls and limitations.
+These are screen-space video effects, not 3D reconstruction or diffusion.
+
 ## Reusing Live Latent Lab Sight signals
 
 hypershader can consume **existing real MediaPipe Tasks tracking** from

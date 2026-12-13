@@ -36,6 +36,10 @@ int main(){
        std::string(category)=="Rikiya / 202401","Role strips prefix");
  check(hs_shader_category_item_label("all","Source / Plasma",category,sizeof(category)) &&
        std::string(category)=="Source / Plasma","All retains role");
- std::cout<<"CATEGORY_NAMING_UNIT PASS="<<(fails==0)<<" checks=17\n";
+ check(hs_shader_category_for("root/tessera/filter.tessera_depth_dolly.effect","Filter / Tessera / Depth Dolly",false,category,sizeof(category)) &&
+       std::string(category)=="collection:tessera","Tessera collection");
+ check(hs_shader_category_display_name("collection:tessera",category,sizeof(category)) &&
+       std::string(category)=="Tessera","Tessera display name");
+ std::cout<<"CATEGORY_NAMING_UNIT PASS="<<(fails==0)<<" checks=19\n";
  return fails?1:0;
 }

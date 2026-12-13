@@ -96,6 +96,17 @@ static const Contract contracts[] = {
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
+ {"filter.layered_material_sphere.effect",0,0,0,"0000",0,0},
+ {"filter.tessera_chromatic_geometry.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_depth_dolly.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_depth_fracture.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_depth_stipple.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_geometry_trails.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_parallax_orbit.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_spatial_dissolve.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_spatial_puppet.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_surface_memory.effect",0,0,1,"0000",1,0},
+ {"filter.tessera_tracking_ink.effect",0,0,1,"0000",1,0},
  {"filter.hue_correct.effect",0,0,0,"0000",0,0},
  {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
  {"filter.despill.effect",0,0,0,"0000",0,0},
@@ -206,6 +217,8 @@ int main(int argc,char**argv){
  for(auto&e:fs::directory_iterator(root))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  if(fs::is_directory(root/"beauty-studio"))
   for(auto&e:fs::directory_iterator(root/"beauty-studio"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
+ if(fs::is_directory(root/"tessera"))
+  for(auto&e:fs::directory_iterator(root/"tessera"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){return p.filename()!=argv[3];}),files.end());
  bool all=argc==4?files.size()==1:files.size()==sizeof(contracts)/sizeof(contracts[0]);
@@ -249,6 +262,8 @@ int main(int argc,char**argv){
    obs_data_release(cfg);
  }
  bool behavior=true;
+ if(file.filename()=="filter.layered_material_sphere.effect")
+   behavior=opaque==W*H&&changed>0;
  if(file.filename()=="source.artwork_atmosphere.effect")
    behavior=opaque==W*H&&pixels==W*H&&max>min&&changed>0;
  if(file.filename()=="filter.baked_etched_glass.effect"&&state=="succeeded"){
