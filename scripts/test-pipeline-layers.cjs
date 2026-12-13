@@ -36,4 +36,7 @@ if(process.env.HS_LAYER_FIXTURE_DIR){
  fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'layer.effect'),generated.effect);
  fs.writeFileSync(path.join(process.env.HS_LAYER_FIXTURE_DIR,'layer.rgba'),Buffer.from(pixels));
 }
+const sphere=prepare(JSON.parse(fs.readFileSync(path.join(root,'layered-pbr-sphere.pipeline.json'))),root).generated.effect;
+const packaged=fs.readFileSync(path.join(__dirname,'../data/shaders/root/filter.layered_material_sphere.effect'),'utf8');
+assert.equal(packaged.split('\n').slice(2).join('\n').trimEnd(),sphere.trimEnd(),'packaged shader must match canonical pipeline');
 console.log('PASS seven SDR blend modes, bounds, opacity, order, 64 independent swatches');

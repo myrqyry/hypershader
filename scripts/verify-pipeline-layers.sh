@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/data/shaders" "$work/home" "$work/config"
 cp -a "$repo/data/locale" "$work/data/"
 HS_LAYER_FIXTURE_DIR="$work/data/shaders" node "$repo/scripts/test-pipeline-layers.cjs"
-node "$repo/tools/shader-builder/native_cli.cjs" pipeline-compile --root "$repo/tools/shader-builder/examples" < "$repo/tools/shader-builder/examples/layered-pbr-sphere.pipeline.json" > "$work/data/shaders/sphere.effect"
+cp "$repo/data/shaders/root/filter.layered_material_sphere.effect" "$work/data/shaders/sphere.effect"
 for probe in material pbr-sphere; do
  g++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-pipeline-$probe.cpp" -o "$work/$probe" $(pkg-config --libs libobs)
 done

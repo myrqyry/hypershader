@@ -14,6 +14,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.hdr_scope.effect` — native HDR false-color luminance and range warnings for opaque matching-space input
 - `filter.hue_correct.effect` — feathered hue-selective hue, saturation and brightness adjustment
 - `filter.ink_currents.effect`
+- `filter.layered_material_sphere.effect` — PBR source-albedo sphere with independently adjustable gradient, grain and Fresnel rim; [material layers](../../docs/PIPELINE-AUTHORING.md#ordered-sdr-material-layers)
 - `filter.liquid_light.effect`
 - `filter.living_field.effect` — five persistent organic materials with optional source, audio and Sight excitation; see [Living Field](../../docs/living-field.md)
 - `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode

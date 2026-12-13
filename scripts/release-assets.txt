@@ -23,7 +23,7 @@ include abe3a7183158755d7ac0437efb27c7408058c507 data/materials/classic_red_bric
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
-include aad4f397bd891d206e3cc61129f3fb37ef8d5fe7 data/shaders/README.md
+include 0b701ae686aa3e879491ac14048bcb1659211c4d data/shaders/README.md
 include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include d1bd54418e92484a342db42829c565f651fa3247 data/shaders/root/beauty-studio/filter.lip_glaze.effect
@@ -49,6 +49,7 @@ include 49b30323a9c035e8532ee6341b0c41b85a60c3a8 data/shaders/root/filter.face_m
 include 21d70576cf3d43c8c24a226f79d6ce169c840680 data/shaders/root/filter.hdr_scope.effect
 include 504dee90f0cd138566da8204c7fa5a1fe0496da2 data/shaders/root/filter.hue_correct.effect
 include e7ef8ca18c6ca83a0487514150af48aaee52541b data/shaders/root/filter.ink_currents.effect
+include e25e19ef7f6641e7b25e31afcf6664b38c58103c data/shaders/root/filter.layered_material_sphere.effect
 include a08d335369344c5c2ecf2e5340aea74b5bde6b3a data/shaders/root/filter.liquid_light.effect
 include f7bd139dc37d88c685f678f198b2671742469443 data/shaders/root/filter.living_field.effect
 include 67b855eda807a3c30c19aaba11f9c39855c6e27e data/shaders/root/filter.matte_monitor.effect
@@ -57,6 +58,7 @@ include 25befbcf2713079786ff0f255bbe444c3fa74de2 data/shaders/root/filter.patter
 include 4d059dda41ae50bd4258a4f195333ca5de5b8f0d data/shaders/root/filter.pattern_studio_living.effect
 include 340ac576a5659e882868d90a8e3b5de3f0829467 data/shaders/root/filter.pixel_art.effect
 include 7408af45408c0685ecb35ed576f4b52d00836224 data/shaders/root/filter.reactive_sprite.effect
+include c39bda69d3785cbce7319edd598257819ac35abc data/shaders/root/filter.reference_finish.effect
 include 5254035f2c5207ec695994266fbeb63ffdde6742 data/shaders/root/filter.ripple_glass.effect
 include ff291ab0da6d8f1e604db10df5cc1a4ebc05ed8f data/shaders/root/filter.sight_baked_pbr.effect
 include 99c600fb4564f136ddd25cb279620f443116256d data/shaders/root/filter.sight_depth_glass.effect
