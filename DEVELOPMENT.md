@@ -506,3 +506,23 @@ For offscreen native NVIDIA qualification, use an existing suitable
 X display and add HS_TEST_HARDWARE_GL=1. Confirm the adapter line; the
 default uses Xvfb/Mesa software rendering. These tests do not capture
 the desktop, open user scenes, or benchmark production GPU throughput.
+
+For an isolated hardware shader-cost comparison of Economy, High with
+Patch denoise, and High with Non-local means, use:
+
+    bash scripts/benchmark-restoration.sh
+
+Requires an existing suitable hardware X display; confirm the adapter
+line. Reuses an opaque synthetic SDR input and render target, warms each
+mode four times, rotates draw order and reports 12 GPU timer samples
+per mode at 720p and 1080p. Excludes upload, readback, OBS scene
+composition and other plugins. No live profile or desktop capture.
+On the RTX 2070 SUPER the 2026-12-13 medians were:
+
+| Resolution | Economy | High + patch | High + NLM |
+| --- | ---: | ---: | ---: |
+| 1280 x 720 | 0.0451 ms | 0.1270 ms | 0.8997 ms |
+| 1920 x 1080 | 0.0944 ms | 0.2765 ms | 1.9965 ms |
+
+These are isolated shader timings, not a guarantee of live frame rate
+or a matched marginal-cost comparison (Economy omits band smoothing).
