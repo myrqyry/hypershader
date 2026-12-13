@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><iframe id="lab" src="../twigl.html" width="800" height="700"></iframe><output id="result">PENDING</output>
+<script>
+(async()=>{try{
+ const frame=document.getElementById('lab');await new Promise(resolve=>{if(frame.contentDocument?.readyState==='complete'&&frame.contentWindow.HSTwigl)resolve();else frame.addEventListener('load',resolve,{once:true});});
+ const doc=frame.contentDocument,$=id=>doc.getElementById(id);
+ const until=async(fn)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}throw Error('UI condition timed out: '+$('status').textContent+' '+$('soundStatus').textContent);};
+ await until(()=>$('status').textContent.includes('Preview compiled')&&!$('export').disabled);
+ $('pause').click();
+ $('mode').value='geekest';$('source').value='o=vec4(0.25,0.5,0.75,1.0);';$('compile').click();
+ if($('export').disabled)throw Error('Native export not enabled');
+ $('makeShare').click();const share=$('share').value;if(!share.includes('#twigl='))throw Error('Share link missing');
+ $('source').value='o=missing;';$('compile').click();if(!$('export').disabled||!$('status').classList.contains('error'))throw Error('Compile rollback not reported');
+ $('share').value=share;$('loadShare').click();await until(()=>$('source').value==='o=vec4(0.25,0.5,0.75,1.0);');
+ if(!$('export').disabled)throw Error('Link auto-compiled');
+ $('compile').click();if($('export').disabled)throw Error('Imported shader did not compile');
+ $('share').value='https://twigl.app/?mode=2&source='+encodeURIComponent('void main(){gl_FragColor=vec4(1.0);}');$('loadShare').click();
+ await until(()=>$('mode').value==='geeker');if(!$('export').disabled)throw Error('Legacy link auto-compiled');
+ $('compile').click();if($('export').disabled)throw Error('Legacy native export unavailable');
+ $('soundDuration').value='1';$('soundSource').value='vec2 mainSound(float time){return vec2(0.1*sin(time*100.0),0.0);}';$('generateSound').click();
+ await until(()=>$('soundStatus').textContent.includes('Generated 1 seconds')&&!$('wav').disabled);
+ document.getElementById('result').textContent='PASS: real editor, compile/export gating, links, GPU sound controls';
+}catch(e){document.getElementById('result').textContent='FAIL: '+e.message;}})();
+</script>

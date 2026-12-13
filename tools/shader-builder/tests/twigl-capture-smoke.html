@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><canvas id="canvas" width="64" height="64"></canvas><output id="result">PENDING</output>
+<script src="../twigl-snippets.js"></script><script src="../twigl.js"></script><script src="../twigl-preview.js"></script>
+<script>
+(async()=>{let stream,preview;try{
+ const canvas=document.getElementById('canvas');preview=new TwiglPreview(canvas);
+ preview.compile(HSTwigl.prepare('o=vec4(FC.xy/r,0.5+0.3*sin(t),1.0);','geekest').browser);
+ preview.draw(0);
+ const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.92));
+ if(!blob||blob.type!=='image/jpeg'||blob.size<100)throw Error('JPEG capture');
+ if(!canvas.captureStream||!globalThis.MediaRecorder||!MediaRecorder.isTypeSupported('video/webm'))throw Error('WebM capture unsupported by test browser');
+ stream=canvas.captureStream(30);const recorder=new MediaRecorder(stream,{mimeType:'video/webm'}),parts=[];
+ const result=new Promise((resolve,reject)=>{recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};recorder.onerror=()=>reject(Error('Recorder error'));recorder.onstop=()=>resolve(new Blob(parts,{type:'video/webm'}));});
+ recorder.start();
+ for(let i=0;i<30;i++){preview.draw(.04);await new Promise(r=>setTimeout(r,40));}
+ recorder.stop();const video=await result;const header=new Uint8Array(await video.slice(0,4).arrayBuffer());
+ if(video.size<1000||header.join(',')!=='26,69,223,163')throw Error('Invalid WebM header or empty recording '+video.size+' '+header);
+ const bytes=new Uint8Array(await video.arrayBuffer());
+ window.captureBase64=btoa(String.fromCharCode(...bytes));
+ document.getElementById('result').textContent='PASS: JPEG and WebM payload '+video.size+' bytes';
+}catch(e){document.getElementById('result').textContent='FAIL: '+e.message;}finally{stream?.getTracks().forEach(t=>t.stop());preview?.dispose();}})();
+</script>

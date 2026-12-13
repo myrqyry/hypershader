@@ -55,6 +55,7 @@ jobs:
           node scripts/test-pipeline-layers.cjs
           node scripts/verify-native-graph-bridge.js
           node scripts/verify-shader-builder.js
+          node scripts/verify-twigl.js
           node scripts/verify-dock.js
       - name: Verify complete-document JSON parsing
         run: |

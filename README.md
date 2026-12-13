@@ -336,6 +336,15 @@ Current builder work includes:
   and previous-selection rollback on failure. It does not auto-watch files,
   broadcast changes to multiple filters, or discard unsaved edits.
 
+### Compact Shader Lab (Twigl imports)
+
+The standalone Visual Builder includes a [Compact Shader Lab](docs/compact-shader-lab.md)
+for Classic, Geek, Geeker and Geekest GLSL, with live WebGL2 preview, feedback,
+source-bearing and public snapshot URL import, native effect export, local
+share links, image/video capture and bounded GPU sound-shader synthesis.
+The native OBS Builder can open or paste the generated candidate and validate
+it before Apply. This is an external dialect adapter, not a new OBS runtime.
+
 ### Optional local AI through Soma
 
 The native Shader Builder offers **Generate with Soma** alongside its existing

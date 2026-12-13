@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><output id="result">PENDING</output><script src="../twigl-sound.js"></script><script>
+(async()=>{let sound;try{
+ sound=new HSTwiglSound.SoundRenderer('vec2 mainSound(float time){return vec2(0.5*sin(6.28318530718*1000.0*time),0.25);}',document.createElement('canvas'));
+ const {left,right}=sound.block(0,48000,48);
+ for(let i=0;i<48;i++){if(Math.abs(left[i]-0.5*Math.sin(2*Math.PI*1000*i/48000))>0.0001||Math.abs(right[i]-0.25)>0.0001)throw Error('PCM mismatch '+i+' '+left[i]+' '+right[i]);}
+ const tail=sound.block(16384,48000,32);
+ for(let i=0;i<32;i++)if(Math.abs(tail.left[i]-0.5*Math.sin(2*Math.PI*1000*(16384+i)/48000))>0.0005)throw Error('Offset mismatch '+i);
+ const pcm=await sound.render(0.4,48000);
+ if(pcm.left.length!==19200||Math.abs(pcm.left[16384]-tail.left[0])>0.0001)throw Error('Cross-block continuity');
+ const wav=new DataView(HSTwiglSound.wav(pcm));if(wav.getUint32(24,true)!==48000||wav.getUint16(22,true)!==2||wav.getUint32(40,true)!==19200*4)throw Error('WAV header');
+ const controller=new AbortController();controller.abort();try{await sound.render(.1,48000,{signal:controller.signal});throw Error('Unexpected success');}catch(e){if(!e.message.includes('cancelled'))throw e;}
+ document.getElementById('result').textContent='PASS: GPU stereo PCM, cross-block timing, WAV, cancellation';
+}catch(e){document.getElementById('result').textContent='FAIL: '+e.message;}finally{sound?.dispose();}})();
+</script>
