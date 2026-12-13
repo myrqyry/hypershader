@@ -3,6 +3,9 @@ import numpy as np
 import diffusion_curves as dc
 import diffusion_harmonic as dh
 
+# Conservative authoring budget, not a claimed driver/compiler limit.
+MAX_EFFECT_BYTES = 48 * 1024
+
 def grid_size(doc, extent=48):
     doc=dc.validate(doc)
     if type(extent) is not int or not 16<=extent<=64:
@@ -47,8 +50,8 @@ int2 cell(float2 uv){{return min(int2(uv*float2({w},{h})),int2({w-1},{h-1}));}}
 float4 PSSeed(VertData v):TARGET{{
  int2 p=cell(v.uv);
 """
-    # Encode equal neighboring constraint runs without changing the
-    # nine-decimal RGB values emitted by the original per-cell encoder.
+    # Encode constant or affine neighboring runs. Interpolation must
+    # match every rasterized sample within 2e-9 before GPU rounding.
     # Choose the smaller of row-major and column-major encodings.
     def encode(transposed):
         mask=fixed.T if transposed else fixed
@@ -59,13 +62,30 @@ float4 PSSeed(VertData v):TARGET{{
         rows=[]
         for mask_row,color_row in zip(mask,field):
             runs=[]
-            for index in np.flatnonzero(mask_row):
-                index=int(index)
-                value=rgb(color_row[index])
-                if runs and runs[-1][1]+1==index and runs[-1][2]==value:
-                    runs[-1]=(runs[-1][0],index,value)
-                else:
-                    runs.append((index,index,value))
+            indices=np.flatnonzero(mask_row)
+            cursor=0
+            while cursor<len(indices):
+                lo=int(indices[cursor]);end=cursor
+                # A gap in the mask is never filled by a color run.
+                while end+1<len(indices) and indices[end+1]==indices[end]+1:
+                    end+=1
+                hi=int(indices[end])
+                while lo<=hi:
+                    last=lo
+                    # Merge only when EVERY interior sample agrees with
+                    # interpolation of the emitted endpoint literals.
+                    first=np.round(color_row[lo],9)
+                    for candidate in range(lo+1,hi+1):
+                        final=np.round(color_row[candidate],9)
+                        t=np.arange(candidate-lo+1,dtype=float)[:,None]/(candidate-lo)
+                        expected=first+(final-first)*t
+                        if np.max(np.abs(expected-color_row[lo:candidate+1]))>2e-9:
+                            break
+                        last=candidate
+                    start_rgb=rgb(color_row[lo]);end_rgb=rgb(color_row[last])
+                    runs.append((lo,last,start_rgb,end_rgb))
+                    lo=last+1
+                cursor=end+1
             rows.append(tuple(runs))
         out=[]
         start=0
@@ -75,7 +95,8 @@ float4 PSSeed(VertData v):TARGET{{
                 end+=1
             if rows[start]:
                 out.append(f" if({condition(outer,start,end)}){{\n")
-                for lo,hi,value in rows[start]:
+                for lo,hi,first,last in rows[start]:
+                    value=first if first==last else f"lerp({first},{last},float(p.{inner}-{lo})/{hi-lo}.0)"
                     out.append(f"  if({condition(inner,lo,hi)})return float4({value},1);\n")
                 out.append(" }\n")
             start=end+1
@@ -131,4 +152,7 @@ float4 PSSeed(VertData v):TARGET{{
     for name in names:
         fn="PSSeed" if name=="seed" else "PS_"+name
         s+=f"technique Pass_{name} {{pass{{vertex_shader=VSDefault(v);pixel_shader={fn}(v);}}}}\n"
-    return s+"technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}\n"
+    s+="technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}\n"
+    if len(s.encode("utf-8"))>MAX_EFFECT_BYTES:
+        raise ValueError("GPU constraint shader exceeds the conservative authoring budget; reduce the grid size or curve complexity")
+    return s

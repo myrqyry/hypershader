@@ -104,6 +104,31 @@ class Harmonic(unittest.TestCase):
         self.assertLess(len(shader),20000)
         self.assertEqual(shader,dg.effect(d,64))
 
+    def test_dense_gradient_gpu_seed(self):
+        import diffusion_gpu as dg
+        curves=[]
+        for i in range(32):
+            c=line((i+.5)/32,[i/32,.2,.8],[.8,.5,1-i/32])
+            c["left"][1]=[.1,.9,(i+.5)/32]
+            c["right"][1]=[.3,(i+.5)/32,.1]
+            curves.append(c)
+        d=doc(*curves,aspect=1)
+        shader=dg.effect(d,64)
+        self.assertLess(len(shader),24000)
+        self.assertEqual(shader,dg.effect(d,64))
+        self.assertIn("lerp(",shader)
+
+    def test_gpu_seed_budget(self):
+        import diffusion_gpu as dg
+        rng=np.random.default_rng(73)
+        d=doc(*({"points":rng.random((4,2)).tolist(),
+                 "left":rng.random((2,3)).tolist(),
+                 "right":rng.random((2,3)).tolist()}
+                for _ in range(32)),aspect=1)
+        with self.assertRaisesRegex(ValueError,"reduce.*grid"):
+            dg.effect(d,64)
+        self.assertLess(len(dg.effect(d,16)),dg.MAX_EFFECT_BYTES)
+
     def test_cancel(self):
         fixed=np.zeros((16,32),bool);fixed[:,3]=True;fixed[:,28]=True
         colors=np.zeros((16,32,3));colors[:,28]=1

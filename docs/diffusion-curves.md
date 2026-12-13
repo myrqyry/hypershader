@@ -207,3 +207,40 @@ harness, not an automatic convergence stop in the actual filter.
 
     bash scripts/verify-diffusion-gpu.sh MODULE DATA curved
     bash scripts/verify-diffusion-gpu.sh MODULE DATA dense
+
+
+### Dense gradient constraints
+
+The exporter also merges affine color runs when interpolation of the
+nine-decimal endpoint literals agrees with every original raster sample
+within 2e-9 in normalized RGB before GPU floating-point rounding.
+Mask gaps are never merged. The shorter row-major or column-major
+encoding is used.
+
+The 32-curve gradient fixture has all 4096 fixed cells at 64x64.
+The old encoder generated 316076 bytes, compiled on Mesa, but returned
+incorrect output (maximum field error 142 bytes and mask error 255).
+The affine encoder generates 19180 bytes. The installed module's
+native audit matches the CPU field exactly on Mesa and within one byte
+on RTX 2070 SUPER, including the fixed colors and final output.
+The original linear, intersecting-curve and dense constant-color cases
+continue to pass on both drivers.
+
+An intentionally conservative 48 KiB generated-effect budget rejects
+overly complex constraints before an effect is written. This is an
+authoring policy, not a measured hard limit of either driver. The
+deterministic 32-random-curve fixture exceeds this budget at 64x64
+(187177 bytes without the guard), but exports at 16x16 (25952 bytes).
+The smaller grid passes the native comparison on both drivers, exactly
+on Mesa and within one byte on NVIDIA. The user must explicitly choose
+a smaller grid or simplify the curves; the exporter does not silently
+reduce resolution. A texture-backed representation or another bounded
+encoding would be needed for unrestricted dense varying-color grids.
+
+    bash scripts/verify-diffusion-gpu.sh MODULE DATA gradient
+    bash scripts/verify-diffusion-gpu.sh MODULE DATA random
+
+The Python and Qt regression suites now contain 21 tests. No change to
+the OBS module binary or filter graph runtime is required. Existing
+exports are not modified automatically. Full-resolution performance
+and automatic convergence stopping remain unqualified.

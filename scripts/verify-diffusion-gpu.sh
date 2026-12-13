@@ -4,7 +4,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 module="$(realpath "${1:?module path required}")"
 data="$(realpath "${2:-$repo/data}")"
 case_name="${3:-linear}"
-case "$case_name" in linear|curved|dense) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
+case "$case_name" in linear|curved|dense|gradient|random) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
 w="$(mktemp -d "${TMPDIR:-/tmp}/hs-harmonic-gpu.XXXXXX")"
 trap 'rm -rf "$w"' EXIT
 mkdir "$w/home"
@@ -32,6 +32,19 @@ if case=="curved":
 elif case=="dense":
  extent=64
  doc={"version":1,"aspect":1,"curves":[line((i+.5)/32,[i/32,.2,.8],[.8,.5,1-i/32]) for i in range(32)]}
+elif case=="gradient":
+ extent=64
+ doc={"version":1,"aspect":1,"curves":[]}
+ for i in range(32):
+  c=line((i+.5)/32,[i/32,.2,.8],[.8,.5,1-i/32])
+  c["left"][1]=[.1,.9,(i+.5)/32]
+  c["right"][1]=[.3,(i+.5)/32,.1]
+  doc["curves"].append(c)
+elif case=="random":
+ extent=16
+ rng=np.random.default_rng(73)
+ doc={"version":1,"aspect":1,"curves":[
+ {"points":rng.random((4,2)).tolist(),"left":rng.random((2,3)).tolist(),"right":rng.random((2,3)).tolist()} for _ in range(32)]}
 w,h=dg.grid_size(doc,extent)
 fixed,colors=dh.rasterize(doc,w,h)
 field,stats=dh.solve(fixed,colors,tolerance=1e-9)
