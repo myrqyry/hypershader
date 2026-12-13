@@ -7,6 +7,7 @@ uniform float4 hs_color_info;
 uniform float hs_restoration_pressure;
 uniform int content_profile; // @label "Content profile" @list "Compressed video,Anime,Live action,Retro / bypass" @default 0 @group "Restoration"
 uniform int quality; // @label "Quality" @list "Economy,Balanced,High,Auto" @default 3 @group "Restoration"
+uniform float patch_denoise; // @label "Patch denoise (High)" @min 0 @max 1 @step 0.01 @default 0 @group "Restoration"
 uniform float deband; // @label "Band smoothing" @min 0 @max 1 @step 0.01 @default 0.35 @group "Restoration"
 uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 1 @group "Restoration"
 uniform float cleanup; // @label "Compression smoothing" @min 0 @max 1 @step 0.01 @default 0.6 @group "Restoration"
@@ -26,6 +27,25 @@ float3 neighborhood(float4 c,float4 n,float threshold,inout float3 sum,inout flo
     sum+=n.rgb*w;
     weight+=w;
     return lerp(c.rgb,n.rgb,step(0.99999,n.a));
+}
+// Compare three-pixel oriented patches, not just the candidate center.
+// Each candidate adds three samples; four axial candidates bound the cost.
+void patch_candidate(float2 uv,float2 offset,float2 axis,float4 center,
+                     float3 first,float3 second,float threshold,
+                     inout float3 sum,inout float weight){
+    float4 middle=image.Sample(pix,uv+offset);
+    float4 left=image.Sample(pix,uv+offset+axis);
+    float4 right=image.Sample(pix,uv+offset-axis);
+    if(min(middle.a,min(left.a,right.a))<0.99999)return;
+    float3 dc=middle.rgb-center.rgb;
+    float3 dl=left.rgb-first;
+    float3 dr=right.rgb-second;
+    float3 diff=abs(dc);
+    if(max(diff.r,max(diff.g,diff.b))>=threshold)return;
+    float error=(2*dot(dc,dc)+dot(dl,dl)+dot(dr,dr))/12;
+    float w=exp2(-4*error/max(threshold*threshold,0.000001));
+    sum+=middle.rgb*w;
+    weight+=w;
 }
 float4 PSMain(VertData v):TARGET{
     float4 c=image.Sample(pix,v.uv);
@@ -69,6 +89,16 @@ float4 PSMain(VertData v):TARGET{
             }
             soft=lerp(soft,broad/max(broadWeight,1.0),bands);
         }
+    }
+    if(tier==2&&patch_denoise>0){
+        float3 patchSum=c.rgb;
+        float patchWeight=1;
+        float patchThreshold=max(threshold,0.04);
+        patch_candidate(v.uv,float2(2*p.x,0),float2(0,p.y),c,d,e,patchThreshold,patchSum,patchWeight);
+        patch_candidate(v.uv,float2(-2*p.x,0),float2(0,p.y),c,d,e,patchThreshold,patchSum,patchWeight);
+        patch_candidate(v.uv,float2(0,2*p.y),float2(p.x,0),c,a,b,patchThreshold,patchSum,patchWeight);
+        patch_candidate(v.uv,float2(0,-2*p.y),float2(p.x,0),c,a,b,patchThreshold,patchSum,patchWeight);
+        soft=lerp(soft,patchSum/max(patchWeight,1.0),saturate(patch_denoise));
     }
     float3 local=(a+b+d+e)*0.25;
     float3 lo=min(c.rgb,min(min(a,b),min(d,e)));

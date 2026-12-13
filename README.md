@@ -905,7 +905,13 @@ Economy; three seconds at 75% or less releases the cap. Manual tiers
 ignore it. A source-owned worker samples at 4 Hz only while native
 draws supply a fresh heartbeat; the draw reads an atomic cached result,
 not OBS timing APIs. Missing or stale measurements fall back to the
-resolution tier. This is frame-budget pressure, not GPU utilization,
+resolution tier. Optional Patch denoise (High) compares three-pixel patches at four
+nearby candidate offsets. It is off by default and costs up to twelve
+extra source samples (25 total with all stages enabled). Economy and
+Balanced skip it, including when Auto is capped. This is a bounded
+local patch-similarity approximation, not a full non-local means
+implementation. Existing settings retain their original behavior.
+This is frame-budget pressure, not GPU utilization,
 automatic content classification or a guaranteed FPS target. Band smoothing is a lightweight spatial heuristic,
 not a port of hdeband or NLMeans. HDR, unknown native color metadata,
 partial alpha and retro mode bypass. Existing Stream Restoration

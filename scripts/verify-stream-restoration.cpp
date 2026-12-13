@@ -30,7 +30,7 @@ static Frame fixture(){
  }
  return f;
 }
-static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0){
+static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0,float patch=0){
  const uint8_t *p=src.data();
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
@@ -48,7 +48,7 @@ static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float d
   set("edge_threshold",.08f);set("compare",compare);set("split",split);
   if(auto*q=gs_effect_get_param_by_name(fx,"content_profile"))gs_effect_set_int(q,profile);
   if(auto*q=gs_effect_get_param_by_name(fx,"quality"))gs_effect_set_int(q,quality);
-  set("deband",band);set("hs_restoration_pressure",pressure);
+  set("patch_denoise",patch);set("deband",band);set("hs_restoration_pressure",pressure);
   if(auto*q=gs_effect_get_param_by_name(fx,"hs_color_info")){
    vec4 color;vec4_set(&color,encoding,203,1000,0);gs_effect_set_vec4(q,&color);
   }
@@ -141,7 +141,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
  }
  props=obs_source_properties(filter);
  bool controls=props&&obs_properties_get(props,"param_cleanup")&&obs_properties_get(props,"param_compare")&&obs_properties_get(props,"param_split");
- if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&!obs_properties_get(props,"param_hs_restoration_pressure");
+ if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&obs_properties_get(props,"param_patch_denoise")&&!obs_properties_get(props,"param_hs_restoration_pressure");
  if(props)obs_properties_destroy(props);
  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",1);
  obs_source_update(filter,settings);obs_data_release(settings);
@@ -161,12 +161,32 @@ static bool native(const char*module,const char*data,bool adaptive=false){
   bool retro=false;
   for(int i=0;i<80&&!retro;++i){drainUI();retro=capture(base)==reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
   printf("ADAPTIVE_NATIVE retro=%d\n",retro);comparison&=retro;
+  auto patchSettings=[&](double amount,int tier){
+   auto *cfg=obs_source_get_settings(filter);
+   obs_data_set_int(cfg,"param_content_profile",0);
+   obs_data_set_int(cfg,"param_quality",tier);
+   obs_data_set_double(cfg,"param_cleanup",0);
+   obs_data_set_double(cfg,"param_deband",0);
+   obs_data_set_double(cfg,"param_patch_denoise",amount);
+   obs_source_update(filter,cfg);obs_data_release(cfg);
+  };
+  patchSettings(1,2);
+  bool patchChanged=false;
+  for(int i=0;i<80&&!patchChanged;++i){drainUI();auto f=capture(base);patchChanged=f.size()==reference.size()&&f!=reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
+  patchSettings(0,2);
+  bool patchOff=false;
+  for(int i=0;i<80&&!patchOff;++i){drainUI();patchOff=capture(base)==reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
+  printf("PATCH_NATIVE enabled=%d disabled=%d\n",patchChanged,patchOff);
+  comparison&=patchChanged&&patchOff;
+  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_cleanup",1);
+  obs_source_update(filter,settings);obs_data_release(settings);
+
   if(std::getenv("HS_TEST_PRESSURE")){
    obs_add_raw_video_callback(nullptr,rawFrame,nullptr);
    auto selectQuality=[&](int quality){
     auto *settings=obs_source_get_settings(filter);
     obs_data_set_int(settings,"param_content_profile",0);obs_data_set_int(settings,"param_quality",quality);
-    obs_data_set_double(settings,"param_deband",1);obs_data_set_double(settings,"param_compare",0);
+    obs_data_set_double(settings,"param_deband",1);obs_data_set_double(settings,"param_patch_denoise",1);obs_data_set_double(settings,"param_compare",0);
     obs_source_update(filter,settings);obs_data_release(settings);
    };
    auto wait=[&](auto predicate,int milliseconds){
@@ -195,7 +215,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
     sawReceipt|=available;sawCap|=limited;calldata_free(&c);return limited;
    };
    uint64_t peak=0;
-   bool entered=wait([&]{const auto ns=obs_get_average_frame_time_ns();peak=std::max(peak,ns);status();return ns>=30000000&&capture(base)==economy;},9000);
+   bool entered=wait([&]{const auto ns=obs_get_average_frame_time_ns();peak=std::max(peak,ns);const bool pixels=capture(base)==economy;const bool limited=status();return ns>=30000000&&pixels&&limited;},9000);
    printf("PRESSURE_LOAD rendered=%u raw=%u peak_ns=%llu receipt=%d limited=%d\n",stressFrames.load(),rawFrames.load(),(unsigned long long)peak,sawReceipt,sawCap);
    selectQuality(2);
    bool manual=wait([&]{return capture(base)==high;},2000);
@@ -283,8 +303,37 @@ int main(int argc,char**argv){
   bool bands=high.size()==src.size()&&std::abs(at(high,79,12)-at(high,80,12))<std::abs(at(src,79,12)-at(src,80,12));
   bool edgeSafety=high.size()==src.size()&&at(high,63,36)==24&&at(high,64,36)==232;
   bool guard=hdr==src&&unknown==src;
+  Frame noisy=src,clean=src;
+  uint32_t seed=12345;
+  for(unsigned y=0;y<72;++y)for(unsigned x=0;x<W;++x){
+   int value=x<64? (x/4%2?160:80):120;
+   seed=1664525u*seed+1013904223u;
+   int noise=int((seed>>24)%17)-8;
+   for(unsigned c=0;c<3;++c){clean[(y*W+x)*4+c]=value;noisy[(y*W+x)*4+c]=value+noise;}
+  }
+  auto patched=draw(fx,noisy,1,0,0,0,0,.5,0,2,0,1,0,1);
+  auto patchDisabled=draw(fx,noisy,1,0,0,0,0,.5,0,2,0,1,0,0);
+  auto patchCapped=draw(fx,noisy,1,0,0,0,0,.5,0,3,0,1,1,1);
+  auto patchBalanced=draw(fx,noisy,1,0,0,0,0,.5,0,1,0,1,0,1);
+  auto patchHdr=draw(fx,noisy,1,0,0,0,0,.5,0,2,0,3,0,1);
+  bool patchValid=patched.size()==noisy.size(),patchAlpha=patchValid;
+  double dryError=0,wetError=0,low=0,highStripe=0;unsigned count=0;
+  if(patchValid){
+   for(unsigned y=4;y<68;++y)for(unsigned x=4;x<60;++x){
+    double a=at(noisy,x,y)-at(clean,x,y),b=at(patched,x,y)-at(clean,x,y);
+    dryError+=a*a;wetError+=b*b;
+    if(x/4%2)highStripe+=at(patched,x,y);else low+=at(patched,x,y);
+    ++count;
+   }
+   for(unsigned y=72;y<H;++y)for(unsigned x=0;x<W;++x)for(unsigned c=0;c<4;++c)patchAlpha&=at(patched,x,y,c)==at(noisy,x,y,c);
+  }
+  bool patchQuality=patchValid&&wetError<dryError*.85&&(highStripe-low)/(count/2)>75;
+  bool patchBypass=patchDisabled==noisy&&patchCapped==noisy&&patchBalanced==noisy&&patchHdr==noisy;
+  printf("PATCH_DIRECT texture=%d bypass=%d alpha=%d mse_ratio=%.4f\n",patchQuality,patchBypass,patchAlpha,wetError/dryError);
+  extra=patchQuality&&patchBypass&&patchAlpha;
+
   printf("ADAPTIVE_DIRECT profiles=%d tiers=%d hdr_unknown_bypass=%d bands=%d edge_safety=%d pressure=%d\n",profiles,tiers,guard,bands,edgeSafety,pressure);
-  extra=profiles&&tiers&&guard&&bands&&edgeSafety&&pressure;
+  extra=extra&&profiles&&tiers&&guard&&bands&&edgeSafety&&pressure;
  }
  gs_effect_destroy(fx);obs_leave_graphics();
  bool host=argc==2||native(argv[2],argv[3],adaptive);obs_shutdown();return !(bypass&&alpha&&cleanup&&edge&&sharpen&&vibrance&&comparison&&host&&extra);
