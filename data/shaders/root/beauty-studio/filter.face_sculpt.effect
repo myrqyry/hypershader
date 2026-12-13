@@ -1,5 +1,5 @@
 // @label "Face Sculpt"
-// @description "Bounded, tracked interior facial reshaping with adjustable eyes, nose and cheeks; preserves the background and face outline."
+// @description "Bounded, tracked interior facial reshaping with adjustable eyes, nose and cheeks; uses a conservative undeformed border around tracked coverage."
 // @mediapipe @mediapipe_modes
 uniform float4x4 ViewProj;
 uniform texture2d image;
@@ -13,9 +13,29 @@ struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
 float coverage(float2 uv){return smoothstep(0.2,0.95,hs_face_surface.Sample(beautySampler,uv).a);}
 float4 pointAt(int id){return hs_landmarks.Load(int3(id,0,0));}
-uniform float eye_size; // @label "Eye Size" @min -0.4 @max 0.4 @step 0.01 @default 0.10 @group "Shape"
+uniform float eye_size; // @label "Eye Size" @min -0.4 @max 0.4 @step 0.01 @default 0 @group "Shape"
 uniform float nose_width; // @label "Nose Width" @min -0.4 @max 0.4 @step 0.01 @default 0 @group "Shape"
 uniform float cheek_shape; // @label "Cheek Contour" @min -0.4 @max 0.4 @step 0.01 @default 0 @group "Shape"
+// Require an interior neighborhood, not just coverage at the pixel center.
+// The native face surface is 256x256. Probe both axes and diagonals; this
+// is a conservative geometric guard, not semantic occlusion detection.
+float interiorGuard(float2 uv,float2 margin){
+    if(uv.x<margin.x||uv.y<margin.y||uv.x>1.0-margin.x||uv.y>1.0-margin.y)return 0.0;
+    float minimum=hs_face_surface.Sample(beautySampler,uv).a;
+    for(int i=1;i<=5;i++){
+        float2 d=margin*(float(i)/5.0);
+        minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv+float2(d.x,0)).a);
+        minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv-float2(d.x,0)).a);
+        minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv+float2(0,d.y)).a);
+        minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv-float2(0,d.y)).a);
+        if(minimum<0.95)return 0.0;
+    }
+    minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv+margin).a);
+    minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv-margin).a);
+    minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv+float2(margin.x,-margin.y)).a);
+    minimum=min(minimum,hs_face_surface.Sample(beautySampler,uv+float2(-margin.x,margin.y)).a);
+    return smoothstep(0.95,1.0,minimum);
+}
 // Smooth compact-support inverse warp. Outside its radius it is exactly zero.
 float2 radial(float2 p,float2 center,float r,float amount){
     float2 d=p-center;
@@ -49,10 +69,17 @@ float4 PSMain(VertData v):TARGET {
     float noseFalloff=1.0-smoothstep(0.0,1.0,length(noseDelta)/max(width*0.42,1.0));
     d-=axis*dot(noseDelta,axis)*clamp(nose_width,-0.4,0.4)*noseFalloff;
     d+=radial(p,a.xy*res,width*0.4,cheek_shape)+radial(p,b.xy*res,width*0.4,cheek_shape);
-    // Fade the warp toward the geometry edge, never read beyond the face.
+    if(dot(d,d)<0.000001)return c;
+    // Keep a face-relative safety margin with a minimum native mask footprint.
+    float border=max(5.0,width*0.125);
+    float2 margin=max(float2(border,border)/res,float2(2.0/256.0,2.0/256.0));
+    // Bound travel to half of the guarded neighborhood.
+    float maxTravel=0.5*min(margin.x*res.x,margin.y*res.y);
+    d*=min(1.0,maxTravel/max(length(d),0.0001));
+    mask*=interiorGuard(v.uv,margin);
+    if(mask<=0.0)return c;
     float2 uv=v.uv+d/res*saturate(effect_mix)*mask;
-    if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0)return c;
-    float sourceMask=coverage(uv);
+    float sourceMask=interiorGuard(uv,margin);
     if(sourceMask<=0.0)return c;
     float4 s=image.Sample(beautySampler,uv);
     if(s.a<=0.00001)return c;

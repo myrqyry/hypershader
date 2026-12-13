@@ -16,7 +16,7 @@ are introduced.
 | Bright Eyes | Strength, shadow lift | Rotated under-eye ellipse; lifts darker tones without painting the eye interior in the geometric approximation. |
 | Dewdrop | Strength, sheen, highlight start | Face-local luminance-selective sheen without changing dark shadows below the threshold. |
 | Studio Light | Strength, signed key direction/strength, fill, warm/cool | Face-oriented tonal lighting with a soft gradient that follows the cheek axis. |
-| Face Sculpt | Strength, signed eye size, nose width, cheek contour | Bounded interior inverse warps; fades to the face surface edge, guards source coverage and preserves alpha. |
+| Face Sculpt | Strength, signed eye size, nose width, cheek contour | Bounded interior inverse warps with an undeformed safety margin on both output and source samples; all shape controls default to zero. |
 
 Use an operational Face Mesh tracking provider (native MediaPipe or compatible
 Sight face geometry) for every filter except Soft Focus. No valid face means exact passthrough for tracked filters.
@@ -39,11 +39,18 @@ makeup/teeth/skin segmentation or true occlusion detection. Dewdrop is
 image-space tonal enhancement, not physical specular relighting.
 
 Studio Light is an image-space tonal approximation, not physical lighting or
-a shadow reconstruction. Face Sculpt intentionally does not change the face
-silhouette or synthesize missing background. Positive eye/nose size expands
+a shadow reconstruction. **Background preservation is a design requirement.** Face Sculpt intentionally
+does not change the face silhouette or synthesize missing background. Do not
+add jaw slimming, full-head resizing, or any deformation requiring background
+resampling. Any future combined Beauty Studio filter must retain this policy. Positive eye/nose size expands
 the selected region and negative values contract it. Cheek contour changes
-the local cheek interior. The controls are bounded and the warp fades near
-the face boundary; the source sample must also have face coverage. Apply
+the local cheek interior. All shape controls start at zero. The warp is bounded to half of a
+face-relative safety margin. Both output and source coordinates require
+nearly full coverage at sampled positions in their surrounding neighborhood;
+otherwise the original pixel is returned. A regression protects an
+undeformed band beside a cropped contour and a gap in the synthetic mask.
+This is a geometric safeguard, not a guarantee against misaligned tracking
+or unrecognized occlusion in real camera footage. Apply
 geometry before landmark-based cosmetics where practical. Actual placement
 depends on how the selected tracking provider aligns its input geometry.
 Synthetic regressions cover both key directions, independent fill and warmth,

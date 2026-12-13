@@ -22,7 +22,11 @@ static Frame fixture(){
 }
 static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix,int variant=0){
  Frame mask(W*H*4,0);
- for(unsigned y=16;y<80;y++)for(unsigned x=30;x<98;x++)mask[(y*W+x)*4+3]=255;
+ for(unsigned y=16;y<80;y++)for(unsigned x=30;x<98;x++){
+  // Simulate an occlusion gap and a face contour close to the warped eye.
+  if(variant==12&&(x<43||x==51))continue;
+  mask[(y*W+x)*4+3]=255;
+ }
  std::array<float,468*4> pts{};
  auto put=[&](int id,float x,float y){
   if(variant==1){float dx=x-64,dy=y-48;x=64-dy;y=48+dx;}
@@ -147,6 +151,20 @@ int main(int argc,char**argv){
   auto invalid=draw(fx,src,true,1,4),rotated=draw(fx,src,true,1,1);
   geometry=invalid==src&&rotated.size()==src.size()&&rotated!=wet;
   if(geometry&&mode=="studio_light")geometry=at(rotated,64,68,0)>at(rotated,64,28,0);
+ }
+ if(mode=="face_sculpt"){
+  auto guarded=draw(fx,src,true,1,12);
+  geometry&=guarded.size()==src.size();
+  if(geometry){
+   bool interior=false;
+   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+    auto i=(y*W+x)*4;
+    bool protectedEdge=x<=55;
+    if(protectedEdge)for(unsigned c=0;c<4;c++)geometry&=guarded[i+c]==src[i+c];
+    if(x>=70&&x<=90&&guarded[i]!=src[i])interior=true;
+   }
+   geometry&=interior;
+  }
  }
  Frame translucent=src;
  for(size_t i=0;i<translucent.size();i+=4){
