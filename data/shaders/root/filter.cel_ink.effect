@@ -1,0 +1,68 @@
+// @label "Cel Atelier - CReLU Dual-Phase Cel and Ink"
+// @description "Signed high-pass ink valleys and colored rim light with soft luminance tiers."
+// Original native procedural implementation inspired by the supplied Anime4K design brief. No network weights.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 rot(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 palette(float v,float hue){return .45+.4*cos(6.2831853*(v+hue+float3(.05,.26,.47)));}
+
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float4 straight(float4 c){return float4(c.a>.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float2 px(){return 1/max(hs_resolution.xy,float2(1,1));}
+float3 safeRGB(float2 q,float3 base){float4 c=image.Sample(samp,q);return c.a>=.999?c.rgb:base;}
+struct Patch {float3 a;float3 b;float3 c;float3 d;float3 e;float3 f;float3 g;float3 h;float3 i;};
+Patch samplePatch(float2 q,float2 p,float3 center){
+ Patch s;
+ s.a=safeRGB(q-p,center);s.b=safeRGB(q+float2(0,-p.y),center);s.c=safeRGB(q+float2(p.x,-p.y),center);
+ s.d=safeRGB(q-float2(p.x,0),center);s.e=center;s.f=safeRGB(q+float2(p.x,0),center);
+ s.g=safeRGB(q+float2(-p.x,p.y),center);s.h=safeRGB(q+float2(0,p.y),center);s.i=safeRGB(q+p,center);return s;
+}
+float4 tensor(Patch p){
+ float a=lum(p.a),b=lum(p.b),c=lum(p.c),d=lum(p.d),e=lum(p.e),f=lum(p.f),g=lum(p.g),h=lum(p.h),i=lum(p.i);
+ float4 gx=float4(b-a+e-d,c-b+f-e,e-d+h-g,f-e+i-h)*.5;
+ float4 gy=float4(d-a+e-b,e-b+f-c,g-d+h-e,h-e+i-f)*.5;
+ float xx=dot(gx,gx)*.25,yy=dot(gy,gy)*.25,xy=dot(gx,gy)*.25,tr=xx+yy;
+ float rad=sqrt(max((xx-yy)*(xx-yy)+4*xy*xy,0));
+ float ang=.5*atan2(2*xy,xx-yy+.000001);
+ return float4(cos(ang),sin(ang),rad/max(tr,.00001),sqrt(max((tr+rad)*.5,0)));
+}
+float3 gaussian(Patch p){return (p.a+p.c+p.g+p.i)*.0625+(p.b+p.d+p.f+p.h)*.125+p.e*.25;}
+float3 lowBound(Patch p){return min(min(min(p.a,p.b),min(p.c,p.d)),min(min(p.e,p.f),min(p.g,min(p.h,p.i))));}
+float3 highBound(Patch p){return max(max(max(p.a,p.b),max(p.c,p.d)),max(max(p.e,p.f),max(p.g,max(p.h,p.i))));}
+
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float ink_strength; // @label "Ink Strength" @min 0 @max 1.5 @step 0.01 @default 0.85 @group "Appearance"
+uniform float cel_bands; // @label "Cel Bands" @min 2 @max 12 @step 1 @default 5 @group "Appearance"
+uniform float rim_polarity; // @label "Rim Polarity" @min 0 @max 1.2 @step 0.01 @default 0.45 @group "Appearance"
+uniform float radius; // @label "Analysis Radius" @min 0.5 @max 4 @step 0.05 @default 1 @group "Appearance"
+uniform float band_softness; // @label "Band Softness" @min 0.05 @max 0.49 @step 0.01 @default 0.15 @group "Appearance"
+uniform float edge_protect; // @label "Edge Preservation" @min 0 @max 1 @step 0.01 @default 0.65 @group "Appearance"
+uniform float ink_threshold; // @label "Ink Threshold" @min 0.02 @max 0.5 @step 0.01 @default 0.18 @group "Appearance"
+uniform float saturation; // @label "Pigment Saturation" @min 0 @max 1.6 @step 0.01 @default 1 @group "Appearance"
+uniform float hue; // @label "Rim Palette" @min 0 @max 1 @step 0.01 @default 0.1 @group "Appearance"
+
+float4 PSMain(VertData v):TARGET{
+ float4 src=straight(image.Sample(samp,v.uv));if(effect_mix<=0||src.a<.999)return src;
+ Patch p=samplePatch(v.uv,px()*radius,src.rgb);
+ float4 st=tensor(p);float3 blurred=gaussian(p);
+ float detail=lum(src.rgb)-lum(blurred);
+ float3 base=lerp(blurred,src.rgb,smoothstep(.03,.2,st.w)*edge_protect);
+ float l=lum(base),n=l*cel_bands;
+ float q=(floor(n)+smoothstep(.5-band_softness,.5+band_softness,frac(n)))/cel_bands;
+ float3 pigment=saturate(base+(q-l));
+ pigment=lerp(float3(q,q,q),pigment,saturation);
+ float ink=smoothstep(ink_threshold,ink_threshold+.35,(max(-detail,0)*6.5+st.w*2.5)*ink_strength);
+ float rim=smoothstep(.015,.08,max(detail,0))*rim_polarity*(1-ink);
+ float3 wet=lerp(pigment,float3(.025,.03,.055),ink)+palette(.2+.4*l,hue)*rim;
+ return float4(lerp(src.rgb,saturate(wet),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

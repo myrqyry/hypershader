@@ -1,0 +1,46 @@
+// @label "Cel Atelier - Sub-Pixel 4x Tapestry"
+// @description "Adaptive quadtree tiles with beveled micro-grid and phase-locked light."
+// Original native procedural implementation inspired by the supplied Anime4K design brief. No network weights.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 rot(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 palette(float v,float hue){return .45+.4*cos(6.2831853*(v+hue+float3(.05,.26,.47)));}
+
+
+uniform float speed; // @label "Phase Speed" @min 0 @max 2 @step 0.01 @default 0.3 @group "Motion"
+uniform float scale; // @label "Base Cell Scale" @min 2 @max 14 @step 0.1 @default 5 @group "Appearance"
+uniform float density; // @label "Subdivision Density" @min 0.5 @max 2 @step 0.01 @default 1.35 @group "Appearance"
+uniform float depth; // @label "Subdivision Depth" @min 1 @max 3 @step 1 @default 3 @group "Appearance"
+uniform float bevel; // @label "Tile Bevel" @min 0.015 @max 0.24 @step 0.005 @default 0.08 @group "Appearance"
+uniform float moire; // @label "Phase Interference" @min 0 @max 1.5 @step 0.01 @default 0.65 @group "Appearance"
+uniform float glow; // @label "Edge Glow" @min 0 @max 2 @step 0.01 @default 0.8 @group "Appearance"
+uniform float hue; // @label "Palette Rotation" @min 0 @max 1 @step 0.01 @default 0.17 @group "Appearance"
+uniform float exposure; // @label "Exposure" @min 0.3 @max 2.5 @step 0.01 @default 1 @group "Appearance"
+
+float4 PSMain(VertData v):TARGET{
+ float2 p=canvas(v.uv)*scale;float t=phase(speed);
+ float2 q=p;float level=0;
+ for(int i=0;i<3;i++){
+  float2 id=floor(q);float wave=.5+.5*sin(dot(id,float2(.61,.79))+t+float(i)*1.2);
+  if(float(i)>=depth||density*(.6+wave)<1.2)break;
+  q*=2;level+=1;
+ }
+ float2 cell=frac(q),id=floor(q);
+ float aa=min(.22,scale*exp2(level)/max(hs_resolution.y,1));
+ float border=min(min(cell.x,1-cell.x),min(cell.y,1-cell.y));
+ float inside=smoothstep(bevel*.35,bevel+aa,border);
+ float edge=exp(-abs(border-bevel)*28);
+ float grid=1-smoothstep(.025,.025+aa,abs(frac(cell.x*2+cell.y*2)-.5));
+ float wave=.5+.5*sin((p.x+p.y)*8+t+level*.8);
+ float3 c=palette(hash(id+level*31)*.45+wave*.15,hue);
+ float3 col=c*(.08+.65*inside)+c*edge*glow*.5+grid*moire*.18*palette(.4+wave*.25,hue);
+ return float4(film(col*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -1,0 +1,48 @@
+// @label "Cel Atelier - CReLU Polarity Lattice"
+// @description "Four-channel harmonic contraction and rectified opposing light filaments."
+// Original native procedural implementation inspired by the supplied Anime4K design brief. No network weights.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 rot(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 palette(float v,float hue){return .45+.4*cos(6.2831853*(v+hue+float3(.05,.26,.47)));}
+
+
+uniform float speed; // @label "Evolution Speed" @min 0 @max 2 @step 0.01 @default 0.45 @group "Motion"
+uniform float scale; // @label "Lattice Scale" @min 1 @max 10 @step 0.05 @default 3.5 @group "Appearance"
+uniform float polarity; // @label "Branch Contrast" @min 0.2 @max 2.5 @step 0.01 @default 1.15 @group "Appearance"
+uniform float sharpness; // @label "Ridge Sharpness" @min 0.5 @max 3 @step 0.01 @default 1.4 @group "Appearance"
+uniform float warp; // @label "Domain Warp" @min 0 @max 1 @step 0.01 @default 0.35 @group "Appearance"
+uniform float grid; // @label "Etched Grid" @min 0 @max 1 @step 0.01 @default 0.35 @group "Appearance"
+uniform float hue; // @label "Palette Rotation" @min 0 @max 1 @step 0.01 @default 0.1 @group "Appearance"
+uniform float balance; // @label "Polarity Balance" @min -0.6 @max 0.6 @step 0.01 @default 0 @group "Appearance"
+uniform float glow; // @label "Ridge Glow" @min 0 @max 2 @step 0.01 @default 0.85 @group "Appearance"
+uniform float exposure; // @label "Exposure" @min 0.3 @max 2.5 @step 0.01 @default 1 @group "Appearance"
+
+float4 field(float2 p,float t){
+ float2 a=rot(p,.35+.16*sin(t)),b=rot(p,-.72+.12*cos(t));
+ float4 v=float4(sin(a.x*1.3+cos(a.y*1.1+t)),cos(a.y*1.4-sin(a.x*.9-t)),sin((b.x+b.y)*.95+t),cos((b.x-b.y)*1.15-t));
+ return float4(dot(v,float4(.52,-.34,.28,.19)),dot(v,float4(.31,.58,-.25,-.22)),dot(v,float4(-.29,.24,.61,-.31)),dot(v,float4(.18,-.33,.27,.55)));
+}
+float4 PSMain(VertData v):TARGET{
+ float2 p=canvas(v.uv)*scale*2.3;float t=phase(speed);
+ float4 c=field(p*.55,t);float2 q=p+warp*float2(c.x-c.y,c.z-c.w);
+ float4 a=field(q,t),pos=max(a,0),neg=max(-a,0);
+ float ep=dot(pos,float4(.35,.30,.20,.15))*(1+balance),en=dot(neg,float4(.30,.35,.15,.20))*(1-balance);
+ float3 warm=palette(.06,hue),cool=palette(.56,hue);
+ float ridge=exp(-abs(ep-en)*9*sharpness);
+ float2 cell=abs(frac(q*1.5)-.5);
+ float aa=max(.01,scale*3/max(hs_resolution.y,1));
+ float etched=1-smoothstep(.01,.01+aa,min(cell.x,cell.y));
+ float3 col=float3(.009,.014,.028)+warm*pow(max(ep*polarity,0),1.35)+cool*pow(max(en*polarity,0),1.35);
+ col+=float3(.95,.88,.72)*ridge*glow+etched*grid*.25*(warm*ep+cool*en);
+ col*=max(.25,1-.3*dot(canvas(v.uv),canvas(v.uv)));
+ return float4(film(col*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

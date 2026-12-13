@@ -1,0 +1,59 @@
+// @label "Cel Atelier - DenseNet Residual Cascade"
+// @description "Bounded residual domain accumulation with analytical contour lighting."
+// Original native procedural implementation inspired by the supplied Anime4K design brief. No network weights.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 rot(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float3 palette(float v,float hue){return .45+.4*cos(6.2831853*(v+hue+float3(.05,.26,.47)));}
+
+
+uniform float speed; // @label "Drift Speed" @min 0 @max 1.5 @step 0.01 @default 0.28 @group "Motion"
+uniform float warp; // @label "Cross-layer Warp" @min 0 @max 1.5 @step 0.01 @default 0.65 @group "Appearance"
+uniform float strata; // @label "Contour Bands" @min 4 @max 28 @step 0.1 @default 12 @group "Appearance"
+uniform float glow; // @label "Rim Glow" @min 0 @max 1.5 @step 0.01 @default 0.75 @group "Appearance"
+uniform float scale; // @label "Field Scale" @min 0.5 @max 4 @step 0.05 @default 1.8 @group "Appearance"
+uniform float persistence; // @label "Residual Persistence" @min 0.25 @max 0.8 @step 0.01 @default 0.54 @group "Appearance"
+uniform float layers; // @label "Residual Layers" @min 2 @max 5 @step 1 @default 5 @group "Appearance"
+uniform float ink; // @label "Contour Ink" @min 0 @max 1 @step 0.01 @default 0.72 @group "Appearance"
+uniform float hue; // @label "Palette Rotation" @min 0 @max 1 @step 0.01 @default 0.1 @group "Appearance"
+uniform float exposure; // @label "Exposure" @min 0.3 @max 2.5 @step 0.01 @default 1 @group "Appearance"
+
+float2 residualNoise(float2 p){
+ float2 i=floor(p),f=frac(p),u=f*f*(3-2*f);
+ float a=hash(i),b=hash(i+float2(1,0)),c=hash(i+float2(0,1)),d=hash(i+1);
+ float n=lerp(lerp(a,b,u.x),lerp(c,d,u.x),u.y)*2-1;
+ return float2(n,abs(n));
+}
+float2 cascade(float2 p,float t){
+ float acc=0,energy=0,amp=.55,freq=1.4;
+ for(int i=0;i<5;i++){
+  if(float(i)>=layers)break;
+  float k=float(i);float2 drift=.6*float2(cos(t+k*1.3),sin(t-k*.9));
+  float2 n=residualNoise(p*freq+drift);acc+=n.x*amp;energy+=n.y*amp;
+  p+=warp*.32*float2(sin(acc*2.4+k),cos(acc*2.4-k));
+  freq*=1.65;amp*=persistence;
+ }
+ return float2(acc,energy);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 p=canvas(v.uv)*scale;float t=phase(speed);float2 h=cascade(p,t);
+ float dx=ddx(h.x),dy=ddy(h.x);
+ float3 n=float3(-dx,-dy,2/max(hs_resolution.y,1));
+ n/=max(length(n),.00001);
+ float diffuse=saturate(dot(n,float3(.45,.65,.60)));
+ float rim=pow(1-saturate(n.z),2.5);
+ float band=h.x*strata,aa=max(.001,abs(ddx(band))+abs(ddy(band)));
+ float line=1-smoothstep(.035,.035+aa,abs(frac(band)-.5));
+ float3 col=palette(h.x*.55+h.y*.25,hue)*(.35+.85*diffuse);
+ col+=float3(.95,.8,.55)*rim*glow*(.4+h.y);
+ col=lerp(col,float3(.012,.018,.033),line*ink);
+ return float4(film(col*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -307,6 +307,13 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Cel Atelier collection
+
+Six original Anime4K-inspired sources and filters with 57 adjustable
+controls, bounded residual sharpening, cel pigment and tangent-guided
+strokes. See [Cel Atelier](docs/cel-atelier.md) for controls and scope.
+These are native image effects, not learned upscaling.
+
 ### Latent Studio collection
 
 Three procedural sources and three native video effects inspired by the

@@ -74,6 +74,28 @@ int main(int argc,char**argv){
   if(a.name=="effect_mix")pass=pass&&lo==fixture;
   printf("LATENT_CONTROL %s delta=%zu PASS=%d\n",a.name.c_str(),changes,pass);ok&=pass;responsive+=pass;
  }
+ if(std::string(argv[1]).find("filter.cel_residual.effect")!=std::string::npos){
+  // At default radius and full gamut clamp, each channel must stay
+  // inside the exact 3x3 neighborhood range (allow one byte rounding).
+  bool bounded=base.size()==fixture.size();
+  size_t violations=0;
+  for(unsigned y=0;bounded&&y<H;y++)for(unsigned x=0;x<W;x++)for(int k=0;k<3;k++){
+   int low=255,high=0;
+   for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+    auto i=(std::clamp(int(y)+dy,0,int(H)-1)*W+std::clamp(int(x)+dx,0,int(W)-1))*4+k;
+    low=std::min(low,int(fixture[i]));high=std::max(high,int(fixture[i]));
+   }
+   int value=base[(y*W+x)*4+k];violations+=value<low-1||value>high+1;
+  }
+  bounded&=violations==0;ok&=bounded;
+  printf("CEL_RESIDUAL_GAMUT violations=%zu PASS=%d\n",violations,bounded);
+  gs_texture_destroy(input);
+  Frame flat(W*H*4,128);
+  for(size_t i=3;i<flat.size();i+=4)flat[i]=255;
+  const uint8_t* data=flat.data();input=gs_texture_create(W,H,GS_RGBA,1,&data,0);
+  bool stable=draw(fx,controls)==flat;ok&=stable;
+  printf("CEL_RESIDUAL_FLAT PASS=%d\n",stable);
+ }
  printf("LATENT_GPU %s responsive=%zu/%zu time_delta=%zu range=%u..%u PASS=%d\n",argv[1],responsive,controls.size(),delta(base,later),low,high,ok);
  gs_effect_destroy(fx);if(input)gs_texture_destroy(input);obs_leave_graphics();obs_shutdown();return ok?0:1;
 }

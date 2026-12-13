@@ -59,6 +59,13 @@ static void* create(obs_data_t*settings,obs_source_t*){
    frame[i]=frame[i+1]=frame[i+2]=value;frame[i+3]=255;
   }
  }
+ if(obs_data_get_bool(settings,"cel_soft_edges")){
+  const uint8_t profile[]={24,24,45,103,187,228,228,187,103,45};
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+   const auto i=(y*W+x)*4;
+   frame[i]=frame[i+1]=frame[i+2]=profile[x%10];frame[i+3]=255;
+  }
+ }
  if(obs_data_get_bool(settings,"solid_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=230;frame[i+1]=20;frame[i+2]=90;frame[i+3]=255;}}
  if(obs_data_get_bool(settings,"pattern_fixture")){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
@@ -108,6 +115,12 @@ static const Contract contracts[] = {
  {"filter.type_video_fill.effect",0,0,0,"1000",1,0},
  {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
  {"source.foundry_extrema.effect",1,0,0,"0000",0,0},
+ {"source.cel_polarity.effect",1,0,0,"0000",0,0},
+ {"source.cel_cascade.effect",1,0,0,"0000",0,0},
+ {"source.cel_tapestry.effect",1,0,0,"0000",0,0},
+ {"filter.cel_residual.effect",0,0,0,"0000",0,0},
+ {"filter.cel_ink.effect",0,0,0,"0000",0,0},
+ {"filter.cel_tensor_flow.effect",0,0,0,"0000",0,0},
  {"source.latent_mosaic.effect",1,0,0,"0000",0,0},
  {"source.latent_manifold.effect",1,0,0,"0000",0,0},
  {"source.latent_lattice.effect",1,0,0,"0000",0,0},
@@ -274,12 +287,13 @@ int main(int argc,char**argv){
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
+ const bool celOnly=argc==4&&std::string(argv[3])=="--cel";
  const bool latentOnly=argc==4&&std::string(argv[3])=="--latent";
  const bool stratosOnly=argc==4&&std::string(argv[3])=="--stratos";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
+     return celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==((taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==((taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -1098,7 +1112,7 @@ int main(int argc,char**argv){
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
- if((file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos)&&state=="succeeded"){
+ if((file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;
      for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
@@ -1115,7 +1129,7 @@ int main(int argc,char**argv){
    }}
    behavior=expected>=(file.filename().string().find(".foundry_")!=std::string::npos?4:5)&&found==expected&&max>min&&opaque==W*H;
    if(!source){
-     if(file.filename()!="filter.lookdev_kinetic_bloom.effect")behavior&=changed>W*H/20;
+     if(file.filename()!="filter.lookdev_kinetic_bloom.effect"&&file.filename()!="filter.cel_residual.effect")behavior&=changed>W*H/20;
      auto updateMix=[&](double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",value);obs_source_update(effect,d);obs_data_release(d);};
      auto wait=[&](obs_source_t* src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
      if(file.filename()=="filter.lookdev_kinetic_bloom.effect"){
@@ -1143,6 +1157,29 @@ int main(int argc,char**argv){
        bool ok=gate&&valid&&edge_changes>0&&far_changes==0&&dry_ok;
        behavior&=ok;
        std::cout<<"LOOKDEV_KINETIC quiet="<<gate<<" edge_changed="<<edge_changes<<" far_changed="<<far_changes<<" dry="<<dry_ok<<" PASS="<<ok<<std::endl;
+     }
+     if(file.filename()=="filter.cel_residual.effect"){
+       // A bounded residual must not be forced to modify an already
+       // sharp ramp/checkerboard. Exercise partially blurred contours.
+       auto*d=obs_data_create();obs_data_set_bool(d,"cel_soft_edges",true);
+       auto*edge=obs_source_create("hs_audit_input","Cel soft edge fixture",d,nullptr);obs_data_release(d);
+       obs_source_inc_showing(edge);auto dry=capture(edge);
+       obs_source_filter_remove(base,effect);obs_source_filter_add(edge,effect);obs_set_output_source(0,edge);
+       auto wet=wait(edge);
+       size_t sharpened=0,overshoot=0;bool valid=wet.size()==dry.size()&&dry.size()==W*H*4;
+       for(unsigned y=0;valid&&y<H;y++)for(unsigned x=0;x<W;x++){
+        auto i=(y*W+x)*4;int v=wet[i],c=dry[i];
+        int left=dry[(y*W+(x?x-1:0))*4],right=dry[(y*W+std::min(x+1,W-1))*4];
+        overshoot+=v<std::min({left,c,right})-1||v>std::max({left,c,right})+1;
+        sharpened+=std::abs(v-c)>2;
+       }
+       updateMix(0);bool dry_ok=wait(edge)==dry;updateMix(1);
+       obs_source_filter_remove(edge,effect);obs_set_output_source(0,base);
+       obs_source_dec_showing(edge);obs_source_remove(edge);obs_source_release(edge);
+       obs_source_filter_add(base,effect);
+       bool ok=valid&&sharpened>W*H/20&&overshoot==0&&dry_ok;
+       behavior&=ok;
+       std::cout<<"CEL_SOFT_EDGE changed="<<sharpened<<" overshoot="<<overshoot<<" dry="<<dry_ok<<" PASS="<<ok<<std::endl;
      }
      if(file.filename()=="filter.foundry_harmonizer.effect"){
        auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_max_deviation",.02);obs_source_update(effect,d);obs_data_release(d);

@@ -1,0 +1,89 @@
+# Cel Atelier
+
+Six original native HyperShader effects inspired by the supplied
+Anime4K GAN modernization report. They do not require Anime4K weights,
+mpv, a WebGL host or downloaded model assets. No learned network is
+executed, no 4x output resizing occurs, and matching the quality of a
+trained Anime4K upscaler is not claimed.
+
+| Effect | Role | Controls |
+| --- | --- | ---: |
+| CReLU Polarity Lattice | Source | 10 |
+| DenseNet Residual Cascade | Source | 10 |
+| Sub-Pixel 4x Tapestry | Source | 9 |
+| Residual Line Reconstructor | Filter | 9 |
+| CReLU Dual-Phase Cel and Ink | Filter | 10 |
+| Tensor-Flow Anisotropic Smear | Filter | 9 |
+
+## Algorithms and controls
+
+Polarity Lattice contracts four harmonic channels and rectifies the
+positive and negative branches separately. Speed, lattice scale, branch
+contrast, sharpness, warp, grid, hue, balance, glow and exposure are
+adjustable.
+
+Residual Cascade accumulates two to five value-noise layers with feedback
+through coordinates, not previous video frames. Screen-space derivatives
+provide the lighting gradient from a single cascade evaluation per
+fragment rather than three separate evaluations. Scale, persistence,
+layer count, contour density, warp, drift, ink, hue, rim glow and
+exposure are adjustable. Tapestry performs up to three adaptive quadtree
+subdivisions; it is a procedural tile pattern, not subpixel neural
+reconstruction. Its controls include density threshold behavior,
+depth, bevel and moire phase.
+
+Residual Line Reconstructor fetches the center and eight neighbors,
+uses four quadrant gradient products for the structure tensor, and
+combines the directional Hessian and isotropic Laplacian. Dark and
+bright residuals have separate gains. The local gamut clamp defaults
+to 1 (full); this bounds RGB to the sampled neighborhood. Lowering
+the clamp relaxes that bound. The radius is in pixels, the maximum
+residual is bounded, and flat colors retain the input. It leaves
+opaque pixels already at a local extremum unchanged under full clamp.
+
+Dual-Phase Cel and Ink uses the same nine-sample patch, a Gaussian
+mean, signed high-pass components, a soft luminance quantizer and
+tensor-directed edge preservation. Tensor-Flow uses the patch and
+eight additional samples along the locally estimated tangent (17
+texture samples including the center). Color/range rejection and
+stopping at a rejected sampled point constrain bleeding; a long
+sample spacing can still miss thin boundaries. This is spatial
+tangent integration, not temporal optical flow or a guarantee of
+zero cross-edge bleeding. Reduce stroke length and color tolerance
+for more conservative treatment.
+
+All filters return the original image at zero mix, preserve alpha and
+bypass translucent center pixels. The neighborhood substitutes the
+center RGB for nonopaque neighbors. No background geometry warp is
+applied, although both stylization filters blend nearby colors.
+
+## Manual starting values
+
+| Filter | Subtle | Signature | Experimental |
+| --- | --- | --- | --- |
+| Residual | mix .75, strength .65, ink .10, clamp 1 | defaults | strength 2.1, ink .6, clamp .85 |
+| Cel and Ink | mix .45, bands 7, ink .55, rim .2 | defaults | bands 3, ink 1.35, rim .95 |
+| Tensor-Flow | mix .5, length 3, tolerance .06 | defaults | length 14, tolerance .2, pigment 1.25 |
+
+These are suggested manual settings, not packaged preset files.
+
+## Qualification
+
+    bash scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data --cel
+    bash scripts/verify-latent-gpu.sh cel
+
+The six native plugin render contracts, 57 control-property declarations,
+three exact zero-mix and alpha paths passed on Mesa with the newer local
+HyperShader module. The ordinary ramp/checkerboard fixture remained
+unchanged by the bounded residual, so a separate softened-edge fixture
+requires measurable enhancement (9,120 pixels changed in the 160x96
+test), zero local overshoot beyond one byte of rounding, and exact dry
+output. The independent 128x96 libobs probe checks all parameter endpoints,
+three source animation responses, residual flat-color invariance and
+per-channel neighborhood bounds. The probe is shared with Latent Studio.
+All 57 control-response checks, source animation checks, and residual
+bounds/flat-color checks passed independently on Mesa llvmpipe and
+NVIDIA RTX 2070 SUPER. See local Windows-storage logs for details.
+
+These are synthetic pixel tests, not subjective visual equivalence,
+full-resolution throughput, training, or learned upscaling qualification.
