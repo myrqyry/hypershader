@@ -38,13 +38,14 @@ uniform float diagnostics; // @min 0 @max 4 @step 1 @default 0 @label "Diagnosti
 """
     if texture:
         s+='uniform texture2d constraint_atlas; // @input 0 @label "Harmonic Constraint Atlas"\nuniform float4 constraint_atlas_resolution;\n'
-    names=["seed","r1","b1","r2","b2","r3","state","convergence"]
+    tw,th=(w+7)//8,(h+7)//8
+    names=["seed","r1","b1","r2","state","residual","convergence"]
     for i,name in enumerate(names):
         prefix=f"hs_pass_{name}"
-        pw,ph=(1,1) if name=="convergence" else (w,h)
+        pw,ph=(1,1) if name=="convergence" else (tw,th) if name=="residual" else (w,h)
         s+=f"uniform int {prefix}_order = {i};\nuniform int {prefix}_width = {pw};\nuniform int {prefix}_height = {ph};\nuniform int {prefix}_format = 2;\nuniform texture2d {prefix};\n"
         if i==0 and texture:
-            s+=f"uniform int {prefix}_transient = 1;\nuniform int {prefix}_last_use = 8;\n"
+            s+=f"uniform int {prefix}_transient = 1;\nuniform int {prefix}_last_use = {len(names)};\n"
         elif i==0:
             s+=f"uniform int {prefix}_bake = 1;\nuniform texture2d {prefix}_previous;\n"
         elif name in ("state","convergence"):
@@ -133,7 +134,7 @@ bool atlasValid(){{
  return hs_graph_frame>0&&auto_stop>.5&&reset_field<.5&&c.g>.5&&c.r<=convergence_tolerance;
 }
 """
-    for i,name in enumerate(names[1:-1],1):
+    for i,name in enumerate(names[1:5],1):
         prev="state_previous" if i==1 else names[i-1]
         t=f"hs_pass_{prev}"
         s+=f"""float4 PS_{name}(VertData v):TARGET{{
@@ -154,16 +155,19 @@ bool atlasValid(){{
  return float4(old+1.6*(sum/n-old),1);
 }}
 """
-    s+=f"""float4 PS_convergence(VertData v):TARGET{{
- // Max absolute five-point residual over all free cells. No CPU readback.
- if(v.uv.x<0||v.uv.y<0)return float4(1,0,0,1);
- { "if(settledPreviously())return hs_pass_convergence_previous.Load(int3(0,0,0));" if not texture else "" }
+    s+=f"""float4 PS_residual(VertData v):TARGET{{
+ // Each fragment reduces one 8x8 block; edge tiles clip to valid cells.
+ { "if(settledPreviously())return float4(0,0,0,1);" if not texture else "" }
  { "if(!atlasValid())return float4(1,0,0,1);" if texture else "" }
+ int2 tile=min(int2(v.uv*float2({tw},{th})),int2({tw-1},{th-1}));
+ int2 origin=tile*8;
  float err=0;
  float count=0;
- for(int y=0;y<{h};y++){{
-  for(int x=0;x<{w};x++){{
-   int2 p=int2(x,y);
+ for(int j=0;j<8;j++){{
+  for(int i=0;i<8;i++){{
+   int2 p=origin+int2(i,j);
+   int x=p.x,y=p.y;
+   if(x>={w}||y>={h})continue;
    float4 seed=hs_pass_seed.Load(int3(p,0));
    if(seed.a>.5){{count+=1;continue;}}
    float3 value=hs_pass_state.Load(int3(p,0)).rgb,sum=float3(0,0,0);
@@ -174,6 +178,21 @@ bool atlasValid(){{
    if(y<{h-1}){{sum+=hs_pass_state.Load(int3(p+int2(0,1),0)).rgb;n+=1;}}
    float3 r=abs(value*n-sum);
    err=max(err,max(r.r,max(r.g,r.b)));
+  }}
+ }}
+ return float4(err,count,0,1);
+}}
+float4 PS_convergence(VertData v):TARGET{{
+ if(v.uv.x<0||v.uv.y<0)return float4(1,0,0,1);
+ { "if(settledPreviously())return hs_pass_convergence_previous.Load(int3(0,0,0));" if not texture else "" }
+ { "if(!atlasValid())return float4(1,0,0,1);" if texture else "" }
+ float err=0;
+ float count=0;
+ for(int y=0;y<{th};y++){{
+  for(int x=0;x<{tw};x++){{
+   float4 tile=hs_pass_residual.Load(int3(x,y,0));
+   err=max(err,tile.r);
+   count+=tile.g;
   }}
  }}
  float stopped=(count>0&&err<=convergence_tolerance&&reset_field<.5&&auto_stop>.5)?1:0;

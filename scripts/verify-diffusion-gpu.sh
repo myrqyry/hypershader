@@ -4,7 +4,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 module="$(realpath "${1:?module path required}")"
 data="$(realpath "${2:-$repo/data}")"
 case_name="${3:-linear}"
-case "$case_name" in linear|curved|dense|gradient|random|texture) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
+case "$case_name" in linear|curved|dense|gradient|random|texture|odd) ;; *) echo "Unknown case: $case_name" >&2; exit 2;; esac
 w="$(mktemp -d "${TMPDIR:-/tmp}/hs-harmonic-gpu.XXXXXX")"
 trap 'rm -rf "$w"' EXIT
 mkdir "$w/home"
@@ -24,8 +24,8 @@ def line(x,left,right):
 case=sys.argv[2]
 doc={"version":1,"aspect":2,"curves":[line(.25,[1,0,0],[0,1,0]),line(.75,[0,0,1],[1,1,0])]}
 extent=32
-if case=="curved":
- extent=64
+if case in ("curved","odd"):
+ extent=37 if case=="odd" else 64
  doc={"version":1,"aspect":1,"curves":[
  {"points":[[.18,0],[.18,.65],[.82,.35],[.82,1]],"left":[[.9,.1,.2],[.2,.8,.4]],"right":[[.1,.2,.9],[.9,.8,.2]]},
  {"points":[[0,.72],[.35,.2],[.65,.8],[1,.28]],"left":[[.2,.3,.9],[.8,.4,.2]],"right":[[.8,.9,.1],[.1,.5,.8]]}]}
@@ -49,7 +49,7 @@ w,h=dg.grid_size(doc,extent)
 fixed,colors=dh.rasterize(doc,w,h)
 field,stats=dh.solve(fixed,colors,tolerance=1e-9)
 fw,fh=(128,64) if case=="linear" else (64,64)
-def save(name,rgb,mode=cv2.INTER_NEAREST):
+def save(name,rgb,mode=cv2.INTER_NEAREST_EXACT):
  resized=cv2.resize(rgb.astype(np.float64),(fw,fh),interpolation=mode)
  rgba=np.zeros((64,128,4),np.uint8);rgba[:,:,3]=255
  x,y=(128-fw)//2,(64-fh)//2

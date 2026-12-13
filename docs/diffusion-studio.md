@@ -109,7 +109,7 @@ fixtures, not a broadcast throughput or visual-quality qualification.
 
 Remaining: general named multipass source support, direct live editing of imported curve constraints, visual and live-stream
 performance qualification. The curve exporter has automatic convergence
-stopping and isolated 1080p/4K GPU timings. Progressive native harmonic filter export is
+stopping, parallel tiled residual reduction, and isolated 1080p/4K GPU timings. Progressive native harmonic filter export is
 now available using the existing filter graph.
 See [editable diffusion curves](diffusion-curves.md) for the local
 vectorizer, visual editor and native source export. No install or
