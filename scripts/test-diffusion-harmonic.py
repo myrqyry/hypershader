@@ -174,6 +174,32 @@ class Harmonic(unittest.TestCase):
             np.testing.assert_array_equal(np.array(Image.open(dest/"constraints.png")),atlas)
             self.assertNotEqual(subprocess.run(cmd,capture_output=True).returncode,0)
 
+    def test_update_texture_bundle(self):
+        import diffusion_gpu as dg
+        import tempfile
+        from PIL import Image
+        d=doc(line(.5,[1,0,0],[0,0,1]),aspect=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle=Path(tmp)/"bundle"
+            dg.export_texture(d,bundle,32)
+            effect=bundle/"filter.harmonic.effect"
+            png=bundle/"constraints.png"
+            old_shader=effect.read_bytes()
+            old_png=png.read_bytes()
+            d["curves"][0]["left"]=[[0,1,0],[0,1,0]]
+            dg.update_texture(d,bundle,32)
+            self.assertEqual(old_shader,effect.read_bytes())
+            self.assertNotEqual(old_png,png.read_bytes())
+            np.testing.assert_array_equal(np.array(Image.open(png)),dg.texture_effect(d,32)[1])
+            saved=png.read_bytes()
+            with self.assertRaisesRegex(ValueError,"grid or aspect"):
+                dg.update_texture(d,bundle,48)
+            self.assertEqual(saved,png.read_bytes())
+            self.assertEqual(old_shader,effect.read_bytes())
+            effect.write_text("unrelated")
+            with self.assertRaises(ValueError):dg.update_texture(d,bundle,32)
+            self.assertEqual(saved,png.read_bytes())
+
     def test_cancel(self):
         fixed=np.zeros((16,32),bool);fixed[:,3]=True;fixed[:,28]=True
         colors=np.zeros((16,32,3));colors[:,28]=1

@@ -383,3 +383,35 @@ The earlier serial reduction had more variable sample timings.
 Regenerate effects to use the new graph; old exports remain usable.
 Actual host-level skipping, direct editing inside OBS, transparent
 artwork and live-stream performance are not implemented or qualified.
+
+### Updating artwork without rebuilding the shader
+
+Export a texture bundle once and apply its effect and constraints.png
+to a HyperShader filter. After editing the document, click **Publish
+atlas edits** in the standalone editor, select that existing bundle,
+and confirm replacement. The editor verifies that the bundle shader
+matches the current aspect, solver grid and exporter version. It
+atomically replaces only constraints.png; the shader and original
+JSON remain unchanged. For changed aspect/grid or an older incompatible
+export, create a new bundle instead.
+
+In the filter's **Inputs → Harmonic Constraint Atlas** image input,
+click **Reload Image**. The existing worker decodes the currently
+selected path asynchronously and retains the last valid texture on
+decode failure. The native solver wakes and converges to the changed
+constraints without recompilation. Reset remains available if desired.
+The reload button also works for other selected HyperShader image
+inputs. No polling, automatic file watching, CPU readback or new
+render-thread file I/O is introduced.
+
+Verified with a freshly built Qt-enabled Linux module: the native
+texture test replaces the same selected PNG while settled, clicks the
+real property button, compares the result with the independent CPU
+field, then attempts to reload an invalid image and checks retention
+of the previous valid output. Mesa and RTX 2070 SUPER both pass.
+The authoring tests verify atomic publication, unchanged shader,
+incompatible-bundle rejection and the editor action. This is a
+two-click authoring workflow, not an embedded OBS curve editor or
+automatic live synchronization. The reload property requires the new
+module build. Existing seven-pass texture bundles from the same
+exporter are compatible.

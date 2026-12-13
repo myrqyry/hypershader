@@ -140,6 +140,7 @@ class Editor(QWidget):
         self.gpu_grid=QSpinBox();self.gpu_grid.setRange(16,64);self.gpu_grid.setValue(48);panel.addWidget(self.gpu_grid)
         button("Export compact GPU filter…",self.choose_gpu)
         button("Export GPU texture bundle…",self.choose_gpu_texture)
+        button("Publish atlas edits…",self.choose_publish_atlas)
         panel.addWidget(QLabel("Selected curve"))
         self.choice=QComboBox();self.choice.currentIndexChanged.connect(self.select);panel.addWidget(self.choice)
         button("Add curve",self.add_curve);button("Delete selected",self.delete_curve)
@@ -308,6 +309,16 @@ class Editor(QWidget):
                     QMessageBox.warning(self,"Curve editor","Choose a single new folder name")
                     return
                 self.perform(self.export_gpu_texture,str(Path(parent)/name))
+
+    def publish_atlas(self,path):
+        import diffusion_gpu as dg
+        dg.update_texture(self.document,path,self.gpu_grid.value())
+        self.status.setText("Atlas updated · click Reload Image in the existing HyperShader input")
+
+    def choose_publish_atlas(self):
+        folder=QFileDialog.getExistingDirectory(self,"Choose existing texture bundle")
+        if folder and QMessageBox.question(self,"Publish atlas edits","Replace constraints.png in this bundle? The shader and original document will be kept.")==QMessageBox.StandardButton.Yes:
+            self.perform(self.publish_atlas,folder)
 
     def confirm_replace(self):
         return not self.dirty or QMessageBox.question(self,"Unsaved edits","Discard unsaved document edits?")==QMessageBox.StandardButton.Yes

@@ -107,7 +107,7 @@ source; all nine controls and exact hold/clear passed on both drivers.
 Chromatic Ribbons retained all seven control responses. These are small
 fixtures, not a broadcast throughput or visual-quality qualification.
 
-Remaining: general named multipass source support, direct live editing of imported curve constraints, visual and live-stream
+Remaining: general named multipass source support, embedded curve editing and automatic live synchronization, visual and live-stream
 performance qualification. The curve exporter has automatic convergence
 stopping, parallel tiled residual reduction, and isolated 1080p/4K GPU timings. Progressive native harmonic filter export is
 now available using the existing filter graph.

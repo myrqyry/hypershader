@@ -1,6 +1,8 @@
 """Export a self-contained native filter with a persistent harmonic GPU graph."""
 import numpy as np
 import io
+import os
+import tempfile
 from pathlib import Path
 import diffusion_curves as dc
 import diffusion_harmonic as dh
@@ -284,3 +286,30 @@ def export_texture(doc, destination, extent=48):
         try:destination.rmdir()
         except OSError:pass
         raise
+
+def update_texture(doc, destination, extent=48):
+    """Atomically publish edited constraints into an explicitly selected bundle."""
+    from PIL import Image
+    destination=Path(destination)
+    effect=destination/"filter.harmonic.effect"
+    png=destination/"constraints.png"
+    shader,atlas=texture_effect(doc,extent)
+    if effect.is_symlink() or png.is_symlink() or not effect.is_file() or not png.is_file():
+        raise ValueError("select an existing exported texture bundle (regular files only)")
+    with effect.open("rb") as fp:
+        previous=fp.read(MAX_EFFECT_BYTES+1)
+    if previous!=shader.encode():
+        raise ValueError("bundle shader does not match this grid or aspect/exporter version; export a new bundle")
+    # Write in the same directory so the completed PNG replaces the old
+    # one atomically. Never touch the shader or original document.
+    name=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=destination,prefix=".constraints-",suffix=".png",delete=False) as fp:
+            name=fp.name
+            Image.fromarray(atlas).save(fp,format="PNG")
+            fp.flush()
+            os.fsync(fp.fileno())
+        os.replace(name,png)
+    finally:
+        if name is not None:
+            Path(name).unlink(missing_ok=True)

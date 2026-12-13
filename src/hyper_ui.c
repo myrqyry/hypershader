@@ -788,6 +788,25 @@ static void populate_source_picker(obs_property_t *property, struct hypershader_
 	}
 }
 
+/* Reload the currently selected image using the established asynchronous
+ * decoder. No file I/O here, and no shader/scene settings mutation. */
+static bool reload_channel_image_clicked(obs_properties_t *props, obs_property_t *p, void *data)
+{
+    UNUSED_PARAMETER(props);
+    struct hypershader_data *s=data;
+    int i=-1;
+    if(!s||!p||sscanf(obs_property_name(p),"channel%d_reload_image",&i)!=1||
+       i<0||i>=CHANNEL_COUNT)return false;
+    obs_enter_graphics();
+    if(s->channel_types[i]==1&&s->channel_files[i]&&*s->channel_files[i]){
+        if(!s->channel_worker)s->channel_worker=hs_channel_worker_create();
+        if(!hs_channel_worker_request(s->channel_worker,i,s->channel_files[i]))
+            blog(LOG_WARNING,"[hypershader] Unable to schedule image channel %d reload",i);
+    }
+    obs_leave_graphics();
+    return false;
+}
+
 void properties_add_input_settings(obs_properties_t *props, struct hypershader_data *s)
 {
 	/* Channel samplers (hs_input0..hs_input3) — grouped per-channel */
@@ -864,6 +883,12 @@ void properties_add_input_settings(obs_properties_t *props, struct hypershader_d
 
 		obs_properties_add_path(ch_props, key_file, "Image File Path", OBS_PATH_FILE,
 					"Image files (*.png *.jpg *.jpeg *.bmp *.tga *.webp *.gif);;BC1 / BC3 compressed texture (*.bc1.dds *.BC1.DDS *.bc3.dds *.BC3.DDS);;All files (*.*)", NULL);
+
+        char reload_key[64];
+        snprintf(reload_key,sizeof(reload_key),"channel%d_reload_image",i);
+        obs_property_t *reload=obs_properties_add_button2(ch_props,reload_key,"Reload Image",reload_channel_image_clicked,s);
+        obs_property_set_visible(reload,used&&s&&s->channel_types[i]==1);
+        obs_property_set_long_description(reload,"Reload the current image asynchronously; the last valid texture is retained if decoding fails.");
 
 		/* Source picker inside group */
 		obs_property_t *psrc = obs_properties_add_list(ch_props, key_src, obs_module_text("SourceName"),
@@ -1723,6 +1748,9 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
         obs_properties_t *inputs = channel_group
             ? obs_property_group_content(channel_group) : NULL;
         set_property_visible_if_present(inputs, file_key, channel_needed && ch_type == 1);
+        char reload_key[64];
+        snprintf(reload_key,sizeof(reload_key),"channel%d_reload_image",i);
+        set_property_visible_if_present(inputs,reload_key,channel_needed&&ch_type==1);
         set_property_visible_if_present(inputs, src_key, channel_needed && ch_type == 2);
         const char *fields[]={"mode","size","seed","octaves","scale","tile"};
         for (size_t n=0;n<6;n++) {

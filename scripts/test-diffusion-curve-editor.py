@@ -79,6 +79,13 @@ class Editor(unittest.TestCase):
                 self.assertEqual((bundle/"filter.harmonic.effect").read_text(),shader)
                 np.testing.assert_array_equal(np.array(Image.open(bundle/"constraints.png")),atlas)
                 with self.assertRaises(FileExistsError):w.export_gpu_texture(bundle)
+                saved_shader=(bundle/"filter.harmonic.effect").read_bytes()
+                w.set_color("left",0,QColor("#ff0080"))
+                w.publish_atlas(bundle)
+                self.assertEqual(saved_shader,(bundle/"filter.harmonic.effect").read_bytes())
+                np.testing.assert_array_equal(np.array(Image.open(bundle/"constraints.png")),dg.texture_effect(w.document,w.gpu_grid.value())[1])
+                w.open_document(path)
+
 
 
                 original=dc.read_document(path)

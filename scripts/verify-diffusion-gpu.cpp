@@ -14,6 +14,7 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 using namespace std::chrono_literals;
 using Frame=std::vector<uint8_t>;
 static std::mutex guard;
@@ -111,7 +112,7 @@ int main(int argc,char**argv){
  bool disabled_ok=statusIs(wait(5),false);
  set("param_auto_stop",1);
  bool enabled_ok=statusIs(wait(10),true);
- bool swap_ok=true;
+ bool swap_ok=true,reload_ok=true,reload_preserved=true;
  if(texture){
    // Replace valid atlas while frozen, without touching reset.
    bind(std::string(argv[3])+"/changed.png");
@@ -122,6 +123,22 @@ int main(int argc,char**argv){
    bool changedStopped=false;for(int i=0;i<60;i++){if(statusIs(wait(10),true)){changedStopped=true;break;}}
    set("param_diagnostics",2);
    swap_ok=changedStopped&&worst(wait(10),newref)<=3;
+   auto changedPath=std::string(argv[3])+"/changed.png";
+   auto clickReload=[&](){
+     auto*p=obs_source_properties(filter);
+     auto*b=p?obs_properties_get(p,"channel0_reload_image"):nullptr;
+     bool found=b&&obs_property_visible(b);
+     if(found)obs_property_button_clicked(b,filter);
+     if(p)obs_properties_destroy(p);
+     return found;
+   };
+   std::filesystem::copy_file(std::string(argv[3])+"/constraints.png",changedPath,std::filesystem::copy_options::overwrite_existing);
+   auto before=wait(10);
+   reload_ok=clickReload()&&worst(before,newref)<=3;
+   for(int i=0;i<60;i++){auto f=wait(10);if(worst(f,ref)<=3)break;}
+   reload_ok&=worst(wait(10),ref)<=3;
+   std::ofstream(changedPath,std::ios::binary|std::ios::trunc)<<"not an image";
+   reload_preserved=clickReload()&&worst(wait(40),ref)<=3;
    bind(std::string(argv[3])+"/constraints.png");
    wait(30);
  }
@@ -139,7 +156,7 @@ int main(int argc,char**argv){
    missing_ok&=worst(dry,wait(8))==0;
  }
  set("param_effect_mix",0);auto bypass=wait(6);
- bool ok=state=="succeeded"&&((caseName=="dense"||caseName=="gradient"||caseName=="random")|| (initial_error>20&&early_error<initial_error))&&final_error<=3&&display_error<=3&&mask_error==0&&fixed_error<=1&&maxres<=5&&worst(initial,reset)<=1&&worst(dry,bypass)==0&&missing_ok&&wrong_ok&&wrong_size_ok&&recovery_ok&&frozen_ok&&disabled_ok&&enabled_ok&&swap_ok&&reset_status;
- std::cout<<"HARMONIC_GPU case="<<caseName<<" captures="<<captures<<" seconds="<<seconds<<" state="<<state<<" initial_error="<<initial_error<<" early_error="<<early_error<<" final_error="<<final_error<<" display_error="<<display_error<<" mask_error="<<mask_error<<" fixed_error="<<fixed_error<<" residual_code="<<maxres<<" reset_error="<<worst(initial,reset)<<" dry_error="<<worst(dry,bypass)<<" missing="<<missing_ok<<" wrong="<<wrong_ok<<" wrong_size="<<wrong_size_ok<<" recovery="<<recovery_ok<<" settle_captures="<<settleCaptures<<" stopped="<<stopped<<" frozen="<<frozen_ok<<" disabled="<<disabled_ok<<" enabled="<<enabled_ok<<" swap="<<swap_ok<<" reset_status="<<reset_status<<" PASS="<<ok<<std::endl;
+ bool ok=state=="succeeded"&&((caseName=="dense"||caseName=="gradient"||caseName=="random")|| (initial_error>20&&early_error<initial_error))&&final_error<=3&&display_error<=3&&mask_error==0&&fixed_error<=1&&maxres<=5&&worst(initial,reset)<=1&&worst(dry,bypass)==0&&missing_ok&&wrong_ok&&wrong_size_ok&&recovery_ok&&frozen_ok&&disabled_ok&&enabled_ok&&swap_ok&&reset_status&&reload_ok&&reload_preserved;
+ std::cout<<"HARMONIC_GPU case="<<caseName<<" captures="<<captures<<" seconds="<<seconds<<" state="<<state<<" initial_error="<<initial_error<<" early_error="<<early_error<<" final_error="<<final_error<<" display_error="<<display_error<<" mask_error="<<mask_error<<" fixed_error="<<fixed_error<<" residual_code="<<maxres<<" reset_error="<<worst(initial,reset)<<" dry_error="<<worst(dry,bypass)<<" missing="<<missing_ok<<" wrong="<<wrong_ok<<" wrong_size="<<wrong_size_ok<<" recovery="<<recovery_ok<<" settle_captures="<<settleCaptures<<" stopped="<<stopped<<" frozen="<<frozen_ok<<" disabled="<<disabled_ok<<" enabled="<<enabled_ok<<" swap="<<swap_ok<<" reset_status="<<reset_status<<" reload="<<reload_ok<<" reload_preserved="<<reload_preserved<<" PASS="<<ok<<std::endl;
  obs_source_filter_remove(src,filter);obs_source_remove(filter);obs_source_release(filter);obs_set_output_source(0,nullptr);obs_source_dec_showing(src);obs_source_remove(src);obs_source_release(src);drain();obs_wait_for_destroy_queue();obs_shutdown();return ok?0:1;
 }
