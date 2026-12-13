@@ -50,6 +50,7 @@ OBS_MODULE_USE_DEFAULT_LOCALE("hypershader", "en-US")
 extern struct obs_source_info hypershader_filter_info;
 extern struct obs_source_info hypershader_source_info;
 extern struct obs_source_info hypershader_transition_info;
+extern void hs_register_anime4k_x2(void);
 
 #include "hyper_ui.h"
 
@@ -82,6 +83,7 @@ bool obs_module_load(void)
 	obs_register_source(&hypershader_filter_info);
 	obs_register_source(&hypershader_source_info);
 	obs_register_source(&hypershader_transition_info);
+	hs_register_anime4k_x2();
 #ifdef HAVE_SHADER_BUILDER_DOCK
 	hs_register_type_studio();
 #endif

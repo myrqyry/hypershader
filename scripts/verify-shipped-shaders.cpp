@@ -99,6 +99,38 @@ static Frame capture(obs_source_t*source){
  if(gs_stagesurface_map(stage,&p,&pitch)){out.resize(W*H*4);for(unsigned y=0;y<H;y++)std::memcpy(out.data()+y*W*4,p+y*pitch,W*4);gs_stagesurface_unmap(stage);}}}
  if(stage)gs_stagesurface_destroy(stage);if(target)gs_texrender_destroy(target);obs_leave_graphics();return out;
 }
+#include "anime4k-reference-weights.h"
+// Independent scalar convolution, clamped texel boundaries and GLSL column ordering.
+static bool animeReference(const Frame& src,const Frame& actual,const AnimeLayer* layers){
+ if(src.size()!=W*H*4||actual.size()!=src.size())return false;
+ std::vector<double> prev(src.size()),next(src.size());
+ for(size_t i=0;i<src.size();++i)prev[i]=src[i]/255.;
+ for(int layer=0;layer<4;++layer){
+  const auto& l=layers[layer];
+  for(int y=0;y<int(H);++y)for(int x=0;x<int(W);++x){
+   size_t dst=(y*W+x)*4;
+   for(int c=0;c<4;++c){
+    double v=l.bias[c];
+    for(int j=0;j<l.count;++j){
+     const auto&t=l.terms[j];size_t i=(std::clamp(y+t.y,0,int(H)-1)*W+std::clamp(x+t.x,0,int(W)-1))*4;
+     for(int k=0;k<4;++k){
+      double z=prev[i+k];if(layer)z=std::max(t.sign?-z:z,0.);
+      v+=t.weights[k*4+c]*z;
+     }
+    }
+    next[dst+c]=v;
+   }
+  }
+  prev.swap(next);
+ }
+ double sum=0;int worst=0;size_t changed=0;
+ for(size_t i=0;i<src.size();++i){
+  int target=i%4==3?src[i]:int(std::lround(std::clamp(src[i]/255.+prev[i],0.,1.)*255));
+  int delta=std::abs(target-int(actual[i]));sum+=delta;worst=std::max(worst,delta);changed+=src[i]!=actual[i];
+ }
+ std::cout<<"ANIME4K_REFERENCE mae="<<sum/src.size()<<" max="<<worst<<" changed="<<changed<<std::endl;
+ return worst<=2&&sum/src.size()<.3&&changed>0;
+}
 // Explicit shipped contract, independent of the metadata scanner. Updating the
 // catalog requires an intentional role/input/fallback expectation here.
 struct Contract {const char* file; bool source,audio,sight; const char* slots; bool absentPass, absentTransparent;};
@@ -112,6 +144,8 @@ static const Contract contracts[] = {
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
+ {"filter.anime4k_restore.effect",0,0,0,"0000",0,0},
+ {"filter.anime4k_soft.effect",0,0,0,"0000",0,0},
  {"filter.type_video_fill.effect",0,0,0,"1000",1,0},
  {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
  {"source.foundry_extrema.effect",1,0,0,"0000",0,0},
@@ -1208,6 +1242,19 @@ int main(int argc,char**argv){
      std::cout<< "COLLECTION_FILTER "<<file.filename().string()<<" alpha="<<alpha_ok<<" alpha_dry="<<alpha_dry<<std::endl;
    }
    std::cout<< "COLLECTION_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename()=="filter.anime4k_restore.effect"||file.filename()=="filter.anime4k_soft.effect"){
+  behavior=state=="succeeded"&&animeReference(reference,frame,file.filename()=="filter.anime4k_restore.effect"?anime_restore:anime_soft);
+  auto update=[&](double mix){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",mix);obs_source_update(effect,d);obs_data_release(d);};
+  auto wait=[&](obs_source_t*src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+  update(0);bool bypass=wait(base)==reference;update(1);
+  auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
+  auto*alpha=obs_source_create("hs_audit_input","Anime4K alpha",d,nullptr);obs_data_release(d);obs_source_inc_showing(alpha);
+  auto dry=capture(alpha);obs_source_filter_remove(base,effect);obs_source_filter_add(alpha,effect);obs_set_output_source(0,alpha);
+  bool transparent=wait(alpha)==dry&&!dry.empty();
+  obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
+  behavior&=bypass&&transparent;
+  std::cout<<"ANIME4K_BYPASS dry="<<bypass<<" translucent="<<transparent<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

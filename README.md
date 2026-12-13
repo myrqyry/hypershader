@@ -307,6 +307,13 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Anime4K — trained restoration and 2× upscaling
+
+Original small Anime4K CNN weights, converted to native OBS GPU passes:
+two same-size restoration shaders and a dedicated dimension-changing
+**HyperShader: Anime4K 2x (S)** video filter. See the
+[Anime4K guide](docs/anime4k.md) for usage, provenance and limitations.
+
 ### Cel Atelier collection
 
 Six original Anime4K-inspired sources and filters with 57 adjustable

@@ -287,3 +287,6 @@ include ad10ddc1d8ac573337924f72c0014785aea32dde data/shaders/root/filter.cel_te
 include f4c2bf7794f8002587e4d31e12b7d280f2b7b8f6 data/shaders/root/source.cel_cascade.effect
 include 9e2368d3c106906b77251eec40a81a40f1766419 data/shaders/root/source.cel_polarity.effect
 include f4293aeaf245ad00c5e7dc29104cd0cbacfa9180 data/shaders/root/source.cel_tapestry.effect
+include 971306db50ab45c93820cc4f0e06f745b64137a9 data/shaders/root/filter.anime4k_restore.effect
+include 78296928e0737b3eac7b072c8b4627b0830e8124 data/shaders/root/filter.anime4k_soft.effect
+include 3ebdc0568cdcb2ece28cd8391520bbaeb30d61ee data/effects/anime4k_x2.effect
