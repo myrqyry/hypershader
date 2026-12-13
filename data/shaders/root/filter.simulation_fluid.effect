@@ -1,0 +1,205 @@
+// @label "Simulation Studio - Pressure Fluid"
+// @description "Persistent two-dimensional pressure-projected flow and advected pigment."
+// Original bounded GPU render-pass solver, not a Vulkan compute dispatch.
+uniform int hs_pass_advect_order = 0;
+uniform int hs_pass_advect_divisor = 4;
+uniform int hs_pass_advect_format = 1;
+uniform texture2d hs_pass_advect;
+uniform int hs_pass_advect_transient = 1;
+uniform int hs_pass_advect_last_use = 6;
+uniform int hs_pass_divergence_order = 1;
+uniform int hs_pass_divergence_divisor = 4;
+uniform int hs_pass_divergence_format = 1;
+uniform texture2d hs_pass_divergence;
+uniform int hs_pass_divergence_transient = 1;
+uniform int hs_pass_divergence_last_use = 8;
+uniform int hs_pass_jacobi1_order = 2;
+uniform int hs_pass_jacobi1_divisor = 4;
+uniform int hs_pass_jacobi1_format = 1;
+uniform texture2d hs_pass_jacobi1;
+uniform int hs_pass_jacobi1_transient = 1;
+uniform int hs_pass_jacobi1_last_use = 3;
+uniform int hs_pass_jacobi2_order = 3;
+uniform int hs_pass_jacobi2_divisor = 4;
+uniform int hs_pass_jacobi2_format = 1;
+uniform texture2d hs_pass_jacobi2;
+uniform int hs_pass_jacobi2_transient = 1;
+uniform int hs_pass_jacobi2_last_use = 4;
+uniform int hs_pass_jacobi3_order = 4;
+uniform int hs_pass_jacobi3_divisor = 4;
+uniform int hs_pass_jacobi3_format = 1;
+uniform texture2d hs_pass_jacobi3;
+uniform int hs_pass_jacobi3_transient = 1;
+uniform int hs_pass_jacobi3_last_use = 5;
+uniform int hs_pass_pressure_order = 5;
+uniform int hs_pass_pressure_divisor = 4;
+uniform int hs_pass_pressure_format = 1;
+uniform texture2d hs_pass_pressure;
+uniform texture2d hs_pass_pressure_previous;
+uniform int hs_pass_velocity_order = 6;
+uniform int hs_pass_velocity_divisor = 4;
+uniform int hs_pass_velocity_format = 1;
+uniform texture2d hs_pass_velocity;
+uniform texture2d hs_pass_velocity_previous;
+uniform int hs_pass_dye_order = 7;
+uniform int hs_pass_dye_divisor = 4;
+uniform int hs_pass_dye_format = 1;
+uniform texture2d hs_pass_dye;
+uniform texture2d hs_pass_dye_previous;
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float3 hs_pass_velocity_resolution;
+uniform int hs_graph_frame;
+uniform float hs_delta_time;
+uniform float hs_time;
+uniform float audio_band0;
+uniform float force; // @min 0.0 @max 2.0 @step 0.05 @default 0.8 @label "Vortex Force" @group "Fluid"
+uniform float buoyancy; // @min -1.0 @max 1.0 @step 0.05 @default 0.35 @label "Buoyancy" @group "Fluid"
+uniform float video_force; // @min 0.0 @max 2.0 @step 0.05 @default 0.5 @label "Video Edge Force" @group "Fluid"
+uniform float viscosity; // @min 0.0 @max 0.12 @step 0.005 @default 0.0 @label "Viscosity" @group "Fluid"
+uniform float velocity_retention; // @min 0.8 @max 0.999 @step 0.001 @default 0.97 @label "Velocity Retention" @group "Fluid"
+uniform float pressure_strength; // @min 0.0 @max 1.0 @step 0.01 @default 1.0 @label "Pressure Projection" @group "Fluid"
+uniform float audio_response; // @min 0.0 @max 3.0 @step 0.05 @default 0.7 @label "Audio Force" @group "Fluid"
+uniform float injection; // @min 0.0 @max 2.0 @step 0.05 @default 1.0 @label "Pigment Injection" @group "Pigment"
+uniform float dye_retention; // @min 0.8 @max 0.999 @step 0.001 @default 0.985 @label "Pigment Retention" @group "Pigment"
+uniform float hue; // @min 0.0 @max 1.0 @step 0.01 @default 0.4 @label "Pigment Hue" @group "Pigment"
+uniform float video_pigment; // @min 0.0 @max 1.0 @step 0.01 @default 0.35 @label "Video Pigment" @group "Pigment"
+uniform float effect_mix; // @min 0.0 @max 1.0 @step 0.01 @default 0.85 @label "Effect Mix" @group "Output"
+uniform float diagnostics; // @min 0.0 @max 2.0 @step 1.0 @default 0.0 @label "Diagnostic (1 Divergence, 2 Velocity)" @group "Output"
+sampler_state pointS {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+sampler_state linearS {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 cellSize(){return 1/max(hs_pass_velocity_resolution.xy,float2(1,1));}
+float2 cellCenter(float2 uv){return (floor(uv*hs_pass_velocity_resolution.xy)+.5)*cellSize();}
+float steps(){return clamp(hs_delta_time*60,0,2);}
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float3 straight(float4 c){return c.a>.00001?c.rgb/c.a:float3(0,0,0);}
+float2 wall(float2 v,float2 uv,float2 px){
+ if(uv.x>1-px.x)v.x=0;
+ if(uv.y>1-px.y)v.y=0;
+ return v;
+}
+float4 PSAdvect(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float dt=steps();
+ float2 old=hs_graph_frame==0?float2(0,0):hs_pass_velocity_previous.Sample(linearS,uv).rg;
+ float2 back=uv-old*px*dt;
+ float2 vel=hs_graph_frame==0?float2(0,0):hs_pass_velocity_previous.Sample(linearS,back).rg;
+ // Explicit bounded diffusion of the backtraced velocity. Each axis
+ // contributes two neighbors, so viscosity*dt <= .24 keeps the stencil
+ // a convex combination. Zero preserves the original advection path.
+ if(hs_graph_frame>0&&viscosity>0&&dt>0){
+  float2 dx=float2(px.x,0),dy=float2(0,px.y);
+  float2 neighbor=hs_pass_velocity_previous.Sample(linearS,back-dx).rg+hs_pass_velocity_previous.Sample(linearS,back+dx).rg
+                 +hs_pass_velocity_previous.Sample(linearS,back-dy).rg+hs_pass_velocity_previous.Sample(linearS,back+dy).rg;
+  vel+=min(viscosity*dt,.24)*(neighbor-4*vel);
+ }
+ float density=hs_graph_frame==0?0:lum(hs_pass_dye_previous.Sample(linearS,uv).rgb);
+ float t=hs_time*.65;
+ float2 center=float2(.5+.16*sin(t*.47),.73+.08*cos(t*.63));
+ float2 q=(uv-center)*float2(hs_pass_velocity_resolution.z,1);
+ float envelope=exp(-dot(q,q)*18);
+ float2 swirl=float2(-q.y,q.x)*5*envelope;
+ // Radial forcing has nonzero divergence, removed by the pressure stages.
+ float2 f=(swirl+q*2.8*envelope)*force*(1+saturate(audio_band0*audio_response));
+ float gx=lum(image.Sample(linearS,uv+float2(px.x,0)).rgb)-lum(image.Sample(linearS,uv-float2(px.x,0)).rgb);
+ float gy=lum(image.Sample(linearS,uv+float2(0,px.y)).rgb)-lum(image.Sample(linearS,uv-float2(0,px.y)).rgb);
+ f+=float2(-gy,gx)*video_force*.4;
+ f.y-=buoyancy*(density+.3*envelope);
+ vel=vel*pow(velocity_retention,dt)+f*dt*.2;
+ return float4(wall(clamp(vel,-3,3),uv,px),0,1);
+}
+float4 PSDivergence(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float2 c=hs_pass_advect.Sample(pointS,uv).rg;
+ float left=uv.x<px.x?0:hs_pass_advect.Sample(pointS,uv-float2(px.x,0)).r;
+ float up=uv.y<px.y?0:hs_pass_advect.Sample(pointS,uv-float2(0,px.y)).g;
+ return float4(c.x-left+c.y-up,0,0,1);
+}
+float jacobi(float4 p,float2 uv,float2 px,float div){
+ float4 valid=float4(uv.x>=px.x?1:0,uv.x<=1-px.x?1:0,uv.y>=px.y?1:0,uv.y<=1-px.y?1:0);
+ return (dot(p,valid)-div)/max(dot(valid,float4(1,1,1,1)),1);
+}
+float4 PS_jacobi1(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float4 p=float4(hs_pass_pressure_previous.Sample(pointS,uv-float2(px.x,0)).r,hs_pass_pressure_previous.Sample(pointS,uv+float2(px.x,0)).r,hs_pass_pressure_previous.Sample(pointS,uv-float2(0,px.y)).r,hs_pass_pressure_previous.Sample(pointS,uv+float2(0,px.y)).r);
+ if(hs_graph_frame==0)p=float4(0,0,0,0);
+ float d=hs_pass_divergence.Sample(pointS,uv).r;
+ return float4(clamp(jacobi(p,uv,px,d),-12,12),0,0,1);
+}
+float4 PS_jacobi2(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float4 p=float4(hs_pass_jacobi1.Sample(pointS,uv-float2(px.x,0)).r,hs_pass_jacobi1.Sample(pointS,uv+float2(px.x,0)).r,hs_pass_jacobi1.Sample(pointS,uv-float2(0,px.y)).r,hs_pass_jacobi1.Sample(pointS,uv+float2(0,px.y)).r);
+
+ float d=hs_pass_divergence.Sample(pointS,uv).r;
+ return float4(clamp(jacobi(p,uv,px,d),-12,12),0,0,1);
+}
+float4 PS_jacobi3(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float4 p=float4(hs_pass_jacobi2.Sample(pointS,uv-float2(px.x,0)).r,hs_pass_jacobi2.Sample(pointS,uv+float2(px.x,0)).r,hs_pass_jacobi2.Sample(pointS,uv-float2(0,px.y)).r,hs_pass_jacobi2.Sample(pointS,uv+float2(0,px.y)).r);
+
+ float d=hs_pass_divergence.Sample(pointS,uv).r;
+ return float4(clamp(jacobi(p,uv,px,d),-12,12),0,0,1);
+}
+float4 PS_pressure(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float4 p=float4(hs_pass_jacobi3.Sample(pointS,uv-float2(px.x,0)).r,hs_pass_jacobi3.Sample(pointS,uv+float2(px.x,0)).r,hs_pass_jacobi3.Sample(pointS,uv-float2(0,px.y)).r,hs_pass_jacobi3.Sample(pointS,uv+float2(0,px.y)).r);
+
+ float d=hs_pass_divergence.Sample(pointS,uv).r;
+ return float4(clamp(jacobi(p,uv,px,d),-12,12),0,0,1);
+}
+float4 PSVelocity(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float p=hs_pass_pressure.Sample(pointS,uv).r;
+ float2 gradient=float2(hs_pass_pressure.Sample(pointS,uv+float2(px.x,0)).r-p,hs_pass_pressure.Sample(pointS,uv+float2(0,px.y)).r-p);
+ float2 vel=hs_pass_advect.Sample(pointS,uv).rg-pressure_strength*gradient;
+ return float4(wall(clamp(vel,-3,3),uv,px),0,1);
+}
+float4 PSDye(VertData v):TARGET{
+ float2 uv=v.uv,px=cellSize();
+ float dt=steps();
+ float2 vel=hs_pass_velocity.Sample(linearS,uv).rg;
+ float3 old=hs_graph_frame==0?float3(0,0,0):hs_pass_dye_previous.Sample(linearS,uv-vel*px*dt).rgb;
+ float t=hs_time*.65;
+ float2 q=(uv-float2(.5+.16*sin(t*.47),.73+.08*cos(t*.63)))*float2(hs_pass_velocity_resolution.z,1);
+ float plume=exp(-dot(q,q)*110);
+ float4 video=image.Sample(linearS,uv);
+ float brightness=lum(video.rgb);
+ float3 pigment=.55+.45*cos(6.2831853*(hue+brightness*.4+float3(0,.33,.67)));
+ float3 ink=lerp(pigment,video.rgb,video_pigment);
+ float rate=(plume+brightness*.1*video_pigment)*injection*dt*.09;
+ return float4(saturate(old*pow(dye_retention,dt)+ink*rate),1);
+}
+float4 PSFinal(VertData v):TARGET{
+ float4 src=image.Sample(linearS,v.uv);
+ float3 base=straight(src);
+ if(effect_mix<=0)return float4(base,src.a);
+ float2 px=cellSize(),uv=cellCenter(v.uv);
+ float3 col;
+ if(diagnostics>=.5&&diagnostics<1.5){
+  float pre=hs_pass_divergence.Sample(pointS,uv).r;
+  float2 c=hs_pass_velocity.Sample(pointS,uv).rg;
+  float left=uv.x<px.x?0:hs_pass_velocity.Sample(pointS,uv-float2(px.x,0)).r;
+  float up=uv.y<px.y?0:hs_pass_velocity.Sample(pointS,uv-float2(0,px.y)).g;
+  col=float3(saturate(abs(pre)*.65),saturate(abs(c.x-left+c.y-up)*.65),0);
+ }else if(diagnostics>=1.5){
+  col=float3(.5+hs_pass_velocity.Sample(linearS,v.uv).rg/6,0);
+ }else{
+  float3 dye=hs_pass_dye.Sample(linearS,v.uv).rgb;
+  col=base*.18+dye*1.65;
+  col=saturate(col);
+ }
+ return float4(lerp(base,col,effect_mix),src.a);
+}
+technique Pass_advect {pass{vertex_shader=VSDefault(v);pixel_shader=PSAdvect(v);}}
+technique Pass_divergence {pass{vertex_shader=VSDefault(v);pixel_shader=PSDivergence(v);}}
+technique Pass_jacobi1 {pass{vertex_shader=VSDefault(v);pixel_shader=PS_jacobi1(v);}}
+technique Pass_jacobi2 {pass{vertex_shader=VSDefault(v);pixel_shader=PS_jacobi2(v);}}
+technique Pass_jacobi3 {pass{vertex_shader=VSDefault(v);pixel_shader=PS_jacobi3(v);}}
+technique Pass_pressure {pass{vertex_shader=VSDefault(v);pixel_shader=PS_pressure(v);}}
+technique Pass_velocity {pass{vertex_shader=VSDefault(v);pixel_shader=PSVelocity(v);}}
+technique Pass_dye {pass{vertex_shader=VSDefault(v);pixel_shader=PSDye(v);}}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}

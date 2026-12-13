@@ -224,6 +224,7 @@ static const Contract contracts[] = {
  {"filter.dewdrop.effect",0,0,1,"0000",1,0},
  {"filter.studio_light.effect",0,0,1,"0000",1,0},
  {"filter.face_sculpt.effect",0,0,1,"0000",1,0},
+ {"filter.simulation_fluid.effect",0,1,0,"0000",0,0},
  {"filter.ink_currents.effect",0,0,0,"0000",0,0},
  {"filter.liquid_light.effect",0,1,0,"0000",0,0},
  {"filter.living_field.effect",0,1,1,"0000",0,0},
@@ -387,6 +388,61 @@ int main(int argc,char**argv){
    }
    behavior=expected>=10&&found==expected&&opaque==W*H&&max>min;
    std::cout<<"AURELIA_NATIVE_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<"\n";
+ }
+ if(file.filename()=="filter.simulation_fluid.effect"&&state=="succeeded"){
+   auto update=[&](double mix,double diagnostics,double pressure,double injection){
+     auto*d=obs_source_get_settings(effect);
+     obs_data_set_double(d,"param_effect_mix",mix);
+     obs_data_set_double(d,"param_diagnostics",diagnostics);
+     obs_data_set_double(d,"param_pressure_strength",pressure);
+     obs_data_set_double(d,"param_injection",injection);
+     obs_source_update(effect,d);obs_data_release(d);
+   };
+   auto wait=[&](int count){Frame f;for(int i=0;i<count;i++){drainUI();f=capture(base);std::this_thread::sleep_for(20ms);}return f;};
+   auto a=wait(15),b=wait(15);
+   bool moving=a.size()==W*H*4&&b.size()==a.size()&&a!=b&&changed>W*H/20;
+   update(1,1,1,1);auto projected=wait(25);
+   auto divergence=[](const Frame& f){
+     double pre=0,post=0;
+     for(size_t i=0;i+3<f.size();i+=4){pre+=f[i];post+=f[i+1];}
+     return std::make_pair(pre,post);
+   };
+   auto [before,after]=divergence(projected);
+   bool reduced=before>W*H*.05&&after<before*.9;
+   update(1,1,0,1);auto no_project=wait(25);
+   auto [raw_pre,raw_post]=divergence(no_project);
+   bool unprojected=raw_pre>W*H*.05&&std::abs(raw_pre-raw_post)<raw_pre*.05;
+   auto*vcfg=obs_source_get_settings(effect);
+   obs_data_set_double(vcfg,"param_viscosity",.12);obs_source_update(effect,vcfg);obs_data_release(vcfg);
+   update(1,1,1,1);auto viscous=wait(25);
+   auto [visc_pre,visc_post]=divergence(viscous);
+   bool viscosity_ok=viscous.size()==W*H*4&&visc_pre>W*H*.05&&visc_post<visc_pre*.9;
+   std::cout<<"SIMULATION_FLUID_VISCOSITY pre="<<visc_pre<<" post="<<visc_post<<" PASS="<<viscosity_ok<<std::endl;
+   update(0,0,1,1);bool dry=wait(8)==reference;
+   bool controls=true;
+   for(auto key:{"param_force","param_buoyancy","param_video_force","param_velocity_retention","param_viscosity","param_pressure_strength","param_audio_response","param_injection","param_dye_retention","param_hue","param_video_pigment","param_effect_mix","param_diagnostics"}){
+     auto find=[](auto&& self,obs_properties_t* root,const char* name)->bool{
+       if(!root)return false;for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
+         if(std::string(obs_property_name(p))==name)return true;
+         if(obs_property_get_type(p)==OBS_PROPERTY_GROUP&&self(self,obs_property_group_content(p),name))return true;
+       }return false;
+     };
+     controls&=find(find,props,key);
+   }
+   auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
+   auto*alpha=obs_source_create("hs_audit_input","Fluid alpha fixture",d,nullptr);obs_data_release(d);
+   obs_source_inc_showing(alpha);auto alpha_ref=capture(alpha);
+   obs_source_filter_remove(base,effect);obs_source_filter_add(alpha,effect);obs_set_output_source(0,alpha);
+   auto wait_alpha=[&](){Frame f;for(int i=0;i<15;i++){drainUI();f=capture(alpha);std::this_thread::sleep_for(20ms);}return f;};
+   update(1,0,1,1);auto alpha_wet=wait_alpha();
+   bool alpha_ok=alpha_wet.size()==alpha_ref.size()&&!alpha_ref.empty();
+   for(size_t i=3;alpha_ok&&i<alpha_ref.size();i+=4)alpha_ok&=alpha_wet[i]==alpha_ref[i];
+   update(0,0,1,1);bool alpha_dry=wait_alpha()==alpha_ref;
+   obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
+   obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
+   behavior=moving&&reduced&&unprojected&&dry&&controls&&alpha_ok&&alpha_dry&&viscosity_ok;
+   std::cout<<"SIMULATION_FLUID_ALPHA alpha="<<alpha_ok<<" dry="<<alpha_dry<<std::endl;
+   std::cout<<"SIMULATION_FLUID moving="<<moving<<" pre="<<before<<" post="<<after<<" ratio="<<after/std::max(1.,before)<<" no_projection="<<unprojected<<" dry="<<dry<<" controls="<<controls<<" PASS="<<behavior<<std::endl;
  }
  if(file.filename()=="filter.layered_material_sphere.effect")
    behavior=opaque==W*H&&changed>0;

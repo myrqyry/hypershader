@@ -314,6 +314,13 @@ two same-size restoration shaders and a dedicated dimension-changing
 **HyperShader: Anime4K 2x (S)** video filter. See the
 [Anime4K guide](docs/anime4k.md) for usage, provenance and limitations.
 
+### Simulation Studio
+
+The [Pressure Fluid filter](docs/simulation-studio.md) uses the existing
+eight-pass GPU graph scheduler for persistent two-dimensional velocity,
+pressure and pigment simulation, with audio/video forcing, buoyancy,
+and divergence diagnostics. It requires no separate Vulkan runtime.
+
 ### Cel Atelier collection
 
 Six original Anime4K-inspired sources and filters with 57 adjustable
