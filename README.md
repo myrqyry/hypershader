@@ -950,3 +950,7 @@ The separate native Local RAVU-Zoom (RGB) filter scales SDR inputs
 LUTs. Missing assets use ordinary bilinear scaling. The optional
 converter and host are included; LGPL upstream weights and generated
 shader are not bundled. See [local preparation and qualification](docs/ravu-local.md).
+
+**Pixel Art — Palette Voting** is a separate native filter using four stratified
+color samples, hue-aware OKLab palette matching and deterministic majority
+voting in a reduced GPU atlas. See [Palette Voting](docs/palette-voting.md).

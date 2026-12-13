@@ -297,3 +297,4 @@ include b55e1c5ce98514a3a08e666c6dbb88dd614f7b3e data/shaders/root/stream-restor
 include b9f3013db5a4c2f066f84d9a7a306684130348c7 data/shaders/root/filter.simulation_fluid.effect
 include cad3bde4f4682857bb9a3b8cf4de3f7620062943 data/stdlib/precision.glsl
 include 1d7d542b53f2fb5865548e532fadbadbe86c19ea data/shaders/root/source.precision_mandelbrot.effect
+include 14602154a128f10126131cb5d16535bfcac92050 data/shaders/root/filter.palette_vote.effect

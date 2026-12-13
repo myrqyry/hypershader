@@ -1,0 +1,108 @@
+// @label "Pixel Art - Palette Voting"
+// @description "Screen-aligned four-sample palette voting with coverage rejection and hue-aware OKLab matching."
+// Independently implemented from the palette-voting concept in pixelart-gaussiansplat.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_graph_output_resolution;
+uniform float3 hs_pass_vote_resolution;
+uniform int hs_pass_vote_order = 0;
+uniform int hs_pass_vote_divisor = 4;
+uniform int hs_pass_vote_transient = 1;
+uniform int hs_pass_vote_last_use = 1;
+uniform texture2d hs_pass_vote;
+uniform float pixel_size; // @min 4 @max 24 @step 1 @default 8 @label "Pixel Size" @group "Pixel Art"
+uniform float minimum_coverage; // @min 1 @max 4 @step 1 @default 2 @label "Minimum Covered Samples" @group "Pixel Art"
+uniform float alpha_threshold; // @min 0.05 @max 1 @step 0.05 @default 0.5 @label "Sample Alpha Threshold" @group "Pixel Art"
+uniform float hue_preserve; // @min 0 @max 4 @step 0.1 @default 1 @label "Hue Preservation" @group "Palette"
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect Mix" @group "Output"
+sampler_state pointS {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float cellSize(){return clamp(floor(pixel_size+.5),4,24);}
+float3 straight(float4 c){return c.a>.00001?c.rgb/c.a:float3(0,0,0);}
+float linearChannel(float x){return x<=.04045?x/12.92:pow((x+.055)/1.055,2.4);}
+float3 oklab(float3 c){
+ c=saturate(c);c=float3(linearChannel(c.r),linearChannel(c.g),linearChannel(c.b));
+ float3 v=pow(max(float3(dot(c,float3(.4122214708,.5363325363,.0514459929)),dot(c,float3(.2119034982,.6806995451,.1073969566)),dot(c,float3(.0883024619,.2817188376,.6299787005))),0),float3(.333333333,.333333333,.333333333));
+ return float3(dot(v,float3(.2104542553,.793617785,-.0040720468)),dot(v,float3(1.9779984951,-2.428592205,.4505937099)),dot(v,float3(.0259040371,.7827717662,-.808675766)));
+}
+float score(float3 a,float3 b,float ca,float cb){
+ float3 d=a-b;
+ // Penalize hue rotation in proportion to both chroma magnitudes.
+ return dot(d,d)+hue_preserve*max(0,ca*cb-dot(a.yz,b.yz));
+}
+int closest(float3 c){
+ float3 a=oklab(c);float ca=length(a.yz);
+ float best=100;float s=0;int idx=0;
+ s=score(a,float3(0.244861771,-0.003814394,-0.038583375),ca,0.038771464);if(s<best){best=s;idx=0;}
+ s=score(a,float3(0.373063946,-0.003745850,-0.049149692),ca,0.049292226);if(s<best){best=s;idx=1;}
+ s=score(a,float3(0.555550950,-0.007395426,-0.040900161),ca,0.041563392);if(s<best){best=s;idx=2;}
+ s=score(a,float3(0.777925832,-0.011221644,-0.021082455),ca,0.023882948);if(s<best){best=s;idx=3;}
+ s=score(a,float3(0.930938871,0.002842914,0.035394074),ca,0.035508065);if(s<best){best=s;idx=4;}
+ s=score(a,float3(0.428131577,0.101373313,0.024590154),ca,0.104313107);if(s<best){best=s;idx=5;}
+ s=score(a,float3(0.624607292,0.123281046,0.064644500),ca,0.139201752);if(s<best){best=s;idx=6;}
+ s=score(a,float3(0.781743491,0.066213808,0.103805742),ca,0.123125547);if(s<best){best=s;idx=7;}
+ s=score(a,float3(0.886458314,-0.007325021,0.123047063),ca,0.123264900);if(s<best){best=s;idx=8;}
+ s=score(a,float3(0.436043665,-0.046988033,0.029412563),ca,0.055434413);if(s<best){best=s;idx=9;}
+ s=score(a,float3(0.593591617,-0.065894093,0.057182994),ca,0.087246354);if(s<best){best=s;idx=10;}
+ s=score(a,float3(0.788903031,-0.063992751,0.088857076),ca,0.109501836);if(s<best){best=s;idx=11;}
+ s=score(a,float3(0.444233763,-0.044352379,-0.042860574),ca,0.061677892);if(s<best){best=s;idx=12;}
+ s=score(a,float3(0.676519593,-0.073891339,-0.029587457),ca,0.079594897);if(s<best){best=s;idx=13;}
+ s=score(a,float3(0.455750692,0.041737224,-0.079037892),ca,0.089381118);if(s<best){best=s;idx=14;}
+ s=score(a,float3(0.681018588,0.054349442,-0.068059568),ca,0.087097455);if(s<best){best=s;idx=15;}
+ return idx;
+}
+float3 palette(int i){
+ if(i==0)return float3(0.090196078,0.125490196,0.200000000);
+ if(i==1)return float3(0.203921569,0.250980392,0.356862745);
+ if(i==2)return float3(0.396078431,0.454901961,0.549019608);
+ if(i==3)return float3(0.666666667,0.725490196,0.772549020);
+ if(i==4)return float3(0.952941176,0.905882353,0.807843137);
+ if(i==5)return float3(0.494117647,0.200000000,0.243137255);
+ if(i==6)return float3(0.807843137,0.384313725,0.341176471);
+ if(i==7)return float3(0.952941176,0.639215686,0.396078431);
+ if(i==8)return float3(0.960784314,0.847058824,0.458823529);
+ if(i==9)return float3(0.235294118,0.352941176,0.250980392);
+ if(i==10)return float3(0.388235294,0.545098039,0.345098039);
+ if(i==11)return float3(0.662745098,0.780392157,0.470588235);
+ if(i==12)return float3(0.156862745,0.356862745,0.427450980);
+ if(i==13)return float3(0.333333333,0.650980392,0.674509804);
+ if(i==14)return float3(0.364705882,0.294117647,0.509803922);
+ return float3(0.658823529,0.541176471,0.760784314);
+}
+
+int sampleVote(float2 start,float2 extent,float2 offset,float2 full){
+ float2 p=start+min(floor(extent*offset),extent-1);
+ float4 c=image.Sample(pointS,(p+.5)/full);
+ if(c.a<max(alpha_threshold,.00001))return -1;
+ return closest(straight(c));
+}
+int countVote(int id,int4 votes){
+ if(id<0)return 0;
+ return (votes.x==id?1:0)+(votes.y==id?1:0)+(votes.z==id?1:0)+(votes.w==id?1:0);
+}
+float4 PSVote(VertData v):TARGET{
+ float2 full=hs_graph_output_resolution.xy;
+ float2 slot=floor(v.uv*hs_pass_vote_resolution.xy);
+ float2 start=slot*cellSize();
+ if(start.x>=full.x||start.y>=full.y||effect_mix<=0)return float4(0,0,0,0);
+ float2 extent=min(float2(cellSize(),cellSize()),full-start);
+ int4 ids=int4(sampleVote(start,extent,float2(.25,.25),full),sampleVote(start,extent,float2(.75,.25),full),sampleVote(start,extent,float2(.25,.75),full),sampleVote(start,extent,float2(.75,.75),full));
+ int count=(ids.x>=0?1:0)+(ids.y>=0?1:0)+(ids.z>=0?1:0)+(ids.w>=0?1:0);
+ if(count<clamp(floor(minimum_coverage+.5),1,4))return float4(0,0,0,0);
+ // Stable ties prefer the first eligible sample in raster order.
+ int id=ids.x;int best=countVote(id,ids);
+ int n=countVote(ids.y,ids);if(n>best){id=ids.y;best=n;}
+ n=countVote(ids.z,ids);if(n>best){id=ids.z;best=n;}
+ n=countVote(ids.w,ids);if(n>best){id=ids.w;best=n;}
+ return float4(palette(id),1);
+}
+float4 PSFinal(VertData v):TARGET{
+ float4 src=image.Sample(pointS,v.uv);float3 base=straight(src);
+ if(effect_mix<=0||src.a<=.00001)return float4(base,src.a);
+ float2 slot=floor(floor(v.uv*hs_graph_output_resolution.xy)/cellSize());
+ float4 p=hs_pass_vote.Sample(pointS,(slot+.5)/hs_pass_vote_resolution.xy);
+ return float4(lerp(base,p.rgb,saturate(effect_mix)*p.a),src.a);
+}
+technique Pass_vote {pass{vertex_shader=VSDefault(v);pixel_shader=PSVote(v);}}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSFinal(v);}}

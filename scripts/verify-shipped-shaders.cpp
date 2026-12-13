@@ -231,6 +231,7 @@ static const Contract contracts[] = {
  {"filter.living_field.effect",0,1,1,"0000",0,0},
  {"filter.voronoi_assembly.effect",0,1,0,"1000",0,0},
  {"filter.pixel_art.effect",0,0,0,"0000",0,0},
+ {"filter.palette_vote.effect",0,0,0,"0000",0,0},
  {"filter.reactive_sprite.effect",0,1,0,"1110",1,0},
  {"filter.ripple_glass.effect",0,0,0,"0000",0,0},
  {"filter.sight_depth_glass.effect",0,1,1,"0000",1,0},
@@ -1203,7 +1204,7 @@ int main(int argc,char**argv){
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
- if((file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
+ if((file.filename()=="filter.palette_vote.effect"||file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;
      for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
