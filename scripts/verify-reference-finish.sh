@@ -7,9 +7,15 @@ work="$(mktemp -d "${HS_FINISH_TMPDIR:-/tmp}/hs-reference-finish.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/home"
 python3 - "$work/small.png" <<'PYTEST'
-from PIL import Image
-import sys
-Image.new("RGB",(16,12),(20,30,40)).save(sys.argv[1])
+# Deterministic fixture; avoid a Pillow dependency on native CI runners.
+import struct, sys, zlib
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+with open(sys.argv[1], "wb") as f:
+    f.write(b"\x89PNG\r\n\x1a\n")
+    f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 12, 8, 2, 0, 0, 0)))
+    f.write(chunk(b"IDAT", zlib.compress((b"\0" + bytes([20, 30, 40]) * 16) * 12)))
+    f.write(chunk(b"IEND", b""))
 PYTEST
 c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-reference-finish.cpp" -o "$work/probe" $(pkg-config --libs libobs)
 runner=(xvfb-run -a)
