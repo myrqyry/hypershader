@@ -135,6 +135,8 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
         raise RuntimeError("Incomplete native shader render audit")
     print(f"Verified {len(rows)} shipped effect render contracts")
     run("bash", ROOT / "scripts/verify-beauty-gpu.sh", env=env)
+    env["HS_FINISH_LOG"] = str(work / "reference-finish.log")
+    run("bash", ROOT / "scripts/verify-reference-finish.sh", binary, data, env=env)
     run("bash", ROOT / "scripts/verify-aurelia-gpu.sh", env=env)
     run("python3", ROOT / "scripts/generate-tessera.py", "--check", env=env)
     run("bash", ROOT / "scripts/verify-tessera.sh", env=env)
