@@ -282,7 +282,7 @@ include db38aa0556947f0b9187ac0bacb15155cde5f8e1 data/shaders/root/source.latent
 include 8a00d030448e151d4a7d8c98eced2aca5762367b data/shaders/root/source.latent_manifold.effect
 include 2e93402e6355143c05759eed0fdda98d36536c7e data/shaders/root/source.latent_mosaic.effect
 include 5c2f12ed66752fb113507b6d2236186b66dd74b8 data/shaders/root/filter.cel_ink.effect
-include 7566fd963b3115764d768a1623051c8d090ab5be data/shaders/root/filter.cel_residual.effect
+include 679c99386bba7e3b45e96a82c5b7d0ec0500eac6 data/shaders/root/filter.cel_residual.effect
 include ad10ddc1d8ac573337924f72c0014785aea32dde data/shaders/root/filter.cel_tensor_flow.effect
 include f4c2bf7794f8002587e4d31e12b7d280f2b7b8f6 data/shaders/root/source.cel_cascade.effect
 include 9e2368d3c106906b77251eec40a81a40f1766419 data/shaders/root/source.cel_polarity.effect

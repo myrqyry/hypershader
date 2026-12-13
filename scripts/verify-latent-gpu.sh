@@ -8,6 +8,7 @@ runner=(xvfb-run -a)
 if [[ "${HS_LATENT_CURRENT_DISPLAY:-0}" == 1 ]]; then : "${DISPLAY:?Current display required}"; runner=(); fi
 family="${1:-latent}"
 case "$family" in latent|cel) ;; *) exit 2;; esac
+if [[ "$family" == cel ]]; then python3 "$repo/scripts/test-cel-tensor-projection.py"; fi
 shopt -s nullglob
 files=("$repo"/data/shaders/root/*."$family"_*.effect)
 [[ "${#files[@]}" == 6 ]]

@@ -6,13 +6,6 @@ uniform float3 hs_resolution;
 uniform float hs_time;
 struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
-float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
-float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
-float2 rot(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
-float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
-float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
-float3 palette(float v,float hue){return .45+.4*cos(6.2831853*(v+hue+float3(.05,.26,.47)));}
-
 uniform texture2d image;
 sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
 float4 straight(float4 c){return float4(c.a>.00001?c.rgb/c.a:float3(0,0,0),c.a);}
@@ -26,16 +19,6 @@ Patch samplePatch(float2 q,float2 p,float3 center){
  s.d=safeRGB(q-float2(p.x,0),center);s.e=center;s.f=safeRGB(q+float2(p.x,0),center);
  s.g=safeRGB(q+float2(-p.x,p.y),center);s.h=safeRGB(q+float2(0,p.y),center);s.i=safeRGB(q+p,center);return s;
 }
-float4 tensor(Patch p){
- float a=lum(p.a),b=lum(p.b),c=lum(p.c),d=lum(p.d),e=lum(p.e),f=lum(p.f),g=lum(p.g),h=lum(p.h),i=lum(p.i);
- float4 gx=float4(b-a+e-d,c-b+f-e,e-d+h-g,f-e+i-h)*.5;
- float4 gy=float4(d-a+e-b,e-b+f-c,g-d+h-e,h-e+i-f)*.5;
- float xx=dot(gx,gx)*.25,yy=dot(gy,gy)*.25,xy=dot(gx,gy)*.25,tr=xx+yy;
- float rad=sqrt(max((xx-yy)*(xx-yy)+4*xy*xy,0));
- float ang=.5*atan2(2*xy,xx-yy+.000001);
- return float4(cos(ang),sin(ang),rad/max(tr,.00001),sqrt(max((tr+rad)*.5,0)));
-}
-float3 gaussian(Patch p){return (p.a+p.c+p.g+p.i)*.0625+(p.b+p.d+p.f+p.h)*.125+p.e*.25;}
 float3 lowBound(Patch p){return min(min(min(p.a,p.b),min(p.c,p.d)),min(min(p.e,p.f),min(p.g,min(p.h,p.i))));}
 float3 highBound(Patch p){return max(max(max(p.a,p.b),max(p.c,p.d)),max(max(p.e,p.f),max(p.g,max(p.h,p.i))));}
 
@@ -52,13 +35,22 @@ uniform float flat_protect; // @label "Flat Area Protection" @min 0 @max 1 @step
 float4 PSMain(VertData v):TARGET{
  float4 src=straight(image.Sample(samp,v.uv));if(effect_mix<=0||sharpness<=0||src.a<.999)return src;
  Patch p=samplePatch(v.uv,px()*radius,src.rgb);
- float4 st=tensor(p);
+ // Compute luminance and quadrant gradients once for both J and H.
  float a=lum(p.a),b=lum(p.b),c=lum(p.c),d=lum(p.d),e=lum(p.e),f=lum(p.f),g=lum(p.g),h=lum(p.h),i=lum(p.i);
+ float4 gx=float4(b-a+e-d,c-b+f-e,e-d+h-g,f-e+i-h)*.5;
+ float4 gy=float4(d-a+e-b,e-b+f-c,g-d+h-e,h-e+i-f)*.5;
+ float xx=dot(gx,gx)*.25,yy=dot(gy,gy)*.25,xy=dot(gx,gy)*.25;
+ float tr=xx+yy,invTrace=1/max(tr,.00001),diff=xx-yy;
+ float rad=sqrt(max(diff*diff+4*xy*xy,0));
+ float confidence=saturate(rad*invTrace);
+ float magnitude=sqrt(max((tr+rad)*.5,0));
  float dxx=d+f-2*e,dyy=b+h-2*e,dxy=(i-g-c+a)*.25;
- float directional=st.x*st.x*dxx+st.y*st.y*dyy+2*st.x*st.y*dxy;
- float lap=lerp(.5*(dxx+dyy),directional,st.z);
- float gate=smoothstep(edge_floor,edge_floor+.12,st.w);
- gate=lerp(1,gate,flat_protect)*lerp(1,st.z,coherence);
+ // Isotropic + coherence * (principal Hessian projection - isotropic).
+ // Algebraic cancellation avoids reconstructing a signed eigenvector.
+ float iso=.5*(dxx+dyy);
+ float lap=iso+(.5*diff*(dxx-dyy)+2*xy*dxy)*invTrace;
+ float gate=smoothstep(edge_floor,edge_floor+.12,magnitude);
+ gate=lerp(1,gate,flat_protect)*lerp(1,confidence,coherence);
  float residual=clamp((max(-lap,0)*.85-max(lap,0)*(1+line_darken*2.5))*sharpness*gate,-residual_limit,residual_limit);
  float3 wet=src.rgb+residual;
  wet=lerp(wet,clamp(wet,lowBound(p),highBound(p)),anti_ring);

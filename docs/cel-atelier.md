@@ -87,3 +87,55 @@ NVIDIA RTX 2070 SUPER. See local Windows-storage logs for details.
 
 These are synthetic pixel tests, not subjective visual equivalence,
 full-resolution throughput, training, or learned upscaling qualification.
+
+
+## Angle-free residual projection
+
+For a symmetric structure tensor J, the principal eigenvector projector
+has a closed form. Combining its Hessian projection with the isotropic
+average using the existing coherence weight cancels the eigenvector:
+
+    trace = max(Jxx + Jyy, 1e-5)
+    iso = (Hxx + Hyy) / 2
+    lap = iso + ((Jxx-Jyy)*(Hxx-Hyy)/2 + 2*Jxy*Hxy)/trace
+
+This removes atan2, sin and cos from the projection, shares the nine
+luminance evaluations, and avoids the prior artificial orientation bias
+near degenerate gradients. The original strength, polarity, edge
+threshold, range clamp and alpha behavior are retained. Coherence is
+clamped to [0,1] against floating-point roundoff. The eigenvector-free
+expression is valid for this coherence-weighted projection, not a
+general replacement for filters that sample along a tangent.
+
+A Wolfram symbolic calculation confirmed equivalence with the unbiased
+eigenvector form, including the guarded denominator and isotropic limit.
+The independent Python check covers 20,000 deterministic positive
+semidefinite tensors and arbitrary symmetric Hessians plus exact axes,
+diagonals and zero cases; maximum double-precision error 8.88e-16.
+The check runs with the Cel GPU probe in shared CI.
+
+On the local RTX 2070 SUPER, direct native libobs GPU timer queries
+(20 samples per configuration, alternating old/new after warmup) gave:
+
+| Size | Settings/fixture | Previous ms | Direct ms |
+| --- | --- | ---: | ---: |
+| 1280x720 | Default, color pattern | .05654 | .05406 |
+| 1280x720 | Extreme, soft grayscale | .05245 | .05120 |
+| 1920x1080 | Default, color pattern | .11706 | .11293 |
+| 1920x1080 | Extreme, soft grayscale | .11512 | .11149 |
+
+Default pixels were byte-identical at both resolutions; extreme settings
+differed by at most one byte (mean absolute difference approximately
+0.000515 byte per channel including alpha at 1080p). These measurements
+cover a single native draw, not capture, conversion, render contention,
+OBS end-to-end FPS or other GPUs. No fixed speedup is promised.
+
+Reproduce against the previous implementation:
+
+    old=$(mktemp)
+    git show 44b0c96:data/shaders/root/filter.cel_residual.effect > "$old"
+    bash scripts/benchmark-cel-tensor.sh "$old"
+    rm "$old"
+
+The benchmark takes an explicit previous shader file so it can also
+be used with exported source packages when a baseline is supplied.
