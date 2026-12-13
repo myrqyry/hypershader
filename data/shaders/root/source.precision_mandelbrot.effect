@@ -1,0 +1,78 @@
+// @label "Precision - Mandelbrot Explorer"
+// @description "Exact fixed-point coordinates for extreme zooms; opt-in deep precision costs more GPU work."
+#include "../../stdlib/precision.glsl"
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform int center_preset; // @label "Center" @list "Seahorse Valley,Left tip,Main cusp,Custom exact words" @default 0 @group "Camera"
+uniform int precision_mode; // @label "Arithmetic" @list "Fast float (shallow),70-bit fractional (deep)" @default 0 @group "Camera"
+uniform int zoom_bits; // @label "Zoom exponent (2^n)" @min 0 @max 50 @step 1 @default 0 @group "Camera"
+uniform float pan_x; // @label "Local X offset" @min -1 @max 1 @step 0.001 @default 0 @group "Camera"
+uniform float pan_y; // @label "Local Y offset" @min -1 @max 1 @step 0.001 @default 0 @group "Camera"
+uniform int iterations; // @label "Iterations" @min 16 @max 128 @step 1 @default 64 @group "Appearance"
+uniform int view_mode; // @label "Display" @list "Color palette,Escape count grayscale" @default 0 @group "Appearance"
+uniform float palette_phase; // @label "Palette phase" @min 0 @max 1 @step 0.01 @default 0.15 @group "Appearance"
+uniform int center_x0; // @label "X word 0 (low)" @min 0 @max 1048575 @default 0 @group "Exact X words" @show_if "center_preset == 3"
+uniform int center_x1; // @label "X word 1" @min 0 @max 1048575 @default 0 @group "Exact X words" @show_if "center_preset == 3"
+uniform int center_x2; // @label "X word 2" @min 0 @max 1048575 @default 0 @group "Exact X words" @show_if "center_preset == 3"
+uniform int center_x3; // @label "X word 3 (high)" @min 0 @max 1048575 @default 0 @group "Exact X words" @show_if "center_preset == 3"
+uniform int center_y0; // @label "Y word 0 (low)" @min 0 @max 1048575 @default 0 @group "Exact Y words" @show_if "center_preset == 3"
+uniform int center_y1; // @label "Y word 1" @min 0 @max 1048575 @default 0 @group "Exact Y words" @show_if "center_preset == 3"
+uniform int center_y2; // @label "Y word 2" @min 0 @max 1048575 @default 0 @group "Exact Y words" @show_if "center_preset == 3"
+uniform int center_y3; // @label "Y word 3 (high)" @min 0 @max 1048575 @default 0 @group "Exact Y words" @show_if "center_preset == 3"
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+hs_fixed centerX(){
+ if(center_preset==1)return hs_fixed_from_float(-2.0);
+ if(center_preset==2)return hs_fixed_from_float(0.25);
+ if(center_preset==3)return hs_fixed_words(clamp(float4(center_x0,center_x1,center_x2,center_x3),0,1048575));
+ return hs_fixed_make(float4(139,905,112,334),float4(888,520,262,1023));
+}
+hs_fixed centerY(){
+ if(center_preset==1||center_preset==2)return hs_fixed_zero();
+ if(center_preset==3)return hs_fixed_words(clamp(float4(center_y0,center_y1,center_y2,center_y3),0,1048575));
+ return hs_fixed_make(float4(759,739,865,851),float4(490,1013,134,0));
+}
+int escapeFast(float2 c,int limit){
+ float2 z=float2(0,0);
+ for(int i=0;i<128;i++){
+  if(i>=limit)return limit;
+  if(dot(z,z)>4.0)return i;
+  z=float2(z.x*z.x-z.y*z.y,2.0*z.x*z.y)+c;
+ }return limit;
+}
+int escapeDeep(hs_fixed cr,hs_fixed ci,int limit){
+ hs_fixed zr=hs_fixed_zero(),zi=zr;
+ hs_fixed four=hs_fixed_from_float(4.0);
+ // Bound initial coordinates before squaring; inputs outside the radius escape at step 1.
+ if(abs(hs_fixed_to_float(cr))>2.1||abs(hs_fixed_to_float(ci))>2.1)return 1;
+ for(int i=0;i<128;i++){
+  if(i>=limit)return limit;
+  hs_fixed rr=hs_fixed_mul(zr,zr),ii=hs_fixed_mul(zi,zi);
+  if(hs_fixed_gt(hs_fixed_add(rr,ii),four))return i;
+  hs_fixed cross=hs_fixed_mul(zr,zi);
+  zr=hs_fixed_add(hs_fixed_sub(rr,ii),cr);zi=hs_fixed_add(hs_fixed_add(cross,cross),ci);
+ }return limit;
+}
+float4 PSMain(VertData v):TARGET{
+ int limit=clamp(iterations,16,128);
+ float2 size=max(hs_resolution.xy,float2(1,1));
+ float2 p=(floor(v.uv*size)+0.5-size*0.5)/size.y+float2(pan_x,pan_y);
+ float span=exp2(-float(clamp(zoom_bits,0,50)));
+ hs_fixed cx=centerX(),cy=centerY();
+ int count=0;
+ if(precision_mode==1){
+  // Construct the offset separately: adding it to a float center would discard it.
+  if(abs(hs_fixed_to_float(cx))>4.0||abs(hs_fixed_to_float(cy))>4.0||abs(p.x*span)>8.0||abs(p.y*span)>8.0)count=1;
+  else{
+   hs_fixed x=hs_fixed_add(cx,hs_fixed_from_float(p.x*span));
+   hs_fixed y=hs_fixed_add(cy,hs_fixed_from_float(p.y*span));
+   count=escapeDeep(x,y,limit);
+  }
+ }else count=escapeFast(float2(hs_fixed_to_float(cx),hs_fixed_to_float(cy))+p*span,limit);
+ float t=float(count)/float(limit);
+ if(view_mode==1)return float4(t,t,t,1);
+ if(count==limit)return float4(.009,.012,.025,1);
+ float3 color=.5+.5*cos(6.2831853*(float3(0.03,.31,.67)+palette_phase+sqrt(t)*2.5));
+ return float4(color,1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

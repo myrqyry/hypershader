@@ -355,6 +355,14 @@ materials, adjustable stroke weight, outline and glow, plus video-filled
 lettering and compatibility with the existing Living Field reaction graph.
 See the [Type Studio guide](docs/type-studio.md).
 
+### Precision Studio
+
+**Mandelbrot Explorer** adds an opt-in 70-fractional-bit fixed-point
+camera and iterative arithmetic for deep fractal zooms. Use the fast
+float mode for ordinary rendering, or exact coordinate words and the
+deep mode for precision experiments. See [Precision Studio](docs/precision-studio.md)
+for controls, the decimal coordinate converter and performance limits.
+
 ### Foundry typographic collection
 
 Six original procedural drafting and video-filter effects inspired by

@@ -174,6 +174,7 @@ static const Contract contracts[] = {
  {"filter.lookdev_collider_inspect.effect",0,0,0,"0000",0,0},
  {"filter.lookdev_kinetic_bloom.effect",0,0,0,"0000",0,0},
  {"source.foundry_dyadic.effect",1,0,0,"0000",0,0},
+ {"source.precision_mandelbrot.effect",1,0,0,"0000",0,0},
  {"source.foundry_masters.effect",1,0,0,"0000",0,0},
  {"filter.foundry_isocontour.effect",0,0,0,"0000",0,0},
  {"filter.foundry_harmonizer.effect",0,0,0,"0000",0,0},
