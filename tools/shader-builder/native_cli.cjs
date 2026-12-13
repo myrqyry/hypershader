@@ -3,6 +3,12 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const context = vm.createContext({window:{},console:{warn(){},error(){},log(){}}});
 try {
     const op=process.argv[2];
+    if(op==='pipeline-import-mpv'){
+        if(process.argv.length!==3)throw Error('Unexpected import arguments');
+        const doc=require('./engine/pass_mpv.cjs').convert(fs.readFileSync(0,'utf8'));
+        process.stdout.write(JSON.stringify(doc,null,2)+'\n');
+        return;
+    }
     if(op==='pipeline-decompile'){
         if(process.argv.length!==3)throw Error('Unexpected migration arguments');
         const raw=fs.readFileSync(0,'utf8');

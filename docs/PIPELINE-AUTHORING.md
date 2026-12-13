@@ -32,6 +32,42 @@ applying it to a live source. The example provides a persistent
 half-resolution bright-pass trail, quarter-resolution blur and
 full-resolution alpha-preserving composition.
 
+## Import static mpv GLSL hooks
+
+The local CLI can translate a restricted subset of the
+[mpv GLSL hook format](https://mpv.io/manual/master/#options-glsl-shader)
+into editable pipeline JSON:
+
+    node tools/shader-builder/native_cli.cjs pipeline-import-mpv < local.glsl > imported.pipeline.json
+    bash scripts/check-native-pipeline.sh imported.pipeline.json
+    node tools/shader-builder/native_cli.cjs pipeline-compile < imported.pipeline.json > imported.effect
+
+Use a new output filename; the original GLSL is never changed.
+Two to nine same-size `HOOK MAIN` blocks are supported. Intermediate
+blocks must save into unique custom names, with explicit bindings to
+`HOOKED` (original OBS input) or previously saved textures. The final
+block has no SAVE. Each block is a single `vec4 hook()` body. Named
+texture samples, positions and sizes map to the native texture inputs;
+intermediates use RGBA32F and linear clamp sampling. Basic vector types,
+mix and fract are lowered to native syntax.
+
+This is a small source adapter, not an mpv host, GLSL compiler, general
+shader translator, or resizing implementation. Unsupported directives
+(including WIDTH/HEIGHT, WHEN, OFFSET, COMPUTE, TEXTURE and PARAM),
+other hook points, helper functions, macros and unsupported GLSL
+constructs are rejected. No equivalence with mpv color management,
+texture orientation for arbitrary coordinate transformations, source
+alpha handling or general shader behavior is implied. Review generated
+code and validate with libobs before applying; only use shaders you
+have permission to use. The original source license still applies.
+
+The native test uses an original two-block opaque SDR fixture and
+compares every pixel against an independent CPU result. Mesa llvmpipe
+and NVIDIA RTX 2070 SUPER each passed 32,640 pixels, maximum one
+8-bit code-value difference. No new runtime, downloaded shader
+assets or GPU performance claim. This is currently CLI-only; use
+the generated JSON in the existing Pipeline editor.
+
 ## Source maps and native diagnostics
 
     node tools/shader-builder/native_cli.cjs pipeline-bundle < tools/shader-builder/examples/persistent-glow.pipeline.json

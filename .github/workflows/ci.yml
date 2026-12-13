@@ -42,6 +42,7 @@ jobs:
       - name: Verify declarative pipeline and native graph compiler
         run: |
           node scripts/test-pass-authoring.cjs
+          node scripts/test-mpv-import.cjs
           node scripts/test-pipeline-diagnostics.cjs
           node scripts/test-pipeline-modules.cjs
           node scripts/test-pipeline-migration.cjs

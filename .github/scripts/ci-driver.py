@@ -147,3 +147,4 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     run("python3", ROOT / "scripts/generate-tessera.py", "--check", env=env)
     run("bash", ROOT / "scripts/verify-tessera.sh", env=env)
     run("bash", ROOT / "scripts/verify-twigl-native.sh", binary, data, env=env)
+    run("bash", ROOT / "scripts/verify-mpv-import.sh", binary, env=env)
