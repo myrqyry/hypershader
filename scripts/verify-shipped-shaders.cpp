@@ -95,6 +95,7 @@ static const Contract contracts[] = {
  {"filter.crowd_glow.effect",0,0,0,"0000",1,0},
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
+ {"filter.reference_finish.effect",0,0,0,"1100",1,0},
  {"filter.hue_correct.effect",0,0,0,"0000",0,0},
  {"filter.hdr_scope.effect",0,0,0,"0000",0,0},
  {"filter.despill.effect",0,0,0,"0000",0,0},

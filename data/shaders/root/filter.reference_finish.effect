@@ -1,0 +1,94 @@
+// @label "Reference Finish"
+// @description "Preserve color, lighting and texture from a separately aligned original. Optional selection mask and comparison views. No neural model or geometric warp."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform texture2d original_frame; // @input 0 @label "Aligned Original"
+uniform float4 original_frame_resolution;
+uniform texture2d selection_mask; // @input 1 @label "Selection Mask"
+uniform float4 selection_mask_resolution;
+uniform float enhancement_mix; // @label "Enhanced Image Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Preservation"
+uniform float color_hold; // @label "Preserve Original Color" @min 0 @max 1 @step 0.01 @default 0 @group "Preservation"
+uniform float lighting_hold; // @label "Preserve Original Lighting" @min 0 @max 1 @step 0.01 @default 0 @group "Preservation"
+uniform float texture_hold; // @label "Preserve Original Texture" @min 0 @max 1 @step 0.01 @default 0 @group "Preservation"
+uniform float separation_radius; // @label "Separation Radius (Pixels)" @min 1 @max 32 @step 1 @default 4 @group "Preservation"
+uniform float highlight_hold; // @label "Preserve Bright Areas" @min 0 @max 1 @step 0.01 @default 0 @group "Protection"
+uniform float shadow_hold; // @label "Preserve Dark Areas" @min 0 @max 1 @step 0.01 @default 0 @group "Protection"
+uniform float artifact_guard; // @label "Artifact Guard" @min 0 @max 1 @step 0.01 @default 0 @group "Protection"
+uniform int region_mode; // @label "Enhance Region" @list "Whole Image,Inside Mask,Outside Mask" @default 0 @group "Selection"
+uniform int view_mode; // @label "Comparison" @list "Result,Original,Difference,Wipe" @default 0 @group "Comparison"
+uniform float wipe_position; // @label "Wipe Position" @min 0 @max 1 @step 0.01 @default 0.5 @group "Comparison" @show_if "view_mode == 3"
+sampler_state finishSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float luminance(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
+bool same_size(float2 size){return size.x>=1.0&&size.y>=1.0&&abs(size.x-hs_resolution.x)<0.5&&abs(size.y-hs_resolution.y)<0.5;}
+float2 residual_tap(float2 uv,float3 guide){
+    float4 dry=original_frame.Sample(finishSampler,uv);
+    float4 wet=image.Sample(finishSampler,uv);
+    float3 diff=dry.rgb-guide;
+    float weight=step(0.999,dry.a)*step(0.999,wet.a)/(1.0+24.0*dot(diff,diff));
+    return float2(luminance(wet.rgb-dry.rgb)*weight,weight);
+}
+float4 PSMain(VertData v):TARGET{
+    float4 wet=image.Sample(finishSampler,v.uv);
+    // Independent OBS inputs are not guaranteed to be time/geometry aligned.
+    // Refuse a size mismatch and leave nonopaque pixels unchanged.
+    // The native filter capture contains associated RGB; the ordinary OBS
+    // filter draw applies alpha. Undo association for untouched translucent
+    // pixels so an extra finishing filter does not darken their coverage.
+    if(wet.a<0.999)return float4(wet.a>0.00001?wet.rgb/wet.a:float3(0.0,0.0,0.0),wet.a);
+    if(!same_size(original_frame_resolution.xy))return wet;
+    float4 dry=original_frame.Sample(finishSampler,v.uv);
+    if(dry.a<0.999)return wet;
+    if(view_mode==1)return float4(dry.rgb,wet.a);
+    if(view_mode==3&&v.uv.x<wipe_position)return float4(dry.rgb,wet.a);
+    if(view_mode==0&&enhancement_mix>=1.0&&color_hold==0.0&&lighting_hold==0.0&&texture_hold==0.0&&
+       highlight_hold==0.0&&shadow_hold==0.0&&artifact_guard==0.0&&region_mode==0)return wet;
+    float3 delta=wet.rgb-dry.rgb;
+    float y=luminance(delta);
+    if(color_hold>0.0||lighting_hold>0.0||texture_hold>0.0){
+        float low=y;
+        if(lighting_hold!=texture_hold){
+            float2 p=max(separation_radius,1.0)/max(hs_resolution.xy,1.0);
+            float2 sum=float2(2.0*y,2.0);
+            sum+=residual_tap(v.uv+float2(p.x,0.0),dry.rgb);
+            sum+=residual_tap(v.uv-float2(p.x,0.0),dry.rgb);
+            sum+=residual_tap(v.uv+float2(0.0,p.y),dry.rgb);
+            sum+=residual_tap(v.uv-float2(0.0,p.y),dry.rgb);
+            sum+=residual_tap(v.uv+p,dry.rgb);sum+=residual_tap(v.uv-p,dry.rgb);
+            sum+=residual_tap(v.uv+float2(p.x,-p.y),dry.rgb);
+            sum+=residual_tap(v.uv+float2(-p.x,p.y),dry.rgb);
+            low=sum.x/max(sum.y,0.000001);
+        }
+        float dy=(1.0-lighting_hold)*low+(1.0-texture_hold)*(y-low);
+        delta=(1.0-color_hold)*(delta-float3(y,y,y))+float3(dy,dy,dy);
+    }
+    float weight=saturate(enhancement_mix);
+    float original_y=luminance(dry.rgb);
+    weight*=1.0-highlight_hold*smoothstep(0.70,0.95,original_y);
+    weight*=1.0-shadow_hold*(1.0-smoothstep(0.05,0.20,original_y));
+    if(artifact_guard>0.0){
+        float2 p=1.0/max(hs_resolution.xy,1.0);
+        float contrast=abs(original_y-luminance(original_frame.Sample(finishSampler,v.uv+float2(p.x,0.0)).rgb));
+        contrast=max(contrast,abs(original_y-luminance(original_frame.Sample(finishSampler,v.uv-float2(p.x,0.0)).rgb)));
+        contrast=max(contrast,abs(original_y-luminance(original_frame.Sample(finishSampler,v.uv+float2(0.0,p.y)).rgb)));
+        contrast=max(contrast,abs(original_y-luminance(original_frame.Sample(finishSampler,v.uv-float2(0.0,p.y)).rgb)));
+        float3 magnitude=abs(delta);
+        float peak=max(magnitude.r,max(magnitude.g,magnitude.b));
+        float limit=0.025+2.5*contrast;
+        weight*=lerp(1.0,min(1.0,limit/max(peak,0.000001)),artifact_guard);
+    }
+    if(region_mode!=0){
+        if(!same_size(selection_mask_resolution.xy))weight=0.0;
+        else {
+            float mask=saturate(selection_mask.Sample(finishSampler,v.uv).r);
+            weight*=region_mode==1?mask:1.0-mask;
+        }
+    }
+    float3 result=dry.rgb+delta*weight;
+    // No HDR clipping here; output keeps the enhanced input's alpha.
+    if(view_mode==2)result=saturate(4.0*abs(result-dry.rgb));
+    return float4(result,wet.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
