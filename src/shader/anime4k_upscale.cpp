@@ -18,7 +18,7 @@ struct Filter {
     gs_effect_t* effect=nullptr;
     gs_texrender_t* capture=nullptr;
     gs_texrender_t* feature[2]{};
-    gs_texture_t* dummy=nullptr;
+    gs_texture_t* zero_features=nullptr;
     std::atomic<float> mix{1};
     uint64_t bytes=0;
     uint32_t width=0,height=0;
@@ -71,7 +71,7 @@ obs_properties_t* props(void*){
 void destroy(void* data){
     auto*f=static_cast<Filter*>(data);if(!f)return;
     obs_enter_graphics();releaseTargets(f);
-    if(f->dummy)gs_texture_destroy(f->dummy);
+    if(f->zero_features)gs_texture_destroy(f->zero_features);
     if(f->effect)gs_effect_destroy(f->effect);
     obs_leave_graphics();delete f;
 }
@@ -81,9 +81,9 @@ void* create(obs_data_t*d,obs_source_t*source){
     obs_enter_graphics();
     if(path)f->effect=gs_effect_create_from_file(path,&error);
     const uint32_t black=0;const uint8_t*ptr=reinterpret_cast<const uint8_t*>(&black);
-    f->dummy=gs_texture_create(1,1,GS_RGBA,1,&ptr,0);
+    f->zero_features=gs_texture_create(1,1,GS_RGBA,1,&ptr,0);
     obs_leave_graphics();bfree(path);
-    if(!f->effect||!f->dummy){
+    if(!f->effect||!f->zero_features){
         blog(LOG_WARNING,"[hypershader] Anime4K x2 effect unavailable: %s",error?error:"texture allocation failed");
         bfree(error);destroy(f);return nullptr;
     }
@@ -125,7 +125,7 @@ void render(void* data,gs_effect_t*){
     auto*fx=f->effect;
     auto param=[&](const char*name){return gs_effect_get_param_by_name(fx,name);};
     vec2 size;vec2_set(&size,float(e.w),float(e.h));
-    auto*last=f->dummy;
+    auto*last=f->zero_features;
     const char*techniques[]={"Conv0","Conv1","Conv2","Conv3"};
     if(mix>0){
         for(int i=0;i<4;++i){
@@ -138,7 +138,7 @@ void render(void* data,gs_effect_t*){
             while(gs_effect_loop(fx,techniques[i]))gs_draw_sprite(input,0,e.w,e.h);
             gs_blend_state_pop();end(t);
             last=gs_texrender_get_texture(t);
-            if(!last){last=f->dummy;mix=0;break;}
+            if(!last){last=f->zero_features;mix=0;break;}
         }
     }
     gs_effect_set_texture(param("image"),input);

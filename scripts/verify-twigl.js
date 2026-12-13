@@ -44,14 +44,14 @@ assert.throws(()=>api.prepare('#include "secret"\no=vec4(1.0);','geekest'),/dire
 if(process.env.HS_TWIGL_FIXTURES) cases.forEach(([m,s],i)=>fs.writeFileSync(path.join(process.env.HS_TWIGL_FIXTURES, 'twigl-'+i+'.effect'),api.prepare(s,m).native));
 async function snapshots(){
  const link='https://twigl.app/?ol=true&ss=-P6lpvcajG9e0mC9j4U_';
- const fake=async(url,options)=>{
+ const snapshot_fixture_fetch=async(url,options)=>{
   assert.equal(url,'https://twigl-f67a0.firebaseio.com/snapshot/-P6lpvcajG9e0mC9j4U_.json');
   assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
   return new Response(JSON.stringify({graphics:{mode:7,source:'o=vec4(1.0);'},sound:{source:'vec2 mainSound(float time){return vec2(0.0);}'}}),{status:200});
  };
- const d=await api.loadTwiglUrl(link,fake);
+ const d=await api.loadTwiglUrl(link,snapshot_fixture_fetch);
  assert.equal(d.source,'o=vec4(1.0);');assert.equal(d.mode,'geekest');assert.match(d.soundSource,/mainSound/);
- await assert.rejects(api.loadTwiglUrl('https://twigl.app/?ss=../private',fake),/snapshot id/i);
+ await assert.rejects(api.loadTwiglUrl('https://twigl.app/?ss=../private',snapshot_fixture_fetch),/snapshot id/i);
  await assert.rejects(api.loadTwiglUrl(link,async()=>new Response('denied',{status:403})),/403/);
  await assert.rejects(api.loadTwiglUrl(link,async()=>new Response('null',{status:200})),/snapshot/i);
  await assert.rejects(api.loadTwiglUrl(link,async()=>new Response('x'.repeat(524289),{status:200})),/too large/i);
