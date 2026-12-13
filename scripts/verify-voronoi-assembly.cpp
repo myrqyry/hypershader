@@ -53,7 +53,14 @@ int main(int argc,char** argv){
  save("textured.ppm",zoomed);
  obs_data_set_int(cfg,"param_motion_clock",2);obs_source_update(filter,cfg);REQUIRE(zoomed==stable()); // no musical clock: manual fallback
  obs_data_set_int(cfg,"param_motion_clock",1);obs_data_set_double(cfg,"param_motion_speed",0);obs_source_update(filter,cfg);REQUIRE(zoomed==stable());
- set("param_motion_speed",1);auto moving=stable();std::this_thread::sleep_for(120ms);auto moving2=stable();REQUIRE(diff(moving,moving2)>W*H/200);
+ set("param_motion_speed",1);auto moving=stable();
+ size_t motionChange=0;
+ for(int i=0;i<6&&motionChange<=W*H/200;i++){
+   std::this_thread::sleep_for(80ms);
+   motionChange=std::max(motionChange,diff(moving,stable()));
+ }
+ std::printf("ASSEMBLY_MOTION changed=%zu\n",motionChange);
+ REQUIRE(motionChange>W*H/200);
  obs_data_set_int(cfg,"param_motion_clock",0);obs_source_update(filter,cfg);REQUIRE(zoomed==stable());
  // Perspective, orbit, clipping of projected backdrop shadows and optional
  // inter-shard occlusion must preserve exact accelerated/reference parity.

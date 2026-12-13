@@ -264,3 +264,43 @@ other graphics backends and representative live-scene performance. The native fi
 [VFX Lab](VFX-LAB.md), sharing the original geometry generator. It does
 not share the filter's full prism renderer, lighting or acceleration.
 Sight integration remains open.
+
+### December 13 shader-switch crash investigation
+
+The reported OBS 32.2.0 session on RTX 2070 SUPER ended immediately
+after successful compilation of Voronoi Assembly following Tessera
+Tracking Ink. No matching OBS core or fatal driver record was found.
+The exact failure has not been reproduced in isolation.
+
+Inspection found a separate unsafe ownership pattern: asynchronous
+shader completion and settings update both freed and replaced the same
+requested shader-path string, and picker callbacks read that pointer
+without synchronization. The request now owns its path, publishes it
+under the instance mutex and graphics context before queuing the job,
+and assigns a request generation. Superseded completion jobs are
+discarded before compilation. Completion no longer writes the requested
+path; UI path consumers copy it under the mutex. The picker relies on
+the compiler's deferred property refresh rather than comparing mutable
+paths. These changes remove a concrete lifetime hazard; they are not a
+verified root-cause diagnosis of the reported OBS exit.
+
+The native switch regression exercises six selections through the
+actual preset modified callback, checks compile receipts, renders
+and rebuilds properties. The 1280x720 camera-like source was tested
+on the RTX 2070 SUPER with the installed Emulens and Sight Unified
+Tracking filters and a copied local face-landmarker task in an
+isolated profile. All six switches passed, and the face tracker loaded.
+A simpler standalone switch fixture also passed with the old module,
+so a green switch test is not proof that the original crash is fixed.
+The native Voronoi assembly suite passed after the animation test was
+made phase-independent by checking several samples instead of one
+potentially symmetric pair.
+
+    HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-switch.sh MODULE DATA
+    HS_ASSEMBLY_HARDWARE=1 HS_SWITCH_FACE_MODEL=/path/to/face_landmarker.task bash scripts/verify-voronoi-switch.sh MODULE DATA SIGHT_MODULE SIGHT_DATA EMULENS_MODULE EMULENS_DATA
+
+The fixture is synthetic video, not the user's camera or complete
+frontend/scene; actual live-scene qualification remains outstanding.
+The legacy shader-UI-boundaries and category-picker suites also failed
+against the pre-patch installed build (missing shader/catalog fixtures
+and UI handler errors); they are not reported as passing.

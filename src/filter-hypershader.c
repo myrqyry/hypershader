@@ -2316,6 +2316,7 @@ struct mp_update_task_data {
 
 struct shader_load_task_data {
 	struct hypershader_data *s;
+	uint64_t generation;
 	char *path;
 	obs_data_t *settings; /* Copy of settings for applying defaults */
 };
@@ -2708,6 +2709,11 @@ static void filter_update(void *data, obs_data_t *settings)
 			     new_path, s->data_path);
 		}
 	}
+    /* The request path is owned by the settings path, never by completion.
+     * Serialize request publication against the graphics-thread swap and
+     * protect UI readers with the same instance mutex. */
+    obs_enter_graphics();
+    pthread_mutex_lock(&s->mutex);
 	if(s->shader_path && strcmp(s->shader_path,new_path)!=0)
         obs_data_set_bool(settings,"sight_preserve_coordinates",false);
     atomic_store_explicit(&s->sight_preserve_coordinates,obs_data_get_bool(settings,"sight_preserve_coordinates") ? 1u : 0u, memory_order_seq_cst);
@@ -2722,8 +2728,11 @@ static void filter_update(void *data, obs_data_t *settings)
 		}
 		/* Queue asynchronous shader loading task */
 		struct shader_load_task_data *task_data = bzalloc(sizeof(*task_data));
-		task_data->s = s;
-		task_data->path = bstrdup(new_path);
+        task_data->s = s;
+        task_data->generation = ++s->shader_request_generation;
+        task_data->path = bstrdup(new_path);
+        bfree(s->shader_path);
+        s->shader_path = bstrdup(new_path);
 		task_data->settings = obs_data_create();
 		obs_data_apply(task_data->settings, settings); /* Copy current settings */
 
@@ -2740,11 +2749,9 @@ static void filter_update(void *data, obs_data_t *settings)
 		pthread_cond_signal(&s->shader_load_cond);
 		pthread_mutex_unlock(&s->shader_load_mutex);
 
-		/* Update path immediately for UI feedback */
-		if (s->shader_path)
-			bfree(s->shader_path);
-		s->shader_path = bstrdup(new_path);
-	}
+    }
+    pthread_mutex_unlock(&s->mutex);
+    obs_leave_graphics();
 
 	/* Note: Removed duplicate inputs mirroring - channels are the only input system now */
 	for (int i = 0; i < CHANNEL_COUNT; i++) {
@@ -4057,6 +4064,19 @@ static void shader_load_complete_task(void *param)
 	/* OBS_TASK_GRAPHICS may execute without a current graphics context.
 	 * Enter explicitly before creating or destroying effect objects. */
 	obs_enter_graphics();
+    pthread_mutex_lock(&s->mutex);
+    const bool stale = task->generation != s->shader_request_generation;
+    pthread_mutex_unlock(&s->mutex);
+    if (stale) {
+        /* Latest request owns the pending status. Do not compile/swap a
+         * superseded job, free the current path, or refresh its properties. */
+        obs_leave_graphics();
+        bfree(task->path);
+        obs_data_release(task->settings);
+        obs_source_release(s->context);
+        bfree(task);
+        return;
+    }
 	shader_resource_t *res = load_shader_resource(s, task->path);
 	const bool compiled = res && res->effect && res->rc;
 
@@ -4391,16 +4411,13 @@ static void shader_load_complete_task(void *param)
 		if (old_audio_values)
 			bfree(old_audio_values);
 
-		if (s->shader_path)
-			bfree(s->shader_path);
-		s->shader_path = bstrdup(task->path);
 		bfree(s->performance_compiled_path);
 		s->performance_compiled_path = bstrdup(obs_data_get_string(task->settings, "shader_file"));
 
 #ifdef _DEBUG
 		if (s->watcher)
 			shader_watcher_destroy((struct shader_watcher *)s->watcher);
-		s->watcher = shader_watcher_create(s->shader_path);
+		s->watcher = shader_watcher_create(task->path);
 #endif
 
 		if (s->shader_error) {

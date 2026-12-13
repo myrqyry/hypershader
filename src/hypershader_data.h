@@ -292,7 +292,8 @@ struct hypershader_data {
 
 	void *watcher;           /* struct shader_watcher* (dev mode) */
 
-	char *shader_path;
+	char *shader_path; /* requested path; protected by mutex */
+	uint64_t shader_request_generation; /* protected by mutex */
 	char *performance_compiled_path;
 	/* Single pending clean draw for the bundled P-Frame Drift filter.
 	 * Control request is cleared on shader replacement; graphics owns binding. */

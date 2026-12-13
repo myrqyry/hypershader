@@ -1287,19 +1287,28 @@ void load_user_presets(void)
 	pthread_mutex_unlock(&global_metadata_mutex);
 }
 
+static char *shader_path_snapshot(struct hypershader_data *s)
+{
+    if(!s)return NULL;
+    pthread_mutex_lock(&s->mutex);
+    char *path=s->shader_path?bstrdup(s->shader_path):NULL;
+    pthread_mutex_unlock(&s->mutex);
+    return path;
+}
+
 /* Save current shader file into user presets directory (auto-named if needed) */
 static bool save_current_shader_as_preset(struct hypershader_data *s, const char *name)
 {
 	if (!s)
 		return false;
-	if (!s->shader_path || !s->shader_path[0]) {
-		blog(LOG_WARNING, "[hypershader] Cannot save: current shader has no backing file path");
-		return false;
-	}
-
-	char *dir = get_user_presets_dir();
-	if (!dir)
-		return false;
+    char *path=shader_path_snapshot(s);
+    if(!path||!*path){
+        bfree(path);
+        blog(LOG_WARNING,"[hypershader] Cannot save: current shader has no backing file path");
+        return false;
+    }
+    char *dir=get_user_presets_dir();
+    if(!dir){bfree(path);return false;}
 	ensure_dir_exists(dir);
 
 	char safe[256];
@@ -1323,15 +1332,17 @@ static bool save_current_shader_as_preset(struct hypershader_data *s, const char
 	snprintf(dst, sizeof(dst), "%s/%s.effect", dir, safe);
 
 	/* copy file with comprehensive error handling */
-	FILE *fin = fopen(s->shader_path, "rb");
+	FILE *fin = fopen(path, "rb");
 	if (!fin) {
 		blog(LOG_ERROR, "[hypershader] ┌─ Save failed");
-		blog(LOG_ERROR, "[hypershader] ├─ Source : %s", s->shader_path);
+		blog(LOG_ERROR, "[hypershader] ├─ Source : %s", path);
+        bfree(path);
 		blog(LOG_ERROR, "[hypershader] └─ Detail : %s", strerror(errno));
 		bfree(dir);
 		return false;
 	}
 
+    bfree(path);
 	FILE *fout = fopen(dst, "wb");
 	if (!fout) {
 		blog(LOG_ERROR, "[hypershader] ┌─ Save failed");
@@ -1664,37 +1675,9 @@ static bool preset_changed2(void *priv, obs_properties_t *props, obs_property_t 
 			}
 		}
 
-		/* Store old path BEFORE filter_update changes it */
-		char *old_path = s->shader_path ? bstrdup(s->shader_path) : NULL;
-
-		/* Update the filter (this loads new shader if path changed) */
-		obs_source_update(s->context, settings);
-
-		/* Check if shader actually changed */
-		bool shader_changed = false;
-		if (old_path && s->shader_path) {
-			shader_changed = (strcmp(old_path, s->shader_path) != 0);
-		} else if (!old_path && s->shader_path) {
-			shader_changed = true;
-		} else if (old_path && !s->shader_path) {
-			shader_changed = true;
-		}
-
-		if (old_path)
-			bfree(old_path);
-
-		/* NOTE: Property refresh handling
-           When shader changes, OBS needs to rebuild the properties UI to show new
-           shader-specific parameters. We cannot call obs_source_update_properties()
-           from within a property callback (causes use-after-free). Instead, we set
-           a flag that video_render checks and triggers the refresh from a safe context.
-           
-           The correct approach: set needs_properties_refresh flag!
-           video_render will detect this and call obs_source_update_properties safely. */
-		if (shader_changed) {
-			blog(LOG_INFO, "[hypershader] Shader changed, scheduling property refresh");
-			atomic_store_explicit(&s->needs_properties_refresh, true, memory_order_seq_cst);
-		}
+        /* The async compiler owns the deferred property refresh. Reading
+         * or comparing its mutable path from the picker was unnecessary. */
+        obs_source_update(s->context, settings);
 	}
 
 	return true;
@@ -2263,7 +2246,7 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 	(void)props;
 	(void)property;
 	struct hypershader_data *s = data;
-	if (!s || !s->context || !s->shader_path)
+	if (!s || !s->context)
 		return false;
 
 	/* Get export format */
@@ -2274,7 +2257,8 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 		obs_data_release(settings);
 	}
 
-	char *path = s->shader_path;
+	char *path = shader_path_snapshot(s);
+    if(!path||!*path){bfree(path);return false;}
 	blog(LOG_INFO, "[hypershader] Exporting shader: %s (Format: %d)", path, format);
 
 	FILE *f = fopen(path, "r");
@@ -2282,7 +2266,7 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 		blog(LOG_ERROR, "[hypershader] ┌─ Export failed");
 		blog(LOG_ERROR, "[hypershader] ├─ Source : %s", path);
 		blog(LOG_ERROR, "[hypershader] └─ Action: source file missing or unreadable");
-		return false;
+		bfree(path);return false;
 	}
 
 	/* Read original shader into memory */
@@ -2290,13 +2274,13 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 	long size = ftell(f);
 	if (size <= 0) {
 		fclose(f);
-		return false;
+		bfree(path);return false;
 	}
 	fseek(f, 0, SEEK_SET);
 	char *buf = bmalloc(size + 1);
 	if (!buf) {
 		fclose(f);
-		return false;
+		bfree(path);return false;
 	}
 	size_t read_bytes = fread(buf, 1, size, f);
 	buf[read_bytes] = '\0';
@@ -2307,7 +2291,7 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 	char *shaders_dir = shaders_dir_from_known();
 	if (!shaders_dir) {
 		bfree(buf);
-		return false;
+		bfree(path);return false;
 	}
 
 	snprintf(export_path, sizeof(export_path), "%s/exports", shaders_dir);
@@ -2319,7 +2303,7 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 		blog(LOG_ERROR, "[hypershader] Failed to create export directory: %s", export_path);
 		bfree(buf);
 		bfree(shaders_dir);
-		return false;
+		bfree(path);return false;
 	}
 
 	time_t now = time(NULL);
@@ -2344,7 +2328,7 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 		blog(LOG_ERROR, "[hypershader] ├─ Target : %s", full_export_path);
 		blog(LOG_ERROR, "[hypershader] └─ Action: check export directory permissions");
 		bfree(buf);
-		return false;
+		bfree(path);return false;
 	}
 
 	/* Process based on format */
@@ -2392,6 +2376,7 @@ bool export_shader_clicked(obs_properties_t *props, obs_property_t *property, vo
 
 	blog(LOG_INFO, "[hypershader] Shader exported successfully to: %s", full_export_path);
 	/* No need to scan_examples_dir for exports folder */
+    bfree(path);
 	return true;
 }
 
@@ -3335,9 +3320,13 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
     obs_data_t *current_settings = s && s->context ? obs_source_get_settings(s->context) : NULL;
     const char *shader_file = current_settings
         ? obs_data_get_string(current_settings, "shader_file") : NULL;
-    if ((!shader_file || !*shader_file) && s)
-        shader_file = s->shader_path;
+    char *fallback_path=NULL;
+    if ((!shader_file || !*shader_file) && s) {
+        fallback_path=shader_path_snapshot(s);
+        shader_file=fallback_path;
+    }
     properties_add_shader_information(props, shader_file);
+    bfree(fallback_path);
     if (current_settings) {
         sync_ui_visibility(s, props, current_settings);
 		obs_data_release(current_settings);
