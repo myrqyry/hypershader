@@ -1,0 +1,59 @@
+// @label "Stratos - Laminar Quadrature Altimeter"
+// @description "Edge-preserving 16-strata optical-depth print with a 128-cell lattice and magenta accent."
+// Independent native implementation of the supplied glsl-atmosphere design report.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float primary_strata; // @label "Primary Strata" @min 4 @max 32 @step 1 @default 16 @group "Appearance"
+uniform float sub_contours; // @label "Sub Contours" @min 2 @max 16 @step 1 @default 8 @group "Appearance"
+uniform float lattice_snap; // @label "Lattice Cells" @min 32 @max 256 @step 1 @default 128 @group "Geometry"
+uniform float optical_depth; // @label "Optical Depth" @min 0.2 @max 3.5 @step 0.05 @default 1.25 @group "Appearance"
+uniform float sentinel_accent; // @label "Magenta Sentinel" @min 0 @max 1 @step 0.01 @default 0.15 @group "Appearance"
+
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 unit2(float2 p){return p/max(length(p),.00001);}
+float3 unit3(float3 p){return p/max(length(p),.00001);}
+float rayleigh(float mu){return .0596831*(1+mu*mu);}
+float mie(float mu,float g){float gg=g*g,d=max(1+gg-2*g*mu,.001);return .119366*(1-gg)*(1+mu*mu)/(d*sqrt(d)*(2+gg));}
+float3 spectrum(){return float3(.55,1.30,2.24);}
+float3 film(float3 x){x=max(x,0);return pow(saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float fbm(float2 p){return .55*noise(p)+.28*noise(p*2.07+13.7)+.12*noise(p*4.13-7.1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float jitter(float2 p){return frac(52.9829189*frac(dot(p,float2(.06711056,.00583715))));}
+
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float3 lin(float3 c){return pow(max(c,0),float3(2.2,2.2,2.2));}
+float3 enc(float3 c){return pow(saturate(c),float3(.454545,.454545,.454545));}
+float l(float2 uv){float4 c=image.Sample(samp,uv);return lum(lin(c.rgb/max(c.a,.00001)));}
+float4 dry(float4 c){return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+float3 shoulder(float3 c){float y=lum(c);if(y>.85)c*= (.85+.15*(1-exp(-(y-.85)*4)))/max(y,.00001);return max(c,0);}
+
+float4 PSMain(VertData v):TARGET{
+ float4 src=image.Sample(samp,v.uv);if(effect_mix<=0||src.a<.999)return dry(src);
+ float2 size=max(hs_resolution.xy,float2(1,1)),q=v.uv,p=1/size;
+ float y=lum(lin(src.rgb)),a=l(q+float2(p.x,0)),b=l(q-float2(p.x,0)),c=l(q+float2(0,p.y)),d=l(q-float2(0,p.y));
+ float4 vals=float4(a,b,c,d),w=exp(-abs(vals-y)*14);
+ float smoothY=(y*2+dot(vals,w))/(2+dot(w,float4(1,1,1,1)));
+ float edge=smoothstep(.02,.22,length(float2(a-b,c-d)));
+ float2 grid=float2(size.x/size.y,1)*lattice_snap,cell=(floor(q*grid)+.5)/grid;
+ float4 tap=image.Sample(samp,cell);
+ if(tap.a>=.999)smoothY=lerp(smoothY,lum(lin(tap.rgb)),(1-edge)*.6);
+ float od=-log(max(smoothY,.04))/3.218876,scaled=od*primary_strata;
+ float level=floor(scaled+.5)/primary_strata;
+ float3 trans=exp(-spectrum()*level*optical_depth*1.6);
+ float3 col=lerp(float3(.045,.075,.18),float3(.93,.78,.43),trans);
+ float rings=stroke(frac(scaled+.5)-.5,0,.10),sub=stroke(frac(od*sub_contours+.5)-.5,0,.06);
+ col=lerp(col,float3(.10,.31,.55),rings*.55+sub*.15);
+ col=lerp(col,src.rgb,edge*.58);
+ col=lerp(col,float3(1,0,1),sentinel_accent*smoothstep(.98,1,y));
+ return float4(lerp(src.rgb,saturate(col),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

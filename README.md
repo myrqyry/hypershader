@@ -307,6 +307,12 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Stratos atmospheric scattering collection
+
+Six original curved-shell, analytic optics and image-space scattering
+effects based on the supplied glsl-atmosphere design report.
+See the [Stratos guide](docs/stratos.md) for controls and scope.
+
 ### Lookdev studio collection
 
 Six original procedural scene-inspection, splat-inspired and video effects

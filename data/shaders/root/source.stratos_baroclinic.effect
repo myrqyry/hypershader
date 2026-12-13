@@ -1,0 +1,47 @@
+// @label "Stratos - Baroclinic Gravity-Wave Plume"
+// @description "Two scale-height atmospheric strata with curling shear and grazing backlighting."
+// Independent native implementation of the supplied glsl-atmosphere design report.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float scale_ratio; // @label "Scale Height Ratio" @min 2 @max 12 @step 0.05 @default 6.67 @group "Appearance"
+uniform float shear_velocity; // @label "Shear Velocity" @min 0 @max 2 @step 0.01 @default 0.65 @group "Motion"
+uniform float sun_pendulum; // @label "Solar Pendulum" @min 0 @max 1.5 @step 0.01 @default 0.3 @group "Motion"
+uniform float mie_density; // @label "Aerosol Density" @min 0.2 @max 3 @step 0.05 @default 1.2 @group "Appearance"
+uniform float exposure; // @label "Exposure" @min 0.4 @max 2.5 @step 0.01 @default 1.15 @group "Appearance"
+
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 unit2(float2 p){return p/max(length(p),.00001);}
+float3 unit3(float3 p){return p/max(length(p),.00001);}
+float rayleigh(float mu){return .0596831*(1+mu*mu);}
+float mie(float mu,float g){float gg=g*g,d=max(1+gg-2*g*mu,.001);return .119366*(1-gg)*(1+mu*mu)/(d*sqrt(d)*(2+gg));}
+float3 spectrum(){return float3(.55,1.30,2.24);}
+float3 film(float3 x){x=max(x,0);return pow(saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float fbm(float2 p){return .55*noise(p)+.28*noise(p*2.07+13.7)+.12*noise(p*4.13-7.1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float jitter(float2 p){return frac(52.9829189*frac(dot(p,float2(.06711056,.00583715))));}
+
+float2 curl(float2 q){float e=.035;return float2(noise(q+float2(0,e))-noise(q-float2(0,e)),noise(q-float2(e,0))-noise(q+float2(e,0)))/(2*e);}
+float2 strata(float2 q,float t){
+ float h=max(q.y,0),s=scale_ratio;
+ float2 upper=q*3+float2(t*.3,0),lower=q*float2(3,s*3)-float2(t,0);
+ upper+=curl(upper*.6)*.34;lower+=curl(lower*.55)*.42;
+ return float2(exp(-h/.42)*(.35+.65*fbm(upper)),exp(-h/(.42/s))*(.22+.78*fbm(lower))*mie_density);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv);q.y=1-v.uv.y;
+ float t=frac(hs_time*shear_velocity/256)*256,ang=phase(sun_pendulum);
+ float2 sun=unit2(float2(cos(ang),.36+.22*sin(ang)));
+ float2 den=strata(q,t),od=den*.14;
+ for(int i=1;i<=4;i++)od+=strata(q+sun*(float(i)*.035),t)*.11;
+ float3 tr=exp(-min(spectrum()*od.x+1.45*od.y,40));
+ float3 col=float3(.012,.025,.065)+tr*(spectrum()*den.x*.62+float3(1,.57,.19)*den.y*.85);
+ col+=float3(.18,.31,.65)*exp(-q.y*1.5)*.13;
+ return float4(film(col*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

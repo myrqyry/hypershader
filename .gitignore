@@ -73,6 +73,12 @@ __pycache__/
 !/data/shaders/root/filter.pixel_art.effect
 !/data/shaders/root/filter.reactive_sprite.effect
 !/data/shaders/root/filter.reference_finish.effect
+!/data/shaders/root/filter.stratos_altimeter.effect
+!/data/shaders/root/filter.stratos_crepuscular.effect
+!/data/shaders/root/filter.stratos_phase_tensor.effect
+!/data/shaders/root/source.stratos_baroclinic.effect
+!/data/shaders/root/source.stratos_interferometer.effect
+!/data/shaders/root/source.stratos_orbital_limb.effect
 !/data/shaders/root/filter.type_video_fill.effect
 !/data/shaders/root/filter.lookdev_collider_inspect.effect
 !/data/shaders/root/filter.lookdev_kinetic_bloom.effect

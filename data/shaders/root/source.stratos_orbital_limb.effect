@@ -1,0 +1,94 @@
+// @label "Stratos - Orbital Limb and Terminator Caustics"
+// @description "Curved-shell Rayleigh/Mie transport, clouds, stars and airglow."
+// Independent native implementation of the supplied glsl-atmosphere design report.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float sun_intensity; // @label "Sun Intensity" @min 8 @max 45 @step 0.5 @default 24 @group "Appearance"
+uniform float exposure; // @label "Exposure" @min 0.4 @max 2.5 @step 0.01 @default 1.15 @group "Appearance"
+uniform float mie_g; // @label "Mie Anisotropy" @min 0.3 @max 0.92 @step 0.01 @default 0.78 @group "Appearance"
+uniform float rayleigh_scale; // @label "Rayleigh Density" @min 0.3 @max 2.5 @step 0.05 @default 1 @group "Appearance"
+uniform float mie_scale; // @label "Mie Density" @min 0.2 @max 3 @step 0.05 @default 1 @group "Appearance"
+uniform float pendulum_speed; // @label "Solar Pendulum Speed" @min 0 @max 1.2 @step 0.01 @default 0.22 @group "Motion"
+uniform float cloud_cover; // @label "Cloud Cover" @min 0 @max 1 @step 0.01 @default 0.56 @group "Appearance"
+uniform float airglow; // @label "Airglow Strength" @min 0 @max 1.5 @step 0.01 @default 0.38 @group "Appearance"
+
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 unit2(float2 p){return p/max(length(p),.00001);}
+float3 unit3(float3 p){return p/max(length(p),.00001);}
+float rayleigh(float mu){return .0596831*(1+mu*mu);}
+float mie(float mu,float g){float gg=g*g,d=max(1+gg-2*g*mu,.001);return .119366*(1-gg)*(1+mu*mu)/(d*sqrt(d)*(2+gg));}
+float3 spectrum(){return float3(.55,1.30,2.24);}
+float3 film(float3 x){x=max(x,0);return pow(saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float fbm(float2 p){return .55*noise(p)+.28*noise(p*2.07+13.7)+.12*noise(p*4.13-7.1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float jitter(float2 p){return frac(52.9829189*frac(dot(p,float2(.06711056,.00583715))));}
+
+float2 sphere(float3 o,float3 d,float r){
+ float b=dot(o,d),q=length(o-b*d);
+ if(q>=r)return float2(1e5,-1e5);
+ float h=sqrt(max((r-q)*(r+q),0));return float2(-b-h,-b+h);
+}
+float3 density(float3 p){
+ float h=max(length(p)-22,0);
+ return float3(exp(-h/.25),exp(-h/.0375),max(1-abs(h-.68)/.48,0));
+}
+float3 extinction(float3 od){return exp(-min(spectrum()* .54*rayleigh_scale*od.x+ .84*mie_scale*od.y+float3(.075,.215,.01)*od.z,60));}
+float3 starfield(float3 rd){
+ float2 q=float2(atan2(rd.x,-rd.z),asin(clamp(rd.y,-1,1)))*145;
+ float2 cell=floor(q),f=frac(q)-.5;
+ float h=hash(cell);float s=step(.965,h)*exp(-dot(f,f)*210);
+ return lerp(float3(.68,.82,1),float3(1,.78,.52),hash(cell+27))*s;
+}
+float4 PSMain(VertData v):TARGET{
+ float t=phase(pendulum_speed),pitch=-.455+.018*sin(t),roll=.075*sin(t+.9);
+ float3 o=float3(0,25.45,0),fw=float3(0,sin(pitch),-cos(pitch));
+ float3 right=float3(cos(roll),sin(roll),0),up=unit3(cross(right,fw));right=unit3(cross(fw,up));
+ float2 q=canvas(v.uv);q.y=-q.y;
+ float3 rd=unit3(fw*1.78+q.x*right+q.y*up);
+ float3 sun=unit3(float3(.24+.34*sin(t),cos(t)*.24-.26,-.92));
+ float mu=clamp(dot(rd,sun),-1,1);
+ float3 background=starfield(rd)+float3(1,.93,.79)*(smoothstep(.99935,.99978,mu)*18+pow(max(mu,0),48)*.13);
+ float2 atm=sphere(o,rd,24.4),ground=sphere(o,rd,22);
+ float start=max(atm.x,0),end=atm.y;
+ bool hit=ground.x>0&&ground.x<ground.y;
+ if(hit)end=min(end,ground.x);
+ float3 col=float3(0,0,0),od=float3(0,0,0);
+ if(end>start){
+  float dt=(end-start)/16,noiseJ=jitter(v.uv*hs_resolution.xy);
+  for(int i=0;i<16;i++){
+   float3 pos=o+rd*(start+(float(i)+noiseJ)*dt);
+   float3 den=density(pos)*dt;
+   float3 trans=extinction(od+den*.5);
+   float b=dot(pos,sun),nearCore=b>0?length(pos):length(pos-b*sun);
+   float vis=smoothstep(22-.04,22+.08,nearCore);
+   if(vis>.0001){
+    float ds=max(sphere(pos,sun,24.4).y,0)/6;
+    float3 solar=float3(0,0,0);
+    for(int j=0;j<6;j++)solar+=density(pos+sun*((float(j)+.5)*ds))*ds;
+    col+=sun_intensity*vis*trans*extinction(solar)*(den.x*spectrum()*.54*rayleigh_scale*rayleigh(mu)+den.y*.76*mie_scale*mie(mu,mie_g));
+   }
+   float h=(length(pos)-22-1.12)/.14;
+   col+=trans*float3(.09,.72,.52)*exp(-h*h)*dt*.065*airglow;
+   od+=den;
+  }
+  if(hit){
+   float3 n=unit3(o+rd*ground.x);
+   float2 uv=float2(atan2(n.x,n.z),asin(clamp(n.y,-1,1)))*8+float2(phase(.018),0);
+   float raw=fbm(uv*2+float2(noise(uv),noise(uv+17))*2);
+   float cloud=smoothstep(.68-cloud_cover*.48,.88-cloud_cover*.22,raw);
+   float light=smoothstep(-.08,.32,dot(n,sun))*max(dot(n,sun)+.06,0);
+   float3 tint=lerp(float3(1,.36,.12),float3(1,.96,.9),smoothstep(-.02,.28,dot(n,sun)));
+   float3 ocean=lerp(float3(.016,.042,.095),float3(.12,.1,.065),smoothstep(.56,.67,fbm(uv*.45+13)));
+   float glint=pow(max(dot(n,unit3(sun-rd)),0),54)*(1-cloud);
+   background=lerp(ocean,float3(.86,.89,.94),cloud)*tint*light*2.1+glint*tint*light+float3(.004,.009,.018);
+  }
+ }
+ return float4(film((col+background*extinction(od))*exposure),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

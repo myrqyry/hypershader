@@ -1,0 +1,69 @@
+// @label "Stratos - Phase-Tensor Horizon Dichroism"
+// @description "Signed Scharr orientation, quadrant tensor and tangent-aligned optical ribbons."
+// Independent native implementation of the supplied glsl-atmosphere design report.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float sun_angle; // @label "Sun Angle" @min 0 @max 6.283 @step 0.01 @default 0.65 @group "Appearance"
+uniform float sun_speed; // @label "Sun Speed" @min 0 @max 1.5 @step 0.01 @default 0.25 @group "Motion"
+uniform float relief; // @label "Relief" @min 0.5 @max 10 @step 0.1 @default 4.2 @group "Appearance"
+uniform float mie_g; // @label "Mie Anisotropy" @min 0.25 @max 0.9 @step 0.01 @default 0.76 @group "Appearance"
+uniform float tangent_spread; // @label "Tangent Spread" @min 0 @max 6 @step 0.1 @default 2.6 @group "Appearance"
+uniform float dichroic_depth; // @label "Dichroic Depth" @min 0.2 @max 3.2 @step 0.05 @default 1.35 @group "Appearance"
+uniform float scatter_gain; // @label "Scatter Gain" @min 0 @max 2.5 @step 0.05 @default 1.1 @group "Appearance"
+
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float2 unit2(float2 p){return p/max(length(p),.00001);}
+float3 unit3(float3 p){return p/max(length(p),.00001);}
+float rayleigh(float mu){return .0596831*(1+mu*mu);}
+float mie(float mu,float g){float gg=g*g,d=max(1+gg-2*g*mu,.001);return .119366*(1-gg)*(1+mu*mu)/(d*sqrt(d)*(2+gg));}
+float3 spectrum(){return float3(.55,1.30,2.24);}
+float3 film(float3 x){x=max(x,0);return pow(saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001)),float3(.454545,.454545,.454545));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float noise(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
+float fbm(float2 p){return .55*noise(p)+.28*noise(p*2.07+13.7)+.12*noise(p*4.13-7.1);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float jitter(float2 p){return frac(52.9829189*frac(dot(p,float2(.06711056,.00583715))));}
+
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float3 lin(float3 c){return pow(max(c,0),float3(2.2,2.2,2.2));}
+float3 enc(float3 c){return pow(saturate(c),float3(.454545,.454545,.454545));}
+float l(float2 uv){float4 c=image.Sample(samp,uv);return lum(lin(c.rgb/max(c.a,.00001)));}
+float4 dry(float4 c){return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+float3 shoulder(float3 c){float y=lum(c);if(y>.85)c*= (.85+.15*(1-exp(-(y-.85)*4)))/max(y,.00001);return max(c,0);}
+
+float4 PSMain(VertData v):TARGET{
+ float4 src=image.Sample(samp,v.uv);if(effect_mix<=0||src.a<.999)return dry(src);
+ float2 q=v.uv,p=1/max(hs_resolution.xy,float2(1,1));float3 base=lin(src.rgb);
+ float a=l(q-p),b=l(q+float2(0,-p.y)),c=l(q+float2(p.x,-p.y)),d=l(q-float2(p.x,0)),e=lum(base),f=l(q+float2(p.x,0)),g=l(q+float2(-p.x,p.y)),h=l(q+float2(0,p.y)),i=l(q+p);
+ float2 g0=float2(b-a+e-d,d-a+e-b)*.5,g1=float2(c-b+f-e,e-b+f-c)*.5,g2=float2(e-d+h-g,g-d+h-e)*.5,g3=float2(f-e+i-h,h-e+i-f)*.5;
+ float4 gx=float4(g0.x,g1.x,g2.x,g3.x),gy=float4(g0.y,g1.y,g2.y,g3.y);
+ float xx=dot(gx,gx)*.25,yy=dot(gy,gy)*.25,xy=dot(gx,gy)*.25,tr=xx+yy;
+ float rad=sqrt(max((xx-yy)*(xx-yy)+4*xy*xy,0)),coh=rad/max(tr,.000001),energy=sqrt(max((tr+rad)*.5,0));
+ float gate=smoothstep(.012,.12,energy)*smoothstep(.12,.72,coh);
+ float phi=.5*atan2(2*xy,xx-yy+.000001);float2 tang=float2(-sin(phi),cos(phi));
+ float2 signedGrad=float2(3*c+10*f+3*i-3*a-10*d-3*g,3*g+10*h+3*i-3*a-10*b-3*c)/32;
+ float3 n=unit3(float3(unit2(signedGrad)*min(energy*relief,2.4),1));
+ float az=sun_angle+.35*sin(phase(sun_speed));
+ float mu=clamp(dot(n,unit3(float3(cos(az),sin(az),.20+.28*cos(phase(sun_speed))))),-1,1);
+ float3 acc=base*.26;float total=.26;
+ for(int k=1;k<=3;k++){
+  float w=exp(-.42*float(k*k));float2 delta=tang*p*(float(k)*tangent_spread*.65*coh);
+  float4 u=image.Sample(samp,q+delta),v0=image.Sample(samp,q-delta);
+  if(u.a>=.999){acc+=lin(u.rgb)*w;total+=w;}if(v0.a>=.999){acc+=lin(v0.rgb)*w;total+=w;}
+ }
+ float3 tangLin=acc/total;float grazing=1-n.z;
+ float3 attn=exp(-min(dichroic_depth*(spectrum()*(.35+2.2*grazing)*(.45+.85*(1-e))+1.15*(.2+2.6*grazing)*exp(-e/.22)),28));
+ float3 ribbon=tangLin*float3(1,.72,.38)*min(mie(mu,mie_g),2.8)*smoothstep(-.15,.85,mu)*attn;
+ float3 cool=spectrum()*rayleigh(mu)*attn*(.28+.72*lum(tangLin));
+ float3 rose=float3(.76,.30,.58)*(1-smoothstep(-.75,.45,mu))*grazing;
+ float3 wet=lerp(base,tangLin,.35*gate)*(1-.4*gate*(1-attn))+gate*scatter_gain*(ribbon+cool+rose*.65);
+ return float4(lerp(src.rgb,enc(shoulder(wet)),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
