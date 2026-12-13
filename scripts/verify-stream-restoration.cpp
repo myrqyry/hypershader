@@ -22,12 +22,13 @@ static Frame fixture(){
   if(y>=24&&y<48)v=x<64?24:232;
   if(y>=48&&y<72)v= x%16<5?60:x%16==5?80:x%16<11?110:160;
   f[i]=f[i+1]=f[i+2]=uint8_t(v);f[i+3]=255;
+  if(y<24&&x>=64&&x<96){f[i]=f[i+1]=f[i+2]=uint8_t(100+(x-64)/4*3);}
   if(y<24&&x>=96){f[i]=150;f[i+1]=100;f[i+2]=80;}
   if(y>=72){f[i]=95;f[i+1]=75;f[i+2]=60;f[i+3]=128;}
  }
  return f;
 }
-static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split){
+static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1){
  const uint8_t *p=src.data();
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
@@ -43,6 +44,12 @@ static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float d
   gs_effect_set_texture(gs_effect_get_param_by_name(fx,"image"),im);
   set("effect_mix",mix);set("cleanup",clean);set("detail",detail);set("vibrance",vibrance);
   set("edge_threshold",.08f);set("compare",compare);set("split",split);
+  if(auto*q=gs_effect_get_param_by_name(fx,"content_profile"))gs_effect_set_int(q,profile);
+  if(auto*q=gs_effect_get_param_by_name(fx,"quality"))gs_effect_set_int(q,quality);
+  set("deband",band);
+  if(auto*q=gs_effect_get_param_by_name(fx,"hs_color_info")){
+   vec4 color;vec4_set(&color,encoding,203,1000,0);gs_effect_set_vec4(q,&color);
+  }
   while(gs_effect_loop(fx,"Draw"))gs_draw_sprite(nullptr,0,W,H);
   gs_matrix_pop();gs_projection_pop();gs_blend_state_pop();gs_texrender_end(rt);
   gs_stage_texture(stage,gs_texrender_get_texture(rt));
@@ -92,7 +99,7 @@ static Frame capture(obs_source_t*source){
  }
  if(stage)gs_stagesurface_destroy(stage);if(rt)gs_texrender_destroy(rt);obs_leave_graphics();return out;
 }
-static bool native(const char*module,const char*data){
+static bool native(const char*module,const char*data,bool adaptive=false){
  obs_source_info si{};si.id="hs_stream_restore_fixture";si.type=OBS_SOURCE_TYPE_INPUT;si.output_flags=OBS_SOURCE_VIDEO;
  si.get_name=inputName;si.create=create;si.destroy=destroy;si.get_width=width;si.get_height=height;si.video_render=render;obs_register_source(&si);
  obs_module_t*mod=nullptr;if(obs_open_module(&mod,module,data)!=MODULE_SUCCESS||!obs_init_module(mod))return false;
@@ -106,14 +113,15 @@ static bool native(const char*module,const char*data){
  auto*props=obs_source_properties(filter);auto*picker=props?obs_properties_get(props,"preset"):nullptr;
  bool catalog=false;
  for(size_t i=0;picker&&i<obs_property_list_item_count(picker);++i)
-  catalog|=std::string(obs_property_list_item_name(picker,i)).find("Stream Restoration")!=std::string::npos;
+  catalog|=std::string(obs_property_list_item_name(picker,i)).find(adaptive?"Adaptive Restoration":"Stream Restoration")!=std::string::npos;
  if(props)obs_properties_destroy(props);
  obs_source_filter_add(base,filter);
  settings=obs_source_get_settings(filter);
- obs_data_set_string(settings,"shader_file","shaders/root/stream-restoration/filter.stream_restoration.effect");
+ obs_data_set_string(settings,"shader_file",adaptive?"shaders/root/stream-restoration/filter.adaptive_restoration.effect":"shaders/root/stream-restoration/filter.stream_restoration.effect");
  obs_data_set_double(settings,"param_effect_mix",1);obs_data_set_double(settings,"param_cleanup",1);
  obs_data_set_double(settings,"param_detail",0);obs_data_set_double(settings,"param_vibrance",0);
  obs_data_set_double(settings,"param_edge_threshold",.08);obs_data_set_double(settings,"param_compare",0);obs_data_set_double(settings,"param_split",.5);
+ if(adaptive){obs_data_set_int(settings,"param_content_profile",0);obs_data_set_int(settings,"param_quality",1);obs_data_set_double(settings,"param_deband",0);}
  obs_source_update(filter,settings);obs_data_release(settings);
  Frame wet;bool behavior=false;
  for(int i=0;i<80&&!behavior;++i){
@@ -123,6 +131,7 @@ static bool native(const char*module,const char*data){
  }
  props=obs_source_properties(filter);
  bool controls=props&&obs_properties_get(props,"param_cleanup")&&obs_properties_get(props,"param_compare")&&obs_properties_get(props,"param_split");
+ if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband");
  if(props)obs_properties_destroy(props);
  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",1);
  obs_source_update(filter,settings);obs_data_release(settings);
@@ -136,12 +145,21 @@ static bool native(const char*module,const char*data){
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(25));
  }
+ if(adaptive){
+  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",0);obs_data_set_int(settings,"param_content_profile",3);
+  obs_source_update(filter,settings);obs_data_release(settings);
+  bool retro=false;
+  for(int i=0;i<80&&!retro;++i){drainUI();retro=capture(base)==reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
+  printf("ADAPTIVE_NATIVE retro=%d\n",retro);comparison&=retro;
+ }
  printf("STREAM_RESTORE_NATIVE catalog=%d controls=%d cleanup=%d compare=%d\n",catalog,controls,behavior,comparison);
  obs_source_filter_remove(base,filter);obs_source_release(filter);obs_set_output_source(0,nullptr);
  obs_source_dec_showing(base);obs_source_release(base);drainUI();
  return catalog&&controls&&behavior&&comparison;
 }
 int main(int argc,char**argv){
+ bool adaptive=argc>1&&std::string(argv[1])=="--adaptive";
+ if(adaptive){++argv;--argc;}
  if((argc!=2&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
  obs_set_ui_task_handler(queueUI);
  obs_audio_info audio{};audio.samples_per_sec=48000;audio.speakers=SPEAKERS_STEREO;if(!obs_reset_audio(&audio))return 3;
@@ -178,6 +196,25 @@ int main(int argc,char**argv){
   }
  }
  printf("STREAM_RESTORE dry=%d alpha=%d cleanup=%d strong_edge=%d sharpen=%d vibrance=%d compare=%d\n",bypass,alpha,cleanup,edge,sharpen,vibrance,comparison);
+ bool extra=true;
+ if(adaptive){
+  auto retro=draw(fx,src,1,1,1,1,0,.5,3,2,1);
+  auto hdr=draw(fx,src,1,1,1,1,0,.5,0,2,1,3);
+  auto unknown=draw(fx,src,1,1,1,1,0,.5,0,2,1,0);
+  auto anime=draw(fx,src,1,1,0,0,0,.5,1,2,1);
+  auto film=draw(fx,src,1,1,0,0,0,.5,2,2,1);
+  auto economical=draw(fx,src,1,1,0,0,0,.5,0,0,1);
+  auto high=draw(fx,src,1,1,0,0,0,.5,0,2,1);
+  bool profiles=anime.size()==src.size()&&film.size()==src.size()&&anime!=film&&retro==src;
+  auto automatic=draw(fx,src,1,1,0,0,0,.5,0,3,1);
+  auto withoutBand=draw(fx,src,1,1,0,0,0,.5,0,2,0);
+  bool tiers=economical.size()==src.size()&&high.size()==src.size()&&economical!=high&&automatic==high&&withoutBand==economical;
+  bool bands=high.size()==src.size()&&std::abs(at(high,79,12)-at(high,80,12))<std::abs(at(src,79,12)-at(src,80,12));
+  bool edgeSafety=high.size()==src.size()&&at(high,63,36)==24&&at(high,64,36)==232;
+  bool guard=hdr==src&&unknown==src;
+  printf("ADAPTIVE_DIRECT profiles=%d tiers=%d hdr_unknown_bypass=%d bands=%d edge_safety=%d\n",profiles,tiers,guard,bands,edgeSafety);
+  extra=profiles&&tiers&&guard&&bands&&edgeSafety;
+ }
  gs_effect_destroy(fx);obs_leave_graphics();
- bool host=argc==2||native(argv[2],argv[3]);obs_shutdown();return !(bypass&&alpha&&cleanup&&edge&&sharpen&&vibrance&&comparison&&host);
+ bool host=argc==2||native(argv[2],argv[3],adaptive);obs_shutdown();return !(bypass&&alpha&&cleanup&&edge&&sharpen&&vibrance&&comparison&&host&&extra);
 }

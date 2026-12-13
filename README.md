@@ -885,3 +885,16 @@ image on the right. It does not resize, perform learned reconstruction,
 or guarantee removal of codec blocks/banding. Translucent pixels pass
 through unchanged. The effect uses only five source samples and no
 additional runtime or history buffer.
+
+**Adaptive Restoration** is a separate SDR filter in the same collection.
+Choose Compressed video, Anime, Live action, or Retro / bypass.
+Anime favors gentle line/flat-region cleanup; Live action reduces
+smoothing to retain texture. Economy uses five samples, Balanced can
+add four diagonal band-smoothing samples, and High can add another four
+longer-radius samples. Auto resolution selects High at up to 720p pixel
+count, Balanced at up to 1080p pixel count, and Economy above that.
+This is resolution-based, not load measurement or automatic content
+classification. Band smoothing is a lightweight spatial heuristic,
+not a port of hdeband or NLMeans. HDR, unknown native color metadata,
+partial alpha and retro mode bypass. Existing Stream Restoration
+settings are unchanged.

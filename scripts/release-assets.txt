@@ -292,3 +292,5 @@ include 78296928e0737b3eac7b072c8b4627b0830e8124 data/shaders/root/filter.anime4
 include 3ebdc0568cdcb2ece28cd8391520bbaeb30d61ee data/effects/anime4k_x2.effect
 
 include 899fefea98cf7b088bcda0156a781600c6ecde90 data/shaders/root/stream-restoration/filter.stream_restoration.effect
+
+include 0bc426edaf21ab248feb98a5dc4bdf300e75d2b8 data/shaders/root/stream-restoration/filter.adaptive_restoration.effect

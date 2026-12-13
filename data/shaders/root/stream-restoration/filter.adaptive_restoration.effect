@@ -1,0 +1,83 @@
+// @label "Adaptive Restoration"
+// @description "Explicit content profiles, resolution-aware quality tiers, edge-aware smoothing and debanding. SDR only."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float3 hs_resolution;
+uniform float4 hs_color_info;
+uniform int content_profile; // @label "Content profile" @list "Compressed video,Anime,Live action,Retro / bypass" @default 0 @group "Restoration"
+uniform int quality; // @label "Quality" @list "Economy,Balanced,High,Auto resolution" @default 3 @group "Restoration"
+uniform float deband; // @label "Band smoothing" @min 0 @max 1 @step 0.01 @default 0.35 @group "Restoration"
+uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 1 @group "Restoration"
+uniform float cleanup; // @label "Compression smoothing" @min 0 @max 1 @step 0.01 @default 0.6 @group "Restoration"
+uniform float edge_threshold; // @label "Edge threshold" @min 0.01 @max 0.20 @step 0.005 @default 0.08 @group "Restoration"
+uniform float detail; // @label "Detail" @min 0 @max 1 @step 0.01 @default 0.25 @group "Restoration"
+uniform float vibrance; // @label "Vibrance" @min 0 @max 1 @step 0.01 @default 0 @group "Restoration"
+uniform float compare; // @label "Compare amount" @min 0 @max 1 @step 0.01 @default 0 @group "Comparison"
+uniform float split; // @label "Split position" @min 0 @max 1 @step 0.01 @default 0.5 @group "Comparison"
+sampler_state pix { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float3 neighborhood(float4 c,float4 n,float threshold,inout float3 sum,inout float weight){
+    // Reject partial coverage and large per-channel differences, not only luma.
+    float3 delta=abs(n.rgb-c.rgb);
+    float difference=max(delta.r,max(delta.g,delta.b));
+    float w=(1-smoothstep(threshold*0.35,threshold,difference))*step(0.99999,n.a);
+    sum+=n.rgb*w;
+    weight+=w;
+    return lerp(c.rgb,n.rgb,step(0.99999,n.a));
+}
+float4 PSMain(VertData v):TARGET{
+    float4 c=image.Sample(pix,v.uv);
+    // SDR opaque-only processing. Preserve transparent and translucent pixels exactly.
+    if(effect_mix<=0||c.a<0.99999||hs_color_info.x<0.5||hs_color_info.x>1.5||content_profile==3)return c;
+    if(content_profile<0||content_profile>3)return c;
+    int tier=quality;
+    if(tier==3)tier=(hs_resolution.x*hs_resolution.y>2073600.0)?0:((hs_resolution.x*hs_resolution.y>921600.0)?1:2);
+    tier=clamp(tier,0,2);
+    float2 p=1.0/max(hs_resolution.xy,float2(1,1));
+    float threshold=max(edge_threshold,0.0001);
+    float smoothing=saturate(cleanup);
+    float sharpening=saturate(detail);
+    float bands=saturate(deband);
+    if(content_profile==1){threshold*=1.20;sharpening*=0.6;bands=saturate(bands*1.5);}
+    if(content_profile==2){threshold*=0.55;smoothing*=0.60;sharpening*=0.7;bands*=0.5;}
+    float3 sum=c.rgb*2;
+    float weight=2;
+    float3 a=neighborhood(c,image.Sample(pix,v.uv+float2(p.x,0)),threshold,sum,weight);
+    float3 b=neighborhood(c,image.Sample(pix,v.uv-float2(p.x,0)),threshold,sum,weight);
+    float3 d=neighborhood(c,image.Sample(pix,v.uv+float2(0,p.y)),threshold,sum,weight);
+    float3 e=neighborhood(c,image.Sample(pix,v.uv-float2(0,p.y)),threshold,sum,weight);
+    float3 soft=lerp(c.rgb,sum/max(weight,1.0),smoothing);
+    // The extended neighborhood is conditional, not an always-paid mix.
+    // Distant taps are rejected per channel; a nearer strong edge stops
+    // band smoothing across that pixel. No temporal history or noise added.
+    if(tier>0&&bands>0){
+        float3 broad=c.rgb*2;
+        float broadWeight=2;
+        float nearDelta=max(max(length(a-c.rgb),length(b-c.rgb)),max(length(d-c.rgb),length(e-c.rgb)));
+        if(nearDelta<threshold*1.5){
+            neighborhood(c,image.Sample(pix,v.uv+float2(p.x,p.y)*2),threshold,broad,broadWeight);
+            neighborhood(c,image.Sample(pix,v.uv+float2(-p.x,p.y)*2),threshold,broad,broadWeight);
+            neighborhood(c,image.Sample(pix,v.uv+float2(p.x,-p.y)*2),threshold,broad,broadWeight);
+            neighborhood(c,image.Sample(pix,v.uv-float2(p.x,p.y)*2),threshold,broad,broadWeight);
+            if(tier>1){
+                neighborhood(c,image.Sample(pix,v.uv+float2(4*p.x,0)),threshold,broad,broadWeight);
+                neighborhood(c,image.Sample(pix,v.uv-float2(4*p.x,0)),threshold,broad,broadWeight);
+                neighborhood(c,image.Sample(pix,v.uv+float2(0,4*p.y)),threshold,broad,broadWeight);
+                neighborhood(c,image.Sample(pix,v.uv-float2(0,4*p.y)),threshold,broad,broadWeight);
+            }
+            soft=lerp(soft,broad/max(broadWeight,1.0),bands);
+        }
+    }
+    float3 local=(a+b+d+e)*0.25;
+    float3 lo=min(c.rgb,min(min(a,b),min(d,e)));
+    float3 hi=max(c.rgb,max(max(a,b),max(d,e)));
+    // Limit detail to both a small residual and local extrema to avoid overshoot.
+    float3 restored=clamp(soft+clamp(soft-local,-0.06,0.06)*sharpening,min(lo,soft),max(hi,soft));
+    float y=dot(restored,float3(0.2126,0.7152,0.0722));
+    float chroma=max(restored.r,max(restored.g,restored.b))-min(restored.r,min(restored.g,restored.b));
+    restored=saturate(y+(restored-y)*(1+saturate(vibrance)*(1-saturate(chroma))*0.65));
+    float amount=saturate(effect_mix)*(1-saturate(compare)*step(v.uv.x,saturate(split)));
+    return float4(lerp(c.rgb,restored,amount),c.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
