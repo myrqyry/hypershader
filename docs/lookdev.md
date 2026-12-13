@@ -73,3 +73,11 @@ compile/render contracts, 46 native scalar controls, three filter
 alpha and dry-bypass paths, and the kinetic gate on smooth and hard-edge
 fixtures. It requires zero changes away from the hard edge, not a
 minimum whole-frame change for the intentionally selective effect.
+
+All six targeted native tests passed on Mesa software OpenGL and NVIDIA
+RTX 2070 SUPER OpenGL. On both drivers the kinetic fixture changed 192
+edge pixels, zero distant pixels, and preserved the exact dry output.
+The existing six Foundry effects also passed on NVIDIA with the updated
+test harness. Local source-export, shared CI contract and README link
+checks passed. Full catalog, hosted CI and high-resolution performance
+remain unqualified.
