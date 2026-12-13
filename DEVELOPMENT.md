@@ -490,3 +490,19 @@ checks the actual 360-pixel floating dock width in Builder and Pipeline,
 with fully contained, labelled actions. Two-row action layouts avoid
 forcing the entire tab widget wider. This is Linux/X11 Qt geometry
 qualification, not a guarantee for every theme, scaling factor or OS.
+
+### Restoration qualification
+
+With a freshly built compatible module and staged or checkout data, run:
+
+    bash scripts/verify-stream-restoration.sh MODULE DATA
+    HS_TEST_PRESSURE=1 bash scripts/verify-stream-restoration.sh MODULE DATA
+
+The optional pressure test starts a raw video consumer and deliberately
+delays a synthetic fixture's render callback to exercise the real OBS
+average-frame-time budget. It verifies Auto cap/recovery, manual High,
+and disabled-effect receipt expiration with patch denoise enabled.
+For offscreen native NVIDIA qualification, use an existing suitable
+X display and add HS_TEST_HARDWARE_GL=1. Confirm the adapter line; the
+default uses Xvfb/Mesa software rendering. These tests do not capture
+the desktop, open user scenes, or benchmark production GPU throughput.
