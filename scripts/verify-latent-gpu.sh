@@ -9,6 +9,7 @@ if [[ "${HS_LATENT_CURRENT_DISPLAY:-0}" == 1 ]]; then : "${DISPLAY:?Current disp
 family="${1:-latent}"
 case "$family" in latent|cel) ;; *) exit 2;; esac
 if [[ "$family" == cel ]]; then python3 "$repo/scripts/test-cel-tensor-projection.py"; fi
+python3 "$repo/scripts/test-tensor-axis.py"
 shopt -s nullglob
 files=("$repo"/data/shaders/root/*."$family"_*.effect)
 [[ "${#files[@]}" == 6 ]]

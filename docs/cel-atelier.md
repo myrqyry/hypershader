@@ -139,3 +139,50 @@ Reproduce against the previous implementation:
 
 The benchmark takes an explicit previous shader file so it can also
 be used with exported source packages when a baseline is supplied.
+
+
+## Stable directional sampling axes
+
+Tensor-Flow genuinely needs an axis for its texture lookups. It now
+uses a stable half-angle reconstruction from the biased tensor pair
+(a,b) = (Jxx-Jyy+1e-6, 2*Jxy), instead of atan2 followed by sin/cos.
+For r = sqrt(a*a+b*b), the larger component is
+sqrt((1+abs(a)/r)/2), and the smaller is b/(2*r*major). Choose the
+component order according to the sign of a. The zero pair falls back
+to (1,0). The axis can reverse sign, which swaps the two symmetric rays
+without changing their mathematical result. The existing orientation
+bias is retained for visual compatibility; this is not a new
+orientation estimator.
+
+Tensor-Flow also compares squared color distances to a squared
+threshold, computes the reciprocal variance and UV step once, and
+returns dry output before the ray samples when its coherence/magnitude
+gate is zero. The range kernel, per-ray stop conditions, alpha,
+controls and dry behavior are unchanged. Latent Studio's symmetric
+Skip-Bridge reuses the same half-angle calculation and center
+luminance. See [Latent Studio](latent-studio.md).
+
+The independent axis regression tests 30,000 deterministic pairs over
+a wide magnitude range, comparing unit-vector outer products to the
+trigonometric reference, plus axis-aligned and degenerate cases.
+Maximum double-precision projector error: 3.33e-16.
+
+Isolated 1920x1080 RTX 2070 SUPER GPU timer medians, 20 alternating
+samples per configuration after warmup:
+
+| Filter | Configuration | Before ms | After ms | Maximum byte error |
+| --- | --- | ---: | ---: | ---: |
+| Tensor-Flow | Default | .21821 | .20890 | 1 |
+| Tensor-Flow | Extreme | .21725 | .20522 | 1 |
+| Skip-Bridge | Default | .20275 | .19866 | 1 |
+| Skip-Bridge | Extreme | .20070 | .19661 | 1 |
+
+The changed byte counts were 21, 78, 4 and 13 respectively out of
+8,294,400 bytes per RGBA frame. Timing excludes source capture and
+readback and does not establish end-to-end FPS. One-sided displacement
+in Latent Critic and Taiko Tensor Warp is deliberately unchanged
+because axis sign affects their output.
+
+The previous shader and an optional candidate file can be passed to
+the existing benchmark-cel-tensor.sh wrapper; the candidate basename
+selects the residual, flow or skip-bridge parameter profile.

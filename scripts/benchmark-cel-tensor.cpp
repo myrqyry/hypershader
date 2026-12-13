@@ -54,7 +54,13 @@ int main(int argc,char** argv){
   struct Param{const char* name;float normal,extreme;};
   const Param params[]={{"effect_mix",1,1},{"sharpness",1.1,2.5},{"line_darken",.22,.8},{"anti_ring",1,.5},
       {"radius",1,1.5},{"edge_floor",.012,.001},{"coherence",.45,1},{"residual_limit",.12,.25},{"flat_protect",.8,.7}};
-  for(auto p:params){auto* q=gs_effect_get_param_by_name(f,p.name);CHECK(q);gs_effect_set_float(q,profile?p.extreme:p.normal);}
+  const Param flow[]={{"effect_mix",1,1},{"stroke_length",8,18},{"radius",1.5,4},{"range_sigma",.12,.25},{"coherence",.25,.1},{"ink_protect",.65,.3},{"stroke_falloff",1.2,.25},{"pigment",1.1,1.5},{"angle_offset",0,.5}};
+  const Param skip[]={{"effect_mix",1,1},{"domain",1,3},{"palette_strength",.55,.9},{"block_size",3,7},{"flow_smooth",2.2,6},{"compression",1.35,3},{"skip_strength",.8,1.5},{"skip_threshold",.08,.025},{"detail_preserve",.25,.9},{"output_gamma",1.2,.6}};
+  std::string path=argv[2];
+  auto assign=[&](auto& list){for(auto p:list){auto* q=gs_effect_get_param_by_name(f,p.name);CHECK(q);gs_effect_set_float(q,profile?p.extreme:p.normal);}};
+  if(path.find("cel_tensor_flow")!=std::string::npos)assign(flow);
+  else if(path.find("latent_skip_bridge")!=std::string::npos)assign(skip);
+  else assign(params);
  };
  auto draw=[&](int mode,int profile,bool timed,Frame* read){
   auto* fx=effects[mode];setup(fx,profile);

@@ -2,7 +2,7 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 baseline="$(realpath "${1:?pass the previous native residual effect}")"
-candidate="$repo/data/shaders/root/filter.cel_residual.effect"
+candidate="$(realpath "${2:-$repo/data/shaders/root/filter.cel_residual.effect}")"
 w="$(mktemp -d)"
 trap 'rm -rf "$w"' EXIT
 c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/benchmark-cel-tensor.cpp" -o "$w/probe" $(pkg-config --libs libobs)

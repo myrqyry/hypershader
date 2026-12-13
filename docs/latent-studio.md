@@ -70,3 +70,11 @@ checks and all three source animation checks on Mesa llvmpipe and
 NVIDIA RTX 2070 SUPER. These are low-resolution synthetic pixel tests,
 not full-HD or 4K throughput, visual parity to the supplied report,
 or full catalog/hosted CI qualification. No 60–120 FPS claim.
+
+
+Skip-Bridge's symmetric texture sampling uses an angle-free half-angle
+axis and reuses the source center luminance. The 1080p comparison on
+RTX 2070 SUPER measured .20275 to .19866 ms at default settings, with
+four one-byte changes in an 8,294,400-byte RGBA frame. The original
+one-sided Critic refraction retains its signed direction. See
+[Cel Atelier's directional sampling qualification](cel-atelier.md#stable-directional-sampling-axes).

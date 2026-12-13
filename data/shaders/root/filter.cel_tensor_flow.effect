@@ -26,14 +26,23 @@ Patch samplePatch(float2 q,float2 p,float3 center){
  s.d=safeRGB(q-float2(p.x,0),center);s.e=center;s.f=safeRGB(q+float2(p.x,0),center);
  s.g=safeRGB(q+float2(-p.x,p.y),center);s.h=safeRGB(q+float2(0,p.y),center);s.i=safeRGB(q+p,center);return s;
 }
+// A stable half-angle axis. Choose the larger component before
+// division; either sign is equivalent for bidirectional sampling.
+float2 tensorAxis(float a,float b){
+ float r=sqrt(a*a+b*b);
+ if(r<=0)return float2(1,0);
+ float major=sqrt(.5*(1+abs(a)/r));
+ float minor=.5*(b/r)/major;
+ return a>=0?float2(major,minor):float2(minor,major);
+}
 float4 tensor(Patch p){
  float a=lum(p.a),b=lum(p.b),c=lum(p.c),d=lum(p.d),e=lum(p.e),f=lum(p.f),g=lum(p.g),h=lum(p.h),i=lum(p.i);
  float4 gx=float4(b-a+e-d,c-b+f-e,e-d+h-g,f-e+i-h)*.5;
  float4 gy=float4(d-a+e-b,e-b+f-c,g-d+h-e,h-e+i-f)*.5;
  float xx=dot(gx,gx)*.25,yy=dot(gy,gy)*.25,xy=dot(gx,gy)*.25,tr=xx+yy;
  float rad=sqrt(max((xx-yy)*(xx-yy)+4*xy*xy,0));
- float ang=.5*atan2(2*xy,xx-yy+.000001);
- return float4(cos(ang),sin(ang),rad/max(tr,.00001),sqrt(max((tr+rad)*.5,0)));
+ float2 normal=tensorAxis(xx-yy+.000001,2*xy);
+ return float4(normal,rad/max(tr,.00001),sqrt(max((tr+rad)*.5,0)));
 }
 float3 gaussian(Patch p){return (p.a+p.c+p.g+p.i)*.0625+(p.b+p.d+p.f+p.h)*.125+p.e*.25;}
 float3 lowBound(Patch p){return min(min(min(p.a,p.b),min(p.c,p.d)),min(min(p.e,p.f),min(p.g,min(p.h,p.i))));}
@@ -55,18 +64,23 @@ float4 PSMain(VertData v):TARGET{
  float4 st=tensor(p);
  float2 tang=rot(float2(-st.y,st.x),angle_offset);
  float gate=smoothstep(coherence,coherence+.1,st.z)*smoothstep(.002,.03,st.w);
+ if(gate<=0)return src;
  float3 sum=src.rgb;float weight=1;
+ float invRange=1/max(range_sigma*range_sigma,.00001);
+ float cutoff=range_sigma*1.7;float cutoff2=cutoff*cutoff;
+ float2 stepUV=tang*px()*stroke_length*.25;
  // Range-check both current and intervening samples; stop at the first
  // rejected sample on each ray rather than jumping across an ink boundary.
  float liveA=1,liveB=1;
  for(int k=1;k<=4;k++){
-  float q=float(k)*.25;float2 off=tang*px()*stroke_length*q;
+  float q=float(k)*.25;float2 off=stepUV*float(k);
   float4 a=image.Sample(samp,v.uv+off),b=image.Sample(samp,v.uv-off);
-  float ra=length(a.rgb-src.rgb),rb=length(b.rgb-src.rgb);
-  liveA*=a.a>=.999&&ra<range_sigma*1.7?1:0;liveB*=b.a>=.999&&rb<range_sigma*1.7?1:0;
+  float3 da=a.rgb-src.rgb,db=b.rgb-src.rgb;
+  float ra=dot(da,da),rb=dot(db,db);
+  liveA*=a.a>=.999&&ra<cutoff2?1:0;liveB*=b.a>=.999&&rb<cutoff2?1:0;
   float w=exp(-q*q*stroke_falloff);
-  float wa=liveA*w*exp(-ra*ra/max(range_sigma*range_sigma,.00001));
-  float wb=liveB*w*exp(-rb*rb/max(range_sigma*range_sigma,.00001));
+  float wa=liveA*w*exp(-ra*invRange);
+  float wb=liveB*w*exp(-rb*invRange);
   sum+=a.rgb*wa+b.rgb*wb;weight+=wa+wb;
  }
  float preserve=1-ink_protect*smoothstep(.035,.24,abs(lum(src.rgb)-lum(gaussian(p))));
