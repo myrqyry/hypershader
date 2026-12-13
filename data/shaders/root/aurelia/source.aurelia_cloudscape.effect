@@ -1,0 +1,48 @@
+// @label "Aurelia · Cloud Sea"
+// @description "Bounded layered cloud ray integration with adjustable horizon and sun lighting."
+// Original procedural artwork. Linear-light accumulation; single SDR display mapping.
+#include "aurelia.glsl"
+uniform float exposure; // @label "Exposure (EV)" @min -4 @max 4 @step 0.05 @default 0 @group "Color"
+uniform float opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform float speed; // @label "Evolution Speed" @min 0 @max 3 @step 0.01 @default 0.3 @group "Motion"
+uniform float seed; // @label "Seed" @min 0 @max 100 @step 0.1 @default 7 @group "Motion"
+uniform float coverage; // @label "Cloud Coverage" @min 0 @max 1 @step 0.01 @default 0.62 @group "Clouds"
+uniform float density; // @label "Optical Density" @min 0 @max 4 @step 0.05 @default 1.7 @group "Clouds"
+uniform float scale; // @label "Cloud Scale" @min 0.5 @max 10 @step 0.1 @default 3 @group "Clouds"
+uniform float thickness; // @label "Cloud Layer Thickness" @min 0.05 @max 1 @step 0.01 @default 0.55 @group "Clouds"
+uniform float altitude; // @label "Cloud Altitude" @min 0 @max 1 @step 0.01 @default 0.35 @group "Clouds"
+uniform float wind; // @label "Wind Direction (Degrees)" @min -180 @max 180 @step 1 @default 15 @group "Motion"
+uniform float sun_x; // @label "Sun Horizontal Position" @min -1 @max 1 @step 0.01 @default 0.42 @group "Light"
+uniform float sun_y; // @label "Sun Elevation" @min 0 @max 1 @step 0.01 @default 0.7 @group "Light"
+uniform float sun_strength; // @label "Sun Strength" @min 0 @max 5 @step 0.05 @default 1.7 @group "Light"
+uniform float3 sky_color; // @label "Upper Sky" @default "0.045,0.21,0.57" @group "Palette"
+uniform float3 horizon_color; // @label "Horizon" @default "0.65,0.28,0.12" @group "Palette"
+uniform float3 cloud_color; // @label "Cloud Albedo" @default "0.54,0.59,0.68" @group "Palette"
+uniform float3 sun_color; // @label "Sun Color" @default "1.0,0.72,0.34" @group "Palette"
+
+float4 PSMain(VertData v):TARGET {
+ if(opacity<=0.0)return float4(0,0,0,0);
+ float2 uv=v.uv,p=centered(uv);float t=hs_time*speed;
+ float y=1.0-uv.y;
+ float3 light=lerp(horizon_color,sky_color,smoothstep(0.0,0.85,y));
+ float2 sun=float2(sun_x,sun_y-0.5);float d=length(float2(p.x,-p.y)-sun);
+ light+=sun_color*sun_strength*exp(-d*d*18.0);
+ float a=wind*0.0174532925;float2 motion=float2(cos(a),sin(a))*t;
+ float trans=1.0;float3 cloud=float3(0,0,0);
+ float2 plane=float2(p.x,(y-altitude))*scale;
+ for(int i=0;i<16;i++){
+  float z=(float(i)+0.5)/16.0;
+  float2 q=plane/(0.55+z*0.8)+motion*0.2+float2(seed,z*thickness*3.0);
+  float field=fbm(q);
+  float profile=sin(z*3.14159265);
+  float rho=saturate((field-(1.0-coverage))*3.0)*profile;
+  float aStep=1.0-exp(-rho*density*thickness/4.0);
+  float lighting=saturate(0.3+noise21(q+float2(0.14,0.26))*0.7);
+  float3 tint=cloud_color*(0.3+lighting)+sun_color*sun_strength*lighting*0.21;
+  cloud+=trans*aStep*tint;trans*=1.0-aStep;
+ }
+ light=light*trans+cloud;
+ return float4(displayMap(light,exposure),saturate(opacity));
+}
+
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

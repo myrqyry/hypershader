@@ -128,12 +128,14 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     expected = {p.name for p in (data / "shaders/root").glob("*.effect")}
     expected.update(p.name for p in (data / "shaders/root/beauty-studio").glob("*.effect"))
     expected.update(p.name for p in (data / "shaders/root/tessera").glob("*.effect"))
+    expected.update(p.name for p in (data / "shaders/root/aurelia").glob("*.effect"))
     rows = re.findall(r"^SHIPPED (\S+) .*? PASS=1(?: |$)", log, re.M)
     total = re.findall(r"^SHIPPED_TOTAL (\d+) PASS=1$", log, re.M)
     if len(rows) != len(expected) or set(rows) != expected or total != [str(len(expected))] or len(rows) < minimum:
         raise RuntimeError("Incomplete native shader render audit")
     print(f"Verified {len(rows)} shipped effect render contracts")
     run("bash", ROOT / "scripts/verify-beauty-gpu.sh", env=env)
+    run("bash", ROOT / "scripts/verify-aurelia-gpu.sh", env=env)
     run("python3", ROOT / "scripts/generate-tessera.py", "--check", env=env)
     run("bash", ROOT / "scripts/verify-tessera.sh", env=env)
     run("bash", ROOT / "scripts/verify-twigl-native.sh", binary, data, env=env)

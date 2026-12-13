@@ -19,6 +19,13 @@ __pycache__/
 !/data/shaders/root/transitionfx/
 /data/shaders/root/transitionfx/*
 !/data/shaders/root/transitionfx/transition.tfx_*.effect
+!/data/shaders/root/aurelia/
+/data/shaders/root/aurelia/*
+!/data/shaders/root/aurelia/source.aurelia_aurora.effect
+!/data/shaders/root/aurelia/source.aurelia_cloudscape.effect
+!/data/shaders/root/aurelia/source.aurelia_eclipse.effect
+!/data/shaders/root/aurelia/source.aurelia_horizon.effect
+!/data/shaders/root/aurelia/source.aurelia_nebula.effect
 !/data/shaders/root/beauty-studio/
 /data/shaders/root/beauty-studio/*
 !/data/shaders/root/beauty-studio/filter.porcelain.effect

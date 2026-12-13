@@ -1,3 +1,5 @@
+#include <regex>
+#include <fstream>
 #include <array>
 #include <cmath>
 #include <util/platform.h>
@@ -97,6 +99,11 @@ static const Contract contracts[] = {
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
  {"filter.layered_material_sphere.effect",0,0,0,"0000",0,0},
+ {"source.aurelia_aurora.effect",1,0,0,"0000",0,0},
+ {"source.aurelia_cloudscape.effect",1,0,0,"0000",0,0},
+ {"source.aurelia_eclipse.effect",1,0,0,"0000",0,0},
+ {"source.aurelia_horizon.effect",1,0,0,"0000",0,0},
+ {"source.aurelia_nebula.effect",1,0,0,"0000",0,0},
  {"filter.tessera_chromatic_geometry.effect",0,0,1,"0000",1,0},
  {"filter.tessera_depth_dolly.effect",0,0,1,"0000",1,0},
  {"filter.tessera_depth_fracture.effect",0,0,1,"0000",1,0},
@@ -217,6 +224,8 @@ int main(int argc,char**argv){
  for(auto&e:fs::directory_iterator(root))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  if(fs::is_directory(root/"beauty-studio"))
   for(auto&e:fs::directory_iterator(root/"beauty-studio"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
+ if(fs::is_directory(root/"aurelia"))
+  for(auto&e:fs::directory_iterator(root/"aurelia"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  if(fs::is_directory(root/"tessera"))
   for(auto&e:fs::directory_iterator(root/"tessera"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
@@ -262,6 +271,26 @@ int main(int argc,char**argv){
    obs_data_release(cfg);
  }
  bool behavior=true;
+ if(file.filename().string().rfind("source.aurelia_",0)==0){
+   auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
+     if(!root)return nullptr;
+     for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
+       if(key==obs_property_name(p))return p;
+       if(obs_property_get_type(p)==OBS_PROPERTY_GROUP)
+         if(auto*child=self(self,obs_property_group_content(p),key))return child;
+     }
+     return nullptr;
+   };
+   std::ifstream text(file);std::string line;std::regex control(R"(^uniform (float3|float) ([A-Za-z_][A-Za-z_0-9]*);.*@default )");
+   size_t expected=0,found=0;
+   while(std::getline(text,line)){
+     std::smatch m;if(!std::regex_search(line,m,control))continue;
+     expected++;auto*p=find(find,props,"param_"+m[2].str());
+     if(p&&obs_property_visible(p)&&obs_property_get_type(p)==(m[1]=="float3"?OBS_PROPERTY_COLOR:OBS_PROPERTY_FLOAT))found++;
+   }
+   behavior=expected>=10&&found==expected&&opaque==W*H&&max>min;
+   std::cout<<"AURELIA_NATIVE_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<"\n";
+ }
  if(file.filename()=="filter.layered_material_sphere.effect")
    behavior=opaque==W*H&&changed>0;
  if(file.filename()=="source.artwork_atmosphere.effect")

@@ -307,6 +307,10 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Aurelia atmosphere collection
+
+Five original procedural sources: Aurora Veil, Stellar Nursery, Event Horizon, Cloud Sea and Karman Sky. See [Aurelia controls and limitations](docs/aurelia.md).
+
 ## Visual shader builder
 
 `tools/shader-builder/` contains a standalone visual graph builder for constructing hypershader shaders from reusable nodes.

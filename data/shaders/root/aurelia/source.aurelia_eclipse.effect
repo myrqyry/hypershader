@@ -1,0 +1,41 @@
+// @label "Aurelia · Event Horizon"
+// @description "Stylized accretion disk with procedural gravitational lensing of generated stars."
+// Original procedural artwork. Linear-light accumulation; single SDR display mapping.
+#include "aurelia.glsl"
+uniform float exposure; // @label "Exposure (EV)" @min -4 @max 4 @step 0.05 @default 0 @group "Color"
+uniform float opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform float speed; // @label "Evolution Speed" @min 0 @max 3 @step 0.01 @default 0.3 @group "Motion"
+uniform float seed; // @label "Seed" @min 0 @max 100 @step 0.1 @default 7 @group "Motion"
+uniform float radius; // @label "Horizon Radius" @min 0.05 @max 0.32 @step 0.005 @default 0.15 @group "Geometry"
+uniform float ring_width; // @label "Photon Ring Width" @min 0.005 @max 0.09 @step 0.002 @default 0.018 @group "Geometry"
+uniform float tilt; // @label "Disk Inclination" @min 0.12 @max 1 @step 0.01 @default 0.33 @group "Geometry"
+uniform float angle; // @label "Disk Rotation (Degrees)" @min -180 @max 180 @step 1 @default -18 @group "Geometry"
+uniform float lensing; // @label "Star Lensing Strength" @min 0 @max 2 @step 0.02 @default 0.75 @group "Geometry"
+uniform float disk_extent; // @label "Disk Extent" @min 1.2 @max 4 @step 0.05 @default 2.8 @group "Disk"
+uniform float disk_glow; // @label "Disk Emission" @min 0 @max 5 @step 0.05 @default 2.2 @group "Disk"
+uniform float star_density; // @label "Star Density" @min 10 @max 180 @step 1 @default 80 @group "Sky"
+uniform float3 disk_color; // @label "Inner Disk" @default "1.0,0.48,0.09" @group "Palette"
+uniform float3 outer_color; // @label "Outer Disk" @default "0.35,0.12,0.75" @group "Palette"
+uniform float3 space_color; // @label "Deep Space" @default "0.004,0.006,0.018" @group "Palette"
+
+float4 PSMain(VertData v):TARGET {
+ if(opacity<=0.0)return float4(0,0,0,0);
+ float2 uv=v.uv,p=centered(uv);float t=hs_time*speed;
+ float r=length(p),a=angle*0.0174532925,cs=cos(a),sn=sin(a);
+ float2 q=float2(cs*p.x-sn*p.y,sn*p.x+cs*p.y);
+ float2 bent=p+p/max(r*r,0.002)*radius*radius*lensing*0.42;
+ float3 light=space_color+stars(bent,star_density,0.065,seed)*0.9;
+ float inner=1.0-smoothstep(radius-ring_width,radius+ring_width,r);
+ light*=1.0-inner;
+ float diskR=length(float2(q.x,q.y/max(tilt,0.12)));
+ float annulus=smoothstep(radius*0.95,radius*1.18,diskR)*(1.0-smoothstep(radius*disk_extent*0.78,radius*disk_extent,diskR));
+ float band=0.5+0.5*sin(diskR*85.0/max(radius*6.0,0.1)+fbm(q*16.0+float2(seed,t))*7.0-t*2.0);
+ float3 disk=lerp(disk_color,outer_color,saturate((diskR-radius)/max(radius*(disk_extent-1.0),0.01)));
+ float ring=exp(-abs(r-radius*1.06)/max(ring_width,0.002));
+ float front=smoothstep(-0.015,0.015,q.y);
+ light+=disk*annulus*(0.35+0.65*band)*disk_glow*lerp(1.0-inner,1.0,front);
+ light+=disk_color*ring*disk_glow*0.7;
+ return float4(displayMap(light,exposure),saturate(opacity));
+}
+
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -239,3 +239,9 @@ include aa3c95145beee205936c36c1e6b716d249443bb9 data/shaders/root/tessera/filte
 include eba7b99a0194ffe0d7a3a45deadd1dbf7d89a428 data/shaders/root/tessera/filter.tessera_spatial_puppet.effect
 include 8a7ece3eef4a3813794f2394323b32f5225270df data/shaders/root/tessera/filter.tessera_surface_memory.effect
 include 17e627c4464b1a796b3940a76de066a0469b5f52 data/shaders/root/tessera/filter.tessera_tracking_ink.effect
+include 59b7c38902e47fcd672bf921bdbba3b0c124fdbc data/shaders/root/aurelia/source.aurelia_aurora.effect
+include 3f38658dfa89861b00d2a801e9d5350c4fb7cf3f data/shaders/root/aurelia/source.aurelia_cloudscape.effect
+include 30c4d0d690efc37b767690c2cc738cf6ec717166 data/shaders/root/aurelia/source.aurelia_eclipse.effect
+include 0a325e808a1575f5db26b5a3ffc144df0e742cfe data/shaders/root/aurelia/source.aurelia_horizon.effect
+include 367cfb0b5f28db5e33a8623504401ad1deee834a data/shaders/root/aurelia/source.aurelia_nebula.effect
+include 3384b5a807223178d4ada8f6d1c05bdb86f9439b data/stdlib/aurelia.glsl

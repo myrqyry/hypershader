@@ -1,0 +1,44 @@
+// @label "Aurelia · Karman Sky"
+// @description "Editable horizon-to-space gradient, sun, rainbow and star emergence."
+// Original procedural artwork. Linear-light accumulation; single SDR display mapping.
+#include "aurelia.glsl"
+uniform float exposure; // @label "Exposure (EV)" @min -4 @max 4 @step 0.05 @default 0 @group "Color"
+uniform float opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform float speed; // @label "Evolution Speed" @min 0 @max 3 @step 0.01 @default 0.3 @group "Motion"
+uniform float seed; // @label "Seed" @min 0 @max 100 @step 0.1 @default 7 @group "Motion"
+uniform float altitude; // @label "Altitude (Normalized)" @min 0 @max 1 @step 0.01 @default 0.28 @group "Atmosphere"
+uniform float horizon; // @label "Horizon Position" @min 0.05 @max 0.95 @step 0.01 @default 0.66 @group "Atmosphere"
+uniform float haze; // @label "Haze Density" @min 0 @max 3 @step 0.02 @default 0.85 @group "Atmosphere"
+uniform float sun_x; // @label "Sun Horizontal Position" @min -1 @max 1 @step 0.01 @default 0.33 @group "Sun"
+uniform float sun_y; // @label "Sun Elevation" @min 0 @max 1 @step 0.01 @default 0.55 @group "Sun"
+uniform float sun_size; // @label "Sun Radius" @min 0.01 @max 0.15 @step 0.002 @default 0.055 @group "Sun"
+uniform float sun_strength; // @label "Sun Emission" @min 0 @max 8 @step 0.05 @default 3 @group "Sun"
+uniform float rainbow; // @label "Rainbow Intensity" @min 0 @max 2 @step 0.02 @default 0.25 @group "Rainbow"
+uniform float rainbow_radius; // @label "Rainbow Radius" @min 0.15 @max 1.2 @step 0.01 @default 0.63 @group "Rainbow"
+uniform float rainbow_width; // @label "Rainbow Width" @min 0.01 @max 0.15 @step 0.005 @default 0.055 @group "Rainbow"
+uniform float star_density; // @label "Star Density" @min 10 @max 180 @step 1 @default 90 @group "Sky"
+uniform float3 day_color; // @label "Day Sky" @default "0.035,0.25,0.72" @group "Palette"
+uniform float3 haze_color; // @label "Horizon Haze" @default "0.9,0.35,0.15" @group "Palette"
+uniform float3 space_color; // @label "Space" @default "0.003,0.005,0.02" @group "Palette"
+uniform float3 sun_color; // @label "Sun Color" @default "1.0,0.73,0.3" @group "Palette"
+
+float4 PSMain(VertData v):TARGET {
+ if(opacity<=0.0)return float4(0,0,0,0);
+ float2 uv=v.uv,p=centered(uv);float t=hs_time*speed;
+ float h=exp(-abs(uv.y-horizon)*max(haze,0.001)*9.0);
+ float space=smoothstep(0.15,0.95,altitude);
+ float3 light=lerp(day_color*(0.55+0.45*uv.y),haze_color,h*(1.0-space));
+ light=lerp(light,space_color,space);
+ float2 sun=float2(sun_x,-sun_y+0.5),delta=p-sun;
+ float d=length(delta);
+ light+=sun_color*sun_strength*((1.0-smoothstep(sun_size*0.84,sun_size,d))+0.18*exp(-d*d/max(sun_size*sun_size*8.0,0.0001)));
+ float bowR=length(p-float2(-sun_x,0.42));
+ float band=(bowR-rainbow_radius)/max(rainbow_width,0.005);
+ float rainbowMask=(1.0-smoothstep(0.0,1.0,abs(band)))*rainbow*(1.0-space);
+ float3 spectral=float3(exp(-9.0*(band-0.4)*(band-0.4)),exp(-9.0*band*band),exp(-9.0*(band+0.4)*(band+0.4)));
+ light+=spectral*rainbowMask;
+ light+=stars(p+float2(t*0.003,0),star_density,0.055,seed)*space;
+ return float4(displayMap(light,exposure),saturate(opacity));
+}
+
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

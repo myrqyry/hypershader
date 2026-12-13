@@ -70,6 +70,10 @@ int main(int argc, char **argv)
     for(const auto &entry:source)
         if(entry.category=="Collection / beauty-studio" && entry.path.endsWith(".effect"))++beauty;
     passes &= beauty==10;
+    int aurelia=0;
+    for(const auto &entry:source)
+        if(entry.category=="Collection / aurelia" && entry.path.endsWith(".effect"))++aurelia;
+    passes &= aurelia==5;
     int sourceRikiya=0;
     for (const auto &entry : source)
         if (entry.category=="Rikiya Daily Practice")++sourceRikiya;

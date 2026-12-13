@@ -1,0 +1,38 @@
+// @label "Aurelia · Aurora Veil"
+// @description "Layered flowing auroral curtains and a distant star field."
+// Original procedural artwork. Linear-light accumulation; single SDR display mapping.
+#include "aurelia.glsl"
+uniform float exposure; // @label "Exposure (EV)" @min -4 @max 4 @step 0.05 @default 0 @group "Color"
+uniform float opacity; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Output"
+uniform float speed; // @label "Evolution Speed" @min 0 @max 3 @step 0.01 @default 0.3 @group "Motion"
+uniform float seed; // @label "Seed" @min 0 @max 100 @step 0.1 @default 7 @group "Motion"
+uniform float activity; // @label "Auroral Activity" @min 0 @max 2 @step 0.02 @default 0.9 @group "Curtains"
+uniform float folds; // @label "Curtain Frequency" @min 1 @max 16 @step 0.1 @default 5 @group "Curtains"
+uniform float height; // @label "Curtain Height" @min 0.05 @max 0.9 @step 0.01 @default 0.43 @group "Curtains"
+uniform float width; // @label "Curtain Width" @min 0.015 @max 0.3 @step 0.005 @default 0.09 @group "Curtains"
+uniform float wave; // @label "Wave Amplitude" @min 0 @max 0.45 @step 0.01 @default 0.18 @group "Curtains"
+uniform float star_density; // @label "Star Density" @min 10 @max 180 @step 1 @default 75 @group "Sky"
+uniform float star_intensity; // @label "Star Intensity" @min 0 @max 2 @step 0.02 @default 0.45 @group "Sky"
+uniform float3 sky_color; // @label "Night Sky" @default "0.004,0.008,0.025" @group "Palette"
+uniform float3 base_color; // @label "Lower Aurora" @default "0.025,0.9,0.38" @group "Palette"
+uniform float3 tip_color; // @label "Upper Aurora" @default "0.45,0.12,1.0" @group "Palette"
+
+float4 PSMain(VertData v):TARGET {
+ if(opacity<=0.0)return float4(0,0,0,0);
+ float2 uv=v.uv,p=centered(uv);float t=hs_time*speed;
+ float x=p.x*folds;
+ float3 light=sky_color*(0.6+0.6*(1.0-uv.y));
+ light+=stars(p,star_density,0.055,seed)*star_intensity;
+ for(int i=0;i<4;i++){
+  float layer=float(i),q=x+layer*3.1+seed;
+  float center=height+wave*(sin(q+t*0.7)*0.55+sin(q*0.47-t*0.4)*0.45)+layer*0.045;
+  float y=(uv.y-center)/max(width,0.005);
+  float ribbon=exp(-abs(y)*2.3)*smoothstep(0.12,0.75,fbm(float2(q*2.4,t*0.5+layer)));
+  float drape=exp(-max(0.0,center-uv.y)*5.0)*(1.0-smoothstep(center,center+width,uv.y));
+  float3 c=lerp(base_color,tip_color,saturate((center-uv.y)/max(width*3.0,0.01)+0.15));
+  light+=c*(ribbon+drape*0.33)*activity/(1.0+layer*0.65);
+ }
+ return float4(displayMap(light,exposure),saturate(opacity));
+}
+
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
