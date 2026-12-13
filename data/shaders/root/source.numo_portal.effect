@@ -1,0 +1,44 @@
+// @label "NuMo Studio - Geodesic Portal Manifold"
+// @description "Spherical astrolabe starfields with analytic portal lensing."
+// Original native implementation inspired by the supplied NuMo9 shader portfolio.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash2(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float bayer(float2 p){float2 q=floor(p)-4*floor(p/4);float2 l=q-2*floor(q/2),h=floor(q/2);return (4*(2*abs(l.x-l.y)+l.y)+2*abs(h.x-h.y)+h.y+.5)/16-.5;}
+uniform float sphere_radius; // @min 0.35 @max 1.2 @step 0.01 @default 0.62 @label "Sphere Radius" @group "Design"
+uniform float portal_radius; // @min 0.15 @max 0.55 @step 0.01 @default 0.32 @label "Portal Radius" @group "Design"
+uniform float lens_power; // @min 0 @max 0.6 @step 0.01 @default 0.24 @label "Lens Power" @group "Design"
+uniform float grid_density; // @min 4 @max 24 @step 1 @default 12 @label "Grid Density" @group "Design"
+uniform float speed; // @min 0 @max 1.5 @step 0.01 @default 0.35 @label "Drift Speed" @group "Design"
+uniform float rim_strength; // @min 0 @max 2 @step 0.01 @default 1 @label "Caustic Rim" @group "Design"
+float3 turn(float3 n,float3 axis,float a){return n*cos(a)+cross(axis,n)*sin(a)+axis*dot(axis,n)*(1-cos(a));}
+float3 universe(float3 n,float warm,float t){
+ float theta=acos(clamp(n.z,-1,1)),phi=atan2(n.y,n.x);
+ float x=abs(frac(phi/6.2831853*grid_density+.5)-.5),y=abs(frac(theta/3.14159265*grid_density*.5+.5)-.5);
+ float grid=max(1-smoothstep(.006,.03,x*max(sin(theta),.12)),1-smoothstep(.006,.025,y))*smoothstep(.04,.25,sin(theta));
+ float neb=.5+.5*sin(n.x*3.5+t*.4)*cos(n.y*4.2-n.z*3.1);
+ float3 p=n*42,cell=floor(p),q=frac(p)-.5;float h=hash2(cell.xy+cell.z*17.3+warm*8);
+ float star=(1-smoothstep(.04,.22,length(q)))*step(.85,h)*(.7+.3*sin(t*4+h*6.28318));
+ float3 cold=lerp(float3(.02,.04,.09),float3(.08,.16,.29),neb*neb);
+ float3 hot=lerp(float3(.07,.03,.04),float3(.30,.12,.06),neb*neb);
+ return lerp(cold,hot,warm)+grid*.42*lerp(float3(.28,.68,.88),float3(.96,.72,.36),warm)+star*1.5;
+}
+float4 PSMain(VertData v):TARGET{
+ float2 p=(v.uv-.5)*float2(hs_resolution.z,-1);float t=fmod(hs_time*speed,400),r=length(p),theta=r/sphere_radius;
+ float3 n=float3(p/max(r,.00001)*sin(theta),cos(theta));n=turn(n,normalize(float3(.4,.7,.2)),t*.55);
+ float3 a=normalize(float3(sin(t*.3),.5*cos(t*.25),cos(t*.3))),b=normalize(float3(-a.x,.4-a.y*.6,-a.z));
+ float d1=acos(clamp(dot(n,a),-1,1)),d2=acos(clamp(dot(n,b),-1,1)),d=min(d1,d2);
+ float3 center=d1<d2?a:b;float3 tangent=center-n*dot(n,center);
+ n=normalize(n-tangent/max(length(tangent),.0001)*lens_power*exp(-max(d-portal_radius,0)*5.5));
+ float inside=1-smoothstep(portal_radius-.012,portal_radius+.012,d);
+ float3 col=lerp(universe(n,0,t),universe(turn(-n,normalize(float3(-.3,.5,.8)),-t*.8),1,t),inside);
+ float rim=(exp(-abs(d-portal_radius)*42)*1.35+exp(-abs(d-portal_radius)*10)*.35)*rim_strength;
+ col+=rim*lerp(float3(.45,.88,1),float3(1,.78,.42),.5+.5*sin(atan2(n.y,n.x)*4+t*2));
+ return float4(pow(film(col*(1-smoothstep(2.04,3.14,theta))*1.15),float3(.4545,.4545,.4545)),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

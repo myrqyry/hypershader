@@ -954,3 +954,5 @@ shader are not bundled. See [local preparation and qualification](docs/ravu-loca
 **Pixel Art — Palette Voting** is a separate native filter using four stratified
 color samples, hue-aware OKLab palette matching and deterministic majority
 voting in a reduced GPU atlas. See [Palette Voting](docs/palette-voting.md).
+
+**NuMo Studio** adds three native procedural sources and three video filters inspired by the supplied NuMo9 portfolio. See [NuMo Studio](docs/numo-studio.md).

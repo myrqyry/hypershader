@@ -7,7 +7,7 @@ c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scr
 runner=(xvfb-run -a)
 if [[ "${HS_LATENT_CURRENT_DISPLAY:-0}" == 1 ]]; then : "${DISPLAY:?Current display required}"; runner=(); fi
 family="${1:-latent}"
-case "$family" in latent|cel) ;; *) exit 2;; esac
+case "$family" in latent|cel|numo) ;; *) exit 2;; esac
 if [[ "$family" == cel ]]; then python3 "$repo/scripts/test-cel-tensor-projection.py"; fi
 python3 "$repo/scripts/test-tensor-axis.py"
 shopt -s nullglob

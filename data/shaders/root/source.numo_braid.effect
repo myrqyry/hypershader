@@ -1,0 +1,37 @@
+// @label "NuMo Studio - Kauffman Braided Mosaic"
+// @description "Truchet quarter arcs and alternating ribbon crossings with traveling pulse states."
+// Original native implementation inspired by the supplied NuMo9 shader portfolio.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash2(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float bayer(float2 p){float2 q=floor(p)-4*floor(p/4);float2 l=q-2*floor(q/2),h=floor(q/2);return (4*(2*abs(l.x-l.y)+l.y)+2*abs(h.x-h.y)+h.y+.5)/16-.5;}
+uniform float scale; // @min 3 @max 20 @step 0.1 @default 9 @label "Tile Scale" @group "Design"
+uniform float width; // @min 0.035 @max 0.2 @step 0.005 @default 0.105 @label "Ribbon Width" @group "Design"
+uniform float speed; // @min 0 @max 3 @step 0.01 @default 0.9 @label "Pulse Speed" @group "Design"
+uniform float pulse_width; // @min 0.05 @max 0.45 @step 0.01 @default 0.2 @label "Pulse Width" @group "Design"
+uniform float shadow_strength; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Crossing Shadow" @group "Design"
+uniform float hue; // @min 0 @max 1 @step 0.01 @default 0.2 @label "Palette Phase" @group "Design"
+float4 PSMain(VertData v):TARGET{
+ float2 p=(v.uv-.5)*float2(hs_resolution.z,1)*scale;float2 id=floor(p),q=frac(p)-.5;
+ float h=hash2(id);if(h<.33)q.x=-q.x;
+ float dA,dB,alongA,alongB;float crossTile=step(.67,h);
+ if(crossTile>0){dA=abs(q.y);dB=abs(q.x);alongA=q.x+.5;alongB=q.y+.5;}
+ else{float2 a=q+.5,b=q-.5;dA=abs(length(a)-.5);dB=abs(length(b)-.5);alongA=atan2(a.y,a.x)/1.5707963;alongB=atan2(-b.y,-b.x)/1.5707963;}
+ float aMask=1-smoothstep(width-.012,width+.012,dA),bMask=1-smoothstep(width-.012,width+.012,dB);
+ float order=step(.5,hash2(id+19));float t=hs_time*speed;
+ float waveA=frac(alongA*.7+(id.x+id.y)*.17-t),waveB=frac(alongB*.7+(id.x-id.y)*.17-t);
+ float pulseA=(1-smoothstep(pulse_width*.5,pulse_width,waveA))+.18*(1-smoothstep(pulse_width,.65,waveA));
+ float pulseB=(1-smoothstep(pulse_width*.5,pulse_width,waveB))+.18*(1-smoothstep(pulse_width,.65,waveB));
+ float3 ca=.48+.37*cos(6.28318*(hue+float3(.02,.28,.51))),cb=.48+.37*cos(6.28318*(hue+.33+float3(.02,.28,.51)));
+ ca=ca*(.5+.55*sqrt(saturate(1-dA/width)))+pulseA*.8;cb=cb*(.5+.55*sqrt(saturate(1-dB/width)))+pulseB*.8;
+ float3 bg=float3(.026,.038,.067)+.02*hash2(id+3);
+ float3 bottom=lerp(ca,cb,order),top=lerp(cb,ca,order);float bottomMask=lerp(aMask,bMask,order),topMask=lerp(bMask,aMask,order);
+ float upperDist=lerp(dB,dA,order);bottom*=1-shadow_strength*(1-smoothstep(width,width+.06,upperDist))*crossTile;
+ return float4(film(lerp(lerp(bg,bottom,bottomMask),top,topMask)),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

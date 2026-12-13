@@ -64,7 +64,7 @@ int main(int argc,char**argv){
  auto*fx=gs_effect_create(text.c_str(),argv[1],&error);
  if(error){fprintf(stderr,"%s\n",error);bfree(error);}if(!fx){obs_leave_graphics();obs_shutdown();return 4;}
  auto base=draw(fx,controls),later=draw(fx,controls,-1,0,9.25f);
- bool ok=base.size()==W*H*4&&(!filter?delta(base,later)>0:delta(base,fixture)>0)&&controls.size()>=9;
+ bool ok=base.size()==W*H*4&&(!filter?delta(base,later)>0:delta(base,fixture)>0)&&controls.size()>=(std::string(argv[1]).find(".numo_")!=std::string::npos?5:9);
  unsigned low=255,high=0;for(size_t i=0;i+3<base.size();i+=4){for(int k=0;k<3;k++){low=std::min(low,unsigned(base[i+k]));high=std::max(high,unsigned(base[i+k]));}ok&=base[i+3]==255;}
  ok&=high>low+20;
  size_t responsive=0;

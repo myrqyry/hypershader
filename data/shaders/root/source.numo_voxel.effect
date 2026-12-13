@@ -1,0 +1,52 @@
+// @label "NuMo Studio - Isometric Voxel Automaton"
+// @description "Raymarched grooved ceramic voxel lattice with phase-driven quarter-turns."
+// Original native implementation inspired by the supplied NuMo9 shader portfolio.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash2(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float bayer(float2 p){float2 q=floor(p)-4*floor(p/4);float2 l=q-2*floor(q/2),h=floor(q/2);return (4*(2*abs(l.x-l.y)+l.y)+2*abs(h.x-h.y)+h.y+.5)/16-.5;}
+uniform float speed; // @min 0 @max 2 @step 0.01 @default 0.55 @label "Speed" @group "Design"
+uniform float wave_freq; // @min 0.1 @max 1.5 @step 0.01 @default 0.38 @label "Wave Frequency" @group "Design"
+uniform float bevel; // @min 0.01 @max 0.14 @step 0.005 @default 0.06 @label "Bevel" @group "Design"
+uniform float ao_strength; // @min 0 @max 1.5 @step 0.01 @default 0.85 @label "Ambient Occlusion" @group "Design"
+uniform float dither_amount; // @min 0 @max 0.12 @step 0.005 @default 0.03 @label "Bayer Dither" @group "Design"
+uniform float zoom; // @min 0.7 @max 2.4 @step 0.01 @default 1.55 @label "Camera Zoom" @group "Design"
+float boxSDF(float3 p,float3 b){float3 q=abs(p)-b;return length(max(q,0))+min(max(q.x,max(q.y,q.z)),0);}
+float2 scene(float3 p,float t){
+ float2 id=floor(p.xz);float2 xy=frac(p.xz)-.5;float h=hash2(id);
+ float height=.26+.42*h+.16*sin((id.x+id.y)*wave_freq-t*1.4);
+ float phase=t*.6+h*4+(id.x-id.y)*.18;
+ float a=(floor(phase)+smoothstep(.65,.98,frac(phase)))*1.5707963;
+ float2 r=rotate2(xy,a);float3 q=float3(r.x,p.y-height,r.y);
+ float cap=boxSDF(q,float3(.30-bevel,.28-bevel,.30-bevel))-bevel;
+ float groove=min(boxSDF(q-float3(0,.25,0),float3(.4,.07,.06)),boxSDF(q-float3(0,.25,0),float3(.06,.07,.23)));
+ cap=max(cap,-groove);
+ float pillar=boxSDF(float3(xy.x,p.y-(height-.48),xy.y),float3(.24,.52,.24))-.015;
+ float d=min(cap,pillar);float floorD=p.y+.35;
+ return floorD<d?float2(floorD,-1):float2(d,h);
+}
+float3 normal(float3 p,float t){float e=.002;return normalize(float3(scene(p+float3(e,0,0),t).x-scene(p-float3(e,0,0),t).x,scene(p+float3(0,e,0),t).x-scene(p-float3(0,e,0),t).x,scene(p+float3(0,0,e),t).x-scene(p-float3(0,0,e),t).x)+float3(0,.000001,0));}
+float4 PSMain(VertData v):TARGET{
+ float2 uv=(v.uv-.5)*float2(hs_resolution.z,-1);float t=fmod(hs_time*speed,200);
+ float3 target=float3(t*.45,.3,t*.45),ro=target+float3(2.4,2.8,-2.4);
+ float3 fwd=normalize(target-ro),right=normalize(cross(float3(0,1,0),fwd)),up=cross(fwd,right);
+ float3 rd=normalize(fwd*zoom+uv.x*right+uv.y*up);
+ float dist=0,mat=-2;float hit=0;
+ for(int i=0;i<96;i++){float2 h=scene(ro+rd*dist,t);if(h.x<.002){mat=h.y;hit=1;break;}dist+=clamp(h.x*.72,.002,.12);if(dist>10)break;}
+ float3 sky=lerp(float3(.08,.11,.19),float3(.16,.23,.36),saturate(uv.y+.5));float3 col=sky;
+ if(hit>0){float3 p=ro+rd*dist,n=normal(p,t),l=normalize(float3(.65,.85,-.45));float sh=1,travel=.035;
+  for(int j=0;j<12;j++){float q=scene(p+n*.015+l*travel,t).x;sh=min(sh,10*q/max(travel,.001));travel+=clamp(q,.035,.22);if(sh<.01)break;}
+  float occ=0;for(int j=1;j<=4;j++){float h=.045*float(j);occ+=max(h-scene(p+n*h,t).x,0);}
+  float ao=saturate(1-occ*ao_strength*1.8);
+  float3 alb=mat<0?float3(.11,.14,.22):(.53+.35*cos(6.28318*(mat+float3(.03,.26,.43))));
+  float spec=pow(saturate(dot(n,normalize(l-rd))),28)*saturate(sh);
+  col=alb*(float3(.22,.31,.43)*ao+float3(1.15,.98,.82)*saturate(dot(n,l))*saturate(sh))+.25*spec;
+  col=lerp(col,sky,1-exp(-.013*dist*dist));}
+ return float4(saturate(pow(film(col*1.1),float3(.4545,.4545,.4545))+bayer(v.uv*hs_resolution.xy)*dither_amount),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

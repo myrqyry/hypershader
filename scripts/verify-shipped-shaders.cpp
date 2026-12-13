@@ -149,6 +149,12 @@ static const Contract contracts[] = {
  {"filter.type_video_fill.effect",0,0,0,"1000",1,0},
  {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
  {"source.foundry_extrema.effect",1,0,0,"0000",0,0},
+ {"source.numo_voxel.effect",1,0,0,"0000",0,0},
+ {"source.numo_portal.effect",1,0,0,"0000",0,0},
+ {"source.numo_braid.effect",1,0,0,"0000",0,0},
+ {"filter.numo_relief.effect",0,0,0,"0000",0,0},
+ {"filter.numo_bitplane.effect",0,0,0,"0000",0,0},
+ {"filter.numo_horizon.effect",0,0,0,"0000",0,0},
  {"source.cel_polarity.effect",1,0,0,"0000",0,0},
  {"source.cel_cascade.effect",1,0,0,"0000",0,0},
  {"source.cel_tapestry.effect",1,0,0,"0000",0,0},
@@ -324,13 +330,14 @@ int main(int argc,char**argv){
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
+ const bool numoOnly=argc==4&&std::string(argv[3])=="--numo";
  const bool celOnly=argc==4&&std::string(argv[3])=="--cel";
  const bool latentOnly=argc==4&&std::string(argv[3])=="--latent";
  const bool stratosOnly=argc==4&&std::string(argv[3])=="--stratos";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
+     return numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==((taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==((taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -1204,7 +1211,7 @@ int main(int argc,char**argv){
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
- if((file.filename()=="filter.palette_vote.effect"||file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
+ if((file.filename().string().find(".numo_")!=std::string::npos||file.filename()=="filter.palette_vote.effect"||file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos||file.filename().string().find(".stratos_")!=std::string::npos||file.filename().string().find(".latent_")!=std::string::npos||file.filename().string().find(".cel_")!=std::string::npos)&&state=="succeeded"){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;
      for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){

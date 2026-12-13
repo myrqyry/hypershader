@@ -1,0 +1,40 @@
+// @label "NuMo Studio - Mode-7 Geodesic Horizon Warp"
+// @description "Curved perspective plane with focus-dependent circular blur."
+// Original native implementation inspired by the supplied NuMo9 shader portfolio.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash2(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float bayer(float2 p){float2 q=floor(p)-4*floor(p/4);float2 l=q-2*floor(q/2),h=floor(q/2);return (4*(2*abs(l.x-l.y)+l.y)+2*abs(h.x-h.y)+h.y+.5)/16-.5;}
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+sampler_state pointS {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+float3 straight(float4 c){return c.a>.00001?c.rgb/c.a:float3(0,0,0);}
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float2 pixel(){return 1/max(hs_resolution.xy,float2(1,1));}
+float3 safeRGB(float2 uv,float3 fallback){float4 c=image.Sample(samp,uv);return c.a>=.999?straight(c):fallback;}
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect Mix" @group "Appearance"
+uniform float horizon; // @min 0.1 @max 0.75 @step 0.01 @default 0.32 @label "Horizon" @group "Appearance"
+uniform float perspective; // @min 0.1 @max 1.5 @step 0.01 @default 0.7 @label "Perspective" @group "Appearance"
+uniform float curvature; // @min 0 @max 1.2 @step 0.01 @default 0.4 @label "Curvature" @group "Appearance"
+uniform float focal_distance; // @min 0.15 @max 3 @step 0.01 @default 1 @label "Focus Distance" @group "Appearance"
+uniform float blur_radius; // @min 0 @max 12 @step 0.1 @default 4 @label "Bokeh Radius" @group "Appearance"
+uniform float speed; // @min 0 @max 2 @step 0.01 @default 0.25 @label "Horizon Motion" @group "Appearance"
+float4 PSMain(VertData v):TARGET{
+ float4 src=image.Sample(samp,v.uv);float3 base=straight(src);if(effect_mix<=0||src.a<.999)return float4(base,src.a);
+ float2 p=v.uv-.5;float h=clamp(horizon+.045*sin(hs_time*speed)+curvature*p.x*p.x*.18,.05,.85);
+ float z=max(abs(v.uv.y-h),.045),depth=perspective/z;
+ float2 uv=float2(.5+p.x*depth*.55,.5+(v.uv.y>=h?1:-1)*depth*.20);
+ // Mirrored tiling avoids a hard clamp across the perspective plane.
+ uv=1-abs(frac(uv*.5)*2-1);
+ float rad=blur_radius*saturate(abs(depth-focal_distance)*.35);float3 col=safeRGB(uv,base);
+ for(int i=0;i<8;i++){float t=float(i)*.78539816;col+=safeRGB(uv+float2(cos(t),sin(t))*pixel()*rad,base);}
+ col/=9;float fog=saturate((depth-4)*.12);
+ col=lerp(col,float3(.20,.24,.34),fog*.35);
+ return float4(lerp(base,col,effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

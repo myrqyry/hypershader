@@ -1,0 +1,41 @@
+// @label "NuMo Studio - HD2D Relief Relighter"
+// @description "Sobel luminance relief, radial cavity shading and orbiting light."
+// Original native implementation inspired by the supplied NuMo9 shader portfolio.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+float2 rotate2(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float hash2(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float bayer(float2 p){float2 q=floor(p)-4*floor(p/4);float2 l=q-2*floor(q/2),h=floor(q/2);return (4*(2*abs(l.x-l.y)+l.y)+2*abs(h.x-h.y)+h.y+.5)/16-.5;}
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+sampler_state pointS {Filter=Point;AddressU=Clamp;AddressV=Clamp;};
+float3 straight(float4 c){return c.a>.00001?c.rgb/c.a:float3(0,0,0);}
+float lum(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float2 pixel(){return 1/max(hs_resolution.xy,float2(1,1));}
+float3 safeRGB(float2 uv,float3 fallback){float4 c=image.Sample(samp,uv);return c.a>=.999?straight(c):fallback;}
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect Mix" @group "Appearance"
+uniform float relief_strength; // @min 0 @max 18 @step 0.1 @default 6 @label "Relief Strength" @group "Appearance"
+uniform float ao_strength; // @min 0 @max 1.2 @step 0.01 @default 0.55 @label "Cavity Shading" @group "Appearance"
+uniform float specular; // @min 0 @max 1.2 @step 0.01 @default 0.45 @label "Specular" @group "Appearance"
+uniform float light_speed; // @min 0 @max 2 @step 0.01 @default 0.45 @label "Light Speed" @group "Appearance"
+uniform float bloom; // @min 0 @max 1 @step 0.01 @default 0.35 @label "Highlight Bloom" @group "Appearance"
+float4 PSMain(VertData v):TARGET{
+ float4 src=image.Sample(samp,v.uv);float3 c=straight(src);if(effect_mix<=0||src.a<.999)return float4(c,src.a);
+ float2 uv=v.uv,p=pixel();float m=lum(c);
+ float a=lum(safeRGB(uv+p*float2(-1,-1),c)),b=lum(safeRGB(uv+p*float2(0,-1),c)),d=lum(safeRGB(uv+p*float2(1,-1),c));
+ float e=lum(safeRGB(uv+p*float2(-1,0),c)),f=lum(safeRGB(uv+p*float2(1,0),c));
+ float g=lum(safeRGB(uv+p*float2(-1,1),c)),h=lum(safeRGB(uv+p*float2(0,1),c)),i=lum(safeRGB(uv+p*float2(1,1),c));
+ float3 n=normalize(float3(-(d+2*f+i-a-2*e-g)*relief_strength,-(g+2*h+i-a-2*b-d)*relief_strength,1));
+ float ao=0;float3 glow=float3(0,0,0);
+ for(int j=0;j<8;j++){float2 off=float2(cos(float(j)*.78539816),sin(float(j)*.78539816))*p*3.5;float3 s=safeRGB(uv+off,c);ao+=max(lum(s)-m,0);glow+=max(s-.72,0);}
+ float t=fmod(hs_time*light_speed,6.2831853);float3 l=normalize(float3(.65*cos(t),.65*sin(t),.75));
+ float occ=clamp(1-ao*.4375*ao_strength,.25,1),s=pow(saturate(dot(n,normalize(l+float3(0,0,1)))),24)*specular;
+ float3 lit=c*(float3(1.08,.99,.88)*(.45+.75*saturate(dot(n,l)))+float3(.077,.105,.147))*occ+float3(1,.94,.84)*s+glow*bloom*.125;
+ lit/=1+max(lit-.85,0)*.35;
+ return float4(lerp(c,saturate(lit),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
