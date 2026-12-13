@@ -1,0 +1,5 @@
+# Optional offline authoring tools; not OBS runtime dependencies.
+numpy>=1.26,<3
+opencv-python-headless>=4.10,<6
+Pillow>=10,<13
+PyQt6>=6.6,<7

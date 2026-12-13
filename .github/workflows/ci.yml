@@ -16,6 +16,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  diffusion-curves:
+    name: Optional local curve authoring tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify vectorization and editor
+        run: |
+          python3 -m venv "$RUNNER_TEMP/curve-tools"
+          "$RUNNER_TEMP/curve-tools/bin/python" -m pip install -r tools/requirements-diffusion-curves.txt
+          "$RUNNER_TEMP/curve-tools/bin/python" scripts/test-diffusion-curves.py
+          QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/curve-tools/bin/python" scripts/test-diffusion-curve-editor.py
+
   linux:
     name: Linux OBS31 build
     runs-on: ubuntu-24.04

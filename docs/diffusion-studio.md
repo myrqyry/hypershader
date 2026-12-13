@@ -107,6 +107,8 @@ source; all nine controls and exact hold/clear passed on both drivers.
 Chromatic Ribbons retained all seven control responses. These are small
 fixtures, not a broadcast throughput or visual-quality qualification.
 
-Remaining: editable diffusion-curve import/vectorization, general
-named multipass source support, visual and full-resolution performance
-qualification. No install or publication in this checkpoint.
+Remaining: general named multipass source support, a converged editable
+curve PDE renderer, visual and full-resolution performance qualification.
+See [editable diffusion curves](diffusion-curves.md) for the local
+vectorizer, visual editor and native source export. No install or
+publication in this checkpoint.
