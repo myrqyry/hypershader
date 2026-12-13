@@ -65,3 +65,10 @@ scalar controls, all three exact zero-mix and alpha paths, and the
 harmonizer's .02 RGB deviation budget (with a 2/255 readback tolerance).
 The tests use a deterministic 160x96 fixture in isolated OBS, not a
 performance benchmark.
+
+The targeted native regression passed on Mesa software OpenGL and
+NVIDIA RTX 2070 SUPER OpenGL, including the RGB deviation test on both
+drivers. Taiko's six-effect regression also passed on NVIDIA after
+the shared test changes. Local source-export and shared CI contract
+checks passed. Full catalog, hosted CI, HDR and high-resolution
+performance remain unqualified.
