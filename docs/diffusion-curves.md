@@ -86,5 +86,42 @@ click-through was not exercised in this checkpoint; the generated
 effects were loaded using the native source settings in isolation.
 
 Remaining: richer curve fitting, persistent curve document loading in
-OBS, true constrained PDE reconstruction for editable geometry,
-transparent artwork, and full-resolution benchmarking.
+OBS, native real-time constrained PDE reconstruction for editable geometry,
+transparent artwork, and full-resolution benchmarking. The offline
+harmonic solver described below is available now.
+
+## Harmonic color reconstruction
+
+Choose **Solve harmonic preview** in the standalone editor to solve a
+discrete Laplace equation instead of using the analytic shader preview.
+The solver rasterizes the two color ramps on opposite sides of each cubic
+curve as fixed samples. Closest samples win overlaps deterministically;
+outer canvas boundaries use zero normal flux. Matrix-free diagonally
+preconditioned conjugate gradients solves all three RGB channels on the
+remaining pixels. Fixed colors are not altered. The reported residual
+is independently recomputed with the original discrete stencil.
+
+The editor solves on a worker, reports iterations and residual, and can
+save the solved preview PNG. Editing or replacing the document cancels
+the previous solve and invalidates its export. The fast analytic preview
+and native effect export remain separate from harmonic reconstruction.
+
+For a larger offline output:
+
+    python3 tools/diffusion_curves.py render artwork.json harmonic.png --method harmonic --width 512 --height 288
+
+The default absolute maximum residual is 1e-7 in normalized color
+units; --tolerance and --max-iterations are configurable. The solver
+allows at most 262144 pixels, 1024 per axis, and 384 Mi pixel-iterations.
+It explicitly fails without producing output if it cannot meet the
+requested tolerance. This is a numerical solution of the discrete
+rasterized constraints, not exact continuous diffusion curves.
+Intersecting, very close, and subpixel curves can compete for fixed
+pixels. It is an offline CPU renderer, not a native real-time PDE
+shader. No SciPy or additional runtime dependency is required.
+
+Tests: scripts/test-diffusion-harmonic.py checks a known linear
+solution, an independent Laplacian stencil, unchanged constraints,
+bilateral colors, curved geometry, aspect fit, constant color,
+cancellation, CLI output and failure handling. The Qt editor tests
+also exercise a solved preview, PNG export, and invalidation on edit.

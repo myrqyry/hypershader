@@ -14,6 +14,34 @@ import diffusion_curves as dc
 import diffusion_curve_editor as editor
 
 class Editor(unittest.TestCase):
+    def test_harmonic_preview_and_save(self):
+        w=editor.Editor()
+        w.show()
+        try:
+            w.solve_harmonic()
+            self.assertIsNotNone(w.harmonic_task)
+            for _ in range(600):
+                if w.harmonic_task is None:break
+                QTest.qWait(20)
+            self.assertIsNone(w.harmonic_task)
+            self.assertIsNotNone(w.harmonic_result)
+            self.assertIn("residual",w.status.text())
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/"solved.png"
+                w.save_harmonic(path)
+                self.assertTrue(path.is_file())
+                with self.assertRaises(FileExistsError):w.save_harmonic(path)
+            w.solve_harmonic()
+            w.set_color("left",0,QColor("#00ff00"))
+            for _ in range(600):
+                if w.harmonic_task is None:break
+                QTest.qWait(20)
+            self.assertIsNone(w.harmonic_result)
+            self.assertFalse(w.save_solved.isEnabled())
+        finally:
+            w.dirty=False;w.close()
+            QApplication.processEvents()
+
     def test_edit_save_export_and_reopen(self):
         w=editor.Editor()
         w.show()

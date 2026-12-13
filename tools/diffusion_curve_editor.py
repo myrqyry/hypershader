@@ -2,19 +2,41 @@
 """Local editable cubic diffusion-curve workbench. No network or live OBS writes."""
 import json
 import sys
+from threading import Event
 from pathlib import Path
-from PyQt6.QtCore import Qt, QPointF, QRectF, QTimer
+from PyQt6.QtCore import Qt, QPointF, QRectF, QTimer, QObject, QRunnable, QThreadPool, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QVBoxLayout,
     QPushButton, QLabel, QFileDialog, QColorDialog, QComboBox, QMessageBox,
     QSpinBox, QDoubleSpinBox, QCheckBox)
 import diffusion_curves as dc
+import diffusion_harmonic as dh
 
 
 def initial_curve():
     return {"points":[[.5,0],[.4,.33],[.6,.67],[.5,1]],
             "left":[[.9,.4,.22],[.95,.72,.35]],
             "right":[[.13,.4,.65],[.25,.75,.65]]}
+
+
+class HarmonicSignals(QObject):
+    finished=pyqtSignal(object,object,object)
+
+
+class HarmonicTask(QRunnable):
+    def __init__(self,document,width,height):
+        super().__init__()
+        self.document=dc.validate(document)
+        self.width=width;self.height=height
+        self.cancel=Event()
+        self.signals=HarmonicSignals()
+
+    def run(self):
+        try:
+            rgb,stats=dh.render(self.document,self.width,self.height,cancel=self.cancel.is_set)
+            self.signals.finished.emit(self,(rgb,stats),None)
+        except Exception as exc:
+            self.signals.finished.emit(self,None,str(exc))
 
 
 class Canvas(QWidget):
@@ -100,6 +122,8 @@ class Editor(QWidget):
         self.document={"version":1,"aspect":16/9,"curves":[initial_curve()]}
         self.selected=0
         self.dirty=False
+        self.harmonic_task=None
+        self.harmonic_result=None
         self.setWindowTitle("HyperShader · Diffusion Curve Editor")
         self.resize(940,640)
         outer=QHBoxLayout(self)
@@ -125,12 +149,16 @@ class Editor(QWidget):
         panel.addWidget(QLabel("Trace simplification (px)"))
         self.tolerance=QDoubleSpinBox();self.tolerance.setRange(.5,10);self.tolerance.setSingleStep(.2);self.tolerance.setValue(1.6);panel.addWidget(self.tolerance)
         self.handles=QCheckBox("Show curve handles");self.handles.setChecked(True);self.handles.toggled.connect(self.canvas.update);panel.addWidget(self.handles)
-        button("Refresh preview",self.refresh_preview)
+        button("Fast analytic preview",self.refresh_preview)
+        self.solve_button=button("Solve harmonic preview",self.solve_harmonic)
+        self.save_solved=button("Save solved preview PNG…",self.choose_solved)
+        self.save_solved.setEnabled(False)
         panel.addWidget(self.status);panel.addStretch()
         self.timer=QTimer(self);self.timer.setSingleShot(True);self.timer.setInterval(80);self.timer.timeout.connect(self.refresh_preview)
         self.sync();self.refresh_preview()
 
     def changed(self):
+        self.invalidate_harmonic()
         self.dirty=True
         self.status.setText("Edited · save as a new document to preserve the original")
 
@@ -174,11 +202,63 @@ class Editor(QWidget):
         self.selected=min(self.selected,len(self.document["curves"])-1)
         self.changed();self.sync();self.schedule_preview()
 
-    def refresh_preview(self):
-        self.timer.stop()
+    def preview_size(self):
         a=self.document["aspect"];w=240;h=max(16,round(w/a))
         if h>240:
             h=240;w=max(16,round(h*a))
+        return w,h
+
+    def invalidate_harmonic(self):
+        if self.harmonic_task is not None:
+            self.harmonic_task.cancel.set()
+        self.harmonic_result=None
+        self.save_solved.setEnabled(False)
+
+    def solve_harmonic(self):
+        if self.harmonic_task is not None:
+            return
+        self.timer.stop()
+        self.invalidate_harmonic()
+        self.harmonic_task=HarmonicTask(self.document,*self.preview_size())
+        self.harmonic_task.signals.finished.connect(self.harmonic_finished)
+        self.solve_button.setEnabled(False)
+        self.status.setText("Solving harmonic color field…")
+        QThreadPool.globalInstance().start(self.harmonic_task)
+
+    def harmonic_finished(self,task,result,error):
+        if task is not self.harmonic_task:
+            return
+        self.harmonic_task=None
+        self.solve_button.setEnabled(True)
+        if task.cancel.is_set():
+            return
+        if error:
+            self.status.setText(error)
+            return
+        rgb,stats=result
+        self.harmonic_result=rgb
+        h,w=rgb.shape[:2]
+        self.canvas.preview=QImage(rgb.data,w,h,3*w,QImage.Format.Format_RGB888).copy()
+        self.canvas.update()
+        self.save_solved.setEnabled(True)
+        self.status.setText(f"Harmonic · {stats['iterations']} iterations · residual {stats['residual']:.2g}")
+
+    def save_harmonic(self,path):
+        if self.harmonic_result is None:
+            raise ValueError("solve the current document first")
+        ok,png=dc.cv2.imencode(".png",self.harmonic_result[:,:,::-1])
+        if not ok:
+            raise ValueError("PNG encoding failed")
+        dc.write_new(path,png.tobytes())
+        self.status.setText(f"Saved harmonic preview {path.name}")
+
+    def choose_solved(self):
+        self.perform(self.save_harmonic,QFileDialog.getSaveFileName(self,"Save harmonic preview","harmonic.png","PNG image (*.png)")[0])
+
+    def refresh_preview(self):
+        self.timer.stop()
+        self.invalidate_harmonic()
+        w,h=self.preview_size()
         rgb=dc.render(self.document,w,h)
         self.canvas.preview=QImage(rgb.data,w,h,3*w,QImage.Format.Format_RGB888).copy()
         self.canvas.update()
@@ -224,7 +304,8 @@ class Editor(QWidget):
         self.perform(self.export_effect,QFileDialog.getSaveFileName(self,"Export native source","source.imported_curves.effect","Native effect (*.effect)")[0])
 
     def closeEvent(self,event):
-        if self.confirm_replace():event.accept()
+        if self.confirm_replace():
+            self.invalidate_harmonic();event.accept()
         else:event.ignore()
 
 

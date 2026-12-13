@@ -259,6 +259,9 @@ def main():
     v.add_argument("--sample-offset",type=float,default=3);v.add_argument("--limit",type=int,default=MAX_CURVES)
     r=sub.add_parser("render");r.add_argument("document",type=Path);r.add_argument("output",type=Path)
     r.add_argument("--width",type=int,default=640);r.add_argument("--height",type=int,default=360)
+    r.add_argument("--method",choices=("analytic","harmonic"),default="analytic")
+    r.add_argument("--tolerance",type=float,default=1e-7)
+    r.add_argument("--max-iterations",type=int,default=2500)
     e=sub.add_parser("export");e.add_argument("document",type=Path);e.add_argument("output",type=Path)
     args=ap.parse_args()
     try:
@@ -266,7 +269,14 @@ def main():
             doc=vectorize(read_image(args.image),args.threshold,args.tolerance,args.sample_offset,args.limit)
             data=(json.dumps(doc,indent=2,allow_nan=False)+"\n").encode()
         elif args.command=="render":
-            img=render(read_document(args.document),args.width,args.height)
+            doc=read_document(args.document)
+            if args.method=="harmonic":
+                import diffusion_harmonic as dh
+                import sys
+                img,stats=dh.render(doc,args.width,args.height,args.tolerance,args.max_iterations)
+                print(json.dumps(stats),file=sys.stderr)
+            else:
+                img=render(doc,args.width,args.height)
             ok,encoded=cv2.imencode(".png",img[:,:,::-1])
             if not ok:raise ValueError("PNG encoding failed")
             data=encoded.tobytes()

@@ -28,6 +28,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/curve-tools"
           "$RUNNER_TEMP/curve-tools/bin/python" -m pip install -r tools/requirements-diffusion-curves.txt
           "$RUNNER_TEMP/curve-tools/bin/python" scripts/test-diffusion-curves.py
+          "$RUNNER_TEMP/curve-tools/bin/python" scripts/test-diffusion-harmonic.py
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/curve-tools/bin/python" scripts/test-diffusion-curve-editor.py
 
   linux:
