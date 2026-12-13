@@ -1,0 +1,50 @@
+// @label "Taiko - Capacitive Touch Field Relief"
+// @description "Multi-scale luminance relief, ENIG copper and glowing capacitive threshold contours."
+// Original native implementation from the user-supplied card::taiko design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float relief_strength; // @label "Relief Strength" @min 0 @max 5 @step 0.05 @default 2 @group "Appearance"
+uniform float sample_radius; // @label "Relief Radius" @min 1 @max 8 @step 0.5 @default 2 @group "Geometry"
+uniform float threshold; // @label "Capacitive Threshold" @min 0.05 @max 0.95 @step 0.01 @default 0.4 @group "Appearance"
+uniform float field_glow; // @label "Field Glow" @min 0 @max 2 @step 0.05 @default 0.75 @group "Appearance"
+uniform float metal_sheen; // @label "Metal Sheen" @min 0 @max 2 @step 0.05 @default 0.85 @group "Appearance"
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float3 rgb(float2 uv){return image.Sample(samp,uv).rgb;}
+float lum(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
+float l(float2 uv){return lum(rgb(uv));}
+float2 grad(float2 uv,float2 p){
+    float a=l(uv+float2(-p.x,-p.y)),b=l(uv+float2(0,-p.y)),c=l(uv+float2(p.x,-p.y));
+    float d=l(uv+float2(-p.x,0)),e=l(uv+float2(p.x,0));
+    float f=l(uv+float2(-p.x,p.y)),g=l(uv+float2(0,p.y)),h=l(uv+p);
+    return float2(c+2*e+h-a-2*d-f,f+2*g+h-a-2*b-c);
+}
+// The OBS filter capture is associated RGB; the default final draw applies alpha.
+float4 unchanged(float4 c){return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+
+float blurCross(float2 uv,float2 p){
+    return (l(uv)*4+l(uv+float2(p.x,0))+l(uv-float2(p.x,0))+l(uv+float2(0,p.y))+l(uv-float2(0,p.y)))/8;
+}
+float4 PSMain(VertData v):TARGET{
+    float4 src=image.Sample(samp,v.uv);
+    if(effect_mix<=0||src.a<.999)return unchanged(src);
+    float2 p=sample_radius/max(hs_resolution.xy,float2(1,1));
+    float fine=blurCross(v.uv,p),broad=blurCross(v.uv,p*3);
+    float height=fine-broad;
+    float dx=l(v.uv+float2(p.x,0))-l(v.uv-float2(p.x,0));
+    float dy=l(v.uv+float2(0,p.y))-l(v.uv-float2(0,p.y));
+    float3 n=normalize(float3(-dx*relief_strength,-dy*relief_strength,1));
+    float3 light=normalize(float3(-.4,-.6,.85));
+    float spec=pow(max(dot(n,normalize(light+float3(0,0,1))),0),32)*metal_sheen;
+    float metal=smoothstep(threshold-.04,threshold+.04,fine);
+    float3 copper=float3(.78,.53,.24)*(.32+.6*max(dot(n,light),0))+spec*float3(.8,.65,.4);
+    float3 mask=float3(.025,.035,.05)*(1+height*relief_strength);
+    float contour=exp(-abs(fine-threshold)*55);
+    float3 col=lerp(mask,copper,metal)+float3(.05,.65,1)*contour*field_glow*.45;
+    return float4(lerp(src.rgb,saturate(col),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

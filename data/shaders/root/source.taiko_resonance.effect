@@ -1,0 +1,56 @@
+// @label "Taiko - Capacitive Drum Resonance"
+// @description "Four split copper strike zones with decaying wavefronts and dielectric discharge."
+// Original native implementation from the user-supplied card::taiko design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float tempo; // @label "Strikes per Second" @min 0.4 @max 3 @step 0.05 @default 1.35 @group "Motion"
+uniform float wave_amp; // @label "Wave Amplitude" @min 0 @max 1.5 @step 0.05 @default 0.65 @group "Appearance"
+uniform float gap_glow; // @label "Gap Glow" @min 0 @max 2.5 @step 0.05 @default 1.1 @group "Appearance"
+uniform float copper_sheen; // @label "Copper Sheen" @min 0 @max 1.5 @step 0.05 @default 0.75 @group "Appearance"
+uniform float damping; // @label "Damping" @min 1 @max 8 @step 0.1 @default 3.2 @group "Motion"
+float hash1(float n){return frac(sin(n*127.1+43.7)*43758.5453);}
+float3 tone(float3 x){x=max(x,0.0);return pow(saturate(x*(2.51*x+0.03)/max(x*(2.43*x+0.59)+0.14,0.00001)),float3(0.454545,0.454545,0.454545));}
+float line(float d,float w,float aa){return 1.0-smoothstep(w,w+aa,abs(d));}
+
+float energy(float t,float phase,float rate,out float age){
+    float b=t*rate+phase;age=frac(b);
+    return step(0.23,hash1(floor(b)+phase*51.0))*exp(-damping*age);
+}
+float wave(float2 q,float2 c,float age,float e){
+    float r=length(q-c),d=r-age*1.15;
+    return e*exp(-4.5*abs(d)-2.2*r)*sin(34*d);
+}
+float field(float2 q,float4 a,float4 e){
+    return wave_amp*(wave(q,float2(-.24,0),a.x,e.x)+wave(q,float2(.24,0),a.y,e.y)+
+        wave(q,float2(-.62,.04),a.z,e.z)+wave(q,float2(.62,-.04),a.w,e.w));
+}
+float4 PSMain(VertData v):TARGET{
+    float2 size=max(hs_resolution.xy,float2(1,1));
+    float2 q=(v.uv-.5)*float2(size.x/size.y,1)*1.85;
+    float t=frac(hs_time/600.0)*600.0;
+    float4 a,e;
+    e.x=energy(t,0,tempo,a.x);e.y=energy(t,.5,tempo,a.y);
+    e.z=energy(t,.25,tempo*.75,a.z);e.w=energy(t,.75,tempo*.75,a.w);
+    float r=length(q),aa=2.0/size.y;
+    float rim=max(r-.76,.498-r),left=q.x+.009,right=-q.x+.009;
+    float4 sd=float4(max(r-.48,left),max(r-.48,right),max(rim,left),max(rim,right));
+    float4 m=1.0-smoothstep(-aa,aa,sd);
+    float cover=saturate(dot(m,float4(1,1,1,1)));
+    float h=field(q,a,e),eps=.004;
+    float3 n=normalize(float3(-(field(q+float2(eps,0),a,e)-h)*20,-(field(q+float2(0,eps),a,e)-h)*20,1));
+    float3 light=normalize(float3(-.4,.6,.85));
+    float spec=pow(max(dot(n,normalize(light+float3(0,0,1))),0),42)*copper_sheen;
+    float3 red=float3(1,.21,.16),cyan=float3(.05,.85,1),amber=float3(1,.72,.18);
+    float de=max(e.x,e.y),ke=max(e.z,e.w);
+    float3 charge=lerp(red*de+cyan*ke,amber,min(de,ke));
+    float3 copper=float3(.72,.52,.28)*(.25+.6*max(dot(n,light),0))*(.92+.08*sin(q.x*260+sin(q.y*40)))+spec*float3(1,.92,.8);
+    float edge=min(min(abs(sd.x),abs(sd.y)),min(abs(sd.z),abs(sd.w)));
+    float3 bg=float3(.025,.033,.048)+float3(.05,.065,.085)*line(frac(r*6)-.5,.02,.03)*step(.79,r);
+    float3 col=lerp(bg,copper,cover)+(red*(m.x*e.x+m.y*e.y)+cyan*(m.z*e.z+m.w*e.w))*(.65+abs(h));
+    col+=charge*exp(-edge*58)*gap_glow*.65+charge*cover*abs(h)*.6;
+    return float4(tone(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

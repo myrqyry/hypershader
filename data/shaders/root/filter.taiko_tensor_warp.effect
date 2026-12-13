@@ -1,0 +1,50 @@
+// @label "Taiko - Percussive Structure Tensor"
+// @description "Locally coherent image contours carry damped tangential pulses and spectral fringe."
+// Original native implementation from the user-supplied card::taiko design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float warp_strength; // @label "Warp Strength" @min 0 @max 0.06 @step 0.001 @default 0.018 @group "Motion"
+uniform float pulse_rate; // @label "Pulse Rate" @min 0 @max 6 @step 0.05 @default 2.2 @group "Motion"
+uniform float dispersion; // @label "Dispersion" @min 0 @max 1.5 @step 0.05 @default 0.45 @group "Appearance"
+uniform float coherence_min; // @label "Coherence Threshold" @min 0 @max 0.8 @step 0.01 @default 0.25 @group "Appearance"
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float3 rgb(float2 uv){return image.Sample(samp,uv).rgb;}
+float lum(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
+float l(float2 uv){return lum(rgb(uv));}
+float2 grad(float2 uv,float2 p){
+    float a=l(uv+float2(-p.x,-p.y)),b=l(uv+float2(0,-p.y)),c=l(uv+float2(p.x,-p.y));
+    float d=l(uv+float2(-p.x,0)),e=l(uv+float2(p.x,0));
+    float f=l(uv+float2(-p.x,p.y)),g=l(uv+float2(0,p.y)),h=l(uv+p);
+    return float2(c+2*e+h-a-2*d-f,f+2*g+h-a-2*b-c);
+}
+// The OBS filter capture is associated RGB; the default final draw applies alpha.
+float4 unchanged(float4 c){return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+
+float4 PSMain(VertData v):TARGET{
+    float4 src=image.Sample(samp,v.uv);
+    if(effect_mix<=0||src.a<.999)return unchanged(src);
+    float2 p=1/max(hs_resolution.xy,float2(1,1));
+    // Sum three spatially distinct gradients: a single outer product would always be rank one.
+    float2 g=grad(v.uv,p),a=grad(v.uv+p,p),b=grad(v.uv-p,p);
+    float xx=dot(float3(g.x,a.x,b.x),float3(g.x,a.x,b.x))/3;
+    float yy=dot(float3(g.y,a.y,b.y),float3(g.y,a.y,b.y))/3;
+    float xy=dot(float3(g.x,a.x,b.x),float3(g.y,a.y,b.y))/3;
+    float trace=xx+yy,diff=xx-yy;
+    float coherence=sqrt(max(diff*diff+4*xy*xy,0))/max(trace,.0001);
+    float ang=.5*atan2(2*xy,diff+.000001);
+    float2 tangent=float2(-sin(ang),cos(ang));
+    float beat=frac(hs_time*pulse_rate),pulse=exp(-3.5*beat)*sin(18.84955*beat);
+    float mask=smoothstep(coherence_min,.95,coherence)*smoothstep(.05,.45,sqrt(max(trace,0)));
+    float2 offset=tangent*warp_strength*mask*(.45+.55*pulse);
+    float4 center=image.Sample(samp,v.uv+offset),red=image.Sample(samp,v.uv+offset*(1+dispersion)),blue=image.Sample(samp,v.uv-offset*(1+dispersion));
+    if(min(center.a,min(red.a,blue.a))<.999)return src;
+    float3 col=float3(lerp(center.r,red.r,.65*mask),center.g,lerp(center.b,blue.b,.65*mask));
+    col+=lerp(float3(1,.25,.18),float3(.08,.85,1),.5+.5*pulse)*mask*abs(pulse)*.18;
+    return float4(lerp(src.rgb,saturate(col),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

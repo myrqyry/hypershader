@@ -1,0 +1,40 @@
+// @label "Taiko - SPI1 Bus Arbiter Lattice"
+// @description "Two octilinear copper layers with alternating fast display and slow audio packets."
+// Original native implementation from the user-supplied card::taiko design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float bus_rate; // @label "Arbitration Rate" @min 0.1 @max 4 @step 0.05 @default 1 @group "Motion"
+uniform float trace_scale; // @label "Trace Density" @min 3 @max 16 @step 0.25 @default 7 @group "Geometry"
+uniform float trace_width; // @label "Trace Width" @min 0.008 @max 0.08 @step 0.002 @default 0.025 @group "Geometry"
+uniform float packet_glow; // @label "Packet Glow" @min 0 @max 3 @step 0.05 @default 1.25 @group "Appearance"
+uniform float layer_opacity; // @label "Back Layer Visibility" @min 0 @max 1 @step 0.01 @default 0.65 @group "Appearance"
+float hash1(float n){return frac(sin(n*127.1+43.7)*43758.5453);}
+float3 tone(float3 x){x=max(x,0.0);return pow(saturate(x*(2.51*x+0.03)/max(x*(2.43*x+0.59)+0.14,0.00001)),float3(0.454545,0.454545,0.454545));}
+float line(float d,float w,float aa){return 1.0-smoothstep(w,w+aa,abs(d));}
+
+float2 route(float2 p,float layer){
+    float2 cell=floor(p),q=frac(p)-.5;
+    float bend=clamp(q.y,-.23,.23);
+    float trace=min(abs(q.x-bend),abs(q.y+.24));
+    float seed=hash1(cell.x+cell.y*37+layer*19);
+    return float2(trace,seed);
+}
+float4 PSMain(VertData v):TARGET{
+    float2 size=max(hs_resolution.xy,float2(1,1)),p=(v.uv-.5)*float2(size.x/size.y,1)*trace_scale;
+    float t=frac(hs_time/600)*600,aa=max(trace_scale/size.y,.005);
+    float2 a=route(p,0),b=route(float2(-p.y,p.x)+.5,1);
+    float front=1-smoothstep(trace_width,trace_width+aa,a.x),back=1-smoothstep(trace_width,trace_width+aa,b.x);
+    float slot=step(.5,frac(t*bus_rate));
+    float fast=1-smoothstep(.04,.16,abs(frac(p.y*1.2+p.x*.5-t*10*bus_rate+a.y)-.5));
+    float slow=1-smoothstep(.06,.20,abs(frac(p.x*.7-p.y*.3+t*bus_rate+b.y)-.5));
+    float via=1-smoothstep(.045,.075,length(frac(p)-.5));
+    float3 col=float3(.018,.027,.039)+float3(.06,.11,.15)*front+float3(.14,.075,.024)*back*layer_opacity;
+    col+=float3(.04,.85,1)*front*fast*(1-slot)*packet_glow;
+    col+=float3(1,.55,.13)*back*slow*slot*packet_glow*layer_opacity;
+    col+=float3(.54,.36,.17)*via*(.8+packet_glow*.35);
+    return float4(tone(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

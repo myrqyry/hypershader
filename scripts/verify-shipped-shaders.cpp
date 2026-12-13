@@ -98,6 +98,12 @@ static const Contract contracts[] = {
  {"filter.boiling_ink.effect",0,0,0,"0000",0,0},
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
+ {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
+ {"source.taiko_caustics.effect",1,0,0,"0000",0,0},
+ {"source.taiko_bus_lattice.effect",1,0,0,"0000",0,0},
+ {"filter.taiko_rgb565.effect",0,0,0,"0000",0,0},
+ {"filter.taiko_tensor_warp.effect",0,0,0,"0000",0,0},
+ {"filter.taiko_touch_relief.effect",0,0,0,"0000",0,0},
  {"filter.layered_material_sphere.effect",0,0,0,"0000",0,0},
  {"source.aurelia_aurora.effect",1,0,0,"0000",0,0},
  {"source.aurelia_cloudscape.effect",1,0,0,"0000",0,0},
@@ -233,8 +239,11 @@ int main(int argc,char**argv){
  if(fs::is_directory(root/"tessera"))
   for(auto&e:fs::directory_iterator(root/"tessera"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
- if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){return p.filename()!=argv[3];}),files.end());
- bool all=argc==4?files.size()==1:files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
+ if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
+     return taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:p.filename()!=argv[3];
+ }),files.end());
+ bool all=argc==4?files.size()==(taikoOnly?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -1052,6 +1061,44 @@ int main(int argc,char**argv){
    };
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
+ }
+ if(file.filename().string().find(".taiko_")!=std::string::npos&&state=="succeeded"){
+   auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
+     if(!root)return nullptr;
+     for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
+       if(key==obs_property_name(p))return p;
+       if(obs_property_get_type(p)==OBS_PROPERTY_GROUP)
+         if(auto*child=self(self,obs_property_group_content(p),key))return child;
+     }
+     return nullptr;
+   };
+   std::ifstream text(file);std::string line;std::regex control(R"(^uniform float ([A-Za-z_][A-Za-z_0-9]*);.*@default )");
+   int expected=0,found=0;
+   while(std::getline(text,line)){std::smatch m;if(std::regex_search(line,m,control)){
+     ++expected;if(find(find,props,"param_"+m[1].str()))++found;
+   }}
+   behavior=expected>=5&&found==expected&&max>min&&opaque==W*H;
+   if(!source){
+     behavior&=changed>W*H/20;
+     auto updateMix=[&](double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",value);obs_source_update(effect,d);obs_data_release(d);};
+     auto wait=[&](obs_source_t* src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+     updateMix(0);behavior&=wait(base)==reference;
+     updateMix(1);
+     auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
+     auto*alpha=obs_source_create("hs_audit_input","Taiko alpha",d,nullptr);obs_data_release(d);
+     obs_source_inc_showing(alpha);auto dry=capture(alpha);
+     obs_source_filter_remove(base,effect);obs_source_filter_add(alpha,effect);obs_set_output_source(0,alpha);
+     auto wet=wait(alpha);
+     bool alpha_ok=wet.size()==dry.size()&&!dry.empty();
+     for(size_t i=3;alpha_ok&&i<dry.size();i+=4)alpha_ok&=wet[i]==dry[i];
+     updateMix(0);bool alpha_dry=wait(alpha)==dry;
+     behavior&=alpha_ok&&alpha_dry;
+     obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
+     obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);
+     obs_source_filter_add(base,effect);
+     std::cout<<"TAIKO_FILTER "<<file.filename().string()<<" alpha="<<alpha_ok<<" alpha_dry="<<alpha_dry<<std::endl;
+   }
+   std::cout<<"TAIKO_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

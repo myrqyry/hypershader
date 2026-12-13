@@ -73,6 +73,12 @@ __pycache__/
 !/data/shaders/root/filter.pixel_art.effect
 !/data/shaders/root/filter.reactive_sprite.effect
 !/data/shaders/root/filter.reference_finish.effect
+!/data/shaders/root/filter.taiko_rgb565.effect
+!/data/shaders/root/filter.taiko_tensor_warp.effect
+!/data/shaders/root/filter.taiko_touch_relief.effect
+!/data/shaders/root/source.taiko_bus_lattice.effect
+!/data/shaders/root/source.taiko_caustics.effect
+!/data/shaders/root/source.taiko_resonance.effect
 !/data/shaders/root/filter.ripple_glass.effect
 !/data/shaders/root/filter.sight_depth_glass.effect
 !/data/shaders/root/filter.sight_flow_echo.effect

@@ -1,0 +1,49 @@
+// @label "Taiko - Timing Window Caustics"
+// @description "Capsule notes converge into a double-ring receptor with a golden hit flash."
+// Original native implementation from the user-supplied card::taiko design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float scroll_speed; // @label "Scroll Speed" @min 0.3 @max 3 @step 0.05 @default 1.15 @group "Motion"
+uniform float od_tightness; // @label "Timing Tightness" @min 0.1 @max 1 @step 0.01 @default 0.65 @group "Appearance"
+uniform float caustic_power; // @label "Caustic Power" @min 0 @max 2.5 @step 0.05 @default 1.2 @group "Appearance"
+uniform float lens_warp; // @label "Lens Warp" @min 0 @max 0.35 @step 0.01 @default 0.14 @group "Appearance"
+uniform float track_glow; // @label "Track Glow" @min 0 @max 1.5 @step 0.05 @default 0.55 @group "Appearance"
+float hash1(float n){return frac(sin(n*127.1+43.7)*43758.5453);}
+float3 tone(float3 x){x=max(x,0.0);return pow(saturate(x*(2.51*x+0.03)/max(x*(2.43*x+0.59)+0.14,0.00001)),float3(0.454545,0.454545,0.454545));}
+float line(float d,float w,float aa){return 1.0-smoothstep(w,w+aa,abs(d));}
+
+float cap(float2 p,float halfLen,float radius){p.x-=clamp(p.x,-halfLen,halfLen);return length(p)-radius;}
+float4 PSMain(VertData v):TARGET{
+    float2 size=max(hs_resolution.xy,float2(1,1));
+    float2 q=(v.uv-.5)*float2(size.x/size.y,1);
+    float t=frac(hs_time/600)*600;
+    float2 rec=float2((.125-.5)*size.x/size.y,0),delta=q-rec;
+    float r=length(delta),lens=exp(-18*r*r);
+    float2 warped=q-delta*lens*lens_warp;
+    float spacing=.42,cell=floor((warped.x+t*scroll_speed)/spacing);
+    // Evaluate hit energy at the receptor, independently from the current pixel.
+    float hitCell=floor((rec.x+t*scroll_speed)/spacing),hit=0;
+    float3 notes=float3(0,0,0);
+    for(int j=-2;j<=2;j++){
+        float k=cell+float(j),rnd=hash1(k*13.71),x=(k+.5)*spacing-t*scroll_speed;
+        float radius=rnd>.68&&rnd<=.84?.145:.095;
+        float d=cap(warped-float2(x,0),rnd>.84?.14:0,radius);
+        float fade=smoothstep(-.28,.04,x-rec.x)*step(.22,rnd);
+        float3 c=rnd>.84?float3(1,.72,.15):(frac(rnd*7.3)>.5?float3(.06,.86,1):float3(1,.22,.16));
+        notes+=(c*((1-smoothstep(-.008,.008,d))*.85+exp(-max(d,0)*28)*.55)+exp(-abs(d)*65)*.35)*fade;
+        float hk=hitCell+float(j),hr=hash1(hk*13.71),hx=(hk+.5)*spacing-t*scroll_speed;
+        hit=max(hit,step(.22,hr)*exp(-abs(hx-rec.x)/lerp(.14,.045,od_tightness)));
+    }
+    float rail=exp(-abs(abs(q.y)-.24)*85);
+    float3 col=float3(.022,.026,.038)+float3(.04,.05,.075)*(1-smoothstep(.225,.255,abs(q.y)))+float3(.25,.35,.55)*rail*track_glow+notes;
+    float sharp=lerp(55,120,od_tightness);
+    col+=float3(.75,.82,.95)*(exp(-abs(r-.095)*sharp)*.75+exp(-abs(r-.155)*sharp)*.45);
+    float angle=atan2(delta.y,delta.x+0.000001);
+    float caustic=pow(saturate(.5+.5*cos(angle*8+t*5-r*24)),3)*exp(-abs(r-(.12+.08*hit))*18);
+    col+=float3(1,.78,.28)*hit*(lens*.35+caustic*caustic_power);
+    return float4(tone(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}
