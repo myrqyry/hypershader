@@ -3,6 +3,11 @@
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform int material;
+uniform float2 texture_size;
+uniform float2 canvas_size;
+uniform float2 draw_origin;
+uniform float4 tile_rect;
+uniform float opacity;
 uniform float weight;
 uniform float outline;
 uniform float glow;
@@ -18,6 +23,9 @@ VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;
 float distanceAt(float2 uv){return (image.Sample(samp,uv).r-.5)*96;}
 float4 PSMain(VertData v):TARGET{
     float2 uv=v.uv;
+    float2 position=draw_origin+uv*texture_size-tile_rect.xy;
+    if(position.x<0||position.y<0||position.x>=canvas_size.x||position.y>=canvas_size.y)return float4(0,0,0,0);
+    float2 materialUV=position/max(canvas_size,1);
     float d=distanceAt(uv)+weight;
     float aa=.8;
     float fill=smoothstep(-aa,aa,d);
@@ -27,27 +35,27 @@ float4 PSMain(VertData v):TARGET{
     float t=clock*speed;
     float3 color=fill_color.rgb;
     if(material==1){
-        float band=.5+.5*sin(uv.x*6.2831853+uv.y*3+t);
+        float band=.5+.5*sin(materialUV.x*6.2831853+materialUV.y*3+t);
         color=lerp(fill_color.rgb,accent_color.rgb,band);
     }else if(material==2){
-        float2 p=float2(1.0/1024,1.0/256);
+        float2 p=1.0/max(texture_size,1);
         float2 g=float2(distanceAt(uv+p*float2(1,0))-distanceAt(uv-p*float2(1,0)),
                         distanceAt(uv+p*float2(0,1))-distanceAt(uv-p*float2(0,1)));
         float3 n=normalize(float3(-g*.55,2));
         float3 light=normalize(float3(sin(t+.8),-.65,1));
         float l=saturate(dot(n,light));
-        float band=.5+.5*cos(uv.y*14+t+uv.x*2);
+        float band=.5+.5*cos(materialUV.y*14+t+materialUV.x*2);
         color=lerp(accent_color.rgb,fill_color.rgb,band)*(.38+.62*l)+pow(l,18)*.24;
-        color*=.94+.06*sin(uv.y*1350+uv.x*21);
+        color*=.94+.06*sin(materialUV.y*1350+materialUV.x*21);
     }else if(material==3){
-        color=lerp(accent_color.rgb,fill_color.rgb,saturate(d*.22))*(.85+.15*cos(t+uv.x*12));
+        color=lerp(accent_color.rgb,fill_color.rgb,saturate(d*.22))*(.85+.15*cos(t+materialUV.x*12));
     }else if(material==4){
-        float2 q=uv*float2(4,1)*pattern_scale;
+        float2 q=materialUV*float2(canvas_size.x/max(canvas_size.y,1),1)*pattern_scale;
         float cell=.5+.5*sin(q.x*2.1+sin(q.y*2.7+t))*cos(q.y*2.2+cos(q.x*1.6-t));
         color=lerp(fill_color.rgb,accent_color.rgb,smoothstep(.34,.65,cell));
     }
     float a=saturate(outer+halo);
     float3 premul=saturate(color)*fill+edge_color.rgb*max(outer-fill,0)+accent_color.rgb*halo;
-    return float4(premul/max(a,.00001),a);
+    return float4(premul/max(a,.00001),a*opacity);
 }
 technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

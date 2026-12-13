@@ -171,6 +171,19 @@ int main(int argc,char**argv){
  }
  update([](obs_data_t*d){obs_data_set_string(d,"text","");});
  auto empty=wait();check("empty_transparent",empty.size()==first.size()&&count(empty,0)==0,all);
+ update([](obs_data_t*d){obs_data_set_string(d,"text","ABC");obs_data_set_int(d,"material",0);obs_data_set_double(d,"outline",0);
+   obs_data_set_int(d,"canvas_width",800);obs_data_set_int(d,"canvas_height",220);obs_data_set_int(d,"alignment",0);});
+ auto left=wait();bool dimensions=obs_source_get_width(source)==800&&obs_source_get_height(source)==220;
+ auto centroid=[](const Frame&f){double xsum=0,n=0;for(size_t i=3;i<f.size();i+=4)if(f[i]>200){xsum+=((i/4)%W);++n;}return n>0?xsum/n:-1.;};
+ update([](obs_data_t*d){obs_data_set_int(d,"alignment",2);});
+ auto right=wait();check("canvas_and_alignment",dimensions&&centroid(left)>=0&&centroid(right)>centroid(left)+200,all);
+ update([](obs_data_t*d){obs_data_set_int(d,"alignment",1);obs_data_set_int(d,"canvas_width",1024);obs_data_set_int(d,"canvas_height",256);
+   obs_data_set_int(d,"animation",1);obs_data_set_double(d,"motion_amount",18);obs_data_set_double(d,"motion_rate",2);});
+ auto waveA=wait();auto animatedRev=stats();std::this_thread::sleep_for(250ms);auto waveB=wait();
+ check("glyph_animation",count(waveA,200)>0&&count(waveB,200)>0&&waveA!=waveB&&stats()==animatedRev,all);
+ update([](obs_data_t*d){obs_data_set_double(d,"motion_amount",0);});
+ auto stopA=wait();std::this_thread::sleep_for(150ms);auto stopB=wait();
+ check("glyph_animation_pause",stopA==stopB&&count(stopA,200)>0&&stats()==animatedRev,all);
  obs_set_output_source(0,nullptr);obs_source_dec_showing(source);obs_source_release(source);
  drainUI();obs_wait_for_destroy_queue();obs_shutdown();return all?0:1;
 }

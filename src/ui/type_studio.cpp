@@ -2,6 +2,7 @@
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <graphics/vec4.h>
+#include <graphics/vec2.h>
 #include <util/bmem.h>
 #include <util/platform.h>
 #include <QGuiApplication>
@@ -9,6 +10,11 @@
 #include <QPainter>
 #include <QImage>
 #include <QString>
+#include <QTextLayout>
+#include <QGlyphRun>
+#include <QRawFont>
+#include <QFontMetrics>
+#include <QPainterPath>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -23,16 +29,22 @@
 namespace {
 constexpr int W=1024,H=256;
 constexpr float Spread=48.f;
+constexpr int Atlas=2048, MaxGlyphs=128;
 struct Layout {
     QString text,face,style;
-    int size=100,flags=0;
+    int size=100,flags=0,width=W,height=H,alignment=1,margin=48;
+    bool fit=false,animated=false;
+    double spacing=0;
     bool operator==(const Layout&b)const {
-        return text==b.text&&face==b.face&&style==b.style&&size==b.size&&flags==b.flags;
+        return text==b.text&&face==b.face&&style==b.style&&size==b.size&&flags==b.flags&&width==b.width&&height==b.height&&alignment==b.alignment&&margin==b.margin&&fit==b.fit&&animated==b.animated&&spacing==b.spacing;
     }
 };
+struct Glyph { int x,y,w,h; float left,top; };
 struct Result {
     uint64_t version=0;
     std::vector<uint8_t> pixels;
+    int width=W,height=H,textureWidth=W,textureHeight=H;
+    std::vector<Glyph> glyphs;
 };
 struct Studio {
     std::mutex mutex;
@@ -42,7 +54,11 @@ struct Studio {
     std::unique_ptr<Result> ready;
     std::thread worker;
     std::atomic<uint64_t> requested{0},built{0},uploaded{0};
-    std::atomic<int> material{0};
+    std::atomic<int> material{0},animation{0};
+    std::atomic<float> motionAmount{12},motionRate{1};
+    std::atomic<uint64_t> dimensions{(uint64_t(W)<<32)|H};
+    int textureWidth=W,textureHeight=H;
+    std::vector<Glyph> glyphs;
     std::atomic<float> weight{0},outline{0},glow{0},speed{0},scale{12};
     std::atomic<uint32_t> fill{0xffffffffu},accent{0xffffa66cu},edge{0xff32201bu};
     gs_effect_t* effect=nullptr;
@@ -72,57 +88,141 @@ void transform1D(const float* f,float* out,int n,int* sites,double* bounds){
         const int d=q-sites[k];out[q]=float(d*d)+f[sites[k]];
     }
 }
-std::vector<float> distances(const std::vector<uint8_t>& mask,bool inside){
-    std::vector<float> field(W*H);
+std::vector<float> distances(const std::vector<uint8_t>& mask,bool inside,int width,int height){
+    std::vector<float> field(width*height);
     for(size_t i=0;i<field.size();++i)field[i]=(bool(mask[i])==inside)?0.f:1.e9f;
-    std::vector<float> f(W),out(W);
-    std::vector<int> sites(W);
-    std::vector<double> bounds(W+1);
-    for(int y=0;y<H;++y){
-        auto*row=field.data()+y*W;
-        transform1D(row,out.data(),W,sites.data(),bounds.data());
-        std::copy_n(out.data(),W,row);
+    std::vector<float> f(std::max(width,height)),out(f.size());
+    std::vector<int> sites(f.size());
+    std::vector<double> bounds(f.size()+1);
+    for(int y=0;y<height;++y){
+        auto*row=field.data()+y*width;
+        transform1D(row,out.data(),width,sites.data(),bounds.data());
+        std::copy_n(out.data(),width,row);
     }
-    for(int x=0;x<W;++x){
-        for(int y=0;y<H;++y)f[y]=field[y*W+x];
-        transform1D(f.data(),out.data(),H,sites.data(),bounds.data());
-        for(int y=0;y<H;++y)field[y*W+x]=out[y];
+    for(int x=0;x<width;++x){
+        for(int y=0;y<height;++y)f[y]=field[y*width+x];
+        transform1D(f.data(),out.data(),height,sites.data(),bounds.data());
+        for(int y=0;y<height;++y)field[y*width+x]=out[y];
     }
     return field;
 }
+std::vector<uint8_t> signedDistance(const QImage& image){
+    const int w=image.width(),h=image.height();
+    std::vector<uint8_t> mask(size_t(w)*h);
+    for(int y=0;y<h;++y){
+        const auto*row=reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for(int x=0;x<w;++x)mask[y*w+x]=uint8_t(qAlpha(row[x])>=128);
+    }
+    std::vector<uint8_t> pixels(mask.size());
+    if(std::none_of(mask.begin(),mask.end(),[](uint8_t v){return v!=0;}))return pixels;
+    auto toInside=distances(mask,true,w,h),toOutside=distances(mask,false,w,h);
+    for(size_t i=0;i<mask.size();++i){
+        const float d=mask[i]?std::sqrt(toOutside[i])-.5f:.5f-std::sqrt(toInside[i]);
+        pixels[i]=uint8_t(std::lround(std::clamp(.5f+d/(2*Spread),0.f,1.f)*255.f));
+    }
+    return pixels;
+}
+QFont makeFont(const Layout& layout){
+    QFont font(layout.face);
+    if(!layout.style.isEmpty())font.setStyleName(layout.style);
+    font.setPixelSize(layout.size);
+    font.setBold((layout.flags&OBS_FONT_BOLD)!=0);
+    font.setItalic((layout.flags&OBS_FONT_ITALIC)!=0);
+    font.setUnderline((layout.flags&OBS_FONT_UNDERLINE)!=0);
+    font.setStrikeOut((layout.flags&OBS_FONT_STRIKEOUT)!=0);
+    font.setLetterSpacing(QFont::AbsoluteSpacing,layout.spacing);
+    return font;
+}
+int alignFlags(const Layout& l){
+    return (l.alignment==0?Qt::AlignLeft:l.alignment==2?Qt::AlignRight:Qt::AlignHCenter)|Qt::AlignVCenter|Qt::TextWordWrap;
+}
+bool glyphAtlas(Result& result,const Layout& layout,const QFont& font,const QRect& area){
+    // QTextLayout supplies shaped glyph IDs and positions, including fallback
+    // fonts, kerning and ligatures. Each visible glyph gets an independent SDF
+    // tile with a full distance-field border. Bounded shelf packing; on overflow
+    // the ordinary whole-text path remains available.
+    if(font.underline()||font.strikeOut())return false;
+    struct Path {QPainterPath shape;QRect bounds;};
+    std::vector<Path> paths;
+    qreal y=0;
+    for(const auto& paragraph:layout.text.split(QLatin1Char('\n'))){
+        QTextLayout lines(paragraph,font);
+        QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        option.setAlignment(layout.alignment==0?Qt::AlignLeft:layout.alignment==2?Qt::AlignRight:Qt::AlignHCenter);
+        lines.setTextOption(option);lines.beginLayout();
+        if(paragraph.isEmpty())y+=QFontMetricsF(font).height();
+        for(;;){
+            auto line=lines.createLine();if(!line.isValid())break;
+            line.setLineWidth(area.width());line.setPosition(QPointF(0,y));y+=line.height();
+            if(y>area.height()+1)return false;
+        }
+        lines.endLayout();
+        for(const auto& run:lines.glyphRuns()){
+            const auto raw=run.rawFont();const auto ids=run.glyphIndexes();const auto positions=run.positions();
+            if(ids.size()!=positions.size())return false;
+            for(qsizetype i=0;i<ids.size();++i){
+                auto path=raw.pathForGlyph(ids[i]);
+                if(path.isEmpty())continue;
+                path.translate(positions[i]);
+                const auto bounds=path.boundingRect().toAlignedRect().adjusted(-48,-48,48,48);
+                if(paths.size()>=MaxGlyphs||bounds.width()>Atlas||bounds.height()>Atlas)return false;
+                paths.push_back({std::move(path),bounds});
+            }
+        }
+    }
+    if(paths.empty())return false;
+    std::vector<uint8_t> pixels(size_t(Atlas)*Atlas);
+    std::vector<Glyph> glyphs;
+    int x=0,top=0,row=0;
+    for(auto& path:paths){
+        const auto r=path.bounds;
+        if(x+r.width()>Atlas){x=0;top+=row;row=0;}
+        if(top+r.height()>Atlas)return false;
+        QImage img(r.size(),QImage::Format_ARGB32_Premultiplied);
+        if(img.isNull())return false;
+        img.fill(Qt::transparent);
+        {QPainter painter(&img);painter.setRenderHint(QPainter::Antialiasing);painter.translate(-r.topLeft());painter.fillPath(path.shape,Qt::white);}
+        const auto field=signedDistance(img);
+        for(int iy=0;iy<r.height();++iy)
+            std::copy_n(field.data()+iy*r.width(),r.width(),pixels.data()+(top+iy)*Atlas+x);
+        glyphs.push_back({x,top,r.width(),r.height(),float(area.x()+r.x()),float(area.y()+r.y()+(area.height()-y)*.5)});
+        x+=r.width();row=std::max(row,r.height());
+    }
+    result.textureWidth=Atlas;result.textureHeight=top+row;
+    pixels.resize(size_t(Atlas)*result.textureHeight);
+    result.pixels=std::move(pixels);result.glyphs=std::move(glyphs);
+    return true;
+}
 std::unique_ptr<Result> rasterize(const Layout& layout,uint64_t version){
     auto result=std::make_unique<Result>();
-    result->version=version;result->pixels.resize(W*H);
+    result->version=version;result->width=result->textureWidth=layout.width;
+    result->height=result->textureHeight=layout.height;
+    result->pixels.resize(size_t(layout.width)*layout.height);
     if(layout.text.trimmed().isEmpty())return result;
-    QImage image(W,H,QImage::Format_ARGB32_Premultiplied);
+    auto font=makeFont(layout);
+    const int margin=std::min(layout.margin,(std::min(layout.width,layout.height)-16)/2);
+    const QRect area(margin,margin,layout.width-2*margin,layout.height-2*margin);
+    if(layout.fit){
+        int lo=12,hi=layout.size;
+        while(lo<hi){
+            int mid=(lo+hi+1)/2;font.setPixelSize(mid);
+            const auto rect=QFontMetrics(font).boundingRect(area,alignFlags(layout),layout.text);
+            if(rect.width()<=area.width()&&rect.height()<=area.height())lo=mid;else hi=mid-1;
+        }
+        font.setPixelSize(lo);
+    }
+    if(layout.animated&&glyphAtlas(*result,layout,font,area))return result;
+    QImage image(layout.width,layout.height,QImage::Format_ARGB32_Premultiplied);
     if(image.isNull())return nullptr;
     image.fill(Qt::transparent);
     {
-        QFont font(layout.face);
-        if(!layout.style.isEmpty())font.setStyleName(layout.style);
-        font.setPixelSize(layout.size);
-        font.setBold((layout.flags&OBS_FONT_BOLD)!=0);
-        font.setItalic((layout.flags&OBS_FONT_ITALIC)!=0);
-        font.setUnderline((layout.flags&OBS_FONT_UNDERLINE)!=0);
-        font.setStrikeOut((layout.flags&OBS_FONT_STRIKEOUT)!=0);
         QPainter painter(&image);
         painter.setFont(font);painter.setPen(Qt::white);
         painter.setRenderHint(QPainter::TextAntialiasing);
-        const QRect area(48,48,W-96,H-96);
         painter.setClipRect(area);
-        painter.drawText(area,Qt::AlignCenter|Qt::TextWordWrap,layout.text);
+        painter.drawText(area,alignFlags(layout),layout.text);
     }
-    std::vector<uint8_t> mask(W*H);
-    for(int y=0;y<H;++y){
-        const auto*row=reinterpret_cast<const QRgb*>(image.constScanLine(y));
-        for(int x=0;x<W;++x)mask[y*W+x]=uint8_t(qAlpha(row[x])>=128);
-    }
-    if(std::none_of(mask.begin(),mask.end(),[](uint8_t v){return v!=0;}))return result;
-    auto toInside=distances(mask,true),toOutside=distances(mask,false);
-    for(size_t i=0;i<mask.size();++i){
-        const float d=mask[i]?std::sqrt(toOutside[i])-.5f:.5f-std::sqrt(toInside[i]);
-        result->pixels[i]=uint8_t(std::lround(std::clamp(.5f+d/(2*Spread),0.f,1.f)*255.f));
-    }
+    result->pixels=signedDistance(image);
     return result;
 }
 void worker(Studio*s){
@@ -165,7 +265,16 @@ void update(void*data,obs_data_t*d){
     s->fill.store(uint32_t(obs_data_get_int(d,"fill")));
     s->accent.store(uint32_t(obs_data_get_int(d,"accent")));
     s->edge.store(uint32_t(obs_data_get_int(d,"edge")));
+    s->animation.store(int(std::clamp<int64_t>(obs_data_get_int(d,"animation"),0,3)));
+    s->motionAmount.store(setting(d,"motion_amount",0,48,12));
+    s->motionRate.store(setting(d,"motion_rate",0,5,1));
     Layout layout;layout.text=boundedString(d,"text",4096);
+    layout.width=int(std::clamp<int64_t>(obs_data_get_int(d,"canvas_width"),128,2048));
+    layout.height=int(std::clamp<int64_t>(obs_data_get_int(d,"canvas_height"),128,1024));
+    layout.alignment=int(std::clamp<int64_t>(obs_data_get_int(d,"alignment"),0,2));
+    layout.margin=int(std::clamp<int64_t>(obs_data_get_int(d,"margin"),0,96));
+    layout.fit=obs_data_get_bool(d,"auto_fit");layout.animated=s->animation.load()!=0;
+    layout.spacing=setting(d,"letter_spacing",-8,32,0);
     if(auto*f=obs_data_get_obj(d,"font")){
         layout.face=boundedString(f,"face",256);layout.style=boundedString(f,"style",256);
         layout.size=int(std::clamp<int64_t>(obs_data_get_int(f,"size"),12,160));
@@ -186,6 +295,11 @@ void defaults(obs_data_t*d){
     obs_data_set_string(font,"face","Sans Serif");obs_data_set_int(font,"size",100);
     obs_data_set_int(font,"flags",OBS_FONT_BOLD);
     obs_data_set_default_obj(d,"font",font);obs_data_release(font);
+    obs_data_set_default_int(d,"canvas_width",W);obs_data_set_default_int(d,"canvas_height",H);
+    obs_data_set_default_int(d,"alignment",1);obs_data_set_default_int(d,"margin",48);
+    obs_data_set_default_bool(d,"auto_fit",false);obs_data_set_default_double(d,"letter_spacing",0);
+    obs_data_set_default_int(d,"animation",0);obs_data_set_default_double(d,"motion_amount",12);
+    obs_data_set_default_double(d,"motion_rate",1);
     obs_data_set_default_int(d,"material",0);
     obs_data_set_default_double(d,"weight",0);obs_data_set_default_double(d,"outline",0);
     obs_data_set_default_double(d,"glow",0);obs_data_set_default_double(d,"speed",0);
@@ -198,6 +312,22 @@ obs_properties_t* properties(void*){
     auto*p=obs_properties_create();
     obs_properties_add_text(p,"text","Text",OBS_TEXT_MULTILINE);
     obs_properties_add_font(p,"font","Font");
+    auto*layout=obs_properties_create();
+    obs_properties_add_int(layout,"canvas_width","Canvas width",128,2048,1);
+    obs_properties_add_int(layout,"canvas_height","Canvas height",128,1024,1);
+    auto*a=obs_properties_add_list(layout,"alignment","Alignment",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(a,"Left",0);obs_property_list_add_int(a,"Center",1);obs_property_list_add_int(a,"Right",2);
+    obs_properties_add_int(layout,"margin","Margin (px)",0,96,1);
+    obs_properties_add_bool(layout,"auto_fit","Shrink to fit");
+    obs_properties_add_float_slider(layout,"letter_spacing","Letter spacing (px)",-8,32,.25);
+    obs_properties_add_group(p,"layout","Layout",OBS_GROUP_NORMAL,layout);
+    auto*motion=obs_properties_create();
+    auto*anim=obs_properties_add_list(motion,"animation","Per-glyph motion",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(anim,"Off",0);obs_property_list_add_int(anim,"Wave",1);
+    obs_property_list_add_int(anim,"Bounce",2);obs_property_list_add_int(anim,"Pulse",3);
+    obs_properties_add_float_slider(motion,"motion_amount","Motion amount",0,48,.25);
+    obs_properties_add_float_slider(motion,"motion_rate","Motion rate",0,5,.05);
+    obs_properties_add_group(p,"motion","Animation",OBS_GROUP_NORMAL,motion);
     auto*m=obs_properties_add_list(p,"material","Material",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(m,"Solid",0);obs_property_list_add_int(m,"Gradient",1);
     obs_property_list_add_int(m,"Brushed metal",2);obs_property_list_add_int(m,"Neon",3);
@@ -209,7 +339,7 @@ obs_properties_t* properties(void*){
     obs_properties_add_float_slider(p,"glow","Glow (px)",0,16,.25);
     obs_properties_add_float_slider(p,"speed","Material animation speed",0,3,.05);
     obs_properties_add_float_slider(p,"pattern_scale","Cell density",2,40,.5);
-    obs_properties_add_text(p,"canvas_info","1024 × 256 text canvas; font size is in pixels. Long text may wrap or clip.",OBS_TEXT_INFO);
+    obs_properties_add_text(p,"canvas_info","Font size is in pixels. Animation supports up to 128 visible outline glyphs; large or decorated text falls back to static rendering.",OBS_TEXT_INFO);
     return p;
 }
 void destroy(void*data){
@@ -260,10 +390,13 @@ void render(void*data,gs_effect_t*){
     }
     if(result&&result->version==s->requested.load()){
         const uint8_t*p=result->pixels.data();
-        auto*tex=gs_texture_create(W,H,GS_R8,1,&p,0);
+        auto*tex=gs_texture_create(result->textureWidth,result->textureHeight,GS_R8,1,&p,0);
         if(tex){
             if(s->texture)gs_texture_destroy(s->texture);
-            s->texture=tex;s->uploaded.store(result->version);
+            s->texture=tex;s->textureWidth=result->textureWidth;s->textureHeight=result->textureHeight;
+            s->glyphs=std::move(result->glyphs);
+            s->dimensions.store((uint64_t(result->width)<<32)|uint32_t(result->height));
+            s->uploaded.store(result->version);
         }
     }
     if(!s->texture)return;
@@ -281,7 +414,49 @@ void render(void*data,gs_effect_t*){
     gs_blend_state_push();
     gs_enable_blending(true);
     gs_blend_function_separate(GS_BLEND_SRCALPHA,GS_BLEND_INVSRCALPHA,GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
-    while(gs_effect_loop(fx,"Draw"))gs_draw_sprite(s->texture,0,W,H);
+    const auto dims=s->dimensions.load();
+    const auto w=uint32_t(dims>>32),h=uint32_t(dims);
+    vec2 texSize,canvasSize;vec2_set(&texSize,float(s->textureWidth),float(s->textureHeight));
+    vec2_set(&canvasSize,float(w),float(h));
+    auto draw=[&](const Glyph& g,float x,float y,float opacity,bool tile){
+        vec4 rect;vec4_set(&rect,float(g.x),float(g.y),float(g.w),float(g.h));
+        vec2 origin;vec2_set(&origin,x,y);
+        gs_effect_set_vec2(param("texture_size"),&texSize);
+        gs_effect_set_vec2(param("canvas_size"),&canvasSize);
+        gs_effect_set_vec2(param("draw_origin"),&origin);
+        gs_effect_set_vec4(param("tile_rect"),&rect);
+        gs_effect_set_float(param("opacity"),opacity);
+        gs_effect_set_texture(param("image"),s->texture);
+        gs_matrix_push();gs_matrix_translate3f(x,y,0);
+        while(gs_effect_loop(fx,"Draw")){
+            if(tile)gs_draw_sprite_subregion(s->texture,0,g.x,g.y,g.w,g.h);
+            else gs_draw_sprite(s->texture,0,w,h);
+        }
+        gs_matrix_pop();
+    };
+    if(s->glyphs.empty())draw({0,0,int(w),int(h),0,0},0,0,1,false);
+    else{
+        const float amount=s->motionAmount.load(),rate=s->motionRate.load();
+        const float t=float((os_gettime_ns()-s->started)%600000000000ull)/1.e9f*rate*6.2831853f;
+        const int mode=s->animation.load();
+        // libobs clears parameters after each technique. Rebind all per glyph.
+        for(size_t i=0;i<s->glyphs.size();++i){
+            const auto&g=s->glyphs[i];float y=g.top,opacity=1;
+            const float p=t+float(i)*.65f;
+            if(mode==1)y+=amount*std::sin(p);
+            if(mode==2)y-=amount*std::abs(std::sin(p));
+            if(mode==3)opacity=1-std::min(amount/48.f,1.f)*(.5f+.5f*std::sin(p));
+            gs_effect_set_int(param("material"),s->material.load());
+            gs_effect_set_float(param("weight"),s->weight.load());
+            gs_effect_set_float(param("outline"),s->outline.load());
+            gs_effect_set_float(param("glow"),s->glow.load());
+            gs_effect_set_float(param("speed"),s->speed.load());
+            gs_effect_set_float(param("pattern_scale"),s->scale.load());
+            gs_effect_set_float(param("clock"),float((os_gettime_ns()-s->started)%600000000000ull)/1.e9f);
+            color(fx,"fill_color",s->fill.load());color(fx,"accent_color",s->accent.load());color(fx,"edge_color",s->edge.load());
+            draw(g,g.left,y,opacity,true);
+        }
+    }
     gs_blend_state_pop();
 }
 }
@@ -292,6 +467,6 @@ extern "C" void hs_register_type_studio(void){
     info.get_name=[](void*){return "HyperShader: Type Studio";};
     info.create=create;info.destroy=destroy;info.update=update;
     info.get_defaults=defaults;info.get_properties=properties;info.video_render=render;
-    info.get_width=[](void*){return uint32_t(W);};info.get_height=[](void*){return uint32_t(H);};
+    info.get_width=[](void*p){return uint32_t(static_cast<Studio*>(p)->dimensions.load()>>32);};info.get_height=[](void*p){return uint32_t(static_cast<Studio*>(p)->dimensions.load());};
     obs_register_source(&info);
 }

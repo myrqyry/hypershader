@@ -16,8 +16,9 @@ OBS text and graphic sources in the render-only build.
 4. Adjust Fill, Accent, Outline color, Weight, Outline, Glow, Material
    animation speed and Cell density.
 
-The source uses a transparent 1024 × 256 SDR canvas, with a 48-pixel
-margin and centered word-wrapped text. Font size is interpreted in
+The source defaults to a transparent 1024 × 256 SDR canvas, a 48-pixel
+margin and centered word-wrapped text. Layout controls allow dimensions
+128–2048 × 128–1024, alignment, margin, letter spacing and shrink-to-fit. Font size is interpreted in
 pixels (12–160); long text can wrap or clip. Negative Weight thins
 the glyphs; positive Weight grows them. Outline and glow are in canvas
 pixels, not display pixels after an OBS scene transform. The cell
@@ -52,12 +53,12 @@ result and retains the previous text while the new revision builds.
 Worker shutdown joins before releasing graphics resources.
 
 Material, weight, outline, glow, palette and animation controls do not
-request another layout. The distance texture is 256 KiB; material
-shading is a single GPU pass. Brushed metal samples neighboring
+request another layout. The default distance texture is 256 KiB; static material shading is a
+single GPU pass. Brushed metal samples neighboring
 distance values for bevel lighting. Straight RGB output is blended
 with explicit separate alpha factors. This is a raster-derived SDF
 for a laid-out text block, not an outline-generated MSDF glyph atlas,
-a per-character transform engine or infinite-resolution vector text.
+an infinite-resolution vector text renderer.
 The binary raster boundary approximates the antialiased contour.
 
 ## Qualification and scope
@@ -80,8 +81,8 @@ Inspired by [SdfFontDesigner](https://github.com/aiekick/SdfFontDesigner)
 and its publicly available MIT-licensed shader examples; this is an
 independent implementation. No example source, font maps or assets
 are copied. Font embedding/export, imported TTF/OTF file management,
-true MSDF atlas generation, per-glyph transforms, exact text-fit
-controls, HDR and Windows/macOS qualification are future work.
+true MSDF atlas generation, bitmap font export, HDR and Windows/macOS
+qualification are future work.
 
 The full 13-check native probe passed both Mesa software OpenGL and
 NVIDIA RTX 2070 SUPER OpenGL on Linux, with the Qt 6.4.2/OBS 32.2.0
@@ -95,3 +96,24 @@ bytes, and the staged module passed all 13 native checks. Release
 source-export (269 included data files), shared CI contracts and
 README link checks passed. This was an isolated staged install, not
 replacement of the user's running OBS plugin.
+
+
+## Layout and glyph animation
+
+Layout changes regenerate the distance texture off the render thread.
+A single uploaded revision publishes canvas dimensions and its matching
+texture. Select Wave, Bounce or Pulse to use shaped Qt glyph runs with
+independent raster-derived SDF tiles packed into a bounded 2048-square
+atlas. The renderer draws each visible tile with a staggered phase;
+motion amount zero pauses the motion without another layout build.
+This is a per-layout atlas (not a reusable outline-generated MSDF cache).
+Up to 128 visible outline glyphs are supported; atlas overflow, oversized
+text and underline/strikeout fall back to the static block renderer.
+Complex script shaping is supplied by Qt; animated color emoji and
+arbitrary decorations are not qualified.
+
+The expanded native test failed the canvas/alignment and glyph motion
+assertions before implementation. All 16 checks subsequently passed
+on Mesa and the RTX 2070 SUPER OpenGL driver, including the previous
+live video and reaction-diffusion paths. Expanded staging, individual
+bounce/pulse and fit edge cases, MSDF and export remain unqualified.
