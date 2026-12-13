@@ -898,10 +898,15 @@ Choose Compressed video, Anime, Live action, or Retro / bypass.
 Anime favors gentle line/flat-region cleanup; Live action reduces
 smoothing to retain texture. Economy uses five samples, Balanced can
 add four diagonal band-smoothing samples, and High can add another four
-longer-radius samples. Auto resolution selects High at up to 720p pixel
-count, Balanced at up to 1080p pixel count, and Economy above that.
-This is resolution-based, not load measurement or automatic content
-classification. Band smoothing is a lightweight spatial heuristic,
+longer-radius samples. Auto selects High at up to 720p pixel count, Balanced at up to
+1080p pixel count, and Economy above that. Sustained OBS average frame
+time at 90% or more of its frame budget for one second caps Auto at
+Economy; three seconds at 75% or less releases the cap. Manual tiers
+ignore it. A source-owned worker samples at 4 Hz only while native
+draws supply a fresh heartbeat; the draw reads an atomic cached result,
+not OBS timing APIs. Missing or stale measurements fall back to the
+resolution tier. This is frame-budget pressure, not GPU utilization,
+automatic content classification or a guaranteed FPS target. Band smoothing is a lightweight spatial heuristic,
 not a port of hdeband or NLMeans. HDR, unknown native color metadata,
 partial alpha and retro mode bypass. Existing Stream Restoration
 settings are unchanged.

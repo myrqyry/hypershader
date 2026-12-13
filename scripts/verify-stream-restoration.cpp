@@ -1,6 +1,8 @@
 #include <obs.h>
 #include <obs-module.h>
 #include <mutex>
+#include <atomic>
+#include <cstdlib>
 #include <thread>
 #include <chrono>
 #include <string>
@@ -28,7 +30,7 @@ static Frame fixture(){
  }
  return f;
 }
-static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1){
+static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float detail,float vibrance,float compare,float split,int profile=0,int quality=1,float band=0,float encoding=1,float pressure=0){
  const uint8_t *p=src.data();
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
@@ -46,7 +48,7 @@ static Frame draw(gs_effect_t* fx,const Frame& src,float mix,float clean,float d
   set("edge_threshold",.08f);set("compare",compare);set("split",split);
   if(auto*q=gs_effect_get_param_by_name(fx,"content_profile"))gs_effect_set_int(q,profile);
   if(auto*q=gs_effect_get_param_by_name(fx,"quality"))gs_effect_set_int(q,quality);
-  set("deband",band);
+  set("deband",band);set("hs_restoration_pressure",pressure);
   if(auto*q=gs_effect_get_param_by_name(fx,"hs_color_info")){
    vec4 color;vec4_set(&color,encoding,203,1000,0);gs_effect_set_vec4(q,&color);
   }
@@ -82,7 +84,15 @@ static void* create(obs_data_t*,obs_source_t*){
  auto* texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return texture;
 }
 static void destroy(void*p){obs_enter_graphics();gs_texture_destroy(static_cast<gs_texture_t*>(p));obs_leave_graphics();}
-static void render(void*p,gs_effect_t*){obs_source_draw(static_cast<gs_texture_t*>(p),0,0,W,H,false);}
+static std::atomic<bool> loadPressure{false};
+static std::atomic<unsigned> stressFrames{0},rawFrames{0};
+static void rawFrame(void*,video_data*){++rawFrames;}
+static std::thread::id probeThread;
+static void render(void*p,gs_effect_t*){
+ if(loadPressure.load()&&std::this_thread::get_id()!=probeThread){
+  ++stressFrames;std::this_thread::sleep_for(std::chrono::milliseconds(45));
+ }
+ obs_source_draw(static_cast<gs_texture_t*>(p),0,0,W,H,false);}
 static Frame capture(obs_source_t*source){
  Frame out;obs_enter_graphics();auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(W,H,GS_RGBA);
  if(rt&&stage&&gs_texrender_begin(rt,W,H)){
@@ -131,7 +141,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
  }
  props=obs_source_properties(filter);
  bool controls=props&&obs_properties_get(props,"param_cleanup")&&obs_properties_get(props,"param_compare")&&obs_properties_get(props,"param_split");
- if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband");
+ if(adaptive)controls=controls&&obs_properties_get(props,"param_content_profile")&&obs_properties_get(props,"param_quality")&&obs_properties_get(props,"param_deband")&&!obs_properties_get(props,"param_hs_restoration_pressure");
  if(props)obs_properties_destroy(props);
  settings=obs_source_get_settings(filter);obs_data_set_double(settings,"param_compare",1);
  obs_source_update(filter,settings);obs_data_release(settings);
@@ -151,6 +161,63 @@ static bool native(const char*module,const char*data,bool adaptive=false){
   bool retro=false;
   for(int i=0;i<80&&!retro;++i){drainUI();retro=capture(base)==reference;std::this_thread::sleep_for(std::chrono::milliseconds(25));}
   printf("ADAPTIVE_NATIVE retro=%d\n",retro);comparison&=retro;
+  if(std::getenv("HS_TEST_PRESSURE")){
+   obs_add_raw_video_callback(nullptr,rawFrame,nullptr);
+   auto selectQuality=[&](int quality){
+    auto *settings=obs_source_get_settings(filter);
+    obs_data_set_int(settings,"param_content_profile",0);obs_data_set_int(settings,"param_quality",quality);
+    obs_data_set_double(settings,"param_deband",1);obs_data_set_double(settings,"param_compare",0);
+    obs_source_update(filter,settings);obs_data_release(settings);
+   };
+   auto wait=[&](auto predicate,int milliseconds){
+    auto until=std::chrono::steady_clock::now()+std::chrono::milliseconds(milliseconds);
+    do{
+     drainUI();
+     if(predicate())return true;
+     std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    }while(std::chrono::steady_clock::now()<until);
+    return false;
+   };
+   selectQuality(0);
+   wait([&]{auto f=capture(base);return f!=reference&&f.size()==reference.size();},2000);
+   auto economy=capture(base);
+   selectQuality(2);
+   bool distinct=wait([&]{auto f=capture(base);return f!=economy&&f.size()==economy.size();},2000);
+   auto high=capture(base);
+   selectQuality(3);
+   bool autoHigh=wait([&]{return capture(base)==high;},4000);
+   loadPressure.store(true);
+   bool sawReceipt=false,sawCap=false;
+   auto status=[&]{
+    calldata_t c;calldata_init(&c);
+    bool call=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_restoration_pressure_v1",&c);
+    const bool available=call&&calldata_bool(&c,"available"),limited=call&&calldata_bool(&c,"limited");
+    sawReceipt|=available;sawCap|=limited;calldata_free(&c);return limited;
+   };
+   uint64_t peak=0;
+   bool entered=wait([&]{const auto ns=obs_get_average_frame_time_ns();peak=std::max(peak,ns);status();return ns>=30000000&&capture(base)==economy;},9000);
+   printf("PRESSURE_LOAD rendered=%u raw=%u peak_ns=%llu receipt=%d limited=%d\n",stressFrames.load(),rawFrames.load(),(unsigned long long)peak,sawReceipt,sawCap);
+   selectQuality(2);
+   bool manual=wait([&]{return capture(base)==high;},2000);
+   selectQuality(3);
+   bool reentered=wait([&]{return capture(base)==economy;},6000);
+   loadPressure.store(false);
+   bool recovered=wait([&]{return obs_get_average_frame_time_ns()<=25000000&&capture(base)==high;},12000);
+   printf("ADAPTIVE_PRESSURE distinct=%d auto_high=%d cap=%d manual=%d reentered=%d recovery=%d avg_ns=%llu\n",
+    distinct,autoHigh,entered,manual,reentered,recovered,(unsigned long long)obs_get_average_frame_time_ns());
+   obs_source_set_enabled(filter,false);
+   bool idle=wait([&]{
+    calldata_t c;calldata_init(&c);
+    const bool call=proc_handler_call(obs_source_get_proc_handler(filter),"hypershader_restoration_pressure_v1",&c);
+    const bool empty=call&&!calldata_bool(&c,"available")&&!calldata_bool(&c,"limited");
+    calldata_free(&c);return empty;
+   },2500);
+   obs_source_set_enabled(filter,true);
+   bool resumed=wait([&]{return capture(base)==high;},2500);
+   printf("ADAPTIVE_IDLE receipt=%d cap_receipt=%d cleared=%d resumed=%d\n",sawReceipt,sawCap,idle,resumed);
+   obs_remove_raw_video_callback(rawFrame,nullptr);
+   comparison&=distinct&&autoHigh&&entered&&manual&&reentered&&recovered&&sawReceipt&&sawCap&&idle&&resumed&&stressFrames.load()>0&&rawFrames.load()>0;
+  }
  }
  printf("STREAM_RESTORE_NATIVE catalog=%d controls=%d cleanup=%d compare=%d\n",catalog,controls,behavior,comparison);
  obs_source_filter_remove(base,filter);obs_source_release(filter);obs_set_output_source(0,nullptr);
@@ -158,6 +225,7 @@ static bool native(const char*module,const char*data,bool adaptive=false){
  return catalog&&controls&&behavior&&comparison;
 }
 int main(int argc,char**argv){
+ probeThread=std::this_thread::get_id();
  bool adaptive=argc>1&&std::string(argv[1])=="--adaptive";
  if(adaptive){++argv;--argc;}
  if((argc!=2&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 2;
@@ -208,12 +276,15 @@ int main(int argc,char**argv){
   bool profiles=anime.size()==src.size()&&film.size()==src.size()&&anime!=film&&retro==src;
   auto automatic=draw(fx,src,1,1,0,0,0,.5,0,3,1);
   auto withoutBand=draw(fx,src,1,1,0,0,0,.5,0,2,0);
+  auto capped=draw(fx,src,1,1,0,0,0,.5,0,3,1,1,1);
+  auto manual=draw(fx,src,1,1,0,0,0,.5,0,2,1,1,1);
+  bool pressure=capped==economical&&manual==high;
   bool tiers=economical.size()==src.size()&&high.size()==src.size()&&economical!=high&&automatic==high&&withoutBand==economical;
   bool bands=high.size()==src.size()&&std::abs(at(high,79,12)-at(high,80,12))<std::abs(at(src,79,12)-at(src,80,12));
   bool edgeSafety=high.size()==src.size()&&at(high,63,36)==24&&at(high,64,36)==232;
   bool guard=hdr==src&&unknown==src;
-  printf("ADAPTIVE_DIRECT profiles=%d tiers=%d hdr_unknown_bypass=%d bands=%d edge_safety=%d\n",profiles,tiers,guard,bands,edgeSafety);
-  extra=profiles&&tiers&&guard&&bands&&edgeSafety;
+  printf("ADAPTIVE_DIRECT profiles=%d tiers=%d hdr_unknown_bypass=%d bands=%d edge_safety=%d pressure=%d\n",profiles,tiers,guard,bands,edgeSafety,pressure);
+  extra=profiles&&tiers&&guard&&bands&&edgeSafety&&pressure;
  }
  gs_effect_destroy(fx);obs_leave_graphics();
  bool host=argc==2||native(argv[2],argv[3],adaptive);obs_shutdown();return !(bypass&&alpha&&cleanup&&edge&&sharpen&&vibrance&&comparison&&host&&extra);

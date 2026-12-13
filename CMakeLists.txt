@@ -62,6 +62,7 @@ set(
   src/filter-hypershader.c
   src/shader/anime4k_upscale.cpp
   src/interop/data_driver.cpp
+  src/interop/restoration-pressure.cpp
   src/interop/artwork_driver.cpp
   src/interop/transport_driver.cpp
   src/interop/audience_driver.cpp

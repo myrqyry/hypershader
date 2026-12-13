@@ -1591,6 +1591,8 @@ static void filter_destroy(void *data)
 		pthread_cond_destroy(&s->shader_load_cond);
 		log_debug_direct("filter_destroy: Shader load thread joined");
 	}
+    hs_restoration_pressure_destroy(s->restoration_pressure);
+    s->restoration_pressure=NULL;
 
 	/* Native MediaPipe sync exists even if Sight mode skipped the worker. */
 	if (s->mp_thread_run) {
@@ -2897,6 +2899,13 @@ static void hs_sight_coordinate_assertion(void *data,calldata_t *out)
     calldata_set_bool(out,"preserves_coordinates",hs_sight_flag_load(&s->sight_preserve_coordinates));
 }
 
+static void hs_restoration_pressure_status(void *data,calldata_t *out)
+{
+    struct hypershader_data *s=data;
+    calldata_set_bool(out,"available",hs_restoration_pressure_available(s->restoration_pressure));
+    calldata_set_bool(out,"limited",hs_restoration_pressure_limited(s->restoration_pressure));
+}
+
 static void hs_graph_bake_stats(void *data,calldata_t *out)
 {
     struct hypershader_data *s=data;
@@ -3003,6 +3012,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	atomic_init(&s->live_audio_permille, 0);
 	s->context = context;
 	s->data_driver = hs_data_driver_create();
+    s->restoration_pressure = hs_restoration_pressure_create();
     s->formula_cache = hs_formula_cache_create();
     s->artwork_driver = hs_artwork_driver_create();
     s->transport_driver = hs_transport_driver_create();
@@ -3181,6 +3191,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     atomic_init(&s->sight_prefer_gpu_maps,1u);
     proc_handler_add(obs_source_get_proc_handler(context),
         "void hypershader_coordinate_assertion_v1(out bool preserves_coordinates)",hs_sight_coordinate_assertion,s);
+    proc_handler_add(obs_source_get_proc_handler(context),
+        "void hypershader_restoration_pressure_v1(out bool available, out bool limited)",hs_restoration_pressure_status,s);
     atomic_init(&s->exact_composition_draws,0);
     atomic_init(&s->exact_composition_hits,0);
     proc_handler_add(obs_source_get_proc_handler(context),
@@ -4145,6 +4157,12 @@ static void shader_load_complete_task(void *param)
                 if(info.type!=GS_SHADER_PARAM_VEC4)s->ep_artwork[i]=NULL;
             }
         }
+        s->ep_restoration_pressure=gs_effect_get_param_by_name(s->effect,"hs_restoration_pressure");
+        if(s->ep_restoration_pressure){
+            struct gs_effect_param_info info;
+            gs_effect_get_param_info(s->ep_restoration_pressure,&info);
+            if(info.type!=GS_SHADER_PARAM_FLOAT)s->ep_restoration_pressure=NULL;
+        }
         s->ep_color_info=gs_effect_get_param_by_name(s->effect,"hs_color_info");
         if(s->ep_color_info) {
             struct gs_effect_param_info info;
@@ -4435,8 +4453,13 @@ void *shader_load_worker_thread(void *data)
 		s->shader_load_pending_task = NULL;
 		pthread_mutex_unlock(&s->shader_load_mutex);
 
-		if (task_data) {
-			/* Queue completion task to graphics thread */
+        if (task_data) {
+            // Start on the loader worker. Actual native draws maintain
+            // the demand heartbeat, independent of property refreshes.
+            if(s->kind==HYPER_KIND_FILTER && !obs_data_get_bool(task_data->settings,"hs_library_preview") &&
+               task_data->path && !strcmp(task_data->path,"shaders/root/stream-restoration/filter.adaptive_restoration.effect"))
+                hs_restoration_pressure_start(s->restoration_pressure);
+            /* Queue completion task to graphics thread */
 			obs_source_get_ref(s->context);
 			obs_queue_task(OBS_TASK_GRAPHICS, shader_load_complete_task, task_data, false);
 		}
@@ -4906,6 +4929,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
     // Only the explicit native filter-history lane opts into this ABI.
     if (s->ep_history_associated)
         gs_effect_set_float(s->ep_history_associated, 0.f);
+    if(s->ep_restoration_pressure)gs_effect_set_float(s->ep_restoration_pressure,0.f);
     if(s->ep_color_info) {
         struct vec4 unavailable;
         vec4_zero(&unavailable);
@@ -6550,6 +6574,8 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 		return;
 	}
 
+    if(s->ep_restoration_pressure)
+        gs_effect_set_float(s->ep_restoration_pressure,hs_restoration_pressure_render(s->restoration_pressure)?1.f:0.f);
     if(s->ep_color_info) {
         struct vec4 info;
         const float encoding=space==GS_CS_SRGB?1.f:

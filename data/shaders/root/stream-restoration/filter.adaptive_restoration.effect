@@ -4,8 +4,9 @@ uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float3 hs_resolution;
 uniform float4 hs_color_info;
+uniform float hs_restoration_pressure;
 uniform int content_profile; // @label "Content profile" @list "Compressed video,Anime,Live action,Retro / bypass" @default 0 @group "Restoration"
-uniform int quality; // @label "Quality" @list "Economy,Balanced,High,Auto resolution" @default 3 @group "Restoration"
+uniform int quality; // @label "Quality" @list "Economy,Balanced,High,Auto" @default 3 @group "Restoration"
 uniform float deband; // @label "Band smoothing" @min 0 @max 1 @step 0.01 @default 0.35 @group "Restoration"
 uniform float effect_mix; // @label "Strength" @min 0 @max 1 @step 0.01 @default 1 @group "Restoration"
 uniform float cleanup; // @label "Compression smoothing" @min 0 @max 1 @step 0.01 @default 0.6 @group "Restoration"
@@ -32,7 +33,7 @@ float4 PSMain(VertData v):TARGET{
     if(effect_mix<=0||c.a<0.99999||hs_color_info.x<0.5||hs_color_info.x>1.5||content_profile==3)return c;
     if(content_profile<0||content_profile>3)return c;
     int tier=quality;
-    if(tier==3)tier=(hs_resolution.x*hs_resolution.y>2073600.0)?0:((hs_resolution.x*hs_resolution.y>921600.0)?1:2);
+    if(tier==3)tier=hs_restoration_pressure>0.5?0:((hs_resolution.x*hs_resolution.y>2073600.0)?0:((hs_resolution.x*hs_resolution.y>921600.0)?1:2));
     tier=clamp(tier,0,2);
     float2 p=1.0/max(hs_resolution.xy,float2(1,1));
     float threshold=max(edge_threshold,0.0001);
