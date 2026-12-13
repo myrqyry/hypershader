@@ -1,0 +1,71 @@
+// @label "Lookdev - Exponential Splat Bokeh Field"
+// @description "Six layered architectural splat fields with exponential focus falloff."
+// Original native effect inspired by the supplied image-blaster design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float focal_distance; // @label "Focal Distance" @min 1.5 @max 7.5 @step 0.05 @default 4.2 @group "Lens"
+uniform float sharp_range; // @label "Sharp Range" @min 0 @max 2 @step 0.05 @default 0.55 @group "Lens"
+uniform float falloff_rate; // @label "Falloff Rate" @min 0.05 @max 1.6 @step 0.05 @default 0.68 @group "Lens"
+uniform float aperture; // @label "Aperture" @min 0 @max 0.25 @step 0.005 @default 0.095 @group "Lens"
+uniform float falloff; // @label "Disk to Gaussian" @min 0 @max 1 @step 0.01 @default 0.22 @group "Lens"
+uniform float drift_speed; // @label "Drift Speed" @min 0 @max 1.5 @step 0.01 @default 0.36 @group "Motion"
+uniform float rack_focus; // @label "Rack Focus" @min 0 @max 2.5 @step 0.05 @default 1.35 @group "Motion"
+uniform float anisotropy; // @label "Anisotropy" @min 0 @max 1 @step 0.01 @default 0.78 @group "Appearance"
+float2 unit2(float2 v){return v/max(length(v),.00001);}
+float3 unit3(float3 v){return v/max(length(v),.00001);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.4545,.4545,.4545));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float coc(float d,float focus,float slab,float rate,float aperture){return (exp(min(max(abs(d-focus)-slab,0)*rate,3.2))-1)*aperture;}
+float meshLine(float2 q,float aa,float width){
+ float2 f=frac(q);
+ float d=min(min(min(f.x,1-f.x),min(f.y,1-f.y)),abs(f.x+f.y-1)*.7071);
+ return stroke(d,aa*.25*width,aa*width)*(1-smoothstep(.18,.42,aa));
+}
+
+float3 material(float h){
+ if(h<.25)return float3(.85,.31,.15);
+ if(h<.5)return float3(.83,.79,.69);
+ if(h<.75)return float3(.19,.58,.56);
+ return float3(.13,.22,.38);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv),sway=float2(sin(phase(.37))*.26,cos(phase(.29))*.18);
+ float focus=clamp(focal_distance+rack_focus*sin(phase(.52)),1.65,7.95);
+ float flow=frac(hs_time*drift_speed/256)*256,fracFlow=frac(flow);
+ float3 col=float3(0,0,0);float transmit=1;
+ for(int i=0;i<6;i++){
+  float depth=(float(i)+1-fracFlow)/6,z=lerp(1.35,8.35,depth);
+  float id=floor(flow)+float(i);id=id-256*floor(id/256);
+  float fade=smoothstep(0,.14,depth)*(1-smoothstep(.84,1,depth));
+  float blur=min(coc(z,focus,sharp_range,falloff_rate,aperture)*1.85,.68);
+  float2 world=(q*z+sway)*1.75,cell=floor(world);
+  float3 sum=float3(0,0,0);float opacity=0;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+   float2 key=cell+float2(x,y),seed=key+id*17.37;
+   float h=hash(seed),k=hash(seed+13.6);
+   float2 center=key+.5+float2(h-.5,k-.5)*.42;
+   float2 arch=center/1.75;
+   float ring=abs(length(arch*float2(.75,1))-1.55);
+   float archDensity=exp(-ring*1.9)+.55*exp(-abs(length(arch-float2(0,-.35))-.72)*3);
+   float a=atan2(arch.y,arch.x+.00001)+1.5708;
+   float2 delta=rot(world-center,-a);
+   float rx=.25+anisotropy*.30,ry=.25-anisotropy*.10;
+   float2 axes=min(sqrt(float2(rx*rx,ry*ry)+blur*blur),float2(.78,.78));
+   float r2=dot(delta/axes,delta/axes);
+   float kernel=lerp(1-smoothstep(.68,1,r2),exp(-3*r2)*(1-smoothstep(.75,1,r2)),falloff);
+   float w=kernel*rx*ry/max(axes.x*axes.y,.00001)*saturate(archDensity*.85)*fade*.92;
+   sum+=material(h)*w*(.85+.65*k);opacity+=w;
+  }
+  float a=saturate(opacity);col+=transmit*a*sum/max(opacity,.0001);transmit*=1-a;
+ }
+ float3 bg=lerp(float3(.025,.033,.052),float3(.17,.135,.095),exp(-dot(q-sway,q-sway)*3));
+ return float4(film(col+transmit*bg),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

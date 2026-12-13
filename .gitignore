@@ -73,6 +73,12 @@ __pycache__/
 !/data/shaders/root/filter.pixel_art.effect
 !/data/shaders/root/filter.reactive_sprite.effect
 !/data/shaders/root/filter.reference_finish.effect
+!/data/shaders/root/filter.lookdev_collider_inspect.effect
+!/data/shaders/root/filter.lookdev_kinetic_bloom.effect
+!/data/shaders/root/filter.lookdev_splat_reprojection.effect
+!/data/shaders/root/source.lookdev_boids.effect
+!/data/shaders/root/source.lookdev_cleave.effect
+!/data/shaders/root/source.lookdev_splat_bokeh.effect
 !/data/shaders/root/filter.foundry_harmonizer.effect
 !/data/shaders/root/filter.foundry_isocontour.effect
 !/data/shaders/root/filter.foundry_lithograph.effect

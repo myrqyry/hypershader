@@ -1,0 +1,67 @@
+// @label "Lookdev - Harmonic Boids Tether Lattice"
+// @description "Stateless 3D flutter orbits with nested proximity shells, gold tethers and reference spheres."
+// Original native effect inspired by the supplied image-blaster design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float boid_count; // @label "Agent Count" @min 1 @max 16 @step 1 @default 16 @group "Geometry"
+uniform float neighbor_radius; // @label "Neighbor Radius" @min 0.05 @max 0.6 @step 0.01 @default 0.21 @group "Geometry"
+uniform float separation_radius; // @label "Separation Radius" @min 0.02 @max 0.3 @step 0.01 @default 0.09 @group "Geometry"
+uniform float flutter_freq; // @label "Flutter Frequency" @min 0 @max 2 @step 0.01 @default 1 @group "Motion"
+uniform float shell_opacity; // @label "Shell Opacity" @min 0 @max 1 @step 0.01 @default 0.55 @group "Appearance"
+uniform float tether_glow; // @label "Tether Glow" @min 0 @max 2 @step 0.01 @default 0.85 @group "Appearance"
+float2 unit2(float2 v){return v/max(length(v),.00001);}
+float3 unit3(float3 v){return v/max(length(v),.00001);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.4545,.4545,.4545));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float coc(float d,float focus,float slab,float rate,float aperture){return (exp(min(max(abs(d-focus)-slab,0)*rate,3.2))-1)*aperture;}
+float meshLine(float2 q,float aa,float width){
+ float2 f=frac(q);
+ float d=min(min(min(f.x,1-f.x),min(f.y,1-f.y)),abs(f.x+f.y-1)*.7071);
+ return stroke(d,aa*.25*width,aa*width)*(1-smoothstep(.18,.42,aa));
+}
+
+float sphereHit(float3 ro,float3 rd,float3 c,float r){
+ float3 v=ro-c;float b=dot(v,rd),d=b*b-dot(v,v)+r*r;
+ return d<0?-1:-b-sqrt(max(d,0));
+}
+float tether(float3 ro,float3 rd,float3 a,float3 b){
+ float3 u=b-a,w=ro-a;float k=dot(rd,u);
+ float s=saturate((dot(w,u)-dot(w,rd)*k)/max(dot(u,u)-k*k,.00001));
+ float3 q=a+u*s;return length(ro+rd*max(dot(q-ro,rd),0)-q);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv);q.y=-q.y;
+ float3 ro=float3(0,0,-3.4),rd=unit3(float3(q,1.4)),target=float3(.13*sin(phase(.33)),.11*cos(phase(.41)),.2);
+ float3 col=float3(.018,.026,.046);
+ for(int i=0;i<16;i++){
+  if(float(i)>=boid_count)break;
+  float k=float(i),a=phase(.45)+k*2.399963;
+  float flutter=sin(phase(6*flutter_freq)+k*1.7)+.5*sin(phase(13*flutter_freq)+k*2.2);
+  float3 c=target+float3(cos(a)*(.68+.18*sin(k)),sin(a*1.7)*.48+.045*flutter,.56*sin(a+k*.34));
+  float h=sphereHit(ro,rd,c,neighbor_radius);
+  if(h>0){float3 n=unit3(ro+rd*h-c);col+=float3(.04,.7,.92)*pow(saturate(1-abs(dot(n,rd))),3)*shell_opacity*.5;}
+  h=sphereHit(ro,rd,c,min(separation_radius,neighbor_radius));
+  if(h>0){float3 n=unit3(ro+rd*h-c);col+=float3(.98,.42,.08)*pow(saturate(1-abs(dot(n,rd))),3)*shell_opacity*.65;}
+  col+=float3(.94,.68,.18)*exp(-tether(ro,rd,c,target)*220)*tether_glow*.32;
+  for(int j=0;j<2;j++){
+   float side=j==0?-1:1;
+   float3 wing=c+float3(side*.05,.018*flutter,.025*side*flutter);
+   float hit=sphereHit(ro,rd,wing,.047);
+   if(hit>0){float3 n=unit3(ro+rd*hit-wing);col+=lerp(float3(.12,.44,.8),float3(.86,.2,.54),.5+.5*sin(n.x*8+flutter))*(.4+.6*abs(n.z));}
+  }
+ }
+ for(int j=0;j<2;j++){
+  float3 c=float3((float(j)-.5)*.38,-.77,.18);float h=sphereHit(ro,rd,c,.16);
+  if(h>0){float3 n=unit3(ro+rd*h-c);float d=max(dot(n,unit3(float3(-.5,.7,-.5))),0);
+   col= j==0?float3(.17,.26,.38)+pow(d,28)*.9:float3(.48,.46,.42)*(.24+.76*d);}
+ }
+ return float4(film(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

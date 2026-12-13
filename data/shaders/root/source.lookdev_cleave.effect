@@ -1,0 +1,120 @@
+// @label "Lookdev - Clean-Plate Cleave and Clay Collider"
+// @description "Raymarched studio diorama with lifted objects and a moving lit/clay/wireframe cleave."
+// Original native effect inspired by the supplied image-blaster design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float cleave_pos; // @label "Cleave Position" @min -1.5 @max 1.5 @step 0.01 @default 0 @group "Inspection"
+uniform float cleave_speed; // @label "Cleave Speed" @min 0 @max 1.5 @step 0.01 @default 0.42 @group "Motion"
+uniform float lift_amount; // @label "Lift Amount" @min 0 @max 1 @step 0.01 @default 0.85 @group "Motion"
+uniform float wire_density; // @label "Wire Density" @min 4 @max 24 @step 0.5 @default 11 @group "Inspection"
+uniform float wire_thickness; // @label "Wire Thickness" @min 0.5 @max 2.5 @step 0.05 @default 1.15 @group "Inspection"
+uniform float shadow_opacity; // @label "Shadow Opacity" @min 0 @max 1 @step 0.01 @default 0.78 @group "Appearance"
+uniform float orbit_speed; // @label "Orbit Speed" @min 0 @max 1 @step 0.01 @default 0.22 @group "Motion"
+uniform float show_guides; // @label "Axis Guides" @min 0 @max 1 @step 0.01 @default 1 @group "Inspection"
+float2 unit2(float2 v){return v/max(length(v),.00001);}
+float3 unit3(float3 v){return v/max(length(v),.00001);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.4545,.4545,.4545));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float coc(float d,float focus,float slab,float rate,float aperture){return (exp(min(max(abs(d-focus)-slab,0)*rate,3.2))-1)*aperture;}
+float meshLine(float2 q,float aa,float width){
+ float2 f=frac(q);
+ float d=min(min(min(f.x,1-f.x),min(f.y,1-f.y)),abs(f.x+f.y-1)*.7071);
+ return stroke(d,aa*.25*width,aa*width)*(1-smoothstep(.18,.42,aa));
+}
+
+float box(float3 p,float3 b){float3 q=abs(p)-b;return length(max(q,0))+min(max(q.x,max(q.y,q.z)),0);}
+float cylinder(float3 p,float h,float r){float2 q=float2(length(p.xz)-r,abs(p.y)-h);return length(max(q,0))+min(max(q.x,q.y),0);}
+float3 lifts(){float t=phase(.65);return (.5+.5*sin(float3(t,t-1.25,t-2.5)))*lift_amount*.42;}
+float3 centerFor(int i,float3 lift){return float3((float(i)-1)*.82,.24+(i==0?lift.x:i==1?lift.y:lift.z),0);}
+float2 scene(float3 p,float3 lift){
+ float floorD=p.y,plinth=box(p-float3(0,.12,0),float3(1.37,.12,.65));
+ for(int i=0;i<3;i++)plinth=max(plinth,-cylinder(p-float3((float(i)-1)*.82,.24,0),.035,.19));
+ float wall=box(p-float3(0,1.3,-1.28),float3(2.7,1.3,.13));
+ float arch=max(length(float2(p.x,max(p.y-.9,0)))-.9,abs(p.z+1.16)-.24);
+ wall=max(wall,-arch);
+ float2 best=float2(floorD,0);
+ if(plinth<best.x)best=float2(plinth,1);
+ if(wall<best.x)best=float2(wall,2);
+ for(int j=0;j<3;j++){
+  float3 q=p-centerFor(j,lift);float d=0;
+  if(j==0){
+   float r=.14+.12*exp(-((q.y-.23)*5)*((q.y-.23)*5))-.055*exp(-((q.y-.49)*7)*((q.y-.49)*7));
+   d=max((length(q.xz)-r)*.65,abs(q.y-.30)-.30);
+   d=max(d,-cylinder(q-float3(0,.58,0),.08,.065));
+  }else if(j==1){
+   float3 a=q-float3(0,.31,0);a.yz=rot(a.yz,.5);
+   d=min(length(float2(length(a.xy)-.23,a.z))-.062,length(q-float3(0,.31,0))-.10);
+  }else{
+   float3 a=q-float3(0,.27,0);a.xz=rot(a.xz,phase(.35));
+   d=max((abs(a.x)+abs(a.y)+abs(a.z)-.38)*.57735,-q.y);
+  }
+  if(d<best.x)best=float2(d,float(j+3));
+ }
+ return best;
+}
+float3 normalAt(float3 p,float3 lift){
+ float e=.002;return unit3(float3(scene(p+float3(e,0,0),lift).x-scene(p-float3(e,0,0),lift).x,scene(p+float3(0,e,0),lift).x-scene(p-float3(0,e,0),lift).x,scene(p+float3(0,0,e),lift).x-scene(p-float3(0,0,e),lift).x));
+}
+float rayGuide(float3 ro,float3 rd,float3 a,float3 b,float hit,float width){
+ float3 u=b-a,w=ro-a;float l=dot(u,u),k=dot(rd,u);
+ float s=clamp((dot(w,u)-dot(w,rd)*k)/max(l-k*k,.00001),0,1);
+ float3 q=a+u*s;float t=max(dot(q-ro,rd),0);
+ return stroke(length(ro+rd*t-q),width*.5,width)*step(t,hit+.01);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv);q.y=-q.y;
+ float angle=sin(phase(orbit_speed))*.46;
+ float3 ro=float3(sin(angle)*4.2,1.65,cos(angle)*4.2),fw=unit3(float3(0,.65,-.1)-ro);
+ float3 right=unit3(cross(fw,float3(0,1,0))),up=cross(right,fw),rd=unit3(fw*1.45+q.x*right+q.y*up);
+ float3 lift=lifts();float t=0,id=-1;
+ for(int i=0;i<72;i++){
+  float2 h=scene(ro+rd*t,lift);
+  if(h.x<.0015*max(t,1)){id=h.y;break;}
+  t+=max(h.x*.80,.001);
+  if(t>18)break;
+ }
+ float3 col=float3(.055,.07,.095)+max(rd.y,0)*.2;
+ float split=cleave_pos+sin(phase(cleave_speed))*1.48*step(.001,cleave_speed);
+ float3 plane=unit3(float3(.92,-.18,.34));
+ if(id>=0){
+  float3 pos=ro+rd*t,n=normalAt(pos,lift),light=unit3(float3(.58,.76,.45));
+  float shadow=1,st=.025;
+  for(int j=0;j<12;j++){
+   float h=scene(pos+n*.008+light*st,lift).x;
+   shadow=min(shadow,12*max(h,0)/max(st,.001));st+=clamp(h,.035,.35);
+   if(st>4||shadow<.01)break;
+  }
+  shadow=lerp(1,saturate(shadow),shadow_opacity);
+  float diff=max(dot(n,light),0),spec=pow(max(dot(n,unit3(light-rd)),0),id==4?70:18);
+  float3 albedo=id==3?float3(.68,.25,.14):id==4?float3(.78,.83,.91):id==5?float3(.22,.50,.50):float3(.34,.36,.39);
+  float3 lit=albedo*(.26+.90*diff*shadow)+spec*(id==4?.85:.12);
+  float3 local=pos;if(id>=3)local-=centerFor(int(id)-3,lift);
+  float3 w=abs(n);w*=w;w/=max(w.x+w.y+w.z,.00001);
+  float aa=t*wire_density/max(hs_resolution.y*1.45,1);
+  float wire=dot(w,float3(meshLine(local.zy*wire_density,aa,wire_thickness),meshLine(local.xz*wire_density,aa,wire_thickness),meshLine(local.xy*wire_density,aa,wire_thickness)));
+  float3 clay=lerp(float3(.485,.485,.485)*(.35+.65*diff*shadow),float3(.008,.009,.012),wire*.94);
+  float side=dot(pos,plane)-split;
+  col=lerp(lit,clay,smoothstep(-.035,.035,side));
+  col=lerp(col,float3(.03,.04,.055)*(1-wire),exp(-((side-.14)*7)*((side-.14)*7))*.5);
+  col+=float3(.92,.96,1)*exp(-abs(side)*72)*.75;
+ }
+ if(show_guides>.001){
+  for(int k=0;k<3;k++){
+   float3 c=centerFor(k,lift)+float3(0,.28,0);
+   float side=smoothstep(-.18,.06,dot(c,plane)-split)*show_guides;
+   float limit=id>=0?t:18;float width=max(t*.7/max(hs_resolution.y,1),.003);
+   col=lerp(col,float3(1,.08,.06),rayGuide(ro,rd,c,c+float3(.25,0,0),limit,width)*side);
+   col=lerp(col,float3(.08,1,.15),rayGuide(ro,rd,c,c+float3(0,.25,0),limit,width)*side);
+   col=lerp(col,float3(.12,.4,1),rayGuide(ro,rd,c,c+float3(0,0,.25),limit,width)*side);
+  }
+ }
+ return float4(film(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

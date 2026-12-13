@@ -307,6 +307,12 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Lookdev studio collection
+
+Six original procedural scene-inspection, splat-inspired and video effects
+based on the supplied image-blaster shader brief. See the
+[Lookdev guide](docs/lookdev.md) for controls and scope.
+
 ### Foundry typographic collection
 
 Six original procedural drafting and video-filter effects inspired by

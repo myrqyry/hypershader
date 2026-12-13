@@ -1,0 +1,84 @@
+// @label "Lookdev - Anisotropic Splat Re-Projection and Exponential DoF"
+// @description "Contour-oriented splat gather with luminance-based focus and highlight bokeh."
+// Original native effect inspired by the supplied image-blaster design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float splat_density; // @label "Splat Density" @min 40 @max 220 @step 1 @default 115 @group "Geometry"
+uniform float anisotropy; // @label "Anisotropy" @min 0 @max 1 @step 0.01 @default 0.82 @group "Appearance"
+uniform float focal_plane; // @label "Focal Plane" @min 0 @max 1 @step 0.01 @default 0.32 @group "Lens"
+uniform float sharp_range; // @label "Sharp Range" @min 0 @max 0.45 @step 0.01 @default 0.14 @group "Lens"
+uniform float falloff_rate; // @label "Falloff Rate" @min 0.5 @max 6 @step 0.1 @default 3.4 @group "Lens"
+uniform float aperture; // @label "Aperture" @min 0 @max 1 @step 0.01 @default 0.65 @group "Lens"
+uniform float falloff; // @label "Disk to Gaussian" @min 0 @max 1 @step 0.01 @default 0.18 @group "Lens"
+uniform float splat_relief; // @label "Splat Relief" @min 0 @max 0.35 @step 0.01 @default 0.12 @group "Appearance"
+float2 unit2(float2 v){return v/max(length(v),.00001);}
+float3 unit3(float3 v){return v/max(length(v),.00001);}
+float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
+float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.4545,.4545,.4545));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}
+float coc(float d,float focus,float slab,float rate,float aperture){return (exp(min(max(abs(d-focus)-slab,0)*rate,3.2))-1)*aperture;}
+float meshLine(float2 q,float aa,float width){
+ float2 f=frac(q);
+ float d=min(min(min(f.x,1-f.x),min(f.y,1-f.y)),abs(f.x+f.y-1)*.7071);
+ return stroke(d,aa*.25*width,aa*width)*(1-smoothstep(.18,.42,aa));
+}
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float3 rgb(float2 uv){return image.Sample(samp,uv).rgb;}
+float lum(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
+float l(float2 uv){return lum(rgb(uv));}
+float2 grad(float2 uv,float2 p){
+    float a=l(uv+float2(-p.x,-p.y)),b=l(uv+float2(0,-p.y)),c=l(uv+float2(p.x,-p.y));
+    float d=l(uv+float2(-p.x,0)),e=l(uv+float2(p.x,0));
+    float f=l(uv+float2(-p.x,p.y)),g=l(uv+float2(0,p.y)),h=l(uv+p);
+    return float2(c+2*e+h-a-2*d-f,f+2*g+h-a-2*b-c);
+}
+// The OBS filter capture is associated RGB; the default final draw applies alpha.
+float4 unchanged(float4 c){return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+
+
+
+float4 PSMain(VertData v):TARGET{
+ float4 src=image.Sample(samp,v.uv);if(effect_mix<=0||src.a<.999)return unchanged(src);
+ float2 size=max(hs_resolution.xy,float2(1,1)),p=1/size,q=v.uv;
+ float2 g=grad(q,p),a=grad(q+p,p),b=grad(q-p,p);
+ float xx=dot(float3(g.x,a.x,b.x),float3(g.x,a.x,b.x))/3,yy=dot(float3(g.y,a.y,b.y),float3(g.y,a.y,b.y))/3,xy=dot(float3(g.x,a.x,b.x),float3(g.y,a.y,b.y))/3;
+ float coherence=sqrt(max((xx-yy)*(xx-yy)+4*xy*xy,0))/max(xx+yy,.0001);
+ float angle=.5*atan2(2*xy,xx-yy+.000001);
+ float2 n=float2(cos(angle),sin(angle)),t=float2(-n.y,n.x);
+ float2 grid=float2(size.x/size.y,1)*splat_density,cell=floor(q*grid);
+ float signal=saturate(lum(src.rgb)*.75+.25*(1-saturate(length(g))));
+ float blur=min(coc(signal,focal_plane,sharp_range,falloff_rate,aperture),1)*.035;
+ float3 sum=src.rgb*.12;float wsum=.12;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+  float2 key=cell+float2(x,y),center=(key+.5+float2(hash(key)-.5,hash(key+27)-.5)*.35)/grid;
+  float2 delta=(center-q)*float2(size.x/size.y,1)*splat_density;
+  float2 axis=float2(1+coherence*anisotropy,1-.5*coherence*anisotropy);
+  float2 local=float2(dot(delta,t),dot(delta,n))/axis;
+  float4 tap=image.Sample(samp,center);
+  float weight=exp(-2*dot(local,local)-5*abs(lum(tap.rgb)-lum(src.rgb)))*step(.999,tap.a);
+  sum+=tap.rgb*weight;wsum+=weight;
+ }
+ float3 color=sum/wsum;
+ if(blur>.0002){
+  float3 glow=color;float total=1;
+  for(int i=0;i<8;i++){
+   float k=float(i),r=sqrt((k+.5)/8),ang=k*2.399963;
+   float4 tap=image.Sample(samp,q+float2(cos(ang)*size.y/size.x,sin(ang))*r*blur);
+   float w=lerp(1,exp(-3*r*r),falloff)*(1+2*max(lum(tap.rgb)-.55,0))*step(.999,tap.a);
+   glow+=tap.rgb*w;total+=w;
+  }
+  color=lerp(color,glow/total,smoothstep(.0002,.02,blur));
+ }
+ float relief=exp(-dot(frac(q*grid)-.5,frac(q*grid)-.5)*5);
+ color*=1-splat_relief*(1-relief)*(1-smoothstep(0,.025,blur));
+ return float4(lerp(src.rgb,saturate(color),effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

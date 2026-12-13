@@ -52,6 +52,13 @@ static void* create(obs_data_t*settings,obs_source_t*){
  if(obs_data_get_bool(settings,"alpha_fixture")){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){auto i=(y*W+x)*4;frame[i]=frame[i+1]=frame[i+2]=0;frame[i+3]=x<W/3?0:x<2*W/3?128:255;}
  }
+ if(obs_data_get_bool(settings,"lookdev_edge_fixture")){
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+   auto i=(y*W+x)*4;
+   const unsigned value=x<W/2?12:250;
+   frame[i]=frame[i+1]=frame[i+2]=value;frame[i+3]=255;
+  }
+ }
  if(obs_data_get_bool(settings,"solid_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=230;frame[i+1]=20;frame[i+2]=90;frame[i+3]=255;}}
  if(obs_data_get_bool(settings,"pattern_fixture")){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
@@ -100,6 +107,12 @@ static const Contract contracts[] = {
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
  {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
  {"source.foundry_extrema.effect",1,0,0,"0000",0,0},
+ {"source.lookdev_splat_bokeh.effect",1,0,0,"0000",0,0},
+ {"source.lookdev_cleave.effect",1,0,0,"0000",0,0},
+ {"source.lookdev_boids.effect",1,0,0,"0000",0,0},
+ {"filter.lookdev_splat_reprojection.effect",0,0,0,"0000",0,0},
+ {"filter.lookdev_collider_inspect.effect",0,0,0,"0000",0,0},
+ {"filter.lookdev_kinetic_bloom.effect",0,0,0,"0000",0,0},
  {"source.foundry_dyadic.effect",1,0,0,"0000",0,0},
  {"source.foundry_masters.effect",1,0,0,"0000",0,0},
  {"filter.foundry_isocontour.effect",0,0,0,"0000",0,0},
@@ -247,10 +260,11 @@ int main(int argc,char**argv){
  std::sort(files.begin(),files.end());
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
+ const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:p.filename()!=argv[3];
+     return taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==((taikoOnly||foundryOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==((taikoOnly||foundryOnly||lookdevOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -1069,7 +1083,7 @@ int main(int argc,char**argv){
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
- if((file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos)&&state=="succeeded"){
+ if((file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos||file.filename().string().find(".lookdev_")!=std::string::npos)&&state=="succeeded"){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;
      for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
@@ -1086,9 +1100,35 @@ int main(int argc,char**argv){
    }}
    behavior=expected>=(file.filename().string().find(".foundry_")!=std::string::npos?4:5)&&found==expected&&max>min&&opaque==W*H;
    if(!source){
-     behavior&=changed>W*H/20;
+     if(file.filename()!="filter.lookdev_kinetic_bloom.effect")behavior&=changed>W*H/20;
      auto updateMix=[&](double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",value);obs_source_update(effect,d);obs_data_release(d);};
      auto wait=[&](obs_source_t* src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+     if(file.filename()=="filter.lookdev_kinetic_bloom.effect"){
+       // The ordinary ramp is below the gradient gate. Test a hard edge
+       // independently and require untouched regions far from the edge.
+       bool gate=frame==reference;
+       auto*d=obs_data_create();obs_data_set_bool(d,"lookdev_edge_fixture",true);
+       auto*edge=obs_source_create("hs_audit_input","Lookdev hard edge",d,nullptr);obs_data_release(d);
+       obs_source_inc_showing(edge);auto dry=capture(edge);
+       obs_source_filter_remove(base,effect);obs_source_filter_add(edge,effect);obs_set_output_source(0,edge);
+       auto wet=wait(edge);
+       bool valid=wet.size()==dry.size()&&dry.size()==W*H*4;
+       size_t edge_changes=0,far_changes=0;
+       if(valid)for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+         const auto i=(y*W+x)*4;
+         if(!std::equal(wet.begin()+i,wet.begin()+i+4,dry.begin()+i)){
+           if(std::abs(int(x)-int(W/2))>10)++far_changes;
+           else ++edge_changes;
+         }
+       }
+       updateMix(0);bool dry_ok=wait(edge)==dry;updateMix(1);
+       obs_source_filter_remove(edge,effect);obs_set_output_source(0,base);
+       obs_source_dec_showing(edge);obs_source_remove(edge);obs_source_release(edge);
+       obs_source_filter_add(base,effect);
+       bool ok=gate&&valid&&edge_changes>0&&far_changes==0&&dry_ok;
+       behavior&=ok;
+       std::cout<<"LOOKDEV_KINETIC quiet="<<gate<<" edge_changed="<<edge_changes<<" far_changed="<<far_changes<<" dry="<<dry_ok<<" PASS="<<ok<<std::endl;
+     }
      if(file.filename()=="filter.foundry_harmonizer.effect"){
        auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_max_deviation",.02);obs_source_update(effect,d);obs_data_release(d);
        auto bounded=wait(base);bool budget=bounded.size()==reference.size()&&!reference.empty();
