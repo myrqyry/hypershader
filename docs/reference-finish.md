@@ -38,3 +38,9 @@ test loads the actual shader and binds two named input sources. It checks
 missing/mismatched reference, neutral and dry behavior, color and lighting,
 texture and radius, artifact guard, tone protection, mask modes, comparison,
 and translucent passthrough. No additional model or CPU frame analysis.
+
+For hardware qualification, set `HS_FINISH_CURRENT_DISPLAY=1` on an
+existing suitable X11 graphics display. The same isolated probe passed
+on Linux Mesa OpenGL and NVIDIA RTX 2070 SUPER OpenGL, including
+translucent passthrough, mask/compare, and the 140/124 radius response.
+No production OBS scene collection or settings were used.

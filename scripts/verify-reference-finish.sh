@@ -12,8 +12,13 @@ import sys
 Image.new("RGB",(16,12),(20,30,40)).save(sys.argv[1])
 PYTEST
 c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" -I"$repo/src" "$repo/scripts/verify-reference-finish.cpp" -o "$work/probe" $(pkg-config --libs libobs)
+runner=(xvfb-run -a)
+if [[ "${HS_FINISH_CURRENT_DISPLAY:-0}" == 1 ]]; then
+    : "${DISPLAY:?Current X11 display required}"
+    runner=()
+fi
 status=0
-(cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true xvfb-run -a timeout 50 "$work/probe" "$module" "$data" "$work/small.png") >"$work/log" 2>&1 || status=$?
+(cd "$work/home" && HOME="$PWD" XDG_CONFIG_HOME="$PWD" MESA_SHADER_CACHE_DISABLE=true "${runner[@]}" timeout 50 "$work/probe" "$module" "$data" "$work/small.png") >"$work/log" 2>&1 || status=$?
 grep -E '^REFERENCE_(FINISH|EXTRA)' "$work/log" || tail -30 "$work/log"
 if [[ -n "${HS_FINISH_LOG:-}" ]]; then cp "$work/log" "$HS_FINISH_LOG"; fi
 exit "$status"
