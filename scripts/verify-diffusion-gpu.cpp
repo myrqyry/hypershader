@@ -20,7 +20,7 @@ static std::mutex guard;
 static std::vector<std::pair<obs_task_t,void*>> tasks;
 static void queue(obs_task_t f,void*p,bool wait){if(wait)std::abort();std::lock_guard lock(guard);tasks.emplace_back(f,p);}
 static void drain(){std::vector<std::pair<obs_task_t,void*>> t;{std::lock_guard lock(guard);t.swap(tasks);}for(auto&v:t)v.first(v.second);}
-constexpr unsigned W=128,H=64;
+static unsigned W=128,H=64;
 static Frame capture(obs_source_t* src){
  Frame f;obs_enter_graphics();
  auto*rt=gs_texrender_create(GS_RGBA,GS_ZS_NONE);auto*stage=gs_stagesurface_create(W,H,GS_RGBA);
@@ -93,7 +93,41 @@ int main(int argc,char**argv){
  unsigned mask_error=worst(gotmask,mask);
  unsigned fixed_error=0;if(final.size()==ref.size()&&ref.size()==mask.size()&&ref.size()==W*H*4){for(size_t i=0;i<ref.size();i+=4)if(mask[i]==255)for(int c=0;c<3;c++)fixed_error=std::max(fixed_error,unsigned(std::abs(int(final[i+c])-int(ref[i+c]))));}else fixed_error=1000;
  set("param_diagnostics",3);auto residual=wait(6);unsigned maxres=0;for(size_t i=0;i<residual.size();i++)if(i%4!=3)maxres=std::max(maxres,unsigned(residual[i]));
- set("param_diagnostics",2);set("param_reset_field",1);auto reset=wait(8);
+ // Observe the GPU's own status rather than the CPU-reference early exit.
+ auto statusIs=[](const Frame& f,bool green){
+   if(f.size()!=W*H*4)return false;
+   const size_t i=4*((H/2)*W+W/2);
+   return green?f[i]==0&&f[i+1]==255:f[i]==255&&f[i+1]==0;
+ };
+ set("param_diagnostics",4);
+ bool stopped=false;int settleCaptures=0;
+ while(settleCaptures<600){
+   auto s=wait(10);settleCaptures+=10;
+   if(statusIs(s,true)){stopped=true;break;}
+ }
+ set("param_diagnostics",2);auto settled=wait(5),frozen=wait(20);
+ bool frozen_ok=stopped&&worst(settled,ref)<=3&&worst(settled,frozen)==0;
+ set("param_diagnostics",4);set("param_auto_stop",0);
+ bool disabled_ok=statusIs(wait(5),false);
+ set("param_auto_stop",1);
+ bool enabled_ok=statusIs(wait(10),true);
+ bool swap_ok=true;
+ if(texture){
+   // Replace valid atlas while frozen, without touching reset.
+   bind(std::string(argv[3])+"/changed.png");
+   auto newref=read(std::string(argv[3])+"/changed-field.rgba");
+   set("param_diagnostics",2);
+   Frame changed;for(int i=0;i<60;i++){changed=wait(10);if(worst(changed,newref)<=3)break;}
+   set("param_diagnostics",4);
+   bool changedStopped=false;for(int i=0;i<60;i++){if(statusIs(wait(10),true)){changedStopped=true;break;}}
+   set("param_diagnostics",2);
+   swap_ok=changedStopped&&worst(wait(10),newref)<=3;
+   bind(std::string(argv[3])+"/constraints.png");
+   wait(30);
+ }
+ set("param_diagnostics",4);set("param_reset_field",1);
+ bool reset_status=statusIs(wait(8),false);
+ set("param_diagnostics",2);auto reset=wait(8);
  if(texture){
    bind(std::string(argv[3])+"/wrong.png");
    wrong_ok=worst(dry,wait(35))==0;
@@ -105,7 +139,7 @@ int main(int argc,char**argv){
    missing_ok&=worst(dry,wait(8))==0;
  }
  set("param_effect_mix",0);auto bypass=wait(6);
- bool ok=state=="succeeded"&&((caseName=="dense"||caseName=="gradient"||caseName=="random")|| (initial_error>20&&early_error<initial_error))&&final_error<=3&&display_error<=3&&mask_error==0&&fixed_error<=1&&maxres<=5&&worst(initial,reset)<=1&&worst(dry,bypass)==0&&missing_ok&&wrong_ok&&wrong_size_ok&&recovery_ok;
- std::cout<<"HARMONIC_GPU case="<<caseName<<" captures="<<captures<<" seconds="<<seconds<<" state="<<state<<" initial_error="<<initial_error<<" early_error="<<early_error<<" final_error="<<final_error<<" display_error="<<display_error<<" mask_error="<<mask_error<<" fixed_error="<<fixed_error<<" residual_code="<<maxres<<" reset_error="<<worst(initial,reset)<<" dry_error="<<worst(dry,bypass)<<" missing="<<missing_ok<<" wrong="<<wrong_ok<<" wrong_size="<<wrong_size_ok<<" recovery="<<recovery_ok<<" PASS="<<ok<<std::endl;
+ bool ok=state=="succeeded"&&((caseName=="dense"||caseName=="gradient"||caseName=="random")|| (initial_error>20&&early_error<initial_error))&&final_error<=3&&display_error<=3&&mask_error==0&&fixed_error<=1&&maxres<=5&&worst(initial,reset)<=1&&worst(dry,bypass)==0&&missing_ok&&wrong_ok&&wrong_size_ok&&recovery_ok&&frozen_ok&&disabled_ok&&enabled_ok&&swap_ok&&reset_status;
+ std::cout<<"HARMONIC_GPU case="<<caseName<<" captures="<<captures<<" seconds="<<seconds<<" state="<<state<<" initial_error="<<initial_error<<" early_error="<<early_error<<" final_error="<<final_error<<" display_error="<<display_error<<" mask_error="<<mask_error<<" fixed_error="<<fixed_error<<" residual_code="<<maxres<<" reset_error="<<worst(initial,reset)<<" dry_error="<<worst(dry,bypass)<<" missing="<<missing_ok<<" wrong="<<wrong_ok<<" wrong_size="<<wrong_size_ok<<" recovery="<<recovery_ok<<" settle_captures="<<settleCaptures<<" stopped="<<stopped<<" frozen="<<frozen_ok<<" disabled="<<disabled_ok<<" enabled="<<enabled_ok<<" swap="<<swap_ok<<" reset_status="<<reset_status<<" PASS="<<ok<<std::endl;
  obs_source_filter_remove(src,filter);obs_source_remove(filter);obs_source_release(filter);obs_set_output_source(0,nullptr);obs_source_dec_showing(src);obs_source_remove(src);obs_source_release(src);drain();obs_wait_for_destroy_queue();obs_shutdown();return ok?0:1;
 }

@@ -32,19 +32,22 @@ uniform float3 hs_graph_output_resolution;
 uniform int hs_graph_frame;
 uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Effect Mix" @group "Output"
 uniform float reset_field; // @min 0 @max 1 @step 1 @default 0 @label "Reset Field" @group "Solver"
-uniform float diagnostics; // @min 0 @max 3 @step 1 @default 0 @label "Diagnostic (1 Mask, 2 Field, 3 Residual)" @group "Solver"
+uniform float auto_stop; // @min 0 @max 1 @step 1 @default 1 @label "Auto-stop Relaxation" @group "Solver"
+uniform float convergence_tolerance; // @min 0.000001 @max 0.0001 @step 0.000001 @default 0.000002 @label "Max Residual Tolerance" @group "Solver"
+uniform float diagnostics; // @min 0 @max 4 @step 1 @default 0 @label "Diagnostic (1 Mask, 2 Field, 3 Residual, 4 Status)" @group "Solver"
 """
     if texture:
         s+='uniform texture2d constraint_atlas; // @input 0 @label "Harmonic Constraint Atlas"\nuniform float4 constraint_atlas_resolution;\n'
-    names=["seed","r1","b1","r2","b2","r3","state"]
+    names=["seed","r1","b1","r2","b2","r3","state","convergence"]
     for i,name in enumerate(names):
         prefix=f"hs_pass_{name}"
-        s+=f"uniform int {prefix}_order = {i};\nuniform int {prefix}_width = {w};\nuniform int {prefix}_height = {h};\nuniform int {prefix}_format = 2;\nuniform texture2d {prefix};\n"
+        pw,ph=(1,1) if name=="convergence" else (w,h)
+        s+=f"uniform int {prefix}_order = {i};\nuniform int {prefix}_width = {pw};\nuniform int {prefix}_height = {ph};\nuniform int {prefix}_format = 2;\nuniform texture2d {prefix};\n"
         if i==0 and texture:
-            s+=f"uniform int {prefix}_transient = 1;\nuniform int {prefix}_last_use = 7;\n"
+            s+=f"uniform int {prefix}_transient = 1;\nuniform int {prefix}_last_use = 8;\n"
         elif i==0:
             s+=f"uniform int {prefix}_bake = 1;\nuniform texture2d {prefix}_previous;\n"
-        elif name=="state":
+        elif name in ("state","convergence"):
             s+=f"uniform texture2d {prefix}_previous;\n"
         else:
             s+=f"uniform int {prefix}_transient = 1;\nuniform int {prefix}_last_use = {i+1};\n"
@@ -125,7 +128,12 @@ bool atlasValid(){{
             return "".join(out)
         s+=min((encode(False),encode(True)),key=len)
         s+=f" return float4({mean},0);\n}}\n"
-    for i,name in enumerate(names[1:],1):
+    s+="""bool settledPreviously(){
+ float4 c=hs_pass_convergence_previous.Load(int3(0,0,0));
+ return hs_graph_frame>0&&auto_stop>.5&&reset_field<.5&&c.g>.5&&c.r<=convergence_tolerance;
+}
+"""
+    for i,name in enumerate(names[1:-1],1):
         prev="state_previous" if i==1 else names[i-1]
         t=f"hs_pass_{prev}"
         s+=f"""float4 PS_{name}(VertData v):TARGET{{
@@ -135,6 +143,7 @@ bool atlasValid(){{
 """
         if i==1:s+=" if(hs_graph_frame==0||reset_field>.5)return float4(seed.rgb,1);\n"
         s+=f""" float3 old={t}.Load(int3(p,0)).rgb;
+ if(settledPreviously())return float4(old,1);
  if((p.x+p.y)%2!={0 if i%2 else 1})return float4(old,1);
  float3 sum=float3(0,0,0);float n=0;
  if(p.x>0){{sum+={t}.Load(int3(p+int2(-1,0),0)).rgb;n+=1;}}
@@ -143,6 +152,32 @@ bool atlasValid(){{
  if(p.y<{h-1}){{sum+={t}.Load(int3(p+int2(0,1),0)).rgb;n+=1;}}
  // Red-black SOR: preserve the opposite parity and all fixed samples.
  return float4(old+1.6*(sum/n-old),1);
+}}
+"""
+    s+=f"""float4 PS_convergence(VertData v):TARGET{{
+ // Max absolute five-point residual over all free cells. No CPU readback.
+ if(v.uv.x<0||v.uv.y<0)return float4(1,0,0,1);
+ { "if(settledPreviously())return hs_pass_convergence_previous.Load(int3(0,0,0));" if not texture else "" }
+ { "if(!atlasValid())return float4(1,0,0,1);" if texture else "" }
+ float err=0;
+ float count=0;
+ for(int y=0;y<{h};y++){{
+  for(int x=0;x<{w};x++){{
+   int2 p=int2(x,y);
+   float4 seed=hs_pass_seed.Load(int3(p,0));
+   if(seed.a>.5){{count+=1;continue;}}
+   float3 value=hs_pass_state.Load(int3(p,0)).rgb,sum=float3(0,0,0);
+   float n=0;
+   if(x>0){{sum+=hs_pass_state.Load(int3(p+int2(-1,0),0)).rgb;n+=1;}}
+   if(x<{w-1}){{sum+=hs_pass_state.Load(int3(p+int2(1,0),0)).rgb;n+=1;}}
+   if(y>0){{sum+=hs_pass_state.Load(int3(p+int2(0,-1),0)).rgb;n+=1;}}
+   if(y<{h-1}){{sum+=hs_pass_state.Load(int3(p+int2(0,1),0)).rgb;n+=1;}}
+   float3 r=abs(value*n-sum);
+   err=max(err,max(r.r,max(r.g,r.b)));
+  }}
+ }}
+ float stopped=(count>0&&err<=convergence_tolerance&&reset_field<.5&&auto_stop>.5)?1:0;
+ return float4(err,stopped,count,1);
 }}
 """
     s+=f"""float4 PSFinal(VertData v):TARGET{{
@@ -160,6 +195,10 @@ bool atlasValid(){{
   float3 value=hs_pass_state.Load(int3(p,0)).rgb;
   if(diagnostics>.5&&diagnostics<1.5)art=seed.aaa;
   else if(diagnostics>=1.5&&diagnostics<2.5)art=value;
+  else if(diagnostics>=3.5){{
+   float4 status=hs_pass_convergence.Load(int3(0,0,0));
+   art=float3(1-status.g,status.g,saturate(status.r*10000));
+  }}
   else if(diagnostics>=2.5){{
    float3 sum=float3(0,0,0);float n=0;
    if(p.x>0){{sum+=hs_pass_state.Load(int3(p+int2(-1,0),0)).rgb;n+=1;}}

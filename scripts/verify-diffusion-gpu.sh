@@ -62,6 +62,11 @@ if case=="texture":
  from PIL import Image
  shader,atlas=dg.texture_effect(doc,extent)
  Image.fromarray(atlas).save(root/"constraints.png")
+ changed=atlas.copy()
+ changed[:h,:2*w]=255-changed[:h,:2*w]
+ Image.fromarray(changed).save(root/"changed.png")
+ save("changed-field.rgba",1-field)
+
  wrong=atlas.copy();wrong[-1,0]=[0,0,0]
  Image.fromarray(wrong).save(root/"wrong.png")
  Image.fromarray(atlas[:,:-1]).save(root/"wrong-size.png")
@@ -77,9 +82,20 @@ technique Draw{pass{vertex_shader=VS(v);pixel_shader=PS(v);}}
 """)
 print("CPU reference",stats,flush=True)
 PY
-c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/verify-diffusion-gpu.cpp" -o "$w/probe" $(pkg-config --libs libobs)
+probe=verify-diffusion-gpu
+args=("$case_name")
+if [[ -n "${HS_HARMONIC_BENCH_SIZE:-}" ]]; then
+ [[ "$case_name" == texture ]] || { echo "Timing requires the texture fixture" >&2; exit 2; }
+ case "$HS_HARMONIC_BENCH_SIZE" in
+  1080p) args=(1920 1080);;
+  2160p) args=(3840 2160);;
+  *) echo "Expected 1080p or 2160p" >&2; exit 2;;
+ esac
+ probe=benchmark-diffusion-gpu
+fi
+c++ -std=c++17 -O2 -I"$(pkg-config --variable=includedir libobs)/obs" "$repo/scripts/$probe.cpp" -o "$w/probe" $(pkg-config --libs libobs)
 if [[ "${HS_PROBE_CURRENT_DISPLAY:-0}" == 1 ]]; then
- HOME="$w/home" XDG_CONFIG_HOME="$w/home" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" timeout 90 "$w/probe" "$module" "$w/data" "$fixture" "$case_name"
+ HOME="$w/home" XDG_CONFIG_HOME="$w/home" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" timeout 90 "$w/probe" "$module" "$w/data" "$fixture" "${args[@]}"
 else
- HOME="$w/home" XDG_CONFIG_HOME="$w/home" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 90 "$w/probe" "$module" "$w/data" "$fixture" "$case_name"
+ HOME="$w/home" XDG_CONFIG_HOME="$w/home" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 90 "$w/probe" "$module" "$w/data" "$fixture" "${args[@]}"
 fi
