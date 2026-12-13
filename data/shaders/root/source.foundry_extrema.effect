@@ -1,0 +1,55 @@
+// @label "Foundry - Extrema and G2 Handle Lattice"
+// @description "Breathing glyph silhouettes, cardinal contour markers and curvature combs."
+// Original native effect inspired by the supplied img2bez design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float speed; // @label "Breathing Speed" @min 0 @max 1.5 @step 0.01 @default 0.35 @group "Motion"
+uniform float smooth_k; // @label "Lobe Smoothness" @min 0.05 @max 0.6 @step 0.01 @default 0.28 @group "Geometry"
+uniform float comb_scale; // @label "Curvature Comb" @min 0 @max 0.45 @step 0.01 @default 0.18 @group "Appearance"
+uniform float grid_density; // @label "Drafting Grid" @min 4 @max 32 @step 1 @default 16 @group "Appearance"
+uniform float ink_theme; // @label "Specimen Paper" @min 0 @max 1 @step 0.01 @default 0 @group "Appearance"
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+aa,abs(d));}
+float2 safeNorm(float2 p){return p/max(length(p),.00001);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+
+float smoothMin(float a,float b){float h=max(smooth_k-abs(a-b),0)/max(smooth_k,.0001);return min(a,b)-h*h*h*smooth_k/6;}
+float glyph(float2 q,float t){
+ float d=10;
+ for(int j=0;j<5;j++){
+  float i=float(j),ang=t*(.45+.13*i)+i*1.256637;
+  float2 c=float2(cos(ang)*.34,sin(ang*.8+i)*.28);
+  d=smoothMin(d,length(q-c)-(.16+.05*sin(t*.9+i*2.1)));
+ }
+ return max(d,.14+.03*sin(t*.7)-length(q-float2(sin(t*.5)*.12,cos(t*.4)*.10)));
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv);float t=frac(hs_time*speed/628.3185)*628.3185,px=1.5/max(hs_resolution.y,1);
+ float d=glyph(q,t),e=max(px,.0025);
+ float a=glyph(q+float2(e,0),t),b=glyph(q-float2(e,0),t);
+ float c=glyph(q+float2(0,e),t),f=glyph(q-float2(0,e),t);
+ float2 g=float2(a-b,c-f)/(2*e),n=safeNorm(g);
+ float xx=(a+b-2*d)/(e*e),yy=(c+f-2*d)/(e*e);
+ float xy=(glyph(q+float2(e,e),t)-glyph(q+float2(e,-e),t)-glyph(q+float2(-e,e),t)+glyph(q-float2(e,e),t))/(4*e*e);
+ float k=abs(xx*g.y*g.y-2*xy*g.x*g.y+yy*g.x*g.x)/max(pow(dot(g,g),1.5),.0001);
+ k=min(k,12);
+ float3 paper=lerp(float3(.055,.062,.075),float3(.955,.942,.915),ink_theme);
+ float3 ink=lerp(float3(.92,.94,.97),float3(.08,.08,.09),ink_theme);
+ float3 blue=lerp(float3(.24,.72,.96),float3(.05,.42,.76),ink_theme);
+ float2 grid=abs(frac(q*grid_density+.5)-.5);
+ float gridline=stroke(min(grid.x,grid.y),.01,max(px*grid_density,.001));
+ float3 col=lerp(paper,ink,gridline*.12);
+ float reach=comb_scale*k/(1+.35*k);
+ float comb=(1-smoothstep(0,max(reach,px),max(d,0)))*smoothstep(-px,px,d)*step(.0001,comb_scale);
+ col=lerp(col,blue,comb*(.18+.28*(.5+.5*sin(atan2(n.y,n.x+.00001)*48+d*40))));
+ col=lerp(col,float3(.12,.13,.15),1-smoothstep(-px,px,d));
+ col=lerp(col,ink,stroke(d,px*.4,px));
+ float hv=min(abs(n.x),abs(n.y));
+ col=lerp(col,blue,(1-smoothstep(0,.14,hv))*stroke(d,0,px*1.4)*.85);
+ col=lerp(col,float3(.96,.34,.24),(1-smoothstep(0,.045,hv))*stroke(d,0,.018)*step(.01,length(g)));
+ return float4(film(col*1.08),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

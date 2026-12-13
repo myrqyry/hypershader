@@ -1,0 +1,58 @@
+// @label "Foundry - Anisotropic G2 Harmonizer"
+// @description "Coherence-gated tangent smoothing with a bounded RGB deviation."
+// Original native effect inspired by the supplied img2bez design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float effect_mix; // @label "Effect Mix" @min 0 @max 1 @step 0.01 @default 1 @group "Appearance"
+uniform float flow_radius; // @label "Flow Radius" @min 0.5 @max 4.5 @step 0.1 @default 2.2 @group "Geometry"
+uniform float max_deviation; // @label "Max RGB Deviation" @min 0.02 @max 0.5 @step 0.01 @default 0.18 @group "Appearance"
+uniform float edge_crisp; // @label "Edge Crispness" @min 0 @max 1 @step 0.01 @default 0.35 @group "Appearance"
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+aa,abs(d));}
+float2 safeNorm(float2 p){return p/max(length(p),.00001);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+uniform texture2d image;
+sampler_state samp {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+float3 rgb(float2 uv){return image.Sample(samp,uv).rgb;}
+float lum(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
+float l(float2 uv){return lum(rgb(uv));}
+float2 grad(float2 uv,float2 p){
+    float a=l(uv+float2(-p.x,-p.y)),b=l(uv+float2(0,-p.y)),c=l(uv+float2(p.x,-p.y));
+    float d=l(uv+float2(-p.x,0)),e=l(uv+float2(p.x,0));
+    float f=l(uv+float2(-p.x,p.y)),g=l(uv+float2(0,p.y)),h=l(uv+p);
+    return float2(c+2*e+h-a-2*d-f,f+2*g+h-a-2*b-c);
+}
+// The OBS filter capture is associated RGB; the default final draw applies alpha.
+float4 unchanged(float4 c){return float4(c.a>0.00001?c.rgb/c.a:float3(0,0,0),c.a);}
+
+
+float4 PSMain(VertData v):TARGET{
+ float4 src=image.Sample(samp,v.uv);if(effect_mix<=0||src.a<.999)return unchanged(src);
+ float2 q=v.uv,p=1/max(hs_resolution.xy,float2(1,1));
+ float2 g=grad(q,p),a=grad(q+p,p),b=grad(q-p,p);
+ float xx=dot(float3(g.x,a.x,b.x),float3(g.x,a.x,b.x))/3;
+ float yy=dot(float3(g.y,a.y,b.y),float3(g.y,a.y,b.y))/3;
+ float xy=dot(float3(g.x,a.x,b.x),float3(g.y,a.y,b.y))/3;
+ float trace=xx+yy,diff=xx-yy;
+ float coherence=sqrt(max(diff*diff+4*xy*xy,0))/max(trace,.0001);
+ float gate=smoothstep(.35,.85,coherence)*smoothstep(.03,.25,sqrt(max(trace,0)));
+ float angle=.5*atan2(2*xy,diff+.000001);
+ float2 normal=float2(cos(angle),sin(angle)),tangent=float2(-normal.y,normal.x);
+ float3 sum=src.rgb;float weight=1;
+ for(int i=1;i<=4;i++){
+  float k=float(i),w=exp(-.18*k*k);float2 offset=tangent*p*(k*flow_radius*.5);
+  float4 x=image.Sample(samp,q+offset),y=image.Sample(samp,q-offset);
+  if(x.a>=.999){sum+=x.rgb*w;weight+=w;}
+  if(y.a>=.999){sum+=y.rgb*w;weight+=w;}
+ }
+ float3 color=sum/max(weight,.0001);
+ float4 x=image.Sample(samp,q+normal*p),y=image.Sample(samp,q-normal*p);
+ if(min(x.a,y.a)>=.999)color+=(color-(x.rgb+y.rgb)*.5)*edge_crisp*gate;
+ float3 delta=(color-src.rgb)*gate;
+ delta*=min(1,max_deviation/max(length(delta),.00001));
+ return float4(saturate(src.rgb+delta*effect_mix),src.a);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

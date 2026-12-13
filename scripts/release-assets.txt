@@ -255,3 +255,9 @@ include e21f9decf03ba857a96e1f07e114686aee93a50c data/shaders/root/filter.taiko_
 include 330c35decd0457ace87002ac47e7888aa9a06355 data/shaders/root/source.taiko_bus_lattice.effect
 include d7c359e63b65ffa93f74ccceedac868d22d93b73 data/shaders/root/source.taiko_caustics.effect
 include a9b650433454c2ea3f4f11053eefdd78219e21e2 data/shaders/root/source.taiko_resonance.effect
+include e198c1d47fb5c2bc657e9939058bbddde9898072 data/shaders/root/filter.foundry_harmonizer.effect
+include 38689dd243308aa902ac8408a499ca6dfbc50f84 data/shaders/root/filter.foundry_isocontour.effect
+include 9c46d902f9827fde3f7e149edbf801c7a15f2486 data/shaders/root/filter.foundry_lithograph.effect
+include e5985e11fe5ccc10d09db54904953a9b38be890f data/shaders/root/source.foundry_dyadic.effect
+include ca94ae79ef72feaac569e6f30745da89a5ddaf0a data/shaders/root/source.foundry_extrema.effect
+include 7c819866d3e4a800f4aca34007f3036420af23ff data/shaders/root/source.foundry_masters.effect

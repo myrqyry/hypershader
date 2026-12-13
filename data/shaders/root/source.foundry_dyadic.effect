@@ -1,0 +1,35 @@
+// @label "Foundry - Dyadic Grid Harmonics"
+// @description "Nested coarse and fine drafting grids with scalar deviation filaments."
+// Original native effect inspired by the supplied img2bez design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float speed; // @label "Evolution Speed" @min 0 @max 1.2 @step 0.01 @default 0.28 @group "Motion"
+uniform float coarse_grid; // @label "Coarse Grid" @min 4 @max 16 @step 1 @default 8 @group "Geometry"
+uniform float dev_budget; // @label "Deviation Budget" @min 0.05 @max 0.5 @step 0.01 @default 0.25 @group "Appearance"
+uniform float contour_freq; // @label "Contour Frequency" @min 2 @max 10 @step 0.1 @default 5 @group "Appearance"
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+aa,abs(d));}
+float2 safeNorm(float2 p){return p/max(length(p),.00001);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+
+float scalarField(float2 q,float t){return .55*(sin(q.x*2.3+t)*cos(q.y*2.1-t*.7)+.55*sin((q.x*1.7-q.y*1.9)*1.6+t*.85)+.35*cos(length(q-float2(sin(t*.4)*.4,cos(t*.3)*.3))*5.2-t*1.1));}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv);float t=frac(hs_time*speed/628.3185)*628.3185,fine=coarse_grid*4;
+ float fc=scalarField(q,t),f2=scalarField(floor(q*fine+.5)/fine,t),f8=scalarField(floor(q*coarse_grid+.5)/coarse_grid,t);
+ float dev=smoothstep(dev_budget*.55,dev_budget*1.25,abs(f8-fc));
+ float2 small=abs(frac(q*fine+.5)-.5),large=abs(frac(q*coarse_grid+.5)-.5);
+ float aa=max(1.0/max(hs_resolution.y,1)*fine,.015);
+ float dots=1-smoothstep(.02,.08+aa,length(small));
+ float cross=stroke(min(large.x,large.y),.01,.035)*(1-smoothstep(.05,.18,max(large.x,large.y)));
+ float val=fc*contour_freq;
+ float band=stroke(frac(val+.5)-.5,0,max(.015,contour_freq*5/max(hs_resolution.y,1)));
+ float rib=stroke(frac(f8*contour_freq)-.5,0,.08);
+ float3 col=float3(.045,.052,.068)+float3(.10,.14,.20)*dots*(.4+.6*abs(f2));
+ col=lerp(col,float3(.28,.36,.48),cross*.65);col=lerp(col,float3(.32,.68,.92),band*.85);
+ col=lerp(col,float3(.92,.93,.90),rib*.35);col+=float3(.98,.34,.20)*dev*(.35+.65*band);
+ return float4(film(col*1.12),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

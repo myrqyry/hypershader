@@ -1,0 +1,45 @@
+// @label "Foundry - Variable Master Designspace"
+// @description "Interpolated glyph-like weight and contrast masters, layered contours and moving anchors."
+// Original native effect inspired by the supplied img2bez design brief.
+uniform float4x4 ViewProj;
+uniform float3 hs_resolution;
+uniform float hs_time;
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1),ViewProj);return v;}
+uniform float speed; // @label "Designspace Speed" @min 0 @max 1.5 @step 0.01 @default 0.3 @group "Motion"
+uniform float weight; // @label "Weight" @min 0 @max 1 @step 0.01 @default 0.5 @group "Geometry"
+uniform float contrast; // @label "Contrast" @min 0 @max 1 @step 0.01 @default 0.5 @group "Geometry"
+uniform float motion; // @label "Master Motion" @min 0 @max 1 @step 0.01 @default 0.8 @group "Motion"
+uniform float ribbon_gain; // @label "Ribbon Opacity" @min 0 @max 1 @step 0.01 @default 0.7 @group "Appearance"
+float stroke(float d,float w,float aa){return 1-smoothstep(w,w+aa,abs(d));}
+float2 safeNorm(float2 p){return p/max(length(p),.00001);}
+float3 film(float3 x){x=max(x,0);return saturate(x*(2.51*x+.03)/max(x*(2.43*x+.59)+.14,.00001));}
+float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
+
+float master(float2 q,float w,float c){
+ float2 radii=float2(.27+.10*w,.35+.05*w);
+ float outer=(length(q/radii)-1)*min(radii.x,radii.y);
+ float2 inner=max(radii-float2(.035+.105*w,.035+.105*w*(.4+.6*c)),float2(.04,.04));
+ float counter=(1-length((q-float2(.02*c,0))/inner))*min(inner.x,inner.y);
+ float stem=max(abs(q.x+.24+.03*c)-(.018+.055*w),abs(q.y)-.38);
+ return min(max(outer,counter),stem);
+}
+float4 PSMain(VertData v):TARGET{
+ float2 q=canvas(v.uv);float t=hs_time*speed,px=1.5/max(hs_resolution.y,1);
+ float w=saturate(weight+.38*motion*sin(t)),c=saturate(contrast+.38*motion*cos(t*.71));
+ float3 col=float3(.055,.065,.082);
+ float2 grid=abs(frac(q*12+.5)-.5);col+=float3(.08,.10,.14)*stroke(min(grid.x,grid.y),0,px*12);
+ for(int i=0;i<10;i++){
+  float u=float(i)/9;
+  float wi=saturate(w+(u-.5)*.75),ci=saturate(c+(.5-u)*.5);
+  float d=master(q-float2((u-.5)*.20,(u-.5)*.10),wi,ci);
+  float3 ink=lerp(float3(.10,.55,.85),float3(.93,.40,.19),u);
+  col+=ink*stroke(d,px*.25,px)*ribbon_gain*.32;
+  float2 anchor=float2(.27+.1*wi+(u-.5)*.2,(u-.5)*.1);
+  col+=ink*(1-smoothstep(px,px*3,length(q-anchor)))*ribbon_gain;
+ }
+ float finalD=master(q,w,c);
+ col=lerp(col,float3(.89,.90,.85),stroke(finalD,px*.6,px));
+ return float4(film(col),1);
+}
+technique Draw {pass{vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

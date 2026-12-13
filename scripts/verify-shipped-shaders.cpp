@@ -99,6 +99,12 @@ static const Contract contracts[] = {
  {"filter.channel_shuffle.effect",0,0,0,"0000",0,0},
  {"filter.reference_finish.effect",0,0,0,"1100",1,0},
  {"source.taiko_resonance.effect",1,0,0,"0000",0,0},
+ {"source.foundry_extrema.effect",1,0,0,"0000",0,0},
+ {"source.foundry_dyadic.effect",1,0,0,"0000",0,0},
+ {"source.foundry_masters.effect",1,0,0,"0000",0,0},
+ {"filter.foundry_isocontour.effect",0,0,0,"0000",0,0},
+ {"filter.foundry_harmonizer.effect",0,0,0,"0000",0,0},
+ {"filter.foundry_lithograph.effect",0,0,0,"0000",0,0},
  {"source.taiko_caustics.effect",1,0,0,"0000",0,0},
  {"source.taiko_bus_lattice.effect",1,0,0,"0000",0,0},
  {"filter.taiko_rgb565.effect",0,0,0,"0000",0,0},
@@ -240,10 +246,11 @@ int main(int argc,char**argv){
   for(auto&e:fs::directory_iterator(root/"tessera"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
+ const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:p.filename()!=argv[3];
+     return taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==(taikoOnly?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==((taikoOnly||foundryOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -1062,7 +1069,7 @@ int main(int argc,char**argv){
    behavior=good(a)&&good(z)&&good(w)&&good(ridged)&&good(cell)&&good(warped)&&good(detail)&&a!=z&&a!=w&&a!=ridged&&a!=cell&&a!=warped&&a!=detail&&a==again&&good(d3)&&good(d3z)&&d3!=d3z&&d3==d3w&&good(seed)&&a!=seed&&seam<3;
    std::cout<<"NOISE_ATELIER z="<<(a!=z)<<" w="<<(a!=w)<<" ridged="<<(a!=ridged)<<" cellular="<<(a!=cell)<<" warp="<<(a!=warped)<<" octaves="<<(a!=detail)<<" repeat="<<(a==again)<<" 3d_z="<<(d3!=d3z)<<" 3d_w_invariant="<<(d3==d3w)<<" seed="<<(a!=seed)<<" seam="<<seam<<" PASS="<<behavior<<std::endl;
  }
- if(file.filename().string().find(".taiko_")!=std::string::npos&&state=="succeeded"){
+ if((file.filename().string().find(".taiko_")!=std::string::npos||file.filename().string().find(".foundry_")!=std::string::npos)&&state=="succeeded"){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;
      for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
@@ -1077,11 +1084,21 @@ int main(int argc,char**argv){
    while(std::getline(text,line)){std::smatch m;if(std::regex_search(line,m,control)){
      ++expected;if(find(find,props,"param_"+m[1].str()))++found;
    }}
-   behavior=expected>=5&&found==expected&&max>min&&opaque==W*H;
+   behavior=expected>=(file.filename().string().find(".foundry_")!=std::string::npos?4:5)&&found==expected&&max>min&&opaque==W*H;
    if(!source){
      behavior&=changed>W*H/20;
      auto updateMix=[&](double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",value);obs_source_update(effect,d);obs_data_release(d);};
      auto wait=[&](obs_source_t* src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+     if(file.filename()=="filter.foundry_harmonizer.effect"){
+       auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_max_deviation",.02);obs_source_update(effect,d);obs_data_release(d);
+       auto bounded=wait(base);bool budget=bounded.size()==reference.size()&&!reference.empty();
+       for(size_t i=0;budget&&i<reference.size();i+=4){
+         double sum=0;for(int c=0;c<3;c++){double v=(double(bounded[i+c])-reference[i+c])/255.;sum+=v*v;}
+         budget&=std::sqrt(sum)<=.02+2./255.;
+       }
+       behavior&=budget;
+       std::cout<<"FOUNDRY_BUDGET PASS="<<budget<<std::endl;
+     }
      updateMix(0);behavior&=wait(base)==reference;
      updateMix(1);
      auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
@@ -1096,9 +1113,9 @@ int main(int argc,char**argv){
      obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);
      obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);
      obs_source_filter_add(base,effect);
-     std::cout<<"TAIKO_FILTER "<<file.filename().string()<<" alpha="<<alpha_ok<<" alpha_dry="<<alpha_dry<<std::endl;
+     std::cout<< "COLLECTION_FILTER "<<file.filename().string()<<" alpha="<<alpha_ok<<" alpha_dry="<<alpha_dry<<std::endl;
    }
-   std::cout<<"TAIKO_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<std::endl;
+   std::cout<< "COLLECTION_CONTROLS "<<file.filename().string()<<" "<<found<<"/"<<expected<<" PASS="<<behavior<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

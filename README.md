@@ -307,6 +307,13 @@ Voronoi Assembly and TFX Texture Mask use descriptive texture input
 labels. The native channel indices and saved channel settings are
 unchanged; transition A/B remain reserved native inputs.
 
+### Foundry typographic collection
+
+Six original procedural drafting and video-filter effects inspired by
+the supplied img2bez design brief. See the [Foundry guide](docs/foundry.md)
+for controls, starting presets, and the distinction between raster
+appearance and actual vector outline fitting.
+
 ### Taiko rhythm and PCB collection
 
 Six original hardware-inspired native effects: Capacitive Drum Resonance,
