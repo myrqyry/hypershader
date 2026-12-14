@@ -175,6 +175,25 @@ int main(int argc,char**argv){
     behavior&=intact>W*H/2&&revealed>W*H/8;
     opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_seed",29);obs_source_update(fx,opts);obs_data_release(opts);
     Frame alternate=settle(.5,4);behavior&=delta(alternate,mid)>W*H/10;
+    auto setFracture=[&](const char* key,double val){auto* cfg=obs_source_get_settings(fx);obs_data_set_double(cfg,key,val);obs_source_update(fx,cfg);obs_data_release(cfg);};
+    auto* fp=obs_source_properties(fx);
+    bool controls=fp&&obs_properties_get(fp,"param_tilt")&&obs_properties_get(fp,"param_thickness")&&obs_properties_get(fp,"param_direction_x")&&obs_properties_get(fp,"param_direction_y")&&obs_properties_get(fp,"param_turbulence")&&obs_properties_get(fp,"param_bounce");
+    if(fp)obs_properties_destroy(fp);
+    setFracture("param_seed",7);
+    setFracture("param_tilt",0);setFracture("param_thickness",0);
+    auto flat=settle(.52,4);
+    setFracture("param_tilt",1.3);auto tilted=settle(.52,4);
+    setFracture("param_thickness",.06);auto thick=settle(.52,4);
+    setFracture("param_direction_x",1);auto right=settle(.52,4);
+    setFracture("param_direction_x",-1);auto left=settle(.52,4);
+    setFracture("param_direction_x",0);setFracture("param_turbulence",.5);auto gust=settle(.52,4);
+    setFracture("param_turbulence",0);setFracture("param_gravity",2);setFracture("param_bounce",0);auto fall=settle(.8,4);
+    setFracture("param_bounce",.75);auto bounced=settle(.8,4);
+    auto earlier=settle(.32,4);(void)earlier;
+    bool repeat=bounced==settle(.8,4);
+    behavior&=controls&&delta(flat,tilted)>W*H/100&&delta(tilted,thick)>W*H/200&&delta(right,left)>W*H/10&&delta(gust,thick)>W*H/100&&delta(fall,bounced)>W*H/200&&repeat;
+    preview("fracture_flat",flat);preview("fracture_tilted",tilted);preview("fracture_thick",thick);preview("fracture_bounce",bounced);
+    std::cout<<"VFX_FRACTURE_3D controls="<<controls<<" tilt="<<delta(flat,tilted)<<" thickness="<<delta(tilted,thick)<<" direction="<<delta(right,left)<<" turbulence="<<delta(gust,thick)<<" bounce="<<delta(fall,bounced)<<" repeat="<<repeat<<std::endl;
     std::cout<<"VFX_FRACTURE intact="<<intact<<" revealed="<<revealed<<" seed_delta="<<delta(alternate,mid)<<std::endl;
    }else if(name=="hyperspace"){
     // Cruise center should be a dark tunnel, not a simple crossfade.

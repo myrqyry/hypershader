@@ -12,7 +12,7 @@ reconstructions, not claims about the publishers' source code.
 | Hyperspace | [Hyperspace Pro](https://www.fab.com/listings/e64eae40-7d01-442c-974e-9b43ef0da1c2), gallery: dark central vanishing point, starfield; publisher describes entry/cruise/exit | Independently offset log-polar star lanes, streak lengths, scene radial warp and separate entry/exit duration |
 | Ember Erosion | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), gallery: recognizable silhouette with detached material; [Niagara tutorial](https://dev.epicgames.com/community/learning/tutorials/19K4K/unreal-engine-dissolve-fx-in-ue4-niagara-tutorial) | Three-octave erosion field, directional bias, moving threshold and localized colored edge energy. This is the mask/front portion only, not emitted secondary matter. |
 | Contour Scanner | [Ultimate Scan Effects and Screen Effects](https://www.fab.com/listings/446dea06-546a-4ffc-8252-b709a623c1f5), publisher describes scanning and highlighting | Directional/radial sweep, localized bands, incoming-image luma gradient and fading technical grid; no semantic or depth detection |
-| Prism Fracture | [Random Screen Shatter](https://www.fab.com/listings/195ed931-4575-4933-8a82-8f155714da5e), [publisher's documentation](https://market.jinou.ovh/documentation/show?id=47): captured screen slices, delayed crack, shine, independent linear/angular impulses and damping | Sixteen deterministically jittered Voronoi sites; crack-distance band followed by independent analytic inverse rigid transforms, bounded membership testing, spin, gravity, damping, scaling and fading. Samples live A rather than capturing a frozen screen. |
+| Prism Fracture | [Random Screen Shatter](https://www.fab.com/listings/195ed931-4575-4933-8a82-8f155714da5e), [publisher's documentation](https://market.jinou.ovh/documentation/show?id=47): captured screen slices, delayed crack, shine, independent linear/angular impulses and damping | Sixteen deterministically jittered Voronoi sites; crack-distance band, independent inverse transforms and optional closed 3D Voronoi prisms with near-depth selection. Directed impulse, turbulence and analytic floor rebound supplement spin, gravity and damping. Samples live A rather than capturing a frozen screen. |
 | Spatial Gallery | [Spatial Studio](spatial-studio.md) | Two live A/B panels, perspective camera dolly, independently angled displays, procedural gallery floor and depth-sorted reflections, deterministic progress. |
 | Ember Disintegration | [Dissolve & Disintegration FX](https://www.fab.com/listings/56324559-2489-4a71-b2cc-10d6f57da165), detached material in gallery | Shared erosion field, persistent boundary-crossing birth records with sampled scene color, reduced-resolution debris rendering; see [transition graphs](TRANSITION-GRAPHS.md). |
 | Voronoi Assembly | [Voronoi Assembly filter](voronoi-assembly.md) | 48 original radial convex panels, staggered edge-on turnover, independent scatter and depth ordering, live A/B textures and exact endpoints. Stateless analytic projection; no fixed data-pass dependency. |
@@ -28,6 +28,33 @@ animation or frame history. Ember Disintegration retains bounded GPU
 birth records; neither path needs CPU readback or a new graphics backend. The fracture and Voronoi Assembly have bounded but comparatively expensive
 per-fragment loops; their 16 and 48 cells are interim designs, not a substitute
 for a high-count batched geometry path.
+
+## Prism Fracture: solid shards
+
+Select **VFX: Prism Fracture**. Existing flat presets retain their original
+defaults. For a volumetric starting look, set 3D tumble to 1.3 and shard
+thickness to 0.04 (fraction of canvas height). Directional impulse X/Y,
+turbulence and floor rebound default to zero. A positive Y impulse points
+down. The original scatter, spin, gravity, shrink, damping, timing, seed,
+center, crack and fade controls are unchanged.
+
+Inspired by [Niagara Destruction Driver](https://github.com/eanticev/niagara-destruction-driver)
+and its independent fragment transforms. No Unreal code or assets are
+imported. This is the existing analytic OBS pixel-shader lane, not a
+persistent GPU physics simulation: the camera ray is clipped against the
+front/back slab, screen bounds and the 15 other Voronoi half-planes for
+each candidate shard. The visible nearest prism receives live scene
+color with front/side shading. Work is bounded to sixteen shards and
+requires no extra pass, CPU readback, state texture or new dependency.
+The zero-tilt/zero-thickness path retains the original compositing.
+Floor rebound reflects center overshoot at a normalized floor (not
+collision between fragments); turbulence is a deterministic function
+of progress. The transition can be scrubbed in either direction.
+
+The solid path is qualified for opaque SDR inputs, not full multilayer
+translucent sorting. It remains orthographic, with no perspective,
+runtime fracture generation, per-fragment collision, frozen capture,
+audio/depth coupling or 1080p timing qualification.
 
 ## Voronoi Assembly
 

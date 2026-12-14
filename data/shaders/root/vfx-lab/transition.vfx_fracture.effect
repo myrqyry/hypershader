@@ -1,5 +1,5 @@
 // @label "VFX: Prism Fracture"
-// @description "Crack-first deterministic sixteen-cell Voronoi fracture with independent rigid shard motion."
+// @description "Crack-first sixteen-cell Voronoi fracture with optional solid 3D shards, directed scatter and deterministic motion."
 // Independently written from public visual references. No Fab assets or code.
 uniform float4x4 ViewProj;
 uniform texture2d hs_input0;
@@ -31,6 +31,14 @@ uniform float fade_start; // @min 0.2 @max 0.95 @step 0.05 @default 0.68 @label 
 uniform float center_x; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center X" @group "Geometry"
 uniform float center_y; // @min 0 @max 1 @step 0.01 @default 0.5 @label "Center Y" @group "Geometry"
 
+// Zero defaults preserve the original flat fracture.
+uniform float tilt; // @min 0 @max 2.8 @step 0.05 @default 0 @label "3D tumble" @group "Geometry"
+uniform float thickness; // @min 0 @max 0.08 @step 0.002 @default 0 @label "Shard thickness / height" @group "Geometry"
+uniform float direction_x; // @min -1 @max 1 @step 0.05 @default 0 @label "Directional impulse X" @group "Motion"
+uniform float direction_y; // @min -1 @max 1 @step 0.05 @default 0 @label "Directional impulse Y" @group "Motion"
+uniform float turbulence; // @min 0 @max 0.6 @step 0.01 @default 0 @label "Turbulence" @group "Motion"
+uniform float bounce; // @min 0 @max 1 @step 0.05 @default 0 @label "Floor rebound" @group "Motion"
+
 float2 site(int i){
  float2 cell=float2(i%4,i/4);
  float2 h=float2(hash2(cell+seed),hash2(cell+seed+29.7))-.5;
@@ -49,6 +57,46 @@ float gap(float2 uv,float2 m){
   if(d<first){second=first;first=d;}else second=min(second,d);
  }
  return second-first;
+}
+
+// Intersect the camera ray against a convex half-plane. The ray is
+// parameterized by orthographic camera depth in shard-local units.
+float2 clipRay(float2 interval,float base,float slope,float limit){
+ if(abs(slope)<.000001){
+  if(base>limit)return float2(1,-1);
+  return interval;
+ }
+ float z=(limit-base)/slope;
+ if(slope>0)interval.y=min(interval.y,z);
+ else interval.x=max(interval.x,z);
+ return interval;
+}
+
+// Closed Voronoi prism: intersect the front/back slab, original frame
+// bounds and all nearest-site half-planes. No raymarch or depth texture.
+float4 prism(float2 q,float2 origin,float2 m,int id,float pitch,float halfDepth){
+ float c=cos(pitch),s=sin(pitch);
+ float2 base=float2(c*q.x,q.y),slope=float2(-s,0);
+ float2 interval=float2(-100,100);
+ interval=clipRay(interval,s*q.x,c,halfDepth);
+ interval=clipRay(interval,-s*q.x,-c,halfDepth);
+ interval=clipRay(interval,base.x,slope.x,(1-origin.x)*m.x);
+ interval=clipRay(interval,-base.x,-slope.x,origin.x*m.x);
+ interval=clipRay(interval,base.y,0,(1-origin.y)*m.y);
+ interval=clipRay(interval,-base.y,0,origin.y*m.y);
+ if(interval.x>interval.y)return float4(0,0,0,0);
+ for(int j=0;j<16;j++){
+  if(j!=id){
+   float2 n=(site(j)-origin)*m;
+   interval=clipRay(interval,dot(base,n),dot(slope,n),dot(n,n)*.5);
+   if(interval.x>interval.y)return float4(0,0,0,0);
+  }
+ }
+ float z=interval.x;
+ float2 local=base+slope*z;
+ float localZ=s*q.x+c*z;
+ float side=abs(localZ)<halfDepth-.0001?1:0;
+ return float4(origin+local/m,z,1+side);
 }
 
 float4 DrawScene(VertData v):TARGET{
@@ -73,6 +121,9 @@ float4 DrawScene(VertData v):TARGET{
  float scale=max(.1,1-shrink*u);
  float fade=1-smoothstep(fade_start,1,u);
  float4 col=B(uv);
+ bool solid=tilt>.0001||thickness>.0001;
+ float nearest=1000;
+ float4 nearestShard=float4(0,0,0,0);
  // Sixteen analytic inverse rigid transforms, with a conservative
  // bounding-radius rejection before the exact Voronoi membership test.
  // No frame history, seed state, dynamic allocation or scene capture.
@@ -81,11 +132,36 @@ float4 DrawScene(VertData v):TARGET{
   float2 origin=site(i);
   float2 away=(origin-center)*m;
   float2 random=float2(hash2(float2(i,seed+53))-0.5,hash2(float2(i,seed+91))-0.5);
-  float2 velocity=(away/max(length(away),.01)*.5+random*.45)*impulse*strength;
+  float2 velocity=(away/max(length(away),.01)*.5+random*.45+float2(direction_x,direction_y)*.7)*impulse*strength;
   float2 offset=velocity*travel+float2(0,gravity*u*u*.5);
+  float phase=hash2(float2(i,seed+119))*6.2831853;
+  offset+=turbulence*u*float2(sin(phase+u*7)-sin(phase),cos(phase+u*5)-cos(phase));
+  // Analytic single rebound against a normalized floor at the shard
+  // center; not physical mesh collision. Zero leaves old motion intact.
+  float overshoot=origin.y+offset.y-max(.94,origin.y);
+  if(bounce>.0001&&overshoot>0)offset.y-=overshoot*(1+bounce);
   float2 displaced=(uv-origin)*m-offset;
-  if(length(displaced)>bound*scale)continue;
+  if(length(displaced)>bound*scale+thickness)continue;
   float angle=(hash2(float2(i,seed+8))-.5)*spin*u*strength;
+  if(solid){
+   float pitch=clamp((hash2(float2(i,seed+211))*2-1)*tilt*u*strength,-1.48,1.48);
+   float4 hit=prism(rotate2(displaced,-angle)/scale,origin,m,i,pitch,max(thickness*.5,.00001));
+   if(hit.w<.5)continue;
+   // Near-depth ordering, with a deterministic shard-specific offset
+   // so exact ties do not flicker. This is opaque-scene composition.
+   float depth=hit.z*scale+hash2(float2(i,seed+17))*.08*u;
+   if(depth>=nearest)continue;
+   float4 face=A(hit.xy);
+   if(face.a<=.00001)continue;
+   float2 dist=distances(hit.xy,m,i);
+   float rim=1-smoothstep(crack_width*.5,crack_width*1.5,dist.y-dist.x);
+   float light=.60+.40*abs(cos(pitch));
+   if(hit.w>1.5)light=.42+.20*abs(sin(pitch));
+   face.rgb=face.rgb*light*(1-rim*.35)+rim*shine*.4*float3(.77,.9,1)*face.a;
+   nearest=depth;
+   nearestShard=face*fade;
+   continue;
+  }
   float2 original=origin+rotate2(displaced,-angle)/(m*scale);
   if(original.x<0||original.x>1||original.y<0||original.y>1)continue;
   float2 dist=distances(original,m,i);
@@ -96,6 +172,7 @@ float4 DrawScene(VertData v):TARGET{
   shard*=fade;
   col=shard+col*(1-shard.a);
  }
+ if(solid)col=nearestShard+col*(1-nearestShard.a);
  return col;
 
 }
