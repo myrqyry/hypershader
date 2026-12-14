@@ -867,6 +867,21 @@ See [development notes](DEVELOPMENT.md) for build details.
 - [`docs/audio-visualizer.md`](docs/audio-visualizer.md) — audio visualization presets
 - [`docs/SHADER-NOTES-CREDITS.md`](docs/SHADER-NOTES-CREDITS.md) — per-effect notes, credits and provenance
 
+- [Editable diffusion curves](docs/diffusion-curves.md) — document
+  format, local authoring, harmonic reconstruction and texture bundles.
+- [Voronoi Assembly](docs/voronoi-assembly.md) — effect architecture,
+  native qualification and shader-switch investigation.
+
+### Project-local engineering skills
+
+- [Numerical effects](.agents/skills/hypershader-numerical-effects/SKILL.md)
+  — GPU solvers, generated effects, data textures and numerical parity.
+- [Reactive parameters](.agents/skills/hypershader-reactive-parameters/SKILL.md)
+  — shader replacement, automation and optional native inputs.
+
+Use the narrowest applicable skill. Technical contracts and verification
+commands remain in the existing documentation and DEVELOPMENT.md.
+
 ## Contributing
 
 Pull requests are welcome. Keep changes narrow and preserve the native hypershader model: compatibility adapters should adapt external formats into the runtime rather than turn the runtime into a clone of another shader host.
@@ -957,4 +972,11 @@ voting in a reduced GPU atlas. See [Palette Voting](docs/palette-voting.md).
 
 **NuMo Studio** adds three native procedural sources and three video filters inspired by the supplied NuMo9 portfolio. See [NuMo Studio](docs/numo-studio.md).
 
-**Diffusion Studio** includes animated Bézier ribbons, persistent Liquid Pigment, and two eight-pass constrained video-paint and chromatic contour filters. See [Diffusion Studio](docs/diffusion-studio.md). An optional local [Diffusion Curve Editor](docs/diffusion-curves.md) traces raster artwork, edits cubic handles and bilateral color ramps, and exports native sources.
+**Diffusion Studio** includes animated Bézier ribbons, persistent Liquid
+Pigment, constrained video painting and chromatic contours.
+The optional local [Diffusion Curve Editor](docs/diffusion-curves.md)
+supports editable cubic artwork, analytic source export, offline harmonic
+rendering, progressive GPU filter export and texture-backed atlas
+updates without recompiling the effect.
+
+See [Diffusion Studio](docs/diffusion-studio.md) for the effect collection.

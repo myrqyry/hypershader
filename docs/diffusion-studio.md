@@ -107,10 +107,19 @@ source; all nine controls and exact hold/clear passed on both drivers.
 Chromatic Ribbons retained all seven control responses. These are small
 fixtures, not a broadcast throughput or visual-quality qualification.
 
-Remaining: general named multipass source support, embedded curve editing and automatic live synchronization, visual and live-stream
-performance qualification. The curve exporter has automatic convergence
-stopping, parallel tiled residual reduction, and isolated 1080p/4K GPU timings. Progressive native harmonic filter export is
-now available using the existing filter graph.
-See [editable diffusion curves](diffusion-curves.md) for the local
-vectorizer, visual editor and native source export. No install or
-publication in this checkpoint.
+The standalone Diffusion Curve Editor supports local raster tracing,
+editable cubic handles and bilateral color ramps, analytic source
+export, offline harmonic rendering, compact progressive GPU filter
+export and texture-backed constraint bundles.
+
+Existing texture bundles can receive explicitly published atlas edits
+and reload those edits asynchronously inside OBS without recompiling
+the effect. The numerical filter supports residual-based convergence
+stopping and parallel tiled reduction.
+
+See [editable diffusion curves](diffusion-curves.md) for format contracts,
+authoring instructions, native qualification and isolated GPU benchmarks.
+
+Remaining work: general named multipass standalone-source support,
+embedded editing, automatic synchronization, transparent artwork and
+visual/live-stream qualification.

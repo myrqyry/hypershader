@@ -257,6 +257,25 @@ HYPERSHADER_PIXEL_WRAPPER
 Complete native effects can declare their own vertex/pixel entry points
 and Draw technique instead.
 
+
+### Reloading selected image data
+
+Image-mode inputs expose Reload Image. This submits the currently
+selected filename to the existing asynchronous image decoder, including
+when the filename has not changed.
+
+The callback does not synchronously decode the file or change its saved
+path. Failed decoding preserves the last valid texture. Explicitly
+clearing the channel or changing its type retires the displayed image.
+
+This supports externally updated numeric atlases as well as ordinary
+image assets. Data-texture consumers must independently validate logical
+dimensions and any format marker before accessing integer texels.
+Do not assume that a successfully decoded image contains compatible data.
+
+See [texture-backed diffusion constraints](diffusion-curves.md#constraint-atlas-v1)
+for a verified example and same-path replacement regression.
+
 ## Migrating existing custom shaders
 
 Bundled shaders have already been migrated. Existing custom effects

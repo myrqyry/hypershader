@@ -208,6 +208,21 @@ advancing frame parity, reload and resize on Mesa and NVIDIA OpenGL.
 The shipped **Etched Glass (Baked)** filter is a practical example:
 fixed five-octave procedural texture, live refraction and moving highlight.
 
+
+A fixed numerical grid does not imply immutable contents. A seed derived
+from a replaceable external texture must remain live, even if its
+dimensions never change.
+
+For iterative solvers, a small persistent convergence texture can retain
+a numerical status across frames. Shader branches may copy settled
+values rather than repeat relaxation, but this does not skip host graph
+dispatches.
+
+See [harmonic reconstruction](diffusion-curves.md#solver-graph) for a verified
+fixed-grid RGBA32F solver, mutable seed, transient tiled reduction and
+persistent 1x1 status pass. Its measured optimization applies to that
+specific graph rather than all named-pass effects.
+
 ## Contract
 A graph effect must declare all four texture uniforms hs_buffer_a,
 hs_buffer_b, hs_buffer_a_previous, hs_buffer_b_previous, and techniques BufferA,

@@ -192,6 +192,94 @@ music response, HDR or other graphics backends. The optional offline
 benchmark measures the isolated native draw, not live streaming FPS.
 See [effect setup](docs/voronoi-assembly.md) and [graph descriptors](docs/TWO-BUFFER-GRAPH.md).
 
+#### Native preset-switch regression
+
+Use a matching built or staged module and data directory:
+
+    : "${MODULE:?Set MODULE to the HyperShader module binary}"
+    : "${DATA:?Set DATA to its matching data directory}"
+
+    bash scripts/verify-voronoi-switch.sh "$MODULE" "$DATA"
+
+On a physical Linux GPU:
+
+    HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-switch.sh "$MODULE" "$DATA"
+
+For the actual optional upstream filter chain, provide installed module
+and data paths and a local face-landmarker task:
+
+    : "${SIGHT_MODULE:?Set the Sight module path}"
+    : "${SIGHT_DATA:?Set the Sight data directory}"
+    : "${EMULENS_MODULE:?Set the Emulens module path}"
+    : "${EMULENS_DATA:?Set the Emulens data directory}"
+    : "${FACE_MODEL:?Set the local face-landmarker task path}"
+
+    HS_ASSEMBLY_HARDWARE=1 HS_SWITCH_FACE_MODEL="$FACE_MODEL" \
+      bash scripts/verify-voronoi-switch.sh "$MODULE" "$DATA" \
+      "$SIGHT_MODULE" "$SIGHT_DATA" \
+      "$EMULENS_MODULE" "$EMULENS_DATA"
+
+The probe creates an isolated profile and uses synthetic video.
+It requires six successful native preset switches and, when supplied,
+successful loading of the face model.
+
+See [the incident investigation](docs/voronoi-assembly.md#december-13-shader-switch-crash-investigation)
+for its evidence boundaries.
+
+## Numerical effect qualification
+
+Use the project-local [hypershader-numerical-effects skill](.agents/skills/hypershader-numerical-effects/SKILL.md)
+for iterative solvers, generated effects, packed numerical textures and
+CPU/GPU parity.
+
+### Authoring tests
+
+    python3 scripts/test-diffusion-curves.py
+    python3 scripts/test-diffusion-harmonic.py
+    QT_QPA_PLATFORM=offscreen python3 scripts/test-diffusion-curve-editor.py
+
+Install optional dependencies from
+[tools/requirements-diffusion-curves.txt](tools/requirements-diffusion-curves.txt)
+in a dedicated environment.
+
+### Native rendering tests
+
+    : "${MODULE:?Set MODULE to the HyperShader module binary}"
+    : "${DATA:?Set DATA to its matching data directory}"
+
+    bash scripts/verify-diffusion-curves.sh "$MODULE" "$DATA"
+
+    for fixture in linear curved dense gradient random texture odd; do
+      HS_PROBE_CURRENT_DISPLAY=0 bash scripts/verify-diffusion-gpu.sh "$MODULE" "$DATA" "$fixture" \
+        || exit 1
+    done
+
+For the physical GPU path:
+
+    for fixture in linear curved dense gradient random texture odd; do
+      HS_PROBE_CURRENT_DISPLAY=1 bash scripts/verify-diffusion-gpu.sh "$MODULE" "$DATA" "$fixture" \
+        || exit 1
+    done
+
+Do not substitute shader compilation or the Python suite for actual
+native rendering. Record the module revision and graphics adapter.
+
+### Isolated GPU measurements
+
+    HS_PROBE_CURRENT_DISPLAY=1 HS_HARMONIC_BENCH_SIZE=1080p \
+      bash scripts/verify-diffusion-gpu.sh "$MODULE" "$DATA" texture
+
+    HS_PROBE_CURRENT_DISPLAY=1 HS_HARMONIC_BENCH_SIZE=2160p \
+      bash scripts/verify-diffusion-gpu.sh "$MODULE" "$DATA" texture
+
+Compare matching fixtures and module builds without overlapping
+benchmark workloads. Record sample count, median draw time, output
+geometry, solver grid, reference agreement and convergence captures.
+
+The measurements are isolated GPU draw costs, not streaming FPS.
+See [editable diffusion curves](docs/diffusion-curves.md) for the
+numerical contract.
+
 ## Shader-driven input controls
 
 The first controls after Category, Shader and Custom File are the external

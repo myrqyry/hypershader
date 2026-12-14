@@ -292,9 +292,10 @@ Tracking filters and a copied local face-landmarker task in an
 isolated profile. All six switches passed, and the face tracker loaded.
 A simpler standalone switch fixture also passed with the old module,
 so a green switch test is not proof that the original crash is fixed.
-The native Voronoi assembly suite passed after the animation test was
-made phase-independent by checking several samples instead of one
-potentially symmetric pair.
+The native Voronoi Assembly suite passed after its animation assertion
+was changed to inspect several sampled phases rather than a single
+potentially symmetric pair. This reduces timing sensitivity; it is
+not a proof of phase-independent sampling.
 
     HS_ASSEMBLY_HARDWARE=1 bash scripts/verify-voronoi-switch.sh MODULE DATA
     HS_ASSEMBLY_HARDWARE=1 HS_SWITCH_FACE_MODEL=/path/to/face_landmarker.task bash scripts/verify-voronoi-switch.sh MODULE DATA SIGHT_MODULE SIGHT_DATA EMULENS_MODULE EMULENS_DATA
@@ -304,3 +305,21 @@ frontend/scene; actual live-scene qualification remains outstanding.
 The legacy shader-UI-boundaries and category-picker suites also failed
 against the pre-patch installed build (missing shader/catalog fixtures
 and UI handler errors); they are not reported as passing.
+
+The ownership correction was committed as 0862173. The staged candidate
+passed the six-selection native switch fixture with the installed
+Emulens and Sight Unified Tracking modules and a copied local face
+model. The installed module was verified byte-identical to that candidate.
+
+The regression exercises real preset callbacks, compilation receipts,
+rendering, properties reconstruction and teardown using synthetic
+1280x720 video. It does not reproduce the complete original OBS scene.
+
+The stale-job generation guard is implemented, but a deterministic
+regression forcing an obsolete completion after a newer request remains
+outstanding. Do not treat sequential successful switches as coverage
+of every asynchronous ordering.
+
+Incident status: a concrete ownership hazard was corrected and native
+qualification passed. The reported crash's exact cause and elimination
+remain unverified.
