@@ -1,0 +1,66 @@
+// @label "Armillary Orbital Slicer"
+// @description "Three tilted orbital lens bands stretch scene highlights along rotating ring tangents."
+// Native implementation from the supplied Astral Optics concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float orbit_speed; // @min 0 @max 2 @step 0.01 @default 0.32 @label "Orbit Speed" @group "Motion"
+uniform float band_width; // @min 0.005 @max 0.12 @step 0.005 @default 0.035 @label "Ring Width" @group "Geometry"
+uniform float streak_radius; // @min 2 @max 64 @step 1 @default 26 @label "Streak Radius (px)" @group "Optics"
+uniform float luma_threshold; // @min 0.1 @max 0.9 @step 0.01 @default 0.45 @label "Highlight Threshold" @group "Light"
+uniform float streak_gain; // @min 0 @max 3 @step 0.05 @default 1.2 @label "Streak Gain" @group "Light"
+uniform float quality; // @min 0 @max 2 @step 1 @default 1 @label "Quality (0 low / 1 standard / 2 high)" @group "Performance"
+float2 turn(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 astral(float x){return 0.55+0.40*cos(6.2831853*(x+float3(0.0,0.33,0.67)));}
+float3 film(float3 x){x=max(x,0.0);return saturate(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14));}
+float glow(float d,float width){float q=d/max(width,0.001);return 1.0/(1.0+q*q);}
+float breathe(float phase){float p=frac(phase);float e=p<0.5?4.0*p*p*p:1.0-4.0*(1.0-p)*(1.0-p)*(1.0-p);return sin(3.14159265*e);}
+
+float luminance(float3 c){return dot(c,float3(0.2126,0.7152,0.0722));}
+float3 pixel(float2 uv){return hs_feedback_straight(texture(image,uv));}
+float2 gradient(float2 uv,float2 px){
+ float a=luminance(pixel(uv+px*float2(-1.0,-1.0))),b=luminance(pixel(uv+px*float2(0.0,-1.0))),c=luminance(pixel(uv+px*float2(1.0,-1.0)));
+ float d=luminance(pixel(uv+px*float2(-1.0,0.0))),e=luminance(pixel(uv+px*float2(1.0,0.0)));
+ float f=luminance(pixel(uv+px*float2(-1.0,1.0))),g=luminance(pixel(uv+px*float2(0.0,1.0))),h=luminance(pixel(uv+px*float2(1.0,1.0)));
+ return float2(c+2.0*e+h-a-2.0*d-f,f+2.0*g+h-a-2.0*b-c)*0.25;
+}
+float3 knee(float3 c){
+ float y=luminance(c),over=max(y-0.8,0.0);
+ return c*(y>0.8?(0.8+0.2*over/(over+0.28))/max(y,0.0001):1.0);
+}
+
+void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){
+ float2 res=max(hs_resolution.xy,float2(1.0,1.0)),px=1.0/res,uv=fragCoord*px;
+ float4 src=texture(image,uv);float3 dry=hs_feedback_straight(src);
+ fragColor=float4(dry,src.a);
+ if(effect_mix<=0.00001||src.a<=0.00001)return;
+ float2 p=(fragCoord-res*0.5)/res.y;
+ float edge=saturate(length(gradient(uv,px))*2.0);
+ float3 light=float3(0.0,0.0,0.0);float influence=0.0;
+ int taps=quality<0.5?5:(quality<1.5?9:13);
+ for(int i=0;i<3;i++){
+  float k=float(i),direction=i==2?-1.0:1.0;
+  float angle=k*0.8+hs_time*orbit_speed*direction;
+  float aspect=0.30+0.55*abs(cos(k*0.8+0.5+hs_time*orbit_speed*0.3));
+  float2 q=turn(p,-angle);
+  float r=0.32+k*0.12;
+  float2 circle=float2(q.x,q.y/aspect);
+  float d=abs(length(circle)-r)*aspect;
+  float mask=1.0-smoothstep(band_width*0.2,band_width,d);
+  if(mask<0.0001)continue;
+  float2 tangent=turn(float2(-circle.y,circle.x*aspect),angle);
+  tangent/=max(length(tangent),0.0001);
+  float3 sum=float3(0.0,0.0,0.0);float total=0.0;
+  for(int j=0;j<13;j++){
+   if(j>=taps)break;
+   float u=float(j)/float(taps-1);
+   float w=1.0-u*0.75;
+   float3 sampleColor=pixel(uv+tangent*direction*u*streak_radius*px);
+   sum+=sampleColor*smoothstep(luma_threshold,min(luma_threshold+0.25,1.0),luminance(sampleColor))*w;total+=w;
+  }
+  influence=max(influence,mask);
+  light+=sum/max(total,0.001)*mask*(0.75+0.25*edge)*lerp(float3(1.0,1.0,1.0),astral(k*0.2),0.18);
+ }
+ fragColor=float4(lerp(dry,lerp(dry,knee(dry+light*streak_gain),influence),saturate(effect_mix)),src.a);
+}
+HYPERSHADER_PIXEL_WRAPPER

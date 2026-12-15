@@ -1,0 +1,54 @@
+// @label "Systolic Shell Interference"
+// @description "Three pulsing rose-quartz heart membranes with refractive 4:5 interference."
+// Native implementation from the supplied Astral Optics concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+uniform float pulse_rate; // @min 0.5 @max 6 @step 0.1 @default 2.8 @label "Pulse Rate" @group "Motion"
+uniform float phase_lag; // @min 0 @max 2 @step 0.01 @default 0.8 @label "Shell Phase Lag" @group "Motion"
+uniform float moire_intensity; // @min 0 @max 1.2 @step 0.01 @default 0.55 @label "Moiré Intensity" @group "Light"
+uniform float refract_strength; // @min 0 @max 0.16 @step 0.005 @default 0.06 @label "Refraction" @group "Optics"
+uniform float core_bloom; // @min 0.4 @max 2 @step 0.01 @default 1.1 @label "Core Bloom" @group "Light"
+uniform float exposure; // @min 0.5 @max 1.8 @step 0.01 @default 1 @label "Exposure" @group "Light"
+float2 turn(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 astral(float x){return 0.55+0.40*cos(6.2831853*(x+float3(0.0,0.33,0.67)));}
+float3 film(float3 x){x=max(x,0.0);return saturate(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14));}
+float glow(float d,float width){float q=d/max(width,0.001);return 1.0/(1.0+q*q);}
+float breathe(float phase){float p=frac(phase);float e=p<0.5?4.0*p*p*p:1.0-4.0*(1.0-p)*(1.0-p)*(1.0-p);return sin(3.14159265*e);}
+
+float heartField(float2 p){
+ // Algebraic heart contour; gradient normalization approximates local distance.
+ float x=p.x,y=p.y+0.08;
+ float a=x*x+y*y-1.0;
+ float f=a*a*a-x*x*y*y*y;
+ float2 g=float2(6.0*x*a*a-2.0*x*y*y*y,6.0*y*a*a-3.0*x*x*y*y);
+ return clamp(f/max(length(g),0.16),-0.65,0.65);
+}
+void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){
+ float2 res=max(hs_resolution.xy,float2(1.0,1.0));
+ float2 p=(fragCoord-res*0.5)/res.y*3.0;p.y=-p.y;
+ float t=hs_time;
+ float3 col=float3(0.006,0.002,0.008)+float3(0.035,0.003,0.01)*exp(-dot(p,p));
+ float interference=0.0;
+ for(int i=0;i<3;i++){
+  float k=float(i),phase=t*pulse_rate-k*phase_lag;
+  float pulse=sin(phase);pulse=pow(pulse*pulse,4.0);
+  float scale=(1.0-k*0.35)*(1.0+0.12*pulse);
+  float2 q=p/scale;
+  float d=heartField(q)*scale;
+  float2 n=float2(heartField(q+float2(0.003,0.0))-heartField(q-float2(0.003,0.0)),heartField(q+float2(0.0,0.003))-heartField(q-float2(0.0,0.003)));
+  n/=max(length(n),0.0001);
+  float travel=frac(phase/3.14159265);
+  float crest=exp(-abs(d-travel*0.55)*30.0)*pow(1.0-travel,2.0);
+  float rim=exp(-abs(d)*32.0);
+  float inside=1.0-smoothstep(-0.12,0.03,d);
+  float angle=atan2(q.y,q.x+0.000001);
+  float moire=pow(0.5+0.5*sin(d*48.0+angle*4.0-t*3.2)*sin(d*60.0-angle*5.0-t*4.0),3.0);
+  float3 tint=lerp(float3(0.92,0.055,0.22),float3(1.0,0.60,0.80),k*0.5);
+  col+=tint*(rim*(0.7+pulse*0.5)+inside*0.10+crest*0.55+moire*moire_intensity*(inside*0.35+crest)*exp(-abs(d)*5.0))*(i==2?core_bloom:1.0);
+  col+=float3(1.0,0.75,0.88)*rim*max(dot(n,float2(-0.68,0.73)),0.0)*0.36;
+  interference+=crest;
+  p+=n*refract_strength*exp(-abs(d)*8.0)*(1.0+pulse);
+ }
+ col+=float3(1.0,0.36,0.62)*smoothstep(0.6,1.5,interference)*0.4;
+ fragColor=float4(pow(film(col*exposure),float3(0.454545,0.454545,0.454545)),1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER

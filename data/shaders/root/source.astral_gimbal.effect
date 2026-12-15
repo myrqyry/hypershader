@@ -1,0 +1,58 @@
+// @label "Celestial Gimbal Caustics"
+// @description "Braided 13:8 luminous knot and three tilted astrolabe rings."
+// Native implementation from the supplied Astral Optics concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+uniform float breathe_speed; // @min 0 @max 0.6 @step 0.01 @default 0.14 @label "Breathe Speed" @group "Motion"
+uniform float breathe_amp; // @min 0 @max 0.85 @step 0.01 @default 0.38 @label "Breathe Amount" @group "Motion"
+uniform float scint_speed; // @min 0 @max 12 @step 0.1 @default 4.5 @label "Scintillation Speed" @group "Motion"
+uniform float glow_density; // @min 0.35 @max 2 @step 0.01 @default 1 @label "Glow Density" @group "Light"
+uniform float palette_shift; // @min 0 @max 1 @step 0.01 @default 0 @label "Palette Shift" @group "Light"
+uniform float exposure; // @min 0.5 @max 2 @step 0.01 @default 1.05 @label "Exposure" @group "Light"
+uniform float quality; // @min 0 @max 2 @step 1 @default 1 @label "Quality (0 low / 1 standard / 2 high)" @group "Performance"
+float2 turn(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 astral(float x){return 0.55+0.40*cos(6.2831853*(x+float3(0.0,0.33,0.67)));}
+float3 film(float3 x){x=max(x,0.0);return saturate(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14));}
+float glow(float d,float width){float q=d/max(width,0.001);return 1.0/(1.0+q*q);}
+float breathe(float phase){float p=frac(phase);float e=p<0.5?4.0*p*p*p:1.0-4.0*(1.0-p)*(1.0-p)*(1.0-p);return sin(3.14159265*e);}
+
+float3 gimbalField(float3 p,float b,float t){
+ float phi=atan2(p.y,p.x+0.000001);
+ float2 q=float2(length(p.xy)-1.18*(1.0+b*breathe_amp*0.55),p.z*0.75);
+ float theta=atan2(q.y,q.x+0.000001);
+ float a=(frac((theta-phi*8.0/13.0)*13.0/6.2831853+0.5)-0.5)*6.2831853/13.0;
+ float d=length(float2(length(q)*cos(a)-0.32*(1.0+b*breathe_amp),length(q)*sin(a)));
+ float wave=0.55+0.45*sin(t*scint_speed+phi*6.0+theta*3.0);
+ float3 light=astral(palette_shift+0.2*sin(phi+theta)+t*0.04)*wave*(glow(d,0.028+0.032*b)+0.18*exp(-d*8.0));
+ for(int i=0;i<3;i++){
+  float k=float(i), tilt=0.5+k*0.8;
+  float3 r=p;r.xy=turn(r.xy,-tilt);r.yz=turn(r.yz,-tilt);
+  float ang=atan2(r.z,r.x+0.000001);
+  float signDir=i==2?-1.0:1.0;
+  float rd=length(float2(length(r.xz)-(2.15+k*0.36)*(1.0+b*breathe_amp*0.35),r.y*1.65));
+  float ticks=pow(0.5+0.5*cos(ang*(24.0+k*12.0)+t*signDir),4.0);
+  float scint=0.6+0.4*sin(t*scint_speed-ang*4.0*signDir+k);
+  light+=lerp(astral(k*0.18+palette_shift),float3(1.0,0.83,0.61),ticks*0.35)*scint*(glow(rd,0.022+0.025*b)+0.12*exp(-rd*10.0));
+ }
+ return light;
+}
+void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){
+ float2 res=max(hs_resolution.xy,float2(1.0,1.0));
+ float2 uv=(fragCoord-res*0.5)/res.y;uv.y=-uv.y;
+ float t=hs_time,b=breathe(t*breathe_speed);
+ float3 ro=float3(0.0,0.0,7.0),ray=normalize(float3(uv,-1.25));
+ float pitch=0.24*sin(t*0.09),yaw=t*0.12;
+ ro.yz=turn(ro.yz,pitch);ray.yz=turn(ray.yz,pitch);ro.xz=turn(ro.xz,yaw);ray.xz=turn(ray.xz,yaw);
+ float proj=dot(ro,ray),disc=proj*proj-dot(ro,ro)+16.81;
+ float3 col=float3(0.003,0.004,0.009)+0.018*exp(-dot(uv,uv)*3.0)*float3(0.5,0.7,1.0);
+ if(disc>0.0){
+  float r=sqrt(disc),start=max(0.0,-proj-r),end=-proj+r;
+  int steps=quality<0.5?32:(quality<1.5?56:80);
+  float ds=(end-start)/float(steps);
+  for(int j=0;j<80;j++){
+   if(j>=steps)break;
+   col+=gimbalField(ro+ray*(start+(float(j)+0.5)*ds),b,t)*ds*glow_density*0.65;
+  }
+ }
+ fragColor=float4(pow(film(col*exposure),float3(0.454545,0.454545,0.454545)),1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER

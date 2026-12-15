@@ -23,7 +23,6 @@ include abe3a7183158755d7ac0437efb27c7408058c507 data/materials/classic_red_bric
 include 1935fc8538182d0db23d9a86b19278c45d54c7d3 data/shaders/OBS_SHADER_SYNTAX.md
 include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
 include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
-include 0b701ae686aa3e879491ac14048bcb1659211c4d data/shaders/README.md
 include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
 include 36689da5e5319ce2be1f3577c316ed50d95d6995 data/shaders/root/audio_demo.effect
 include d1bd54418e92484a342db42829c565f651fa3247 data/shaders/root/beauty-studio/filter.lip_glaze.effect
@@ -309,3 +308,10 @@ include 2af1830c1ff7ba69122da189128acc6baeb7860f data/shaders/root/source.diffus
 include 045a7ca99892d41161800456d29e5672a81f00c8 data/shaders/root/filter.diffusion_contours.effect
 include 0a0dcff6c1e93c400734467cfa6767d856f9757e data/shaders/root/source.diffusion_pigment.effect
 include 8b83e191d3921afaebd4659c61ff36ee6a937429 data/stdlib/diffusion_reconstruct.glsl
+include 2438410f81414f1e658fef0c9c74d7a8e59f8e1b data/shaders/root/filter.astral_glass.effect
+include 5e02a328b195f0f2824a163ff4c7d9ee51be05b7 data/shaders/root/filter.astral_orbit.effect
+include 2f28ca4a938d64efde263f90a004ba725ec5dc04 data/shaders/root/filter.astral_swarm.effect
+include ccc0db16a813332c12758e838534beb735515724 data/shaders/root/source.astral_gimbal.effect
+include 2ea8b45697f5c2ccc538ade0ab6c9c6d0ed7f156 data/shaders/root/source.astral_heart.effect
+include c2dd88182c2eb6363905ddb7fa4202d6a266df45 data/shaders/root/source.astral_helix.effect
+include aede7dc867ff93f478ea4879c16166d610eb5b4c data/shaders/README.md

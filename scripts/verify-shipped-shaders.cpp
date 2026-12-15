@@ -276,6 +276,12 @@ static const Contract contracts[] = {
  {"source.reactive_sprite.effect",1,1,0,"1111",0,1},
  {"source.spectral_garden.effect",1,1,0,"0000",0,0},
  {"source.spectral_strata.effect",1,1,0,"1000",0,1},
+ {"source.astral_gimbal.effect",1,0,0,"0000",0,0},
+ {"source.astral_heart.effect",1,0,0,"0000",0,0},
+ {"source.astral_helix.effect",1,0,0,"0000",0,0},
+ {"filter.astral_swarm.effect",0,0,0,"0000",0,0},
+ {"filter.astral_glass.effect",0,0,0,"0000",0,0},
+ {"filter.astral_orbit.effect",0,0,0,"0000",0,0},
  {"template.effect",0,0,0,"0000",0,0},
  {"warp_tape.effect",0,0,0,"0000",0,0},
 };
@@ -331,6 +337,7 @@ int main(int argc,char**argv){
  if(fs::is_directory(root/"tessera"))
   for(auto&e:fs::directory_iterator(root/"tessera"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
+ const bool astralOnly=argc==4&&std::string(argv[3])=="--astral";
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
@@ -340,9 +347,9 @@ int main(int argc,char**argv){
  const bool latentOnly=argc==4&&std::string(argv[3])=="--latent";
  const bool stratosOnly=argc==4&&std::string(argv[3])=="--stratos";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
+     return astralOnly?p.filename().string().find(".astral_")==std::string::npos:diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==(diffusionOnly?4:(taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==(diffusionOnly?4:(astralOnly||taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -383,6 +390,29 @@ int main(int argc,char**argv){
    obs_data_release(cfg);
  }
  bool behavior=true;
+ if(file.filename().string().find(".astral_")!=std::string::npos&&state=="succeeded"){
+   auto wait=[&](obs_source_t*src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+   auto next=wait(source?effect:base);
+   behavior=frame.size()==W*H*4&&next.size()==frame.size()&&pixels>W*H/10&&max>min+20;
+   size_t animated=0;
+   if(behavior)for(size_t i=0;i<frame.size();i+=4)if(abs(int(next[i])-int(frame[i]))>2||abs(int(next[i+1])-int(frame[i+1]))>2||abs(int(next[i+2])-int(frame[i+2]))>2)animated++;
+   behavior&=animated>W*H/100;
+   if(source)behavior&=opaque==W*H;
+   else{
+     auto update=[&](double mix){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",mix);obs_source_update(effect,d);obs_data_release(d);};
+     behavior&=changed>W*H/20;
+     update(0);behavior&=wait(base)==reference;
+     auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
+     auto*alpha=obs_source_create("hs_audit_input","Astral alpha",d,nullptr);obs_data_release(d);obs_source_inc_showing(alpha);
+     auto dry=capture(alpha);obs_source_filter_remove(base,effect);obs_source_filter_add(alpha,effect);obs_set_output_source(0,alpha);
+     auto bypass=wait(alpha);update(1);auto wet=wait(alpha);
+     behavior&=dry.size()==W*H*4&&bypass.size()==dry.size()&&wet.size()==dry.size();
+     if(behavior)for(size_t i=0;i<dry.size();i+=4){for(int c=0;c<4;c++)behavior&=abs(int(bypass[i+c])-int(dry[i+c]))<=1;behavior&=wet[i+3]==dry[i+3];}
+     obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
+   }
+   std::cout<<"SHIPPED_ASTRAL "<<file.filename().string()<<" animated="<<animated<<" PASS="<<behavior<<std::endl;
+ }
+
  if(file.filename().string().rfind("source.aurelia_",0)==0){
    auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
      if(!root)return nullptr;

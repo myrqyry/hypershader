@@ -1,0 +1,41 @@
+// @label "Helical Moiré Biopolymer"
+// @description "Cerulean double helix with emerald rungs and sliding 4:5 luminous interference."
+// Native implementation from the supplied Astral Optics concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+uniform float twist_rate; // @min 0.1 @max 2 @step 0.01 @default 0.7 @label "Twist" @group "Geometry"
+uniform float rotation_speed; // @min 0 @max 2 @step 0.01 @default 0.5 @label "Rotation Speed" @group "Motion"
+uniform float rung_period; // @min 0.25 @max 1.5 @step 0.01 @default 0.65 @label "Rung Spacing" @group "Geometry"
+uniform float energy_speed; // @min 0 @max 5 @step 0.05 @default 1.4 @label "Energy Travel Speed" @group "Motion"
+uniform float glow_density; // @min 0.2 @max 2 @step 0.01 @default 1 @label "Glow Density" @group "Light"
+uniform float exposure; // @min 0.5 @max 2 @step 0.01 @default 1 @label "Exposure" @group "Light"
+uniform float quality; // @min 0 @max 2 @step 1 @default 1 @label "Quality (0 low / 1 standard / 2 high)" @group "Performance"
+float2 turn(float2 p,float a){float c=cos(a),s=sin(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float3 astral(float x){return 0.55+0.40*cos(6.2831853*(x+float3(0.0,0.33,0.67)));}
+float3 film(float3 x){x=max(x,0.0);return saturate(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14));}
+float glow(float d,float width){float q=d/max(width,0.001);return 1.0/(1.0+q*q);}
+float breathe(float phase){float p=frac(phase);float e=p<0.5?4.0*p*p*p:1.0-4.0*(1.0-p)*(1.0-p)*(1.0-p);return sin(3.14159265*e);}
+
+float3 helixField(float3 p,float t){
+ float2 q=turn(p.xz,p.y*twist_rate+t*rotation_speed);
+ float rail=length(float2(abs(q.x)-0.70,q.y));
+ float cell=(frac(p.y/rung_period+0.5)-0.5)*rung_period;
+ float rung=length(float3(max(abs(q.x)-0.70,0.0),q.y,cell));
+ float wave=0.25+0.75*pow(0.5+0.5*cos(6.2831853*p.y/(rung_period*1.25)-t*energy_speed),3.0);
+ return float3(0.12,0.55,1.0)*glow(rail,0.045)*(0.5+0.5*wave)+float3(0.04,1.0,0.43)*glow(rung,0.028)*wave;
+}
+void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){
+ float2 res=max(hs_resolution.xy,float2(1.0,1.0));
+ float2 uv=(fragCoord-res*0.5)/res.y;uv.y=-uv.y;
+ float3 ro=float3(0.0,0.0,5.2),rd=normalize(float3(uv,-1.15));
+ ro.xy=turn(ro.xy,0.18);rd.xy=turn(rd.xy,0.18);rd.yz=turn(rd.yz,0.16);
+ float3 col=float3(0.003,0.006,0.012);
+ int steps=quality<0.5?24:(quality<1.5?40:64);
+ float ds=4.0/float(steps);
+ for(int j=0;j<64;j++){
+  if(j>=steps)break;
+  float3 p=ro+rd*(3.2+(float(j)+0.5)*ds);
+  col+=helixField(p,hs_time)*ds*glow_density*0.85;
+ }
+ fragColor=float4(pow(film(col*exposure),float3(0.454545,0.454545,0.454545)),1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER

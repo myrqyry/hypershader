@@ -65,6 +65,12 @@ __pycache__/
 /data/shaders/root/previews/*
 !/data/shaders/root/audio_demo.effect
 !/data/shaders/root/filter.afterimage_press.effect
+!/data/shaders/root/source.astral_gimbal.effect
+!/data/shaders/root/source.astral_heart.effect
+!/data/shaders/root/source.astral_helix.effect
+!/data/shaders/root/filter.astral_swarm.effect
+!/data/shaders/root/filter.astral_glass.effect
+!/data/shaders/root/filter.astral_orbit.effect
 !/data/shaders/root/filter.contact_filaments.effect
 !/data/shaders/root/filter.contour_glyphs.effect
 !/data/shaders/root/filter.boiling_ink.effect
