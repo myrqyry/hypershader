@@ -41,11 +41,29 @@ inline QString shaderCatalogDisplayLabel(const QString &shaderPath, const QStrin
     return QFileInfo(shaderPath).completeBaseName();
 }
 
+inline bool shaderCatalogRequiresInputs(const hypershader_catalog_entry &entry)
+{
+    QString id = QStringLiteral("root/");
+    if (entry.category.startsWith(QStringLiteral("Collection / ")))
+        id += entry.category.mid(QStringLiteral("Collection / ").size()) + "/";
+    else if (entry.category == QStringLiteral("Rikiya Daily Practice"))
+        id += "rikiya/";
+    else if (entry.category != QStringLiteral("Library"))
+        return false;
+    id += QFileInfo(entry.path).fileName();
+    return hs_shader_requires_inputs(id.toUtf8().constData());
+}
+
 inline bool shaderCatalogMatches(const hypershader_catalog_entry &entry,
                                  const QString &query, const QString &category)
 {
-    if (!category.isEmpty() && entry.category != category)
+    if (category == QStringLiteral("requires-inputs")) {
+        if (!shaderCatalogRequiresInputs(entry)) return false;
+    } else if (category == QStringLiteral("ready")) {
+        if (shaderCatalogRequiresInputs(entry)) return false;
+    } else if (!category.isEmpty() && entry.category != category) {
         return false;
+    }
     const QString needle = query.trimmed();
     return needle.isEmpty() ||
            shaderCatalogDisplayLabel(entry.path, entry.category).contains(

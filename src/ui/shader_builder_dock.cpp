@@ -1102,7 +1102,8 @@ void ShaderBuilderDock::refreshManagerLists()
         m_shaderFilesList->clear();
     }
     if (m_shaderCategory)
-        previousCategory = m_shaderCategory->currentData().toString();
+        previousCategory = m_shaderCategory->currentIndex() >= 0
+            ? m_shaderCategory->currentData().toString() : QStringLiteral("ready");
 
     obs_enum_all_sources(enumActiveShaderSources, this);
 
@@ -1143,6 +1144,8 @@ void ShaderBuilderDock::refreshManagerLists()
     if (m_shaderCategory) {
         const QSignalBlocker blocker(m_shaderCategory);
         m_shaderCategory->clear();
+        m_shaderCategory->addItem("Ready for Review", "ready");
+        m_shaderCategory->addItem("Requires Inputs", "requires-inputs");
         m_shaderCategory->addItem("All Collections", QString());
         QStringList sorted = categories.values();
         sorted.sort(Qt::CaseInsensitive);

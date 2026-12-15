@@ -7,6 +7,7 @@
 #include <QTabWidget>
 #include <QListWidget>
 #include <QLineEdit>
+#include <QComboBox>
 #include <QScreen>
 #include <QTest>
 #include <QTimer>
@@ -24,7 +25,30 @@ static void run(){
  auto *status=dock?dock->findChild<QLabel*>("shaderLibraryLivePreviewStatus"):nullptr;
  auto *surface=dock?dock->findChild<QWidget*>("shaderLibraryLivePreview"):nullptr;
  auto *search=dock?dock->findChild<QLineEdit*>("shaderLibrarySearch"):nullptr;
- bool ready=dock&&tabs&&list&&status&&surface&&search;
+ auto *category=dock?dock->findChild<QComboBox*>("shaderLibraryCategory"):nullptr;
+ bool ready=dock&&tabs&&list&&status&&surface&&search&&category;
+ if(qEnvironmentVariableIsSet("HS_LIBRARY_INPUT_CATEGORY_ONLY")){
+  bool inputCategory=false;
+  if(ready){
+   dock->show();tabs->setCurrentIndex(1);QTest::qWait(300);
+  auto visibleCount=[&]{int n=0;for(int i=0;i<list->count();++i)n+=!list->item(i)->isHidden();return n;};
+  const int inputIndex=category->findData("requires-inputs");
+  const int readyIndex=category->findData("ready");
+  const int allIndex=category->findData(QString());
+  const bool startsReady=category->currentData().toString()=="ready";
+  if(inputIndex>=0&&readyIndex>=0&&allIndex>=0){
+   category->setCurrentIndex(allIndex);const int all=visibleCount();
+   category->setCurrentIndex(inputIndex);const int inputs=visibleCount();
+   search->setText("tessera_depth_dolly");const bool found=visibleCount()==1;
+   category->setCurrentIndex(readyIndex);const bool excluded=visibleCount()==0;
+   search->clear();const int normal=visibleCount();
+   inputCategory=startsReady&&inputs==56&&normal+inputs==all&&found&&excluded;
+   blog(LOG_INFO,"LIBRARY_INPUT_CATEGORY all=%d ready=%d inputs=%d initial=%d found=%d excluded=%d PASS=%d",all,normal,inputs,startsReady,found,excluded,inputCategory);
+  }
+  }
+  if(!inputCategory)blog(LOG_INFO,"LIBRARY_INPUT_CATEGORY test failed PASS=0");
+  main->close();return;
+ }
  bool pixels=false,retired=false,timeout=false,unchanged=false,filterPixels=false,leave=false;
  if(ready){
   auto *settings=obs_data_create();obs_data_set_string(settings,"shader_file","shaders/root/source.texture_channel_pack.effect");

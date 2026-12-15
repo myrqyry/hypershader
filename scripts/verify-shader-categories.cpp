@@ -40,6 +40,19 @@ int main(){
        std::string(category)=="collection:tessera","Tessera collection");
  check(hs_shader_category_display_name("collection:tessera",category,sizeof(category)) &&
        std::string(category)=="Tessera","Tessera display name");
- std::cout<<"CATEGORY_NAMING_UNIT PASS="<<(fails==0)<<" checks=19\n";
+ const char *depth="root/tessera/filter.tessera_depth_dolly.effect";
+ const char *depthLabel="Filter / Tessera / Depth Dolly";
+ check(hs_shader_category_matches("requires-inputs",depth,depthLabel,false),"Depth requires inputs");
+ check(!hs_shader_category_matches("filter",depth,depthLabel,false),"Depth excluded from regular filters");
+ check(hs_shader_category_matches("collection:tessera",depth,depthLabel,false),"Explicit collection retained");
+ check(hs_shader_category_matches("all",depth,depthLabel,false),"All retains depth");
+ check(hs_shader_category_matches("requires-inputs","root/source.audio_spectrum_orbit.effect","Source / Audio Spectrum Orbit",false),"Audio source requires input");
+ check(hs_shader_category_matches("requires-inputs","root/transitionfx/transition.tfx_texture_mask.effect","Transition / Texture Mask",false),"Mask transition requires input");
+ check(!hs_shader_category_matches("transition","root/transitionfx/transition.tfx_texture_mask.effect","Transition / Texture Mask",false),"Mask excluded from regular transitions");
+ check(!hs_shader_category_matches("requires-inputs","root/filter.astral_swarm.effect","Filter / Swarm",false),"Optional signals do not disqualify");
+ check(hs_shader_category_matches("filter","root/filter.liquid_light.effect","Filter / Liquid Light",false),"Optional audio keeps filter available");
+ check(!hs_shader_category_matches("requires-inputs",depth,depthLabel,true),"User presets unaffected");
+ check(hs_shader_category_display_name("requires-inputs",category,sizeof(category))&&std::string(category)=="Requires Inputs","Category name");
+ std::cout<<"CATEGORY_NAMING_UNIT PASS="<<(fails==0)<<" checks=30\n";
  return fails?1:0;
 }

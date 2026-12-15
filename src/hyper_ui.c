@@ -1508,6 +1508,7 @@ static void shader_category_fill_options(obs_property_t *list, const char *prefe
     shader_category_append(list, "source");
     shader_category_append(list, "filter");
     shader_category_append(list, "transition");
+    shader_category_append(list, "requires-inputs");
     for (size_t i = 0; i < dynamic_examples_count; ++i) {
         char id[160];
         if (hs_shader_category_for(dynamic_examples[i].id,

@@ -741,6 +741,13 @@ After installing and restarting OBS:
 5. For shaders that request texture channels, configure the corresponding optional input slots.
 6. For an authored file outside the bundled library, choose **Custom File**.
 
+Effects requiring a configured audio signal, Sight data, texture or mask, or
+other source setup are grouped under **Requires Inputs** rather than the
+default Sources, Filters and Transitions lists. The Shader Manager opens in
+**Ready for Review**; choose **Requires Inputs** or **All Collections** to
+browse the rest. Named collections still include their complete membership,
+and effects with only optional input modulation remain in the normal lists.
+
 Shader categories and friendly names are presentation-only. Stored shader paths and preset IDs remain stable so browsing the library does not rewrite existing scenes.
 
 ## Writing a native hypershader shader

@@ -61,6 +61,75 @@ static inline bool hs_shader_category_for(const char *id, const char *label,
     return role && snprintf(out, cap, "%s", role) < (int)cap;
 }
 
+/* Curated built-in effects whose intended look requires configured input.
+ * Keep optional modulation out of this group. Exact library-relative IDs
+ * preserve custom presets and avoid classifying by an incidental uniform. */
+static inline bool hs_shader_requires_inputs(const char *id)
+{
+    static const char *const required[] = {
+        "root/audio_demo.effect",
+        "root/beauty-studio/filter.bright_eyes.effect",
+        "root/beauty-studio/filter.complexion.effect",
+        "root/beauty-studio/filter.dewdrop.effect",
+        "root/beauty-studio/filter.face_sculpt.effect",
+        "root/beauty-studio/filter.lashline.effect",
+        "root/beauty-studio/filter.lip_glaze.effect",
+        "root/beauty-studio/filter.porcelain.effect",
+        "root/beauty-studio/filter.rosewater.effect",
+        "root/beauty-studio/filter.studio_light.effect",
+        "root/filter.contact_filaments.effect",
+        "root/filter.crowd_glow.effect",
+        "root/filter.face_mesh_wireframe.effect",
+        "root/filter.particle_fountain.effect",
+        "root/filter.pattern_studio.effect",
+        "root/filter.pattern_studio_living.effect",
+        "root/filter.reactive_sprite.effect",
+        "root/filter.reference_finish.effect",
+        "root/filter.sight_baked_pbr.effect",
+        "root/filter.sight_depth_glass.effect",
+        "root/filter.sight_flow_echo.effect",
+        "root/filter.sight_flow_sparks.effect",
+        "root/filter.sight_flow_warp.effect",
+        "root/filter.sight_hand_highlights.effect",
+        "root/filter.sight_hand_ripples.effect",
+        "root/filter.sight_motion_pulse.effect",
+        "root/filter.sight_presence_wash.effect",
+        "root/filter.sight_relight.effect",
+        "root/filter.sight_semantic_materials.effect",
+        "root/filter.sight_semantic_prism.effect",
+        "root/filter.sight_subject_frame.effect",
+        "root/filter.sight_temporal_reflections.effect",
+        "root/filter.sight_text_scramble.effect",
+        "root/filter.temporal_ghosts.effect",
+        "root/filter.topographic_etch.effect",
+        "root/filter.type_video_fill.effect",
+        "root/source.audio_spectrum_orbit.effect",
+        "root/source.phosphor_scope.effect",
+        "root/source.reactive_sprite.effect",
+        "root/source.spectral_strata.effect",
+        "root/source.texture_channel_pack.effect",
+        "root/tessera/filter.tessera_chromatic_geometry.effect",
+        "root/tessera/filter.tessera_depth_dolly.effect",
+        "root/tessera/filter.tessera_depth_fracture.effect",
+        "root/tessera/filter.tessera_depth_stipple.effect",
+        "root/tessera/filter.tessera_geometry_trails.effect",
+        "root/tessera/filter.tessera_parallax_orbit.effect",
+        "root/tessera/filter.tessera_perspective_morph.effect",
+        "root/tessera/filter.tessera_point_cloud.effect",
+        "root/tessera/filter.tessera_spatial_dissolve.effect",
+        "root/tessera/filter.tessera_spatial_puppet.effect",
+        "root/tessera/filter.tessera_subject_choreography.effect",
+        "root/tessera/filter.tessera_surface_memory.effect",
+        "root/tessera/filter.tessera_temporal_sculpture.effect",
+        "root/tessera/filter.tessera_tracking_ink.effect",
+        "root/transitionfx/transition.tfx_texture_mask.effect",
+    };
+    if (!id) return false;
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+        if (strcmp(id, required[i]) == 0) return true;
+    return false;
+}
+
 static inline bool hs_shader_category_matches(const char *category,
                                                const char *id,
                                                const char *label,
@@ -77,8 +146,10 @@ static inline bool hs_shader_category_matches(const char *category,
         return hs_shader_collection(id, collection, sizeof(collection)) &&
                strcmp(category + 11, collection) == 0;
     }
+    if (strcmp(category, "requires-inputs") == 0)
+        return hs_shader_requires_inputs(id);
     const char *role = hs_shader_category_role(label);
-    return role && strcmp(category, role) == 0;
+    return role && strcmp(category, role) == 0 && !hs_shader_requires_inputs(id);
 }
 
 static inline bool hs_shader_category_display_name(const char *category,
@@ -91,6 +162,7 @@ static inline bool hs_shader_category_display_name(const char *category,
     else if (strcmp(category, "filter") == 0) name = "Filters";
     else if (strcmp(category, "transition") == 0) name = "Transitions";
     else if (strcmp(category, "user") == 0) name = "My Presets";
+    else if (strcmp(category, "requires-inputs") == 0) name = "Requires Inputs";
     else if (strcmp(category, "collection:shabon") == 0) name = "Shabon FX";
     else if (strcmp(category, "collection:rikiya") == 0) name = "Rikiya";
     if (name)

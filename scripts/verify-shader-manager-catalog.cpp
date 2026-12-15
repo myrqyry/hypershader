@@ -61,7 +61,17 @@ int main(int argc,char **argv) {
     for(const auto &e:installed)
         installedPFrame|=e.category=="Library" &&
             QFileInfo(e.path).fileName()=="pframe_drift.effect";
-    const bool pass=found.size()==6&&loose&&library&&applied&&quarantined&&
+    const hypershader_catalog_entry depth{shaders+"/root/tessera/filter.tessera_depth_dolly.effect","Collection / tessera"};
+    const hypershader_catalog_entry normal{shaders+"/root/filter.astral_swarm.effect","Library"};
+    const hypershader_catalog_entry appliedDepth{shaders+"/builder-applied/filter.tessera_depth_dolly.effect","Applied"};
+    const bool inputCategories=shaderCatalogMatches(depth,{},"requires-inputs")&&
+        !shaderCatalogMatches(depth,{},"ready")&&
+        shaderCatalogMatches(depth,{},"Collection / tessera")&&
+        shaderCatalogMatches(depth,{},QString())&&
+        shaderCatalogMatches(normal,{},"ready")&&
+        !shaderCatalogMatches(normal,{},"requires-inputs")&&
+        !shaderCatalogMatches(appliedDepth,{},"requires-inputs");
+    const bool pass=inputCategories&&found.size()==6&&loose&&library&&applied&&quarantined&&
         namedFilter&&namedSource&&namedTransition&&
         shaderCatalogMatches({shaders+"/root/portrait.effect","Library"},
                              "soft portrait",QString())&&
