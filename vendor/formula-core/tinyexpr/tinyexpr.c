@@ -221,7 +221,7 @@ static const te_variable functions[] = {
     {0, 0, 0, 0}
 };
 
-static const te_variable *find_builtin(const char *name, int len) {
+static const te_variable *find_builtin(const char *name, size_t len) {
     int imin = 0, imax = sizeof(functions) / sizeof(te_variable) - 2;
 
     while (imax >= imin) {
@@ -234,7 +234,7 @@ static const te_variable *find_builtin(const char *name, int len) {
     return 0;
 }
 
-static const te_variable *find_lookup(const state *s, const char *name, int len) {
+static const te_variable *find_lookup(const state *s, const char *name, size_t len) {
     int i;
     for (i = 0; s->lookup && i < s->lookup_len; ++i) {
         const te_variable *var = s->lookup + i;
@@ -711,7 +711,7 @@ te_expr *te_compile(const char *expression, const te_variable *variables, int va
     if (s.type != TOK_END) {
         te_free(root);
         if (error) {
-            *error = s.next - expression;
+            *error = s.next - expression > INT_MAX ? INT_MAX : (int)(s.next - expression);
             if (*error == 0) *error = 1;
         }
         return NULL;

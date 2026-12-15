@@ -88,6 +88,26 @@ class ReleaseSourceTest(unittest.TestCase):
         with tarfile.open(self.output) as archive:
             self.assertEqual(archive.extractfile(path).read(), b"candidate\nsecond line\n")
 
+    def test_archive_command_does_not_scale_with_file_count(self):
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("stage_source", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.git("restore", "data/shaders/current.effect")
+        for i in range(400):
+            self.write("src/" + str(i) + "_" + "x" * 100 + ".c", "fixture")
+        self.commit()
+        original = subprocess.run
+        def limited(args, *a, **kw):
+            if "archive" in args and len(subprocess.list2cmdline(args)) > 30000:
+                raise OSError("simulated Windows command length limit")
+            return original(args, *a, **kw)
+        with patch.object(subprocess, "run", limited):
+            module.stage(self.repo, "HEAD", self.output)
+        with tarfile.open(self.output) as archive:
+            self.assertEqual(sum(m.isfile() and m.name.startswith("src/") for m in archive), 401)
+
     def test_new_tracked_asset_fails_closed(self):
         self.write("data/shaders/current.effect", "candidate")
         self.write("data/shaders/new.effect", "unclassified")

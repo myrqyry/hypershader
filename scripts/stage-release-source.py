@@ -56,10 +56,25 @@ def stage(repo: Path, ref: str, output: Path):
     # Check the resulting archive too (e.g. export-ignore attributes).
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         archive = Path(temp) / "candidate.tar"
-        with archive.open("wb") as stream:
-            subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-                            "--literal-pathspecs", "-C", str(repo), "archive", "--format=tar", commit, "--", *paths],
-                           stdout=stream, check=True)
+        # Avoid passing the entire file inventory through the Windows command
+        # line. Stream the committed tree and keep only the reviewed paths.
+        selected = set(paths)
+        with subprocess.Popen(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                               "-C", str(repo), "archive", "--format=tar", commit],
+                              stdout=subprocess.PIPE) as process:
+            with tarfile.open(fileobj=process.stdout, mode="r|") as source, tarfile.open(archive, "w") as dest:
+                for member in source:
+                    if member.isdir():
+                        continue
+                    if not member.isfile():
+                        raise ValueError("Unexpected nonregular archive member")
+                    if member.name in selected:
+                        dest.addfile(member, source.extractfile(member))
+            # Drain trailing tar padding before waiting for Git.
+            while process.stdout.read(65536):
+                pass
+            if process.wait():
+                raise subprocess.CalledProcessError(process.returncode, process.args)
         with tarfile.open(archive) as stream:
             members = stream.getmembers()
             if any(not (m.isfile() or m.isdir()) for m in members):
