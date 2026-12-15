@@ -1508,7 +1508,6 @@ static void shader_category_fill_options(obs_property_t *list, const char *prefe
     shader_category_append(list, "source");
     shader_category_append(list, "filter");
     shader_category_append(list, "transition");
-    shader_category_append(list, "requires-inputs");
     for (size_t i = 0; i < dynamic_examples_count; ++i) {
         char id[160];
         if (hs_shader_category_for(dynamic_examples[i].id,
@@ -1542,11 +1541,13 @@ static void shader_picker_fill(obs_property_t *picker,
     obs_property_list_add_int(picker, "Choose a shader...", -1);
     const char *selected_path = settings
         ? obs_data_get_string(settings, "shader_file") : NULL;
+    const char *plugins = settings ? obs_data_get_string(settings, "shader_plugin_filter") : "all";
     const int64_t selected_id = shader_ui_preset_for(selected_path);
     bool selected_present = false;
     for (size_t i = 0; i < dynamic_examples_count; ++i) {
         const struct example_desc *ex = &dynamic_examples[i];
-        if (!hs_shader_category_matches(category, ex->id, ex->label, false))
+        if (!hs_shader_category_matches(category, ex->id, ex->label, false) ||
+            !hs_shader_plugin_matches(plugins, hs_shader_plugin_flags(ex->id)))
             continue;
         const int64_t id = shader_example_preset_id(ex->id);
         char label[PATH_MAX];
@@ -1558,7 +1559,8 @@ static void shader_picker_fill(obs_property_t *picker,
     }
     for (int i = 0; i < user_preset_count; ++i) {
         if (!hs_shader_category_matches(category, user_preset_paths[i],
-                                       user_preset_names[i], true))
+                                       user_preset_names[i], true) ||
+            !hs_shader_plugin_matches(plugins, 0))
             continue;
         char label[PATH_MAX];
         if (!hs_shader_category_item_label(category, user_preset_names[i],
@@ -1611,7 +1613,9 @@ static bool shader_category_changed2(void *priv, obs_properties_t *props,
         load_user_presets_internal();
     const char *category = obs_data_get_string(settings, "shader_category");
     if (!shader_category_available(category)) {
-        category = "all";
+        category = s && s->kind == HYPER_KIND_SOURCE ? "source" :
+                   s && s->kind == HYPER_KIND_TRANSITION ? "transition" : "filter";
+        if (!shader_category_available(category)) category = "all";
         obs_data_set_string(settings, "shader_category", category);
     }
     obs_property_t *categories = obs_properties_get(props, "shader_category");
@@ -3176,6 +3180,7 @@ void hyper_ui_get_defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "ui_page", "general");
 	obs_data_set_default_int(settings, "preset", -1);
     obs_data_set_default_string(settings, "shader_category", "filter");
+    obs_data_set_default_string(settings, "shader_plugin_filter", "all");
 	obs_data_set_default_int(settings, "preset_schema", 2);
 	obs_data_set_default_int(settings, "input_mode", INPUT_MODE_SOURCE);
 	obs_data_set_default_double(settings, "speed", 1.0);
@@ -3269,6 +3274,17 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
         category, "Show a collection or shader type. Changing this does not"
                   " replace the shader currently running.");
     obs_property_set_modified_callback2(category, shader_category_changed2, data);
+
+    obs_property_t *plugins = obs_properties_add_list(
+        props, "shader_plugin_filter", "External Plugins",
+        OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+    for (size_t i = 0; i < sizeof(hs_shader_plugin_filters) / sizeof(hs_shader_plugin_filters[0]); ++i)
+        obs_property_list_add_string(plugins, hs_shader_plugin_filters[i].label,
+                                     hs_shader_plugin_filters[i].id);
+    obs_property_set_long_description(plugins,
+        "Filter the chosen category by declared required external plugins. "
+        "Native audio, textures and optional integrations are not plugin requirements.");
+    obs_property_set_modified_callback2(plugins, shader_category_changed2, data);
 
     obs_property_t *preset = obs_properties_add_list(
         props, "preset", obs_module_text("ShaderPreset"),

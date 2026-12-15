@@ -738,6 +738,14 @@ void ShaderBuilderDock::setupManagerUI()
     connect(m_shaderCategory, &QComboBox::currentIndexChanged, this,
             [this](int) { filterShaderFiles(); });
 
+    m_shaderPluginFilter = new QComboBox(m_managerWidget);
+    m_shaderPluginFilter->setObjectName("shaderLibraryPluginFilter");
+    m_shaderPluginFilter->setToolTip("Filter by required external plugin");
+    for (const auto &option : hs_shader_plugin_filters)
+        m_shaderPluginFilter->addItem(QString::fromUtf8(option.label), QString::fromUtf8(option.id));
+    connect(m_shaderPluginFilter, &QComboBox::currentIndexChanged, this,
+            [this](int) { filterShaderFiles(); });
+
     m_shaderViewMode = new QComboBox(m_managerWidget);
     m_shaderViewMode->setObjectName("shaderLibraryViewMode");
     m_shaderViewMode->addItem("Gallery");
@@ -751,6 +759,7 @@ void ShaderBuilderDock::setupManagerUI()
     filterRow->addWidget(m_shaderCategory, 2);
     filterRow->addWidget(m_shaderViewMode, 1);
     layout->addLayout(filterRow);
+    layout->addWidget(m_shaderPluginFilter);
 
     m_shaderFilesList = new QListWidget(m_managerWidget);
     m_shaderFilesList->setObjectName("shaderLibraryFiles");
@@ -943,7 +952,8 @@ void ShaderBuilderDock::filterShaderFiles()
             item->data(Qt::UserRole).toString(),
             item->data(Qt::UserRole + 1).toString()
         };
-        const bool match = shaderCatalogMatches(shader, text, category);
+        const bool match = shaderCatalogMatches(shader, text, category,
+            m_shaderPluginFilter ? m_shaderPluginFilter->currentData().toString() : QString());
         item->setHidden(!match);
         if (match) {
             ++visible;
@@ -1103,7 +1113,7 @@ void ShaderBuilderDock::refreshManagerLists()
     }
     if (m_shaderCategory)
         previousCategory = m_shaderCategory->currentIndex() >= 0
-            ? m_shaderCategory->currentData().toString() : QStringLiteral("ready");
+            ? m_shaderCategory->currentData().toString() : QString();
 
     obs_enum_all_sources(enumActiveShaderSources, this);
 
@@ -1144,9 +1154,10 @@ void ShaderBuilderDock::refreshManagerLists()
     if (m_shaderCategory) {
         const QSignalBlocker blocker(m_shaderCategory);
         m_shaderCategory->clear();
-        m_shaderCategory->addItem("Ready for Review", "ready");
-        m_shaderCategory->addItem("Requires Inputs", "requires-inputs");
-        m_shaderCategory->addItem("All Collections", QString());
+        m_shaderCategory->addItem("All Shaders", QString());
+        m_shaderCategory->addItem("Sources", "source");
+        m_shaderCategory->addItem("Filters", "filter");
+        m_shaderCategory->addItem("Transitions", "transition");
         QStringList sorted = categories.values();
         sorted.sort(Qt::CaseInsensitive);
         for (const QString &category : sorted)

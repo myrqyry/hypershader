@@ -124,6 +124,7 @@ private:
 	QListWidget *m_shaderFilesList;
 	QLineEdit *m_shaderSearch;
 	QComboBox *m_shaderCategory;
+	QComboBox *m_shaderPluginFilter = nullptr;
 	QComboBox *m_shaderViewMode;
 	QLabel *m_shaderFileCount;
 	QLabel *m_shaderSelectionInfo;

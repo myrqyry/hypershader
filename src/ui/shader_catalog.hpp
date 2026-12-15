@@ -41,7 +41,7 @@ inline QString shaderCatalogDisplayLabel(const QString &shaderPath, const QStrin
     return QFileInfo(shaderPath).completeBaseName();
 }
 
-inline bool shaderCatalogRequiresInputs(const hypershader_catalog_entry &entry)
+inline unsigned shaderCatalogPluginFlags(const hypershader_catalog_entry &entry)
 {
     QString id = QStringLiteral("root/");
     if (entry.category.startsWith(QStringLiteral("Collection / ")))
@@ -51,16 +51,19 @@ inline bool shaderCatalogRequiresInputs(const hypershader_catalog_entry &entry)
     else if (entry.category != QStringLiteral("Library"))
         return false;
     id += QFileInfo(entry.path).fileName();
-    return hs_shader_requires_inputs(id.toUtf8().constData());
+    return hs_shader_plugin_flags(id.toUtf8().constData());
 }
 
 inline bool shaderCatalogMatches(const hypershader_catalog_entry &entry,
-                                 const QString &query, const QString &category)
+                                 const QString &query, const QString &category,
+                                 const QString &plugins = QString())
 {
-    if (category == QStringLiteral("requires-inputs")) {
-        if (!shaderCatalogRequiresInputs(entry)) return false;
-    } else if (category == QStringLiteral("ready")) {
-        if (shaderCatalogRequiresInputs(entry)) return false;
+    if (!hs_shader_plugin_matches(plugins.toUtf8().constData(), shaderCatalogPluginFlags(entry)))
+        return false;
+    if (category == "source" || category == "filter" || category == "transition") {
+        const QByteArray label = shaderCatalogDisplayLabel(entry.path, entry.category).toUtf8();
+        const char *role = hs_shader_category_role(label.constData());
+        if (!role || category != QString::fromLatin1(role)) return false;
     } else if (!category.isEmpty() && entry.category != category) {
         return false;
     }

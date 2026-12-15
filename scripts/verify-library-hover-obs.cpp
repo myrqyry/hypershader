@@ -31,20 +31,24 @@ static void run(){
   bool inputCategory=false;
   if(ready){
    dock->show();tabs->setCurrentIndex(1);QTest::qWait(300);
-  auto visibleCount=[&]{int n=0;for(int i=0;i<list->count();++i)n+=!list->item(i)->isHidden();return n;};
-  const int inputIndex=category->findData("requires-inputs");
-  const int readyIndex=category->findData("ready");
-  const int allIndex=category->findData(QString());
-  const bool startsReady=category->currentData().toString()=="ready";
-  if(inputIndex>=0&&readyIndex>=0&&allIndex>=0){
-   category->setCurrentIndex(allIndex);const int all=visibleCount();
-   category->setCurrentIndex(inputIndex);const int inputs=visibleCount();
-   search->setText("tessera_depth_dolly");const bool found=visibleCount()==1;
-   category->setCurrentIndex(readyIndex);const bool excluded=visibleCount()==0;
-   search->clear();const int normal=visibleCount();
-   inputCategory=startsReady&&inputs==56&&normal+inputs==all&&found&&excluded;
-   blog(LOG_INFO,"LIBRARY_INPUT_CATEGORY all=%d ready=%d inputs=%d initial=%d found=%d excluded=%d PASS=%d",all,normal,inputs,startsReady,found,excluded,inputCategory);
-  }
+   auto *plugins=dock->findChild<QComboBox*>("shaderLibraryPluginFilter");
+   auto visibleCount=[&]{int n=0;for(int i=0;i<list->count();++i)n+=!list->item(i)->isHidden();return n;};
+   const int filterIndex=category->findData("filter"),sourceIndex=category->findData("source"),transitionIndex=category->findData("transition");
+   const int allIndex=category->findData(QString());
+   if(plugins&&filterIndex>=0&&sourceIndex>=0&&transitionIndex>=0&&allIndex>=0){
+    auto select=[&](const char*id){plugins->setCurrentIndex(plugins->findData(id));};
+    category->setCurrentIndex(allIndex);select("all");const int all=visibleCount();
+    select("required");const int required=visibleCount();
+    select("none");const int normal=visibleCount();
+    category->setCurrentIndex(filterIndex);select("sight");const int sight=visibleCount();
+    search->setText("tessera_depth_dolly");const bool found=visibleCount()==1;
+    select("none");const bool excluded=visibleCount()==0;search->clear();
+    select("timeline");const bool timeline=visibleCount()==1;
+    category->setCurrentIndex(sourceIndex);select("sight");const bool roleIsolated=visibleCount()==0;
+    category->setCurrentIndex(transitionIndex);select("none");const bool maskIncluded=visibleCount()==42;
+    inputCategory=required==32&&sight==31&&normal+required==all&&found&&excluded&&timeline&&roleIsolated&&maskIncluded;
+    blog(LOG_INFO,"LIBRARY_INPUT_CATEGORY all=%d no_plugins=%d required=%d sight=%d found=%d excluded=%d timeline=%d role_isolated=%d mask=%d PASS=%d",all,normal,required,sight,found,excluded,timeline,roleIsolated,maskIncluded,inputCategory);
+   }
   }
   if(!inputCategory)blog(LOG_INFO,"LIBRARY_INPUT_CATEGORY test failed PASS=0");
   main->close();return;

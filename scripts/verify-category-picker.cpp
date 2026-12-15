@@ -79,8 +79,7 @@ static CatalogCounts countActualShaders(const std::filesystem::path&data) {
                                             ent.path().c_str()))continue;
      string name(label);
      counts.all++;
-     if(hs_shader_requires_inputs(path.c_str()))counts.inputs++;
-     else {
+     {
        if(name.rfind("Source / ",0)==0)counts.source++;
        if(name.rfind("Filter / ",0)==0)counts.filter++;
        if(name.rfind("Transition / ",0)==0)counts.transition++;
@@ -123,34 +122,37 @@ int main(int argc,char**argv) {
  }
  if(inputsOnly){
    bool good=true;
+   const auto counts=countActualShaders(argv[2]);
    for(const char*kind:{"hypershader_filter","hypershader_source","hypershader_transition"}){
      auto*source=obs_source_create(kind,kind,nullptr,nullptr);
      auto*settings=source?obs_source_get_settings(source):nullptr;
      auto*props=source?obs_source_properties(source):nullptr;
      auto*category=props?obs_properties_get(props,"shader_category"):nullptr;
+     auto*plugins=props?obs_properties_get(props,"shader_plugin_filter"):nullptr;
      auto*preset=props?obs_properties_get(props,"preset"):nullptr;
-     if(!category||!preset||!settings){good=false;continue;}
-     bool categoryFound=false;
-     for(size_t i=0;i<obs_property_list_item_count(category);i++)
-       categoryFound|=string(obs_property_list_item_string(category,i))=="requires-inputs"&&string(obs_property_list_item_name(category,i))=="Requires Inputs";
-     good&=check(categoryFound,"Requires Inputs category exists");
-     const char*role=string(kind)=="hypershader_filter"?"filter":string(kind)=="hypershader_source"?"source":"transition";
-     const char*target=string(role)=="filter"?"Depth Dolly":string(role)=="source"?"Audio Spectrum Orbit":"Texture Mask";
-     const char*pathPart=string(role)=="filter"?"filter.tessera_depth_dolly.effect":string(role)=="source"?"source.audio_spectrum_orbit.effect":"transition.tfx_texture_mask.effect";
+     if(!category||!plugins||!preset||!settings){good=false;continue;}
+     const string role=string(kind)=="hypershader_filter"?"filter":string(kind)=="hypershader_source"?"source":"transition";
+     const char*target=role=="filter"?"Depth Dolly":role=="source"?"Audio Spectrum Orbit":"Texture Mask";
+     const char*pathPart=role=="filter"?"filter.tessera_depth_dolly.effect":role=="source"?"source.audio_spectrum_orbit.effect":"transition.tfx_texture_mask.effect";
+     size_t total=role=="filter"?counts.filter:role=="source"?counts.source:counts.transition;
+     size_t sight=role=="filter"?31:0,timeline=role=="filter"?1:0;
      auto contains=[&](const string&text){long long id=0;for(size_t i=1;i+1<obs_property_list_item_count(preset);i++)if(string(obs_property_list_item_name(preset,i)).find(text)!=string::npos)id=obs_property_list_item_int(preset,i);return id;};
-     good&=check(contains(target)==0,"Requires input effect absent from normal role");
-     obs_data_set_string(settings,"shader_category","requires-inputs");
-     good&=check(obs_property_modified(category,settings),"Inputs category callback");
-     good&=countPicker(props,settings,"requires-inputs",56);
-     auto id=contains(target);good&=check(id!=0,"Required effect selectable");
+     auto apply=[&](const char*filter,size_t n){obs_data_set_string(settings,"shader_plugin_filter",filter);return check(obs_property_modified(plugins,settings),"Dependency callback")&&countPicker(props,settings,role.c_str(),n);};
+     auto id=contains(target);good&=check(id!=0,"Shader remains in original role");
+     good&=countPicker(props,settings,role.c_str(),total);
+     good&=apply("sight",sight);good&=check((contains(target)!=0)==(role=="filter"),"Role and Sight intersect");
+     good&=apply("timeline",timeline);good&=check((contains("Crowd Glow")!=0)==(role=="filter"),"Role and Timeline intersect");
+     good&=apply("none",total-sight-timeline);
+     good&=check((contains(target)!=0)==(role!="filter"),"Native audio and texture remain no-plugin");
+     good&=apply("all",total);
      if(id){
        obs_data_set_int(settings,"preset",id);
-       good&=check(obs_property_modified(preset,settings),"Select required effect");
+       good&=check(obs_property_modified(preset,settings),"Select original role effect");
        string path=obs_data_get_string(settings,"shader_file");
        good&=check(path.find(pathPart)!=string::npos,"Correct saved shader path");
-       obs_data_set_string(settings,"shader_category",role);
-       good&=check(obs_property_modified(category,settings),"Return to normal role");
-       good&=check(path==obs_data_get_string(settings,"shader_file")&&contains(target)==id,"Current shader preserved when browsing");
+       obs_data_set_string(settings,"shader_plugin_filter",role=="filter"?"none":"sight");
+       good&=check(obs_property_modified(plugins,settings),"Browse excluding selected effect");
+       good&=check(path==obs_data_get_string(settings,"shader_file")&&contains(target)==id,"Current shader preserved");
      }
      obs_properties_destroy(props);obs_data_release(settings);obs_source_release(source);
    }
@@ -158,7 +160,7 @@ int main(int argc,char**argv) {
  }
  bool good=true;
  const auto count=countActualShaders(argv[2]);
- good &=check(count.all==count.source+count.filter+count.transition+count.inputs,
+ good &=check(count.all==count.source+count.filter+count.transition,
              "All installed shader files classified");
  good &=check(count.shabon>=20 && count.rikiya>=50,
              "Real Shabon/Rikiya installations are scanned");

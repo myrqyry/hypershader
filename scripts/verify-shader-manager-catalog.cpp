@@ -64,13 +64,14 @@ int main(int argc,char **argv) {
     const hypershader_catalog_entry depth{shaders+"/root/tessera/filter.tessera_depth_dolly.effect","Collection / tessera"};
     const hypershader_catalog_entry normal{shaders+"/root/filter.astral_swarm.effect","Library"};
     const hypershader_catalog_entry appliedDepth{shaders+"/builder-applied/filter.tessera_depth_dolly.effect","Applied"};
-    const bool inputCategories=shaderCatalogMatches(depth,{},"requires-inputs")&&
-        !shaderCatalogMatches(depth,{},"ready")&&
-        shaderCatalogMatches(depth,{},"Collection / tessera")&&
+    const bool inputCategories=shaderCatalogMatches(depth,{},"filter","sight")&&
+        !shaderCatalogMatches(depth,{},"filter","none")&&
+        !shaderCatalogMatches(depth,{},"source","sight")&&
+        shaderCatalogMatches(depth,{},"Collection / tessera","sight")&&
         shaderCatalogMatches(depth,{},QString())&&
-        shaderCatalogMatches(normal,{},"ready")&&
-        !shaderCatalogMatches(normal,{},"requires-inputs")&&
-        !shaderCatalogMatches(appliedDepth,{},"requires-inputs");
+        shaderCatalogMatches(normal,{},"filter","none")&&
+        !shaderCatalogMatches(normal,{},"filter","sight")&&
+        !shaderCatalogMatches(appliedDepth,{},QString(),"sight");
     const bool pass=inputCategories&&found.size()==6&&loose&&library&&applied&&quarantined&&
         namedFilter&&namedSource&&namedTransition&&
         shaderCatalogMatches({shaders+"/root/portrait.effect","Library"},

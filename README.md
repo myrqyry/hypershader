@@ -741,12 +741,13 @@ After installing and restarting OBS:
 5. For shaders that request texture channels, configure the corresponding optional input slots.
 6. For an authored file outside the bundled library, choose **Custom File**.
 
-Effects requiring a configured audio signal, Sight data, texture or mask, or
-other source setup are grouped under **Requires Inputs** rather than the
-default Sources, Filters and Transitions lists. The Shader Manager opens in
-**Ready for Review**; choose **Requires Inputs** or **All Collections** to
-browse the rest. Named collections still include their complete membership,
-and effects with only optional input modulation remain in the normal lists.
+Sources, Filters, Transitions and named collections retain their complete
+membership. Use the separate **External Plugins** filter to show effects
+that require LLL.sight or Timeline, effects with no declared required
+external plugin, or all effects. Native audio, textures, native Face Mesh
+models and optional plugin enhancements are not external plugin requirements.
+A required plugin flag describes the shader's dependency, not whether that
+plugin is installed or providing a valid signal.
 
 Shader categories and friendly names are presentation-only. Stored shader paths and preset IDs remain stable so browsing the library does not rewrite existing scenes.
 
