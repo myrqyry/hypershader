@@ -89,22 +89,26 @@ class ReleaseSourceTest(unittest.TestCase):
             self.assertEqual(archive.extractfile(path).read(), b"candidate\nsecond line\n")
 
     def test_archive_command_does_not_scale_with_file_count(self):
-        import importlib.util
-        from unittest.mock import patch
-        spec = importlib.util.spec_from_file_location("stage_source", SCRIPT)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        import json
+        import os
         self.git("restore", "data/shaders/current.effect")
         for i in range(400):
             self.write("src/" + str(i) + "_" + "x" * 100 + ".c", "fixture")
         self.commit()
-        original = subprocess.run
-        def limited(args, *a, **kw):
-            if "archive" in args and len(subprocess.list2cmdline(args)) > 30000:
-                raise OSError("simulated Windows command length limit")
-            return original(args, *a, **kw)
-        with patch.object(subprocess, "run", limited):
-            module.stage(self.repo, "HEAD", self.output)
+        trace = self.root / "git-trace.jsonl"
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--repo", str(self.repo),
+             "--output", str(self.output)],
+            env={**os.environ, "GIT_TRACE2_EVENT": str(trace)},
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # Git reports the actual subprocess arguments on all supported hosts.
+        # Measure their Windows command-line encoding even on Linux.
+        events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+        commands = [e["argv"] for e in events
+                    if e.get("event") == "start" and "archive" in e.get("argv", [])]
+        self.assertEqual(len(commands), 1, commands)
+        self.assertLess(len(subprocess.list2cmdline(commands[0])), 30000)
         with tarfile.open(self.output) as archive:
             self.assertEqual(sum(m.isfile() and m.name.startswith("src/") for m in archive), 401)
 
