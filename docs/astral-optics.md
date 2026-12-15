@@ -56,3 +56,25 @@ readback, visible animation, correct source/filter classification, no
 unrequested audio/Sight/texture inputs, filter bypass and translucent alpha
 preservation. This is not a 4K frame-rate benchmark, visual parity test,
 cross-platform qualification or a live broadcast test.
+
+
+## Showcase previews
+
+The OBS plugin starter's native visual showcase runner (revision
+23476be) captured the installed module on an isolated libobs instance
+using the physical NVIDIA RTX 2070 SUPER. Six shader stills are stored
+under the standard SHA-256-keyed preview names in the shader library.
+A 640x360, 90-frame native capture per effect was encoded into a
+45-frame, three-second animated WebP for local review. Sources used a
+synthetic color-bar fixture (unused by the generators); filters used a
+generated dark optical scene with moving luminous detail and a dry
+baseline. The contact sheets were visually inspected. Each shader
+loaded successfully and its pixels differed from the baseline.
+
+The stills are catalog assets, not synthetic render approximations.
+The animated gallery, inputs, manifests and logs are retained locally
+outside Git. The generic runner emitted a missing UI task handler
+warning during shader loading but completed each native capture and
+shutdown. These are visual previews, not performance or live GUI
+qualification. The shader catalog currently consumes PNG stills, not
+animated WebPs.

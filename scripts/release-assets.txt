@@ -315,3 +315,9 @@ include ccc0db16a813332c12758e838534beb735515724 data/shaders/root/source.astral
 include 2ea8b45697f5c2ccc538ade0ab6c9c6d0ed7f156 data/shaders/root/source.astral_heart.effect
 include c2dd88182c2eb6363905ddb7fa4202d6a266df45 data/shaders/root/source.astral_helix.effect
 include aede7dc867ff93f478ea4879c16166d610eb5b4c data/shaders/README.md
+include 7ec10b471907cb27b8049b0db89a4935fa7661dd data/shaders/root/previews/source.astral_gimbal-222ce75a54e4b12f.png
+include de329f1f9fca47d3ad69f6a9dfc974346088da88 data/shaders/root/previews/source.astral_heart-b1573cb4ee8bfe19.png
+include 8a1aed77cb631ea3b68ad8417cf6cf8f06f36446 data/shaders/root/previews/source.astral_helix-1010e741e36606b9.png
+include 22f71f92386d8f74bef160b059127ed0b4026985 data/shaders/root/previews/filter.astral_swarm-039ecd34e96cd54f.png
+include eb16a71cf9623977eae99a4d46e4a0ed558e510b data/shaders/root/previews/filter.astral_glass-985d155fc5f7b83a.png
+include c5696e477a0cd3a44e411119bc737ba6b891bfbd data/shaders/root/previews/filter.astral_orbit-a7a8e903798ae4de.png
