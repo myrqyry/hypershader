@@ -1,6 +1,6 @@
 # Pixel Art — Palette Voting
 
-A native HyperShader filter independently inspired by the hard-pixel palette
+A native hypershader filter independently inspired by the hard-pixel palette
 resolve in [pixelart-gaussiansplat](https://github.com/cobanov/pixelart-gaussiansplat).
 This is a 2D video effect, not a Gaussian splat renderer or a port of the
 upstream renderer. The existing Detail Pixel Art effect is unchanged.
@@ -47,7 +47,7 @@ local GPU when an authorized display is available. The 19x13 synthetic
 fixture verifies a 3:1 vote, deterministic 2:2 tie, strict coverage
 fallback, clipped edge cells, alpha, bypass, pixel size, hue penalty
 and threshold response. Passed Mesa llvmpipe and RTX 2070 SUPER.
-The shipped-shader audit additionally runs the actual HyperShader
+The shipped-shader audit additionally runs the actual hypershader
 filter with all five properties and a translucent premultiplied fixture,
 including exact composed dry output. Passed Mesa. Native CI tests the
 staged shader. Full-size throughput and other platforms remain unqualified.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert decimal camera coordinates to exact HyperShader Q10.70 words."""
+"""Convert decimal camera coordinates to exact hypershader Q10.70 words."""
 import argparse
 from fractions import Fraction
 import json

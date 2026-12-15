@@ -112,7 +112,7 @@ void render(void*p,gs_effect_t*){
 extern "C" void hs_register_ravu_local(void){
     obs_source_info si{};
     si.id="hypershader_ravu_local";si.type=OBS_SOURCE_TYPE_FILTER;si.output_flags=OBS_SOURCE_VIDEO;
-    si.get_name=[](void*){return "HyperShader: Local RAVU-Zoom (RGB)";};
+    si.get_name=[](void*){return "hypershader: Local RAVU-Zoom (RGB)";};
     si.create=create;si.destroy=destroy;si.get_defaults=defaults;si.update=update;si.get_properties=props;
     si.get_width=width;si.get_height=height;si.video_get_color_space=colorSpace;si.video_render=render;
     obs_register_source(&si);

@@ -124,7 +124,7 @@ class Editor(QWidget):
         self.dirty=False
         self.harmonic_task=None
         self.harmonic_result=None
-        self.setWindowTitle("HyperShader · Diffusion Curve Editor")
+        self.setWindowTitle("hypershader · Diffusion Curve Editor")
         self.resize(940,640)
         outer=QHBoxLayout(self)
         self.canvas=Canvas(self);outer.addWidget(self.canvas,1)
@@ -284,12 +284,12 @@ class Editor(QWidget):
 
     def export_effect(self,path):
         dc.write_new(path,dc.effect(self.document).encode())
-        self.status.setText(f"Exported {path.name} · load via HyperShader Builder")
+        self.status.setText(f"Exported {path.name} · load via hypershader Builder")
 
     def export_gpu(self,path):
         import diffusion_gpu as dg
         dc.write_new(path,dg.effect(self.document,self.gpu_grid.value()).encode())
-        self.status.setText(f"Exported {path.name} · apply to a HyperShader filter")
+        self.status.setText(f"Exported {path.name} · apply to a hypershader filter")
 
     def choose_gpu(self):
         self.perform(self.export_gpu,QFileDialog.getSaveFileName(self,"Export harmonic GPU filter","filter.imported_harmonic.effect","Native effect (*.effect)")[0])
@@ -313,7 +313,7 @@ class Editor(QWidget):
     def publish_atlas(self,path):
         import diffusion_gpu as dg
         dg.update_texture(self.document,path,self.gpu_grid.value())
-        self.status.setText("Atlas updated · click Reload Image in the existing HyperShader input")
+        self.status.setText("Atlas updated · click Reload Image in the existing hypershader input")
 
     def choose_publish_atlas(self):
         folder=QFileDialog.getExistingDirectory(self,"Choose existing texture bundle")

@@ -2,7 +2,7 @@
 
 ## Pressure Fluid
 
-Select **Simulation Studio - Pressure Fluid** in the native HyperShader
+Select **Simulation Studio - Pressure Fluid** in the native hypershader
 filter library. The first simulation effect uses the existing ordered
 render graph and ordinary OBS texture rendering, not a new dock,
 standalone source, compute backend or Vulkan device. It can run over a
@@ -72,7 +72,7 @@ floating-point readback.
     bash scripts/verify-shipped-shaders.sh MODULE DATA filter.simulation_fluid.effect
 
 The shipped-effect audit runs this case through the actual native
-HyperShader filter and verifies the 8-pass render graph, evolving
+hypershader filter and verifies the 8-pass render graph, evolving
 output, diagnostic reduction, pressure-off parity, all thirteen control
 properties, exact zero-mix bypass and alpha preservation on a translucent
 fixture. The isolated 160x96 output (40x24 simulation grid) passed on

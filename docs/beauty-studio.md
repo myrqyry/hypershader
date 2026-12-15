@@ -1,6 +1,6 @@
 # Beauty Studio
 
-Choose a HyperShader Filter on a camera source, then the Beauty Studio
+Choose a hypershader Filter on a camera source, then the Beauty Studio
 collection. These independently authored effects use only native shader
 operations. No additional models, cloud services, or render-thread inference
 are introduced.
@@ -30,7 +30,7 @@ Verification: bash scripts/verify-beauty-gpu.sh tests the actual effect files
 in libobs OpenGL using synthetic image, face coverage, cheek, eye and lip landmarks;
 it checks exact dry/absent behavior, alpha preservation, locality, and a
 filter-specific pixel response, partial-alpha bounds, 90-degree landmark rotation, closed eyes and missing inner-lip landmarks. The shipped catalog audit verifies real
-HyperShader loading and missing-tracking fallback. These do not establish
+hypershader loading and missing-tracking fallback. These do not establish
 live-camera cosmetics quality, tracking accuracy, HDR or other platforms.
 
 Lip Glaze, Lashline and Bright Eyes use the base 468-point topology and

@@ -1,4 +1,4 @@
-// Isolated real HyperShader source pixel test. No scene or installation changes.
+// Isolated real hypershader source pixel test. No scene or installation changes.
 #include <obs.h>
 #include <obs-module.h>
 #include <graphics/graphics.h>

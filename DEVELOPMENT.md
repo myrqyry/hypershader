@@ -162,8 +162,10 @@ Do not classify 22 compiled shaders as 22 correct visual effects.
 
 ## Shipped shader regression
 
-Run the full current native catalog through the actual module and compare its
-declared input requirements and fallback contracts:
+Run the current root, Beauty Studio, Tessera and Aurelia corpus through
+the actual module and compare declared input requirements and fallback
+contracts. The recursive catalog also includes separately tested
+transitions and Stream Restoration; this script is not the entire library:
 
 ```sh
 scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data
@@ -196,7 +198,7 @@ See [effect setup](docs/voronoi-assembly.md) and [graph descriptors](docs/TWO-BU
 
 Use a matching built or staged module and data directory:
 
-    : "${MODULE:?Set MODULE to the HyperShader module binary}"
+    : "${MODULE:?Set MODULE to the hypershader module binary}"
     : "${DATA:?Set DATA to its matching data directory}"
 
     bash scripts/verify-voronoi-switch.sh "$MODULE" "$DATA"
@@ -244,7 +246,7 @@ in a dedicated environment.
 
 ### Native rendering tests
 
-    : "${MODULE:?Set MODULE to the HyperShader module binary}"
+    : "${MODULE:?Set MODULE to the hypershader module binary}"
     : "${DATA:?Set DATA to its matching data directory}"
 
     bash scripts/verify-diffusion-curves.sh "$MODULE" "$DATA"
@@ -282,7 +284,7 @@ numerical contract.
 
 ## Shader-driven input controls
 
-The first controls after Category, Shader and Custom File are the external
+The first controls after Category, External Plugins, Shader Preset and Custom File are the external
 inputs requested by the successfully loaded effect. Audio, Sight and native
 analysis, then numbered or named texture slots precede shader parameters and
 global overrides. Unused controls are hidden. Texture slots selecting Audio
@@ -321,6 +323,9 @@ relative-path preset IDs stay stable; a removed active shader is not replaced
 automatically. The runtime picker intentionally offers native .effect files,
 while Shader Manager can also browse its separate draft/import categories.
 Preview, test and platform collections are excluded from the installed library.
+The shared required-plugin bitmask is an orthogonal catalog filter,
+not provider discovery or a change to role classification. A filtered-out
+selected preset remains pinned; changing either filter does not apply a shader.
 
 Run the regression against a staged build (the harness copies data into a
 disposable directory and does not touch the user's OBS installation):
@@ -349,6 +354,23 @@ scripts/verify-shader-manager-catalog.sh
 This compiles the actual Qt catalog helper, tests all directory categories
 in a temporary hierarchy and verifies that both source and installed shader
 libraries are discoverable. It does not alter OBS state.
+
+## Verify external-plugin navigation
+
+    scripts/verify-shader-categories.sh
+    scripts/verify-category-picker.sh /path/to/hypershader.so /path/to/data --inputs
+    scripts/verify-category-picker.sh /path/to/hypershader.so /path/to/data --tessera
+    HS_LIBRARY_INPUT_CATEGORY_ONLY=1 scripts/verify-library-hover-obs.sh /path/to/hypershader.so
+
+The native probe exercises the real libobs properties for filter, source
+and transition roles; the Qt probe exercises the installed catalog UI in
+a disposable OBS host. The curated catalog's 193 items are partitioned
+into 161 without a declared external-plugin requirement and 32 requiring
+Sight or Timeline. This checks navigation and saved-path retention,
+not installed provider availability or successful live inference.
+The default picker probe includes legacy imported collection checks
+only when those local assets are present. Do not import withheld assets
+just to satisfy a historical fixture.
 
 ## ONNX Runtime MediaPipe Build
 

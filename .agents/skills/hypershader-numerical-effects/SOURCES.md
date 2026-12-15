@@ -1,6 +1,6 @@
 # Source lineage
 
-Project-local procedural candidate distilled from verified HyperShader work.
+Project-local procedural candidate distilled from verified hypershader work.
 
 ## Implementation evidence
 

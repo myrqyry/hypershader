@@ -271,7 +271,7 @@ def export_texture(doc, destination, extent=48):
     Image.fromarray(atlas).save(buffer,format="PNG")
     entries={"filter.harmonic.effect":shader.encode(),
              "constraints.png":buffer.getvalue(),
-             "README.txt":b"Apply filter.harmonic.effect to a HyperShader filter.\nIn Inputs, choose Image for Harmonic Constraint Atlas and select constraints.png.\nKeep both files; toggle Reset Field on and off after changing an atlas.\n"}
+             "README.txt":b"Apply filter.harmonic.effect to a hypershader filter.\nIn Inputs, choose Image for Harmonic Constraint Atlas and select constraints.png.\nKeep both files; toggle Reset Field on and off after changing an atlas.\n"}
     destination.mkdir()
     created=[]
     try:

@@ -1,6 +1,6 @@
 # Precision Studio
 
-Select **Source / Precision - Mandelbrot Explorer** in a HyperShader
+Select **Source / Precision - Mandelbrot Explorer** in a hypershader
 source. Start in the default fast float mode for ordinary framing.
 Choose the exact 70-bit fractional arithmetic mode for deep zooms
 and choose a center preset (Seahorse Valley, Left tip, Main cusp).

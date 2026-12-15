@@ -18,7 +18,7 @@ async function main(){
  const result=api.prepare(draft.source,draft.mode);
  if(!result.native)throw Error(result.nativeError);
  await fs.writeFile(output,result.native,{flag:'wx',encoding:'utf8'});
- console.log('Native candidate saved: '+output+' — validate in HyperShader before applying.');
+ console.log('Native candidate saved: '+output+' — validate in hypershader before applying.');
  if(draft.soundSource)console.log('Sound source is present in the link; use Compact Shader Lab for local audio synthesis.');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

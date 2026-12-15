@@ -7,11 +7,11 @@ ONNX runtime, Rust/wgpu sidecar, CPU readback or CPU inference is needed.
 
 ## Use
 
-- In an ordinary HyperShader video filter, choose **Anime4K - Restore
+- In an ordinary hypershader video filter, choose **Anime4K - Restore
   CNN (S)** for restoration at the existing dimensions.
 - Choose **Anime4K - Restore Soft CNN (S)** for the upstream soft
   restoration variant. Restoration Mix zero is exact dry passthrough.
-- In OBS's video-filter menu add **HyperShader: Anime4K 2x (S)** to
+- In OBS's video-filter menu add **hypershader: Anime4K 2x (S)** to
   a low-resolution source. It doubles both source dimensions: e.g.
   640×360 to 1280×720. Its mix zero retains the doubled dimensions
   and uses bilinear scaling, not a same-size bypass.

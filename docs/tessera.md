@@ -1,16 +1,16 @@
 # Tessera — Spatial Instruments
 
-Original native HyperShader effects inspired by spatial conditioning and
+Original native hypershader effects inspired by spatial conditioning and
 motion-aware shading, without a diffusion model or an external render daemon.
 The collection is installed with the regular shader assets. It consumes
-compatible Live Latent Lab Sight publications; HyperShader does not run depth
+compatible Live Latent Lab Sight publications; hypershader does not run depth
 inference itself.
 
 ## Start with depth
 
-Add **lll.sight Depth Camera** upstream of HyperShader on the same video source.
+Add **lll.sight Depth Camera** upstream of hypershader on the same video source.
 Select a compatible model, and use its original-video output rather than a
-visible depth-map preview. In HyperShader select **Tessera** in Category, choose
+visible depth-map preview. In hypershader select **Tessera** in Category, choose
 an effect, enable **Use Sight shared snapshots**, and choose the appropriate
 channel. Check depth freshness and set Effect Mix conservatively.
 
@@ -121,7 +121,7 @@ found all fourteen presets and resolved the selected path. The legacy full
 picker test expects upstream Shabon/Rikiya collections absent in this curated
 asset tree; its existing assertions remain unchanged.
 
-An opt-in real Sight/HyperShader integration test is available:
+An opt-in real Sight/hypershader integration test is available:
 
 ```sh
 scripts/verify-tessera-live.sh SIGHT_MODULE SIGHT_DATA HYPER_MODULE HYPER_DATA DEPTH_MODEL [CUTOUT_MODEL]

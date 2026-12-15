@@ -1,6 +1,6 @@
 # Shared CI qualification
 
-The reusable workflow at obs-plugin-ci 70ce37b1015df80478f8ed559f5c88bf4007233f
+The reusable workflow at obs-plugin-ci d97fd3ff0531454db589c60bdf1d83878304d43c
 builds native packages against OBS 32.2.0 and 33.0.3 on Linux x86-64,
 Windows x64, macOS arm64 and macOS x86-64. The pre-existing 31.1.1
 baseline remains separate, including its metadata, installer, shader
@@ -14,9 +14,12 @@ configuration. Those optional components, actual native Windows/macOS
 rendering, full OBS GUI behavior and live provider data need separate
 qualification. No forced module ABI is used.
 
-Linux must render all 37 shipped root effects in real isolated
-libobs/OpenGL under Xvfb, using the pinned SDK and the packaged module
-and data. Each effect must report successful compilation, pixel
+Linux must render every selected root, Beauty Studio, Tessera and Aurelia
+effect in isolated libobs/OpenGL under Xvfb using the pinned SDK and packaged
+module/data. The current corpus is 149 effects (120 root, 10 Beauty Studio,
+14 Tessera, 5 Aurelia); 37 is the minimum floor, not a fixed corpus size.
+The 42 transitions and two Stream Restoration effects are outside that
+particular corpus and have separate probes. Each effect must report successful compilation, pixel
 readback, expected inputs and fallback behavior; the final audit count
 and per-effect results are checked. This is not a performance or live
 ML benchmark. Prior intermittent teardown failures are not waived.
@@ -45,4 +48,5 @@ creating an older-ABI module copy, preserves dependencies and license,
 and refuses to overwrite an installation containing a legacy module.
 The package-to-installer regression uses the real adapter and installer.
 
+Release audit/draft workflows pin shared engine d03a43aa4a574b2ddd35f0e57e7946f7794780c9.
 The manually dispatched **Audit release candidate** action rechecks the exact successful shared CI artifacts (read-only). **Prepare release draft** stages a draft pre-release only after explicit redistribution review. The reviewed asset inventory and source export exclusions remain in force. No automatic publication.

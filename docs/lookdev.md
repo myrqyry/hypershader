@@ -1,6 +1,6 @@
 # Lookdev — procedural studio and image inspection
 
-Six native single-pass HyperShader effects inspired by the supplied
+Six native single-pass hypershader effects inspired by the supplied
 image-blaster shader translation. Independently implemented visual
 analogies, not imported image-blaster code, actual Gaussian splat assets,
 object extraction, physics, depth reconstruction or a separate runtime.

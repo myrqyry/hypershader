@@ -1,6 +1,6 @@
 # Type Studio — live material typography
 
-Type Studio is a native OBS input source in Qt-enabled HyperShader
+Type Studio is a native OBS input source in Qt-enabled hypershader
 builds (`ENABLE_QT=ON`), independent of the optional shader-builder
 graph editor. It uses locally installed fonts; it does not bundle fonts,
 download resources, or require the SdfFontDesigner application. The
@@ -10,7 +10,7 @@ OBS text and graphic sources in the render-only build.
 
 ## Use in OBS
 
-1. Add **HyperShader: Type Studio** from the Sources menu.
+1. Add **hypershader: Type Studio** from the Sources menu.
 2. Enter text and choose an installed font using the OBS font picker.
 3. Choose Solid, Gradient, Brushed metal, Neon or Cell pattern.
 4. Adjust Fill, Accent, Outline color, Weight, Outline, Glow, Material
@@ -24,7 +24,7 @@ the glyphs; positive Weight grows them. Outline and glow are in canvas
 pixels, not display pixels after an OBS scene transform. The cell
 material is a procedural pattern, not a reaction solver.
 
-For **video lettering**, add a HyperShader filter to Type Studio and
+For **video lettering**, add a hypershader filter to Type Studio and
 select **Type Studio - Video Fill**. Bind Fill Source to a separate
 OBS video source, image or scene that does not contain the filtered
 text source. Cover, Contain and Stretch control aspect fitting;
@@ -33,7 +33,7 @@ glyph coverage, including antialiased edges. Missing/out-of-bounds
 or transparent fill pixels retain the underlying text proportionally.
 Fill Mix zero is dry bypass.
 
-For **living typography**, add the existing Living Field HyperShader
+For **living typography**, add the existing Living Field hypershader
 filter. Its Gray–Scott and excitable media simulations evolve inside
 the glyph coverage; Simulation rate zero freezes the field.
 Its existing audio-excitation controls are available when assigning

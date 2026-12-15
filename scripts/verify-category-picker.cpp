@@ -162,8 +162,14 @@ int main(int argc,char**argv) {
  const auto count=countActualShaders(argv[2]);
  good &=check(count.all==count.source+count.filter+count.transition,
              "All installed shader files classified");
- good &=check(count.shabon>=20 && count.rikiya>=50,
-             "Real Shabon/Rikiya installations are scanned");
+ // The curated public source intentionally excludes these legacy imports.
+ // Retain the original real-import coverage whenever either is present.
+ const bool legacyImports=count.shabon!=0||count.rikiya!=0;
+ if(legacyImports)
+   good &=check(count.shabon>=20 && count.rikiya>=50,
+               "Real Shabon/Rikiya installations are scanned");
+ else
+   cout<<"CATEGORY_PICKER legacy_imports=absent (curated catalog)\n";
  for(const char*kind:{"hypershader_filter","hypershader_source","hypershader_transition"}){
    auto*source=obs_source_create(kind,kind,nullptr,nullptr);
    if(!source){cerr<<"FAILED_CREATE "<<kind<<"\n";good=false;continue;}
@@ -181,45 +187,47 @@ int main(int argc,char**argv) {
    bool hasShabon=false;
    for(size_t i=0;i<obs_property_list_item_count(category);i++)
      if(string(obs_property_list_item_name(category,i))=="Shabon FX")hasShabon=true;
-   good &=check(hasShabon,"Shabon collection category");
+   good &=check(hasShabon==(count.shabon!=0),"Shabon collection presence matches assets");
    if(string(kind)=="hypershader_source")
       good &=countPicker(props,settings,"source",count.source);
    else if(string(kind)=="hypershader_filter")
       good &=countPicker(props,settings,"filter",count.filter);
    else good &=countPicker(props,settings,"transition",count.transition);
    if(string(kind)=="hypershader_filter"){
-     obs_data_set_string(settings,"shader_category","collection:shabon");
-     good &=check(obs_property_modified(category,settings),"Shabon category callback");
-     good &=countPicker(props,settings,"collection:shabon",count.shabon);
-     long long auroraId=0;
-     for(size_t i=1;i+1<obs_property_list_item_count(preset);i++)
-       if(string(obs_property_list_item_name(preset,i))=="Aurora Waves")
-         auroraId=obs_property_list_item_int(preset,i);
-     good &=check(auroraId < -103,"Stable Shabon preset ID");
-     obs_data_set_int(settings,"preset",auroraId);
-     good &=check(obs_property_modified(preset,settings),"Selecting Aurora Waves");
-     const string path=obs_data_get_string(settings,"shader_file");
-     good &=check(path.find("source.shabon_aurora_waves.effect")!=string::npos,
-                 "Correct path after filtered choice");
-     obs_data_set_string(settings,"shader_category","collection:rikiya");
-     good &=check(obs_property_modified(category,settings),"Rikiya category callback");
-     good &=check(path==obs_data_get_string(settings,"shader_file"),
-                 "Browsing must not silently replace selected effect");
-     bool pinned=false;
-     for(size_t i=1;i+1<obs_property_list_item_count(preset);i++)
-       if(obs_property_list_item_int(preset,i)==auroraId)pinned=true;
-     good &=check(pinned,"Current effect remains in list");
-     good &=check(obs_property_list_item_count(preset)==count.rikiya+3,
-                 "Rikiya effects + current + choose + custom");
-     obs_data_set_string(settings,"shader_category","collection:shabon");
-     good &=check(obs_property_modified(category,settings),"Return to Shabon");
-     good &=countPicker(props,settings,"collection:shabon",count.shabon);
-     obs_source_update(source,settings);
-     auto*reopened=obs_source_properties(source);
-     auto*back=reopened?obs_properties_get(reopened,"preset"):nullptr;
-     good &=check(back && obs_property_list_item_count(back)==26,
-                 "Selected collection on scene reopen");
-     if(reopened)obs_properties_destroy(reopened);
+     if(legacyImports){
+       obs_data_set_string(settings,"shader_category","collection:shabon");
+       good &=check(obs_property_modified(category,settings),"Shabon category callback");
+       good &=countPicker(props,settings,"collection:shabon",count.shabon);
+       long long auroraId=0;
+       for(size_t i=1;i+1<obs_property_list_item_count(preset);i++)
+         if(string(obs_property_list_item_name(preset,i))=="Aurora Waves")
+           auroraId=obs_property_list_item_int(preset,i);
+       good &=check(auroraId < -103,"Stable Shabon preset ID");
+       obs_data_set_int(settings,"preset",auroraId);
+       good &=check(obs_property_modified(preset,settings),"Selecting Aurora Waves");
+       const string path=obs_data_get_string(settings,"shader_file");
+       good &=check(path.find("source.shabon_aurora_waves.effect")!=string::npos,
+                   "Correct path after filtered choice");
+       obs_data_set_string(settings,"shader_category","collection:rikiya");
+       good &=check(obs_property_modified(category,settings),"Rikiya category callback");
+       good &=check(path==obs_data_get_string(settings,"shader_file"),
+                   "Browsing must not silently replace selected effect");
+       bool pinned=false;
+       for(size_t i=1;i+1<obs_property_list_item_count(preset);i++)
+         if(obs_property_list_item_int(preset,i)==auroraId)pinned=true;
+       good &=check(pinned,"Current effect remains in list");
+       good &=check(obs_property_list_item_count(preset)==count.rikiya+3,
+                   "Rikiya effects + current + choose + custom");
+       obs_data_set_string(settings,"shader_category","collection:shabon");
+       good &=check(obs_property_modified(category,settings),"Return to Shabon");
+       good &=countPicker(props,settings,"collection:shabon",count.shabon);
+       obs_source_update(source,settings);
+       auto*reopened=obs_source_properties(source);
+       auto*back=reopened?obs_properties_get(reopened,"preset"):nullptr;
+       good &=check(back && obs_property_list_item_count(back)==26,
+                   "Selected collection on scene reopen");
+       if(reopened)obs_properties_destroy(reopened);
+     }
      obs_data_set_string(settings,"shader_category","all");
      good &=check(obs_property_modified(category,settings),"All category callback");
      good &=countPicker(props,settings,"all",count.all);

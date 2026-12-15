@@ -1,6 +1,6 @@
 ---
 name: hypershader-reactive-parameters
-description: Use for HyperShader native parameter automation, shader replacement and preset-switch crashes, audio/data-driven uniforms, optional Sight inputs or GPU texture lease consumers. Not for numerical solver design, training inference models, native audio DSP, general OBS dock styling or build-only work.
+description: Use for hypershader native parameter automation, shader replacement and preset-switch crashes, audio/data-driven uniforms, optional Sight inputs or GPU texture lease consumers. Not for numerical solver design, training inference models, native audio DSP, general OBS dock styling or build-only work.
 ---
 
 # hypershader reactive parameters and inputs
@@ -17,6 +17,9 @@ description: Use for HyperShader native parameter automation, shader replacement
    - Snapshot mutable path data under its owning lock before using it in
      UI actions. Reject superseded jobs using request generations under
      the actual publication and graphics ownership contract.
+   - Keep role categories independent of curated external-plugin flags;
+     browsing must retain the selected path and ID. Check all three native
+     roles and the Qt manager with the probes in DEVELOPMENT.md.
    - Keep property refresh deferred. Do not compare an unowned mutable
      path or synchronously rebuild the active property tree.
    - Reproduce through the real preset modified callback, compile receipt,

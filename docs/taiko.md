@@ -1,6 +1,6 @@
 # Taiko — hardware-inspired shader collection
 
-Six native, single-pass HyperShader effects inspired by the supplied
+Six native, single-pass hypershader effects inspired by the supplied
 card::taiko design report (four implementation concepts and two
 architectural blueprints). Independently authored OBS effects, not
 firmware, beatmap playback, hardware communication, imported PCB files,

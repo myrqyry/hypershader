@@ -9,6 +9,8 @@ No selected scene, target settings, audio input or tracking data are
 used. The library-only internal setting suppresses both native MediaPipe
 initialization and Sight subscriptions. No managed draft is created.
 
+Category and External Plugins filters are independent; both retire the
+active preview on catalog filtering. See [shader navigation](SHADER-NAMING.md).
 A fixed-height region replaces the still with native output while it
 is visible; the still returns when the preview stops. Scroll/leave,
 catalog refresh/filtering, view change and tab/dock hide retire it.

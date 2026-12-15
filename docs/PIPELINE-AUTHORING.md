@@ -685,7 +685,7 @@ authoring-time, not a drag-and-drop runtime layer editor.
 ### Portable material stack v1
 
 The opt-in Material Stack Studio in Droplette Music exports the same strict
-JSON structure accepted by HyperShader's offline compiler. Start from
+JSON structure accepted by hypershader's offline compiler. Start from
 `tools/shader-builder/examples/material-stack.json` (identical fixture in
 Droplette's material-layers experiment):
 

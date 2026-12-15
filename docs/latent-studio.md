@@ -1,6 +1,6 @@
 # Latent Studio
 
-Six independent native HyperShader effects inspired by the supplied
+Six independent native hypershader effects inspired by the supplied
 Unity ShaderLab Pix2Pix architecture report. These are original
 compact implementations for OBS, not direct ports of the supplied
 Unity programs, and require no weights or external textures.
@@ -59,7 +59,7 @@ Unity runtime is required.
 
 The native loader audit passed all six compile/render contracts,
 all 61 property declarations, and the three filter zero-mix and alpha
-paths on the newer local HyperShader module (Mesa llvmpipe).
+paths on the newer local hypershader module (Mesa llvmpipe).
 An older installed module also passed all six individual render rows,
 but crashed during deferred-property-refresh teardown; the newer
 module completed cleanly. The older shutdown issue was not repaired

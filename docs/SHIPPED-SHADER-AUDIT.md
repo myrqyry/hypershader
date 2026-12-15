@@ -1,8 +1,29 @@
 # Shipped shader correctness audit
 
-## Latest regression — 2026-12-05
+## Native corpus checkpoint — 2026-12-15
 
-The full current root-effect catalog passed **56/56** through the actual
+The Qt-enabled Linux Release build at source checkpoint `282fe0d`,
+using the local libobs SDK (32.0.1 metadata) and Mesa software OpenGL,
+passed all 149 root, Beauty Studio, Tessera and Aurelia render contracts.
+The exact per-effect receipt set matched the CI corpus, with successful
+native compile, pixel readback, input-control and fallback checks.
+All six Astral Optics effects also passed the focused animation and
+alpha/bypass probe. This is not the entire 193-effect recursive catalog,
+the hosted SDK matrix, a physical GPU benchmark or live provider test.
+Subsequent canonical-spelling edits affect display names and comments,
+not the shader algorithms; the affected module files were rebuilt.
+
+The current catalog navigation has 108 filters, 43 sources and 42
+transitions. The native role/property probe and isolated Qt dock verify
+193 total effects, 161 without declared plugin requirements, 31 requiring
+Sight and one requiring Timeline. The installed-current-path retention
+contract passes. Legacy Shabon/Rikiya import-specific assertions remain
+conditional on those excluded collections being supplied locally.
+
+
+## Root-effect regression — 2026-12-05
+
+The root-effect catalog at this checkpoint passed **56/56** through the actual
 Linux libobs/OpenGL renderer. This is an expanded corpus, not a new
 exhaustive control/backend audit of every effect. The new Voronoi
 Assembly entry compiled and rendered, advertised the expected audio
@@ -27,8 +48,8 @@ The full-float graph infrastructure also passed its focused native
 descriptor, allocation, bake and transition compatibility checks.
 
 The 2026-11-24 audit below is retained as historical per-effect evidence;
-its 34-effect scope and limitations are not substituted for the current
-56-effect corpus.
+its 34-effect scope and limitations are not substituted for the December 5
+56-effect corpus or any subsequent library inventory.
 
 ## Historical audit — 2026-11-24
 

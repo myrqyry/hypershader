@@ -30,7 +30,7 @@ Expected:
 ## Negative trigger
 
 Prompt:
-"Make the HyperShader settings sliders smaller and rounder."
+"Make the hypershader settings sliders smaller and rounder."
 
 Expected:
 Do not activate this skill. Select the native UI or theme procedure.

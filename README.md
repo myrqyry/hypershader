@@ -19,8 +19,8 @@ porting paths, not the underlying runtime architecture.
 [Sight integration](#reusing-live-latent-lab-sight-signals)
 
 > **Development status:** Linux is the main real-renderer verification
-> target, including Mesa and NVIDIA OpenGL for Sight reflections. Windows and
-> macOS are not yet qualified. The public source distribution retains a
+> target, including Mesa and NVIDIA OpenGL for Sight reflections. The cited
+> Windows/macOS build-package matrix passed; interactive rendering remains unqualified. The public source distribution retains a
 > reviewed native preset collection; see [unreleased changes](CHANGELOG.md).
 
 Optional **Timeline musical clock** support lets compatible shaders follow a
@@ -63,6 +63,15 @@ The [TransitionFX-inspired collection](docs/transitionfx.md) provides 33 native 
 **Qualification:** earlier Linux software OpenGL runs covered 51 root shaders, 33 TransitionFX presets, six stateless VFX Lab presets, the stateful disintegration probe, and 34 native Studio integration checks. The transition graph probe also passed with the headless build. These are historical test counts, not a current full-catalog pass. The newer Sight reflection probes also passed on NVIDIA OpenGL; HDR transition graphs and other platforms remain unqualified.
 
 [Texture Workbench](tools/TEXTURE_WORKBENCH.md) adds local texture packing, unpacking, material-layout conversion and a native four-input Texture Channel Pack source. The offline tool is standalone and optional; OBS does not need Python to render the live shader.
+
+### Astral Optics
+
+Three procedural sources (**Gimbal**, **Heart**, **Helix**) and three
+live-video filters (**Swarm**, **Glass**, **Orbit**) use native single-pass
+optics with adjustable quality, motion, color and geometry controls.
+They require neither an external plugin nor texture inputs. The six
+digest-matched preview stills are native renderer captures; see
+[Astral Optics controls and recipes](docs/astral-optics.md).
 
 ### Beauty Studio
 
@@ -211,10 +220,11 @@ Ink Currents, Ripple Glass, Vidicon Afterglow, Optical Halation, P-Frame Drift,
 Warp Tape, and independently implemented procedural sources. Existing credits
 and technical references within retained shaders are preserved.
 
-The native Library tab retains digest-matched still images and now also
+The native Library tab retains digest-matched still images and
 previews installed native Source and Filter effects on hover. After a short
 dwell, one private 320 × 180 preview renders with default parameters; filters
-use a neutral gray sample, not your scene. It stops on pointer exit, search,
+use a neutral gray sample, not your scene. It stops on pointer exit, category or
+external-plugin filter changes, search,
 tab/dock hide, six seconds of preview activity or broadcast render pressure.
 No automatic Apply, audio capture, tracking or native model startup. Native
 display support currently follows the Graph preview (X11 on Linux and the
@@ -311,7 +321,7 @@ unchanged; transition A/B remain reserved native inputs.
 
 Original small Anime4K CNN weights, converted to native OBS GPU passes:
 two same-size restoration shaders and a dedicated dimension-changing
-**HyperShader: Anime4K 2x (S)** video filter. See the
+**hypershader: Anime4K 2x (S)** video filter. See the
 [Anime4K guide](docs/anime4k.md) for usage, provenance and limitations.
 
 ### Simulation Studio
@@ -349,7 +359,7 @@ based on the supplied image-blaster shader brief. See the
 
 ### Type Studio — live typography
 
-Qt-enabled builds include a dedicated **HyperShader: Type Studio** OBS source:
+Qt-enabled builds include a dedicated **hypershader: Type Studio** OBS source:
 real installed-font text, a cached signed-distance text mask, five GPU
 materials, adjustable stroke weight, outline and glow, plus video-filled
 lettering and compatibility with the existing Living Field reaction graph.
@@ -735,7 +745,7 @@ changing its visibility.
 After installing and restarting OBS:
 
 1. Add **hypershader Filter** to an existing source, or add a **hypershader Source** directly.
-2. Choose a **Category**, then select a **Shader Preset**.
+2. Choose a **Category** and optionally filter by **External Plugins**, then select a **Shader Preset**.
 3. Tune the shader-generated controls. Read the shader-provided Notes and Credits for provenance and usage.
 4. Use **Global Overrides** for host animation speed, opacity, and effect blending.
 5. For shaders that request texture channels, configure the corresponding optional input slots.
@@ -747,7 +757,12 @@ that require LLL.sight or Timeline, effects with no declared required
 external plugin, or all effects. Native audio, textures, native Face Mesh
 models and optional plugin enhancements are not external plugin requirements.
 A required plugin flag describes the shader's dependency, not whether that
-plugin is installed or providing a valid signal.
+plugin is installed or providing a valid signal. The curated catalog has
+193 effects: 108 Filters, 43 Sources and 42 Transitions; 31 have a Sight
+requirement, one (Crowd Glow) has a Timeline requirement, and 161 have no
+declared required external plugin. These flags do not imply that the
+effect needs no other inputs. Custom effects are not automatically
+classified. The Qt Shader Manager offers the same independent filter.
 
 Shader categories and friendly names are presentation-only. Stored shader paths and preset IDs remain stable so browsing the library does not rewrite existing scenes.
 
@@ -817,11 +832,14 @@ fixtures and the platform-specific build payloads.
 pinned shared OBS plugin workflow for OBS 32.2.0 and 33.0.3 on Linux,
 Windows x64, macOS ARM64 and macOS Intel. The existing OBS 31.1.1
 baseline remains in place. Linux shared packages must pass the real
-37-effect catalog render gate, including pixel readback and fallback
-contracts. Shared packages use version-specific layouts, the reviewed
+root/Beauty Studio/Tessera/Aurelia render corpus (149 effects in this
+inventory; 37 is the minimum floor), including exact per-effect receipts,
+pixel readback and fallback contracts. Transition and Stream Restoration
+collections use separate probes. Shared packages use version-specific layouts, the reviewed
 asset inventory, license and archive checksums. The base configuration
 does not enable the optional Qt builder or ML runtimes.
 See [shared CI qualification](docs/SHARED-CI.md).
+The [December 15 native corpus checkpoint](docs/SHIPPED-SHADER-AUDIT.md#native-corpus-checkpoint--2026-12-15) passed all 149 effects in the local software-renderer configuration.
 
 
 hypershader has accumulated a fairly large set of deterministic and real-renderer checks because shader code that merely compiles is not enough.
@@ -830,6 +848,7 @@ Examples:
 
 ```bash
 # Native architecture / metadata / settings
+node scripts/validate-static.js
 python3 scripts/verify-native-boundary.py
 npm run verify:settings
 
@@ -841,6 +860,10 @@ npm run verify:shader-builder
 npm run verify:shader-builder:obs
 bash scripts/verify-shader-builder-browser.sh
 
+# Native catalog and required-plugin navigation
+bash scripts/verify-shader-categories.sh
+bash scripts/verify-category-picker.sh /path/to/hypershader.so "$PWD/data" --inputs
+bash scripts/verify-shader-manager-catalog.sh
 # Native GPU/render paths
 scripts/verify-two-buffer-graph.sh
 scripts/verify-two-buffer-example.sh
@@ -875,6 +898,7 @@ See [development notes](DEVELOPMENT.md) for build details.
 - [`docs/audio-visualizer.md`](docs/audio-visualizer.md) — audio visualization presets
 - [`docs/SHADER-NOTES-CREDITS.md`](docs/SHADER-NOTES-CREDITS.md) — per-effect notes, credits and provenance
 
+- [Astral Optics](docs/astral-optics.md) — six native optical effects and captured previews.
 - [Editable diffusion curves](docs/diffusion-curves.md) — document
   format, local authoring, harmonic reconstruction and texture bundles.
 - [Voronoi Assembly](docs/voronoi-assembly.md) — effect architecture,
@@ -910,8 +934,9 @@ The OBS32/33 compatibility workflow uses the shared engine at `d97fd3f`
 for SDK provisioning, compilation, staging verification and archive
 readback. Project-specific rendering/functional gates, asset rules and
 source selection remain in the small caller hooks. The original OBS31
-workflow remains available until the replacement is qualified. This
-candidate needs hosted qualification on Windows and macOS as well as Linux.
+workflow remains available. Hosted qualification of this engine pin and
+source revision is separate from the earlier successful matrix; see
+[shared CI](docs/SHARED-CI.md).
 
 ### Stream Restoration
 

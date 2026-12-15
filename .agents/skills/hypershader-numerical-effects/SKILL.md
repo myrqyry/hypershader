@@ -1,9 +1,9 @@
 ---
 name: hypershader-numerical-effects
-description: Use when implementing, debugging, importing or optimizing HyperShader numerical effects, iterative GPU solvers, fixed-grid simulations, generated native effects, packed data textures or CPU/GPU numerical parity. Not for ordinary shader color adjustments, native dock styling, audio DSP, model training or build-only tasks.
+description: Use when implementing, debugging, importing or optimizing hypershader numerical effects, iterative GPU solvers, fixed-grid simulations, generated native effects, packed data textures or CPU/GPU numerical parity. Not for ordinary shader color adjustments, native dock styling, audio DSP, model training or build-only tasks.
 ---
 
-# HyperShader numerical effects
+# hypershader numerical effects
 
 Read AGENTS.md, DEVELOPMENT.md and the relevant parts of
 docs/TWO-BUFFER-GRAPH.md. For curve reconstruction and packed constraints,

@@ -1,6 +1,6 @@
 # Compact Shader Lab
 
-The standalone HyperShader Visual Builder now has a local text-based shader
+The standalone hypershader Visual Builder now has a local text-based shader
 lab for the external Twigl dialect. The native OBS module still renders
 native .effect files; the browser is an authoring and capture surface, not
 a replacement renderer or a dependency of the native filter.
@@ -27,9 +27,9 @@ is needed for local editing, compilation, captures or sound synthesis.
   Review imported source and click Compile. Live broadcast links are rejected.
 - Create a local share link with source (and optionally sound source) encoded
   in its URL fragment. It works at the same lab URL without an upload.
-- Export or copy the native candidate, open or paste it in HyperShader's
+- Export or copy the native candidate, open or paste it in hypershader's
   native Shader Builder, and Validate Native Shader before Apply to the
-  selected source. Prefer a HyperShader Source for procedural imagery.
+  selected source. Prefer a hypershader Source for procedural imagery.
   These exports are not camera beauty filters or automatically safe overlays.
 - Export PNG/JPEG, or record video-only WebM for up to 30 seconds
   (approximately 64 MiB cap, subject to the final recorder chunk).

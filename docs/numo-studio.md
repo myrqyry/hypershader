@@ -2,7 +2,7 @@
 
 Six original native OBS effects inspired by the supplied NuMo9 shader
 portfolio. The original design targets GLSL ES 3.00; these are native
-libobs effects adapted for the HyperShader runtime, with live uniform
+libobs effects adapted for the hypershader runtime, with live uniform
 controls. They do not emulate NuMo9 or execute its cartridge code.
 
 | Effect | Role | Implementation | Controls |

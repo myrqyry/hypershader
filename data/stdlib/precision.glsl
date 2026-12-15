@@ -1,4 +1,4 @@
-// HyperShader bounded fixed-point arithmetic, Q10.70, modulo 2^80.
+// hypershader bounded fixed-point arithmetic, Q10.70, modulo 2^80.
 // Independent implementation inspired by GLSL arbitrary-precision arithmetic.
 // Eight little-endian base-1024 digits; two's complement signed representation.
 // Every digit product and convolution sum is an exact float32 integer (<2^24).

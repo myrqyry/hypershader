@@ -70,3 +70,14 @@ test('P-Frame action preserves its float uniform', (t) => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing P-Frame Drift clean-keyframe action/);
 });
+
+test('formula modulation has a typed getter and persisted dock setter', (t) => {
+  const result = check(t);
+  assert.equal(result.status, 0, result.stderr);
+});
+test('removing formula setter fails the typed dock contract', (t) => {
+  const result = check(t, (root) => change(root, 'src/interop/modulation_matrix.h',
+    'obs_data_set_string(cfg,"perf_mod_formula",', 'obs_data_set_string(cfg,"unrelated_formula",'));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Performance setting missing typed native\/dock contract: perf_mod_formula/);
+});

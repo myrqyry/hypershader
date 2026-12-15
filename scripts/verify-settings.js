@@ -172,6 +172,7 @@ const performance = fs.readFileSync(path.join(__dirname, '..', 'src', 'interop',
 for (const [key, kind] of Object.entries({
   perf_mod_shader: 'string', perf_mod_param: 'string',
   perf_mod_source: 'int', perf_mod_depth: 'double', perf_mod_hz: 'double',
+  perf_mod_formula: 'string',
   perf_mod_data_uuid: 'string', perf_mod_data_age_ms: 'int', perf_mod_extra_shader: 'string',
 })) {
   const defs = sourceTruth.get(key) || [];

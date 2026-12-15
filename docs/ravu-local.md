@@ -1,6 +1,6 @@
 # Optional local RAVU-Zoom RGB
 
-The native filter **HyperShader: Local RAVU-Zoom (RGB)** provides 1.25–2x
+The native filter **hypershader: Local RAVU-Zoom (RGB)** provides 1.25–2x
 SDR scaling, with a reconstruction mix. It uses the actual RAVU-Zoom-AR
 RGB r3 algorithm when prepared local assets are available. Without them
 it is a bilinear scaler. Inputs above 1920x1080 or outside the supported

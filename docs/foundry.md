@@ -1,6 +1,6 @@
 # Foundry — typographic shader collection
 
-Six independent native HyperShader implementations inspired by the
+Six independent native hypershader implementations inspired by the
 user-supplied fontgarden/img2bez shader translation. The shader concepts
 are visual analogies to the tracing pipeline, not a port of its Rust
 library, actual cubic fitting, UFO/GLIF generation, or a guarantee of G2

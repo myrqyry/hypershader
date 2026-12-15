@@ -154,7 +154,7 @@ void render(void* data,gs_effect_t*){
 extern "C" void hs_register_anime4k_x2(void){
     obs_source_info info{};
     info.id="hypershader_anime4k_x2";info.type=OBS_SOURCE_TYPE_FILTER;info.output_flags=OBS_SOURCE_VIDEO;
-    info.get_name=[](void*){return "HyperShader: Anime4K 2x (S)";};
+    info.get_name=[](void*){return "hypershader: Anime4K 2x (S)";};
     info.create=create;info.destroy=destroy;info.get_defaults=defaults;info.update=update;info.get_properties=props;
     info.get_width=getWidth;info.get_height=getHeight;info.video_get_color_space=colorSpace;info.video_render=render;
     obs_register_source(&info);

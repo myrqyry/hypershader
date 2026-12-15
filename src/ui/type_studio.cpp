@@ -464,7 +464,7 @@ extern "C" void hs_register_type_studio(void){
     obs_source_info info{};
     info.id="hypershader_type_studio";info.type=OBS_SOURCE_TYPE_INPUT;
     info.output_flags=OBS_SOURCE_VIDEO|OBS_SOURCE_CUSTOM_DRAW;
-    info.get_name=[](void*){return "HyperShader: Type Studio";};
+    info.get_name=[](void*){return "hypershader: Type Studio";};
     info.create=create;info.destroy=destroy;info.update=update;
     info.get_defaults=defaults;info.get_properties=properties;info.video_render=render;
     info.get_width=[](void*p){return uint32_t(static_cast<Studio*>(p)->dimensions.load()>>32);};info.get_height=[](void*p){return uint32_t(static_cast<Studio*>(p)->dimensions.load());};

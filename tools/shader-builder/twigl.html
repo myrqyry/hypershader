@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HyperShader · Compact Shader Lab</title>
+<title>hypershader · Compact Shader Lab</title>
 <style>
 :root{color-scheme:dark;--surface:#222630;--line:#3b4252;--accent:#b2b5ff;font:14px system-ui,sans-serif;background:#171a20;color:#e9eaf0}
 *{box-sizing:border-box}body{margin:0}header{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--line);gap:12px;flex-wrap:wrap}
@@ -9,7 +9,7 @@ section{min-width:0;background:var(--surface);padding:16px;border:1px solid var(
 .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}button,select,input{font:inherit;color:inherit;background:#2d3340;border:1px solid #50596b;border-radius:7px;padding:8px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#484c86;border-color:#777fbc}textarea{width:100%;min-height:330px;resize:vertical;padding:14px;background:#151820;color:#e4e7fb;border:1px solid var(--line);border-radius:8px;font:13px/1.65 ui-monospace,monospace;tab-size:4}canvas{width:100%;height:auto;display:block;background:#000;border-radius:8px;aspect-ratio:16/9}
 small,p{color:#b9bfcc;line-height:1.5}#status,#nativeStatus{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}#status.error{color:#ffb6aa}#share{width:100%;font-size:12px}label{display:inline-flex;align-items:center;gap:6px}input[type=range]{padding:0;width:100px} @media(max-width:780px){main{grid-template-columns:1fr}}
 </style></head>
-<body><header><h1>HyperShader / Compact Shader Lab</h1><a href="index.html">Visual builder</a></header>
+<body><header><h1>hypershader / Compact Shader Lab</h1><a href="index.html">Visual builder</a></header>
 <main><section><h2>Twigl-compatible source</h2><p>Paste local GLSL or a compact shader. Live preview stays on this device.</p>
 <div class="controls"><label>Mode <select id="mode"><option value="classic">Classic</option><option value="geek">Geek</option><option value="geeker">Geeker</option><option value="geekest" selected>Geekest</option></select></label><label><input id="live" type="checkbox" checked> Live compile</label><button id="compile" class="primary">Compile</button></div>
 <textarea id="source" spellcheck="false" aria-label="Shader source"></textarea>
@@ -21,7 +21,7 @@ small,p{color:#b9bfcc;line-height:1.5}#status,#nativeStatus{white-space:pre-wrap
 <div class="controls"><button id="pause">Pause</button><button id="reset">Reset time / feedback</button><label>Sound preview <input id="sound" type="range" min="0" max="1" step=".01" value="0"></label></div>
 <p>RGBA8 previous-frame feedback; pointer follows the preview. WebM recording is video-only and capped at 30 seconds or 64 MiB. Sound slider is a test value, not generated audio.</p>
 <div class="controls"><button id="png">PNG</button><button id="jpeg">JPEG</button><button id="webm">Record WebM</button><button id="export" class="primary" disabled>Export native .effect</button></div>
-<div id="nativeStatus" role="status"></div><details><summary>Native candidate source</summary><textarea id="nativeCode" readonly aria-label="Native candidate" style="min-height:130px"></textarea><button id="copyNative" disabled>Copy native effect</button></details><p>Open exported effects in HyperShader's native Builder and Validate before Apply. Browser success does not guarantee OBS compatibility.</p>
+<div id="nativeStatus" role="status"></div><details><summary>Native candidate source</summary><textarea id="nativeCode" readonly aria-label="Native candidate" style="min-height:130px"></textarea><button id="copyNative" disabled>Copy native effect</button></details><p>Open exported effects in hypershader's native Builder and Validate before Apply. Browser success does not guarantee OBS compatibility.</p>
 </section><section style="grid-column:1/-1"><h2>Sound shader / GPU synthesis</h2>
 <p>Write a stereo <code>vec2 mainSound(float time)</code>. Generate a bounded clip locally, then audition or export it. During playback the graphics shader receives a measured audio level.</p>
 <textarea id="soundSource" spellcheck="false" aria-label="Sound shader source" style="min-height:120px">vec2 mainSound(float time){

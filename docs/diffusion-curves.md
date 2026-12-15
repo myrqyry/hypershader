@@ -24,7 +24,7 @@ are local CPU operations in the standalone editor. Large image tracing
 can temporarily block its UI. No OBS render-thread work is added.
 
 The native source export does not contain the original raster image.
-To use it in OBS, create/select a HyperShader source, open the exported
+To use it in OBS, create/select a hypershader source, open the exported
 .effect with the Builder's Open File, Validate Native Shader, then Apply
 to the selected source. Builder stages its own managed revision.
 Alternatively place an explicitly exported effect under the user's
@@ -89,7 +89,7 @@ throughput is not established.
 
 The native import test creates a disposable data root and profile, runs
 the actual CLI on a synthetic image, and loads the generated effects
-through the production HyperShader source loader. It compares every
+through the production hypershader source loader. It compares every
 RGBA channel against the CPU renderer for traced, recolored, curved,
 aspect-fitted and maximum-curve documents. The NVIDIA path uses
 HS_PROBE_CURRENT_DISPLAY=1. Both software Mesa and RTX 2070 SUPER passed
@@ -146,7 +146,7 @@ also exercise a solved preview, PNG export, and invalidation on edit.
 ## Progressive native harmonic GPU filter
 
 Use this path for iterative numerical reconstruction inside an existing
-HyperShader filter. The analytic native source exporter remains separate.
+hypershader filter. The analytic native source exporter remains separate.
 
     python3 tools/diffusion_curves.py export-gpu artwork.json filter.artwork.effect --grid 48
 
@@ -154,7 +154,7 @@ The grid's longest axis is restricted to 16–64, with the other axis
 following the document aspect and a minimum dimension of two. This
 bounds numerical computation, not the display resolution.
 
-Apply the exported effect to a HyperShader filter on an existing
+Apply the exported effect to a hypershader filter on an existing
 opaque source. Use the Builder's managed revision workflow for external
 effects. Arbitrary external shader paths remain unauthorized.
 

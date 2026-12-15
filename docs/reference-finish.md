@@ -4,7 +4,7 @@ An independent GPU finishing filter for an enhanced OBS source, inspired by
 the preservation controls in 4x4-Tools-DLSS-5. It does not run an AI model,
 import that project's code or depend on its proprietary runtime.
 
-Select **Reference Finish** in HyperShader. Bind **Aligned Original** to a
+Select **Reference Finish** in hypershader. Bind **Aligned Original** to a
 separate, unenhanced source with matching dimensions, framing, color space and
 timing. Do not choose the filtered source or a scene that captures it again.
 The filter checks dimensions, not temporal registration. A missing or

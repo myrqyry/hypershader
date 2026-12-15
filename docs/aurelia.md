@@ -1,9 +1,9 @@
 # Aurelia atmosphere collection
 
-Original HyperShader procedural sources inspired by a supplied atmospheric
+Original hypershader procedural sources inspired by a supplied atmospheric
 shaderpack design brief, not a Solas port or Minecraft shaderpack.
 
-Choose a HyperShader Source and the Aurelia collection. All five effects
+Choose a hypershader Source and the Aurelia collection. All five effects
 have runtime-editable parameters grouped by purpose. They do not read or
 warp any upstream video pixels. They are standalone backgrounds, not
 geometry-aware overlays or beauty filters.

@@ -44,11 +44,11 @@ continue to be derived from paths, not their display names. The tested picker
 also rejects duplicate names so two effects cannot silently appear to be the
 same item.
 
-## Two linked OBS dropdowns: Category then Shader
+## Native linked dropdowns: Category, External Plugins, Shader
 
-The native properties panel now shows **Category** directly above
-**Shader Preset**, replacing a single very long shader list. OBS's normal
-Qt property combobox does not provide real cascading submenus; these two
+The native properties panel shows **Category** and **External Plugins**
+above **Shader Preset**. OBS's normal
+Qt property combobox does not provide real cascading submenus; these
 linked controls are supported through libobs's public property API.
 
 The first dropdown is a navigation-only view:
@@ -67,13 +67,14 @@ dedicated transition shader). The dropdown initially selects the relevant
 role for a new hypershader Filter/Source; if that role is unavailable,
 it shows All Shaders. Existing category choices are stored per OBS source.
 
-The second dropdown lists just the selected category's shaders, using
+The Shader Preset dropdown lists the intersection of the selected category
+and plugin requirement filter, using
 short, readable labels within each category. It retains Choose a shader...
 at the top and Custom File... at the bottom. Selecting an effect
 updates the same stored shader path and ID as before.
 
 **Browsing categories never swaps or stops the shader already running.**
-When the current shader isn't part of the new category, it's retained
+When the current shader is excluded by either filter, it's retained
 as a Current / ... option so the selected preset is still shown.
 Choosing a different shader is the only action that changes the effect.
 Switching back to a previously chosen category restores its contents.
@@ -85,10 +86,24 @@ output behavior. As the plugin has not been distributed, no separate
 external scene-migration layer was introduced; its existing shader paths
 and preset IDs remain unchanged to avoid needless disruptions locally.
 
+## External plugin requirements
+
+**External Plugins** is independent of Category. It offers All shaders,
+No required external plugin, Requires external plugin, LLL.sight and
+Timeline. The default is All shaders. The same shared exact-ID flags
+drive the Qt Shader Manager. The 193-effect curated library declares
+31 Sight requirements, one Timeline requirement (Crowd Glow), and
+161 without a declared external plugin requirement. The filter does not
+detect installed modules, test provider health or classify custom effects.
+Audio, texture bindings, native Face Mesh and optional enhancements
+remain separate input contracts. Required-plugin filtering is navigation,
+not a new source category or an automatic setup mechanism.
+
 ## Validation
 
     scripts/verify-shader-categories.sh
-    scripts/verify-category-picker.sh
+    scripts/verify-category-picker.sh /path/to/hypershader.so /path/to/data
+    scripts/verify-category-picker.sh /path/to/hypershader.so /path/to/data --inputs
     scripts/verify-filter-ui-obs.sh
     scripts/verify-shader-ui-boundaries.sh
     scripts/verify-shader-manager-catalog.sh
@@ -98,7 +113,10 @@ The category unit tests check roles, collections, readable titles and
 navigation labels. The native libobs test exercises all three OBS source
 registrations, the actual category change callback, filtering, shader
 selection, source-path resolution, current-effect pinning, saved category
-on reopen, and all-shader fallback.
+on reopen when the legacy import fixtures are present, and all-shader fallback.
+The curated public catalog checks absence of those imported categories,
+all role counts and Tessera selection. The focused --inputs probe checks
+external-plugin intersections and selected-path retention for all three lanes.
 
 The existing native picker suite switches to All Shaders to validate that
 every installed .effect still appears with its unchanged path-derived ID,

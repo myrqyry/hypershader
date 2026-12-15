@@ -1,6 +1,6 @@
 # Cel Atelier
 
-Six original native HyperShader effects inspired by the supplied
+Six original native hypershader effects inspired by the supplied
 Anime4K GAN modernization report. They do not require Anime4K weights,
 mpv, a WebGL host or downloaded model assets. No learned network is
 executed, no 4x output resizing occurs, and matching the quality of a
@@ -74,7 +74,7 @@ These are suggested manual settings, not packaged preset files.
 
 The six native plugin render contracts, 57 control-property declarations,
 three exact zero-mix and alpha paths passed on Mesa with the newer local
-HyperShader module. The ordinary ramp/checkerboard fixture remained
+hypershader module. The ordinary ramp/checkerboard fixture remained
 unchanged by the bounded residual, so a separate softened-edge fixture
 requires measurable enhancement (9,120 pixels changed in the 160x96
 test), zero local overshoot beyond one byte of rounding, and exact dry

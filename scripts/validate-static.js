@@ -98,7 +98,9 @@ function checkUniqueSourceIds() {
   ];
 
   const ids = [];
-  const idPattern = /\.id\s*=\s*"([^"]+)"/g;
+  // Restrict this check to the designated initializers of the native shader lanes.
+  // Provider lookup structs also have an id field but are not registrations.
+  const idPattern = /\bstruct\s+obs_source_info\s+\w+\s*=\s*\{\s*\.id\s*=\s*"([^"]+)"/g;
 
   for (const file of files) {
     const fullPath = path.join(ROOT, file);
