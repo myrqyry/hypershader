@@ -292,7 +292,7 @@ include 3ebdc0568cdcb2ece28cd8391520bbaeb30d61ee data/effects/anime4k_x2.effect
 
 include 899fefea98cf7b088bcda0156a781600c6ecde90 data/shaders/root/stream-restoration/filter.stream_restoration.effect
 
-include b55e1c5ce98514a3a08e666c6dbb88dd614f7b3e data/shaders/root/stream-restoration/filter.adaptive_restoration.effect
+include 7b7dbca36579958a3f79b3ce084f5dbecf58d121 data/shaders/root/stream-restoration/filter.adaptive_restoration.effect
 include b9f3013db5a4c2f066f84d9a7a306684130348c7 data/shaders/root/filter.simulation_fluid.effect
 include 3b303096ea190b833deb31da8fc62165015181f7 data/stdlib/precision.glsl
 include 1d7d542b53f2fb5865548e532fadbadbe86c19ea data/shaders/root/source.precision_mandelbrot.effect

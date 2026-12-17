@@ -457,6 +457,30 @@ int main(int argc,char**argv){
     if(noisy[i+3]<255)for(int c=0;c<4;++c)alphaNlm&=nlm[i+c]==noisy[i+c];
    }
   }
+  // Cover all seven rolling rows near edges and narrow translucent holes.
+  auto interrupted=noisy;
+  for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x){
+   if(x==W/2||y==3||(x==W-2&&y%3==0)){
+    const auto i=(y*W+x)*4;
+    for(int c=0;c<3;++c)interrupted[i+c]/=2;
+    interrupted[i+3]=128;
+   }
+  }
+  bool rollingOracle=true;
+  for(float bandwidth : {0.01f,0.15f}){
+   auto current=draw(fx,interrupted,1,0,0,0,0,.5,0,2,0,1,0,0,0,1,1,bandwidth);
+   if(current.size()!=interrupted.size()){rollingOracle=false;continue;}
+   for(int y=0;y<int(H);++y)for(int x=0;x<int(W);++x){
+    const int alpha=at(interrupted,x,y,3);
+    rollingOracle&=at(current,x,y,3)==alpha;
+    for(int c=0;c<3;++c){
+     double expected=alpha==255?nlmExpected(interrupted,x,y,c,bandwidth):at(interrupted,x,y,c);
+     rollingOracle&=std::abs(at(current,x,y,c)-expected)<=(alpha==255?1.1:0.0);
+    }
+   }
+  }
+  oracle&=rollingOracle;
+  printf("NLM_ROLLING_EDGE_ORACLE=%d\n",rollingOracle);
   bool nlmQuality=oracle&&err<dryError*.65&&(hiNlm-loNlm)/(count/2)>75;
   bool nlmBypass=nlmCapped==noisy&&nlmSeek==noisy&&nlmBalanced==noisy&&nlmBoth==nlm;
   printf("NLM_DIRECT oracle=%d texture=%d alpha=%d bypass=%d mse_ratio=%.4f\n",oracle,nlmQuality,alphaNlm,nlmBypass,err/dryError);
