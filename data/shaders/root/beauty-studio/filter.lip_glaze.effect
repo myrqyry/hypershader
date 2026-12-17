@@ -75,8 +75,12 @@ float4 PSMain(VertData v):TARGET {
     float outer=lipDistance(p,res,false);
     if(outer>=0.0)return c;
     float inner=lipDistance(p,res,true);
-    if(inner<=0.0||inner>=100000.0)return c;
-    float w=smoothstep(0.0,feather,-outer)*smoothstep(0.0,feather,inner)*mask;
+    if(inner>=100000.0)return c;
+    // A collapsed inner contour is a contact line, not an exposed opening.
+    float aperture=length((pointAt(14).xy-pointAt(13).xy)*res);
+    float opening=smoothstep(feather*0.5,feather*2.0,aperture);
+    float innerMask=lerp(1.0,smoothstep(0.0,feather,inner),opening);
+    float w=smoothstep(0.0,feather,-outer)*innerMask*mask;
     float3 luma=float3(0.2126,0.7152,0.0722);
     float y=dot(c.rgb,luma);
     float3 tint=lip_color.rgb*(y/max(dot(lip_color.rgb,luma),0.1));

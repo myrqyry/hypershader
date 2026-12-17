@@ -39,7 +39,17 @@ float correspondence(float2 uv,float2 from){
     if(oldDepth.a<0.99)return 0.0;
     float d=depthAt(uv);
     float diff=abs(oldDepth.r-d);
-    for(int j=1;j<=4;j++)diff=max(diff,abs(depthAt(lerp(uv,from,float(j)*0.25))-d));
+    // The endpoints must agree in their own frames. Reject an intervening
+    // boundary only if neither frame supports that stretch of motion.
+    for(int j=1;j<4;j++){
+        float2 probe=lerp(uv,from,float(j)*0.25);
+        float currentDiff=abs(depthAt(probe)-d);
+        if(currentDiff>diff){
+            float4 oldProbe=hs_buffer_a_previous.Sample(linearClamp,probe);
+            if(oldProbe.a>=0.99)currentDiff=min(currentDiff,abs(oldProbe.r-d));
+            diff=max(diff,currentDiff);
+        }
+    }
     float tol=max(edge_tolerance,0.01);
     return 1.0-smoothstep(tol*0.5,tol,diff);
 }

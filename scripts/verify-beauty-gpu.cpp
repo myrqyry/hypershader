@@ -43,7 +43,7 @@ static Frame draw(gs_effect_t*fx,const Frame& src,bool present,float mix,int var
  const int outer[]={61,40,37,0,267,270,291,321,314,17,84,91};
  const int inner[]={78,81,13,311,308,402,14,178};
  for(int i=0;i<12;i++){float t=3.14159265f+i*3.14159265f/6;put(outer[i],64+15*std::cos(t),66+7*std::sin(t));}
- for(int i=0;i<8;i++){float t=3.14159265f+i*3.14159265f/4;put(inner[i],64+10*std::cos(t),66+2*std::sin(t));}
+ for(int i=0;i<8;i++){float t=3.14159265f+i*3.14159265f/4;put(inner[i],64+10*std::cos(t),(variant==13?66.5f:66.f)+(variant==13?0.f:2.f)*std::sin(t));}
  const uint8_t *p=src.data(),*m=mask.data(),*l=reinterpret_cast<const uint8_t*>(pts.data());
  auto*im=gs_texture_create(W,H,GS_RGBA,1,&p,0);
  auto*surface=gs_texture_create(W,H,GS_RGBA,1,&m,0);
@@ -117,7 +117,13 @@ int main(int argc,char**argv){
   }
   if(mode=="rosewater")behavior=at(wet,44,48,0)>at(src,44,48,0)&&at(wet,74,68,0)==at(src,74,68,0);
   if(mode=="soft_focus")behavior=at(wet,44,12,0)>at(src,44,12,0)&&lost==wet;
-  if(mode=="lip_glaze")behavior=at(wet,66,61,1)<at(src,66,61,1)&&at(wet,66,66,1)==at(src,66,66,1)&&at(wet,44,48,1)==at(src,44,48,1);
+  if(mode=="lip_glaze"){
+   auto closed=draw(fx,src,true,1,13);
+   bool closed_tint=closed.size()==src.size()&&at(closed,66,66,1)+8<at(src,66,66,1);
+   bool open_gap=at(wet,66,66,1)==at(src,66,66,1);
+   std::printf("BEAUTY_GPU lip_aperture closed_tint=%d open_gap=%d\n",closed_tint,open_gap);
+   behavior=closed_tint&&open_gap&&at(wet,66,61,1)<at(src,66,61,1)&&at(wet,44,48,1)==at(src,44,48,1);
+  }
   if(mode=="lashline")behavior=at(wet,45,29,0)<at(src,45,29,0)&&at(wet,45,34,0)==at(src,45,34,0)&&at(wet,45,42,0)==at(src,45,42,0);
   if(mode=="bright_eyes")behavior=at(wet,45,41,0)>at(src,45,41,0)&&at(wet,45,34,0)==at(src,45,34,0)&&at(wet,45,26,0)==at(src,45,26,0);
   if(mode=="dewdrop")behavior=at(wet,44,48,0)>at(src,44,48,0)&&at(wet,60,48,0)==at(src,60,48,0);

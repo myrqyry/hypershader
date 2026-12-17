@@ -166,6 +166,29 @@ int main(int argc,char**argv){
    gs_texture_set_image(old,stripe.data(),W*4,false);
    auto moved=draw("BufferB"),repeated=draw("BufferB",1,1,1,1,1,0);
    specialized &= at(moved,68,32,0)>at(repeated,68,32,0)+20&&at(repeated,62,32,0)>at(moved,62,32,0)+20;
+   // A foreground edge moved 6 px right. The old sample coordinate
+   // is now background, but is foreground in the matching old depth map.
+   Frame movedDepth=depth,oldDepth=previous,blockedDepth=depth;
+   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+    auto idx=4*(y*W+x);
+    movedDepth[idx]=x>=66?224:64;
+    oldDepth[idx]=(x>=60&&x!=65&&x!=66)?224:64;
+    blockedDepth[idx]=(x>=66&&x!=66)?224:64;
+   }
+   gs_texture_set_image(map,movedDepth.data(),W*4,false);
+   Frame prevEdge=previous;
+   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++)prevEdge[4*(y*W+x)]=x>=60?224:64;
+   gs_texture_set_image(prior,prevEdge.data(),W*4,false);
+   auto following=draw("BufferB");
+   gs_texture_set_image(prior,oldDepth.data(),W*4,false);
+   gs_texture_set_image(map,blockedDepth.data(),W*4,false);
+   auto blocked=draw("BufferB");
+   bool disocclusion=at(following,68,32,0)>at(blocked,68,32,0)+20;
+   std::printf("TESSERA_DISOCCLUSION %s history=%d blocked=%d PASS=%d\n",names[k],
+      at(following,68,32,0),at(blocked,68,32,0),disocclusion);
+   specialized&=disocclusion;
+   gs_texture_set_image(prior,previous.data(),W*4,false);
+   gs_texture_set_image(map,depth.data(),W*4,false);
    gs_texture_set_image(old,history.data(),W*4,false);
   }
   bool pass=live&&absent&&dry&&safe&&specialized;
