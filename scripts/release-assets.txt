@@ -81,7 +81,7 @@ include 24fb7a9432c8ae2d66eb6f66206f7d95f9e85b61 data/shaders/root/filter.vidico
 include 651e083317e44d5c7ddbad356fe5c258e5b14c84 data/shaders/root/filter.voronoi_assembly.effect
 include 3bdc15cb288624b28630864ff72739ac375579ef data/shaders/root/ink_reaction_buffers.effect
 include dcfa1b24abeb3b8db71f8285a758a8ca629125e3 data/shaders/root/optical_halation.effect
-include c8540f8f45d049dec388d8b8afa4f8ec76882441 data/shaders/root/pframe_drift.effect
+include 0d8894c8634e1c628fcde93af617bcc25268e92d data/shaders/root/pframe_drift.effect
 include 460c5ec5475a09cb656de2f3a1a61f72cfa4186b data/shaders/root/playground.effect
 include 090e1190a32c1176266510f9093024e7380e5b40 data/shaders/root/previews/filter.afterimage_press-f330550012982865.png
 include 7c6a2a351c305021dea09c985f4d0d84dd2f75b7 data/shaders/root/previews/filter.contact_filaments-87f35cd422c04f1d.png
@@ -122,7 +122,7 @@ include 7244d76d8ba581cf55771f0379b7f5f1ab0e56b3 data/shaders/root/transitionfx/
 include 0c9e60c4123ee1bae20e929a5eeffdfbef1ce3df data/shaders/root/transitionfx/transition.tfx_radial_wipe.effect
 include df8eb2a46b1da79d2c9c25153a1ff39a113acaad data/shaders/root/transitionfx/transition.tfx_random_tiles.effect
 include a4ccb0005fb0f6b1237ad4759815fc14c7a7f565 data/shaders/root/transitionfx/transition.tfx_ripple_rings.effect
-include 0309d8e9cbf6159a3a55bf0403880312d5f0f9c4 data/shaders/root/transitionfx/transition.tfx_slice.effect
+include 6ca8017134ad2461526c77846424a5daad344e44 data/shaders/root/transitionfx/transition.tfx_slice.effect
 include 6ae8493c774e2a9cf62d3223d6141e636656b468 data/shaders/root/transitionfx/transition.tfx_sliding_doors.effect
 include 58ffdb61eaddfc15bc76ac8c92d0163b981e01e3 data/shaders/root/transitionfx/transition.tfx_spiral.effect
 include 95345775ef8272fb7dfe4a9aba17e122eb4126c6 data/shaders/root/transitionfx/transition.tfx_spiral_tiles.effect
@@ -135,7 +135,7 @@ include 6ababac9e527f2dd4139317110eac770d24e6276 data/shaders/root/transitionfx/
 include 50d7dbb042de041c747620b75a86633ffd3ad7ca data/shaders/root/transitionfx/transition.tfx_wavy_curtain.effect
 include 49f169dce753925bf7553cf4dbd27e71ea7ed404 data/shaders/root/transitionfx/transition.tfx_wind.effect
 include 636cdccb777ee955719a0c0cc376229ea3074df9 data/shaders/root/vfx-lab/transition.vfx_ember_dissolve.effect
-include 3783b5e19469beac663cab410b456cab2feaa218 data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect
+include 96a1256ebda6772cb1f33136f351b0fc6c95147c data/shaders/root/vfx-lab/transition.vfx_ember_particles.effect
 include cb345f90632e01bca5526de2ae4e6055a3aa8eed data/shaders/root/vfx-lab/transition.vfx_fracture.effect
 include 248d64b9e6b5d02b5f929c8bc8c1d7011ac42136 data/shaders/root/vfx-lab/transition.vfx_hyperspace.effect
 include ebb47e9a2cecf15f63fc792a2c337e81c9db4698 data/shaders/root/vfx-lab/transition.vfx_organic_dissolve.effect
@@ -143,7 +143,7 @@ include fb487abc133f030f72838d5651524ca41c55085a data/shaders/root/vfx-lab/trans
 include 18dc6b73c6580a18857356a586236a993b890d55 data/shaders/root/vfx-lab/transition.vfx_scan_reveal.effect
 include 86129aa45e136bfb1d7e66559c46d16b0a80fefa data/shaders/root/vfx-lab/transition.vfx_spatial_gallery.effect
 include 2b5c68e7817161774c681fc5597611906527f037 data/shaders/root/vfx-lab/transition.vfx_voronoi_assembly.effect
-include 469dbaf618c32834a40f6c8112261a821905d968 data/shaders/root/warp_tape.effect
+include 52e7612c24637feaa953246946509a6c7066ceb7 data/shaders/root/warp_tape.effect
 include 63144e151187fdf084507711e7451b4bb53896d9 data/shaders/tests/baked_pass_graph.effect
 include b1f0cb33bc8a9a2ec0470553ee3dd3f5c203d69b data/shaders/tests/bc1_channel_probe.effect
 include 94aa79a4564f2aa4b7827dd55509b0d1cf67a2bd data/shaders/tests/conditional_controls_probe.effect

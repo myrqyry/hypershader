@@ -160,11 +160,9 @@ void hs_shade_pixel(out float4 fragColor,in float2 fragCoord) {
     // luma. Off by default-ish and deliberately not an RGB split.
     float old_y=luma(predicted.rgb);
     float new_y=luma(result);
-    result=lerp(result,
-        saturate(result - float3(new_y,new_y,new_y) +
-                 predicted.rgb - float3(old_y,old_y,old_y) +
-                 float3(new_y,new_y,new_y)),
-        chroma_loss*corrupt*.5);
+    float3 old_chroma=predicted.rgb-float3(old_y,old_y,old_y);
+    float3 carried_color=saturate(float3(new_y,new_y,new_y)+old_chroma);
+    result=lerp(result,carried_color,chroma_loss*corrupt*.5);
     fragColor=float4(saturate(result),incoming.a);
 }
 float4 PSMain(VertData v_in) : TARGET {

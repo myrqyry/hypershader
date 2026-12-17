@@ -116,13 +116,17 @@ float4 PSDebris(VertData v):TARGET {
 float4 DrawScene(VertData v):TARGET{
  float2 uv=v.uv;
  float t=saturate(hs_transition_progress);
+ if(t<=.00001)return A(uv);
+ if(t>=.99999)return B(uv);
  float n=hs_emission_field(uv,metric(),noise_scale*strength,bias_x,bias_y),w=max(.001,edge_width);
  float threshold=hs_emission_threshold(t,curve,w);
  float coverage=smoothstep(n-w,n+w,threshold);
  float edge=1-smoothstep(w*.25,w*1.5,abs(n-threshold));
  float4 col=lerp(A(uv),B(uv),coverage);
  col.rgb+=float3(edge_r,edge_g,edge_b)*edge*edge_gain*strength*col.a;
- float4 debris=hs_pass_debris.Sample(sceneSampler,uv)*saturate(particle_mix);
+ // Fade the premultiplied debris layer before OBS hands off to scene B.
+ float debris_mix=saturate(particle_mix)*(1-smoothstep(.90,1.0,t));
+ float4 debris=hs_pass_debris.Sample(sceneSampler,uv)*debris_mix;
  return debris+col*(1-debris.a);
 }
 technique Pass_birth {pass {vertex_shader=VSDefault(v);pixel_shader=PSBirth(v);}}

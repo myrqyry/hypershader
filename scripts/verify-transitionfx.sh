@@ -36,6 +36,6 @@ run_probe() {
 }
 (run_probe) >"$work/log" 2>&1 || status=$?
 grep '^info: Loading up OpenGL on adapter' "$work/log" || true
-grep -E '^(TFX_(TRANSITION |TRANSITION_TOTAL|MASK)|VFX_(BEHAVIOR|EDGE|FRACTURE|PORTAL|STARS|SPATIAL))' "$work/log" || tail -60 "$work/log"
+grep -E '^(TFX_(TRANSITION |TRANSITION_TOTAL|MASK|SLICE_START)|VFX_(BEHAVIOR|EMBER_PARTICLES|EDGE|FRACTURE|PORTAL|STARS|SPATIAL))' "$work/log" || tail -60 "$work/log"
 if [[ -n "${HS_TFX_LOG:-}" ]]; then cp "$work/log" "$HS_TFX_LOG"; fi
 exit "$status"

@@ -33,9 +33,9 @@ int main(int argc,char**argv){
  auto*opts=obs_data_create();auto*a=obs_source_create(fixture.id,"A",opts,nullptr);obs_data_set_bool(opts,"fixture_b",true);auto*b=obs_source_create(fixture.id,"B",opts,nullptr);obs_data_release(opts);
  obs_source_inc_showing(a);obs_source_inc_showing(b);
  Frame A=capture(a),B=capture(b),blend=A;for(size_t i=0;i<blend.size();i++)blend[i]=(int(A[i])+int(B[i]))/2;
- bool all=A.size()==W*H*4&&B.size()==A.size()&&delta(A,B)>W*H/2;std::vector<Frame> mids;
+ bool all=A.size()==W*H*4&&B.size()==A.size()&&delta(A,B)>W*H/2;std::vector<Frame> mids;size_t tested=0;
  const bool vfx=std::getenv("HS_VFX_LAB")!=nullptr;
- const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","scan_reveal","fracture","spatial_gallery","voronoi_assembly"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
+ const std::vector<std::string> names=vfx?std::vector<std::string>{"portal","hyperspace","ember_dissolve","ember_particles","scan_reveal","fracture","spatial_gallery","voronoi_assembly"}:std::vector<std::string>{"fade","iris","flower_iris","diamond","diamond_band","box","linear_wipe","sliding_doors","corner_wipe","split","wavy_curtain","radial_wipe","fan","ripple_rings","orbit_rings","tiles","spiral_tiles","box_roll","polka_dots","blinds","slice","stripe_cascade","spiral","random_tiles","dissolve","wind","cross_wipe","tv_switch_off","hexagon","triangle","checkerboard","pixelate","texture_mask"};
  for(const std::string &name:names){
   if(const char* only=std::getenv("HS_TFX_ONLY");only&&name!=only)continue;
   std::string path=vfx?"shaders/root/vfx-lab/transition.vfx_"+name+".effect":"shaders/root/transitionfx/transition.tfx_"+name+".effect";
@@ -89,6 +89,12 @@ int main(int argc,char**argv){
    }
   }
   bool behavior=true;
+  if(name=="slice"){
+    const auto nearStart=settle(.00002f,5);
+    const auto changed=delta(nearStart,A,3);
+    behavior=changed==0;
+    std::cout<<"TFX_SLICE_START changed="<<changed<<std::endl;
+  }
   if(vfx){
    // Repeat the midpoint after a non-monotonic seek; procedural effects
    // must not depend on render history or advance with the wall clock.
@@ -159,6 +165,24 @@ int main(int argc,char**argv){
     bool tilt=delta(angled,mirror)>100;
     behavior&=projection&&gap&&reflected>20&&upper==0&&tilt;
     std::cout<<"VFX_SPATIAL projection="<<projection<<" gap="<<gap<<" reflected="<<reflected<<" upper="<<upper<<" tilt="<<tilt<<std::endl;
+   }else if(name=="ember_particles"){
+    auto dense=[&](double mix){
+      auto* cfg=obs_source_get_settings(fx);
+      obs_data_set_double(cfg,"param_particle_mix",mix);
+      obs_data_set_double(cfg,"param_particle_life",.65);
+      obs_source_update(fx,cfg);obs_data_release(cfg);
+      settle(.001f,3);
+      auto before=settle(.03f,3);
+      Frame live;
+      for(int i=2;i<=19;++i)live=settle(i*.05f,2);
+      auto nearEnd=settle(.9999f,4);
+      auto rewind=settle(.03f,3);
+      return std::array<Frame,4>{before,live,nearEnd,rewind};
+    };
+    auto on=dense(1),off=dense(0);
+    auto live=delta(on[1],off[1],3),end=delta(on[2],B,3),rewind=delta(on[0],on[3],3);
+    behavior=live>W*H/100&&end==0&&rewind==0;
+    std::cout<<"VFX_EMBER_PARTICLES live="<<live<<" end="<<end<<" rewind="<<rewind<<std::endl;
    }else if(name=="ember_dissolve"){
     opts=obs_source_get_settings(fx);obs_data_set_double(opts,"param_edge_gain",0);obs_source_update(fx,opts);obs_data_release(opts);
     Frame noGlow=settle(.5,4);
@@ -234,11 +258,17 @@ int main(int argc,char**argv){
   preview(name+".25",early);preview(name+".50",mid);preview(name+".75",late);
   size_t da=delta(first,A,1),db=delta(last,B,1),ma=delta(mid,A),mb=delta(mid,B),dm=delta(mid,blend),movement=delta(early,late);
   size_t opaque=0;for(size_t i=3;i<mid.size();i+=4)opaque+=mid[i]==255;
-  bool distinct=true;for(auto&prior:mids)distinct&=delta(prior,mid)>200;mids.push_back(mid);
+  bool distinct=true;
+  // Sparse seeks show Ember Particles' underlying dissolve, not its debris.
+  if(name!="ember_particles"){
+    for(auto&prior:mids)distinct&=delta(prior,mid)>200;
+    mids.push_back(mid);
+  }
+  ++tested;
   bool ok=started&&clock&&state=="succeeded"&&first==A&&last==B&&ma>300&&mb>300&&(name=="fade"?dm<300:dm>300)&&control&&catalog&&maskOK&&behavior&&movement>500&&opaque==W*H&&(distinct||name=="texture_mask");
   std::cout<<"TFX_TRANSITION "<<name<<" state="<<state<<" start_delta="<<da<<" end_delta="<<db<<" mid_A="<<ma<<" mid_B="<<mb<<" mid_crossfade="<<dm<<" motion="<<movement<<" opaque="<<opaque<<" strength_delta="<<controlDelta<<" curve_delta="<<curveDelta<<" control="<<control<<" catalog="<<catalog<<" distinct="<<distinct<<" PASS="<<ok<<std::endl;
   all&=ok;obs_set_output_source(0,nullptr);obs_source_dec_showing(fx);obs_transition_clear(fx);obs_source_remove(fx);obs_source_release(fx);drainUI();obs_wait_for_destroy_queue();
  }
  obs_source_dec_showing(a);obs_source_dec_showing(b);obs_source_remove(a);obs_source_remove(b);obs_source_release(a);obs_source_release(b);drainUI();obs_wait_for_destroy_queue();obs_shutdown();
- all=all&&!mids.empty();std::cout<<"TFX_TRANSITION_TOTAL tested="<<mids.size()<<" PASS="<<all<<std::endl;return all?0:1;
+ all=all&&tested>0;std::cout<<"TFX_TRANSITION_TOTAL tested="<<tested<<" PASS="<<all<<std::endl;return all?0:1;
 }

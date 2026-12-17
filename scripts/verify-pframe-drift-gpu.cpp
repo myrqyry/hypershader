@@ -39,7 +39,7 @@ void setf(gs_effect_t* e,const char* key,float value) {
     if(p)gs_effect_set_float(p,value);
 }
 Frame draw(gs_effect_t* effect,gs_texrender_t* target,gs_texture_t* now,
-           gs_texture_t* prev,int frame,float strength,float reset) {
+           gs_texture_t* prev,int frame,float strength,float reset,float chroma=0.f) {
     gs_set_cull_mode(GS_NEITHER);
     gs_texrender_reset(target);
     if(!gs_texrender_begin(target,W,H))return {};
@@ -64,7 +64,7 @@ Frame draw(gs_effect_t* effect,gs_texrender_t* target,gs_texture_t* now,
     setf(effect,"force_keyframe",reset);
     setf(effect,"burst_period",0.f);
     setf(effect,"burst_duty",.68f);
-    setf(effect,"chroma_loss",0.f);
+    setf(effect,"chroma_loss",chroma);
     while(gs_effect_loop(effect,"Draw"))gs_draw_sprite(now,0,W,H);
     gs_matrix_pop();gs_projection_pop();gs_texrender_end(target);
     auto* stage=gs_stagesurface_create(W,H,GS_RGBA);
@@ -134,6 +134,16 @@ int main(int argc,char** argv){
         disabled_delta=difference(disabled,current);
         gs_texture_destroy(tex);
      }
+     // Matching old and new chroma must not amplify a stable color.
+     Frame solid(W*H*4);
+     const std::array<uint8_t,4> color={160,104,72,255};
+     for(size_t i=0;i<solid.size();++i)solid[i]=color[i%4];
+     const uint8_t* solid_bytes=solid.data();
+     auto* uniform=gs_texture_create(W,H,GS_RGBA,1,&solid_bytes,0);
+     const auto steady=draw(shader,a,uniform,uniform,8,.99f,0.f,1.f);
+     const bool stable_chroma=difference(steady,solid)==0;
+     gs_texture_destroy(uniform);
+     std::cout<<"PFRAME_STABLE_CHROMA="<<stable_chroma<<"\n";
      std::cout<<"PFRAME_GPU_COMPILED=1"
               <<" GHOST_VS_LIVE="<<ghost
               <<" RESET_VS_LIVE="<<clean_delta
@@ -141,7 +151,7 @@ int main(int argc,char** argv){
               <<" GHOST_FRAME_EVOLUTION="<<difference(at4,at5)
               <<" ALPHA_OK="<<alpha_good<<"\n";
      success=ghost>50 && clean_delta<5 && disabled_delta<5 &&
-             difference(at4,at5)>50 && alpha_good;
+             difference(at4,at5)>50 && alpha_good && stable_chroma;
      gs_texture_destroy(prev);
      gs_texrender_destroy(a);
      gs_texrender_destroy(b);

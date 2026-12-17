@@ -160,9 +160,21 @@ int main(int argc, char **argv) {
                       pixel(f4, 20, 0, 0, 0, 0);
         bool reversed = pixel(f5, 36, 220, 220, 25, 255) &&
                         pixel(f5, 4, 0, 0, 0, 0);
-        pass = wrote && retained && held && erased && reversed;
-        std::printf("WARP_TAPE wrote=%d retained=%d held=%d erased=%d reversed=%d\n",
-                    wrote, retained, held, erased, reversed);
+        // Compare every column after a frame index that float can no longer
+        // represent exactly. Exercise wrap in both directions.
+        constexpr int long_frame=16777223;
+        bool exact_columns=true;
+        for(bool reverse : {false,true}) {
+            auto f=record(fx,b,input,blank,long_frame,false,false,reverse);
+            const unsigned head=unsigned(uint64_t(long_frame)*8%W);
+            for(unsigned x=0;x<W;++x) {
+                unsigned distance=(reverse?head+W-x:x+W-head)%W;
+                exact_columns&=distance<8?pixel(f,x,220,220,25,255):pixel(f,x,0,0,0,0);
+            }
+        }
+        pass = wrote && retained && held && erased && reversed && exact_columns;
+        std::printf("WARP_TAPE wrote=%d retained=%d held=%d erased=%d reversed=%d exact_columns=%d\n",
+                    wrote, retained, held, erased, reversed, exact_columns);
 
         gs_texture_destroy(input);
         gs_texture_destroy(blank);

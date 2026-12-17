@@ -59,16 +59,18 @@ float4 PSMain(VertData v_in) : TARGET {
     if (hold_tape > 0.5)
         return recorded;
 
-    float width = max(1.0, hs_resolution.x);
-    float step_width = clamp(columns_per_frame, 1.0, width);
-    float x = min(width - 1.0, floor(uv.x * width));
-    float head = frac(float(hs_frame_index) * step_width / width) * width;
-
-    // In either direction, exactly step_width cyclic pixel columns are
-    // overwritten. Unwritten columns are one frame older, not resampled.
-    float distance = reverse_tape > 0.5
-        ? frac((head - x + width) / width) * width
-        : frac((x - head + width) / width) * width;
+    int width = max(1, int(hs_resolution.x));
+    int step_width = int(clamp(floor(columns_per_frame + 0.5), 1.0, min(128.0, float(width))));
+    int x = min(width - 1, int(floor(uv.x * float(width))));
+    // Reduce the frame index before multiplying. The tape head stays on
+    // an exact column even when the frame index no longer fits in a float.
+    int phase = hs_frame_index % width;
+    if (phase < 0)
+        phase += width;
+    int head = (phase * step_width) % width;
+    int distance = reverse_tape > 0.5
+        ? (head - x + width) % width
+        : (x - head + width) % width;
 
     if (distance < step_width)
         return incoming;
