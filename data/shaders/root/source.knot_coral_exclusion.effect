@@ -44,7 +44,7 @@ float3 calcNormal(float3 p, float t) {
     float3 n = e.xyy * mapScene(p + e.xyy, t) +
                e.yyx * mapScene(p + e.yyx, t) +
                e.yxy * mapScene(p + e.yxy, t) +
-               e.xxx * mapScene(p + e.xxx, t);
+               float3(e.x, e.x, e.x) * mapScene(p + float3(e.x, e.x, e.x), t);
     float len = length(n);
     return len > 0.000001 ? (n / len) : float3(0.0, 1.0, 0.0);
 }
