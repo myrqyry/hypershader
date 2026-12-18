@@ -1,0 +1,145 @@
+// @label "Frenet Corridor Raymarcher"
+// @description "Raymarched 3D spline-warped rectangular gallery corridor with banking roll, fwidth cell grids, corner rims and obsidian floor reflection."
+// Native implementation inspired by Infinite Gallery (IG-2026 / ROLL_MEDIA_GALLERY).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float move_speed; // @min 0 @max 8 @step 0.1 @default 2.4 @label "Glide Speed" @group "Motion"
+uniform float cell_size; // @min 0.3 @max 2 @step 0.05 @default 0.8 @label "Cell Size" @group "Geometry"
+uniform float grid_intensity; // @min 0.1 @max 1.5 @step 0.02 @default 0.85 @label "Grid Intensity" @group "Appearance"
+uniform float bank_amp; // @min 0 @max 0.4 @step 0.01 @default 0.16 @label "Banking Roll" @group "Camera"
+uniform float floor_reflect; // @min 0 @max 0.8 @step 0.02 @default 0.38 @label "Floor Reflection" @group "Appearance"
+uniform float fade_far; // @min 15 @max 80 @step 1 @default 46 @label "Horizon Distance" @group "Depth"
+
+float hash12(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float2 pathCenter(float z) {
+    return float2(
+        sin(z * 0.065) * 4.2 + cos(z * 0.028) * 2.6,
+        sin(z * 0.048) * 2.8 + sin(z * 0.11) * 0.9
+    );
+}
+
+float2 pathDeriv(float z) {
+    return float2(
+        cos(z * 0.065) * 4.2 * 0.065 - sin(z * 0.028) * 2.6 * 0.028,
+        cos(z * 0.048) * 2.8 * 0.048 + cos(z * 0.11) * 0.9 * 0.11
+    );
+}
+
+float mapTunnel(float3 p) {
+    float2 q = p.xy - pathCenter(p.z);
+    float2 d = float2(3.2, 3.2) - abs(q);
+    return min(d.x, d.y);
+}
+
+float gridLine(float x, float cell) {
+    float c = x / max(cell, 0.0001);
+    float fw = max(fwidth(c), 0.0001);
+    float d = abs(frac(c - 0.5) - 0.5) / fw;
+    return 1.0 - saturate(d);
+}
+
+float3 shadeCorridor(float3 p, float tDist, float t) {
+    float2 q = p.xy - pathCenter(p.z);
+    float2 ad = float2(3.2, 3.2) - abs(q);
+    bool isWall = ad.x < ad.y;
+    bool isFloor = (!isWall) && (q.y < 0.0);
+
+    float across = isWall ? q.y : q.x;
+    float edgeDist = isWall ? (3.2 - abs(q.y)) : (3.2 - abs(q.x));
+
+    float lu = gridLine(across + 3.2, cell_size);
+    float lv = gridLine(p.z, cell_size);
+    float line = max(lu, lv);
+
+    float rim = 1.0 - smoothstep(0.0, 0.09, edgeDist);
+    float wave = 0.5 + 0.5 * sin(p.z * 0.22 - t * 1.4);
+
+    float cellZ = floor(p.z / (cell_size * 4.0));
+    float sideId = isWall ? (q.x > 0.0 ? 1.0 : 2.0) : (q.y > 0.0 ? 3.0 : 4.0);
+    float stationHash = hash12(float2(cellZ, sideId));
+    float inStation = step(0.76, stationHash) * step(0.45, edgeDist);
+    float stationBorder = inStation * (1.0 - smoothstep(0.0, 0.12, abs(frac(p.z / (cell_size * 4.0)) - 0.5) - 0.36));
+
+    float fadeNear = smoothstep(0.8, 6.5, tDist);
+    float fadeFar = 1.0 - smoothstep(fade_far * 0.32, fade_far, tDist);
+    float fade = fadeNear * fadeFar;
+
+    float3 colIce = float3(0.561, 0.651, 0.784);
+    float3 colAccent = float3(0.435, 0.831, 1.000);
+
+    float energy = (line * 0.78 + rim * 0.95 + stationBorder * 0.45) * grid_intensity;
+    energy *= lerp(0.75, 1.18, wave);
+
+    float3 col = lerp(colIce, colAccent, saturate(rim * 0.55 + wave * 0.18 + stationBorder * 0.6));
+    col *= energy * fade;
+
+    if (isFloor) {
+        float reflBand = 0.5 + 0.5 * sin(q.x * 2.1 + sin(p.z * 0.35 - t));
+        float reflMask = exp(-abs(q.x) * 0.45) * fadeFar * floor_reflect;
+        col += lerp(colIce, colAccent, 0.4) * (0.18 + 0.28 * reflBand * wave) * reflMask;
+    }
+
+    return col;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 p = (fragCoord - 0.5 * res) / res.y;
+    p.y = -p.y;
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float z0 = t * move_speed;
+    float3 ro = float3(pathCenter(z0), z0);
+
+    float3 ta = float3(pathCenter(z0 + 4.5), z0 + 4.5);
+    float3 fwd = normalize(ta - ro);
+    float2 d0 = pathDeriv(z0);
+    float2 d1 = pathDeriv(z0 + 2.5);
+    float roll = clamp((d1.x - d0.x) * 2.2 * bank_amp, -0.25, 0.25);
+
+    float3 up = float3(sin(roll), cos(roll), 0.0);
+    float3 right = normalize(cross(fwd, up));
+    up = cross(right, fwd);
+
+    float3 rd = normalize(fwd * 1.35 + right * p.x + up * p.y);
+
+    float tDist = 0.2;
+    bool hit = false;
+    for (int i = 0; i < 48; i++) {
+        float3 pos = ro + rd * tDist;
+        float d = mapTunnel(pos);
+        if (d < 0.015) {
+            hit = true;
+            break;
+        }
+        tDist += max(d * 0.85, 0.08);
+        if (tDist > fade_far) break;
+    }
+
+    float3 col = float3(0.016, 0.027, 0.051);
+    if (hit) {
+        col += shadeCorridor(ro + rd * tDist, tDist, t);
+    }
+
+    float centerGlow = exp(-dot(p, p) * 3.8);
+    col += float3(0.435, 0.831, 1.0) * centerGlow * 0.055;
+
+    float vig = 1.0 - smoothstep(0.42, 1.15, length(p * float2(0.85, 1.0)));
+    col *= lerp(0.32, 1.0, vig);
+
+    col = acesFilm(col);
+    float dither = (hash12(fragCoord) - 0.5) / 255.0;
+    fragColor = float4(saturate(col + dither), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

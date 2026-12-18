@@ -107,6 +107,14 @@ __pycache__/
 !/data/shaders/root/filter.xmas_hearth_halation.effect
 !/data/shaders/root/filter.xmas_diorama_tiltshift.effect
 !/data/shaders/root/filter.xmas_frost_melt.effect
+!/data/shaders/root/filter.ig_flux_refractor.effect
+!/data/shaders/root/filter.rp_horizon_compression.effect
+!/data/shaders/root/filter.rp_echo_stack.effect
+!/data/shaders/root/source.rp_slit_singularity.effect
+!/data/shaders/root/source.rp_horizon_strata.effect
+!/data/shaders/root/filter.ig_horizon_reflect.effect
+!/data/shaders/root/source.ig_moire_field.effect
+!/data/shaders/root/source.ig_frenet_corridor.effect
 !/data/shaders/root/filter.contact_filaments.effect
 !/data/shaders/root/filter.contour_glyphs.effect
 !/data/shaders/root/filter.boiling_ink.effect

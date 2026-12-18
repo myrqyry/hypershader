@@ -127,6 +127,10 @@ and frost-crystal thermal melt. Native single-pass effects without external
 textures. See [Christmas Simulator 3D](../../docs/christmas-simulator-3d.md)
 for controls, recipes and qualification limits.
 
+## Infinite Gallery
+
+Two corridor/interference sources (**Frenet Corridor Raymarcher**, **Counter-Rotating Moiré Field**) and two signal-driven video filters (**Horizon Floor-Reflection & Edge-Halo**, **24fps Kinetic Flux & Moiré Refractor**) inspired by Infinite Gallery. Native single-pass effects without external textures.
+
 ## TransitionFX collection
 
 33 independently authored A/B scene transitions inspired by [TransitionFX](https://github.com/EmbarrassingMoment/TransitionFX_Dev), including geometric wipes, animated grids, rings, stochastic masks, CRT collapse, pixelation and a custom grayscale texture mask. Select **hypershader Transition** in OBS, then the **Transitionfx** category and a **TFX:** preset. The [collection guide](../../docs/transitionfx.md) lists every effect and controls.
@@ -156,3 +160,13 @@ to the authored fallback without rewriting any saved controls.
 Actual native isolated OBS qualification:
 `scripts/verify-artwork-palette.sh <hypershader.so> <jkps-overlay.so> <jkps-data> <jkps-test-dir>`.
 Requires the local Rhythm Workshop test fixture header; no live provider.
+
+## Infinite Gallery
+
+Two corridor/interference sources and two signal-driven live video filters
+ported from Infinite Gallery (`IG-2026 / ROLL_MEDIA_GALLERY`). See
+[Infinite Gallery](../../docs/infinite-gallery.md).
+
+## Ripple Pinch
+
+Two horizon-pinch sources and two signal-driven echo/compression filters ported from Ripple Pinch. See [Ripple Pinch](../../docs/ripple-pinch.md).

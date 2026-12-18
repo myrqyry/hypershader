@@ -1,0 +1,69 @@
+// @label "Bilateral Horizon Compression"
+// @description "Edge-reactive bilateral perspective compression toward the central 0.44-0.56 horizon gap with linear shear and ink split."
+// Native implementation inspired by RippleRenderer._render (input_file_0.js).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float pinch_amt; // @min 0 @max 0.85 @step 0.02 @default 0.38 @label "Horizon Pinch" @group "Geometry"
+uniform float sway_amp; // @min 0 @max 0.2 @step 0.005 @default 0.06 @label "Linear Shear Sway" @group "Motion"
+uniform float edge_boost; // @min 0 @max 1.5 @step 0.05 @default 0.65 @label "Edge Refraction Boost" @group "Optics"
+uniform float sway_speed; // @min 0 @max 2.5 @step 0.05 @default 0.8 @label "Sway Speed" @group "Motion"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float getLuma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = clampUV(fragCoord * invRes);
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float lL = getLuma(sampleStraight(uv - float2(invRes.x, 0.0)));
+    float lR = getLuma(sampleStraight(uv + float2(invRes.x, 0.0)));
+    float lU = getLuma(sampleStraight(uv - float2(0.0, invRes.y)));
+    float lD = getLuma(sampleStraight(uv + float2(0.0, invRes.y)));
+    float edge = saturate(length(float2(lR - lL, lD - lU)) * 2.5);
+
+    float dy = abs(uv.y - 0.5);
+    float side = uv.y >= 0.5 ? 1.0 : -1.0;
+    float prox = saturate(1.0 - dy * 2.0);
+    float ease = pow(max(prox, 0.00001), 1.7);
+
+    float shear = sway_amp * sin(t * sway_speed) * ease * side * (1.0 + edge * edge_boost);
+    float pinchY = side * pow(max(saturate(dy * 2.0), 0.00001), 1.0 + pinch_amt * (0.6 + 0.4 * edge)) * 0.5;
+    float2 warpedUV = clampUV(float2(uv.x - shear, 0.5 + pinchY));
+
+    float disp = (0.003 + 0.012 * ease) * (0.35 + edge * edge_boost);
+    float r = sampleStraight(warpedUV + float2(disp, 0.0)).r;
+    float g = sampleStraight(warpedUV).g;
+    float b = sampleStraight(warpedUV - float2(disp, 0.0)).b;
+    float3 wet = float3(r, g, b);
+
+    float crease = exp(-abs(dy - 0.06) * 55.0) * (0.12 + 0.25 * edge);
+    wet += float3(0.831, 0.671, 0.333) * crease;
+    wet = acesToneMap(wet);
+
+    fragColor = float4(lerp(dry, wet, saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

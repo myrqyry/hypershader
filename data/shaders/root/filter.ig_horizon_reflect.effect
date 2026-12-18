@@ -1,0 +1,105 @@
+// @label "Horizon Floor-Reflection & Edge-Halo"
+// @description "Suspends live video above an obsidian gallery floor reflection while Sobel edge energy ignites cyan-ice exhibition rims."
+// Native implementation inspired by Infinite Gallery (IG-2026 / ROLL_MEDIA_GALLERY).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float horizon_y; // @min 0 @max 0.45 @step 0.01 @default 0.24 @label "Floor Horizon" @group "Layout"
+uniform float floor_reflect; // @min 0 @max 0.9 @step 0.02 @default 0.48 @label "Floor Reflection" @group "Appearance"
+uniform float edge_halo; // @min 0 @max 1.8 @step 0.05 @default 0.85 @label "Edge Halo" @group "Rim"
+uniform float edge_threshold; // @min 0.04 @max 0.4 @step 0.01 @default 0.14 @label "Edge Threshold" @group "Rim"
+uniform float grade_mix; // @min 0 @max 1 @step 0.02 @default 0.35 @label "Slate-Ice Grade" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float sobelEnergy(float2 uv, float2 texel) {
+    float tl = luma(sampleStraight(uv + float2(-texel.x, -texel.y)));
+    float tc = luma(sampleStraight(uv + float2(       0.0, -texel.y)));
+    float tr = luma(sampleStraight(uv + float2( texel.x, -texel.y)));
+    float ml = luma(sampleStraight(uv + float2(-texel.x,        0.0)));
+    float mr = luma(sampleStraight(uv + float2( texel.x,        0.0)));
+    float bl = luma(sampleStraight(uv + float2(-texel.x,  texel.y)));
+    float bc = luma(sampleStraight(uv + float2(       0.0,  texel.y)));
+    float br = luma(sampleStraight(uv + float2( texel.x,  texel.y)));
+
+    float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+    float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+    return sqrt(max(gx * gx + gy * gy, 0.0));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 texel = 1.0 / res;
+    float2 uv = fragCoord * texel;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float3 colInk = float3(0.016, 0.027, 0.051);
+    float3 colIce = float3(0.561, 0.651, 0.784);
+    float3 colAccent = float3(0.435, 0.831, 1.000);
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float horizonTop = 1.0 - horizon_y;
+    float3 outCol;
+
+    if (uv.y <= horizonTop || horizon_y <= 0.001) {
+        float denom = max(horizonTop, 0.0001);
+        float2 panelUV = float2(uv.x, uv.y / denom);
+        float3 baseCol = sampleStraight(panelUV);
+
+        float edge = sobelEnergy(panelUV, texel * 1.25);
+        float rim = smoothstep(edge_threshold, edge_threshold + 0.28, edge);
+        float halo = smoothstep(edge_threshold * 0.5, edge_threshold + 0.55, edge);
+
+        float lum = luma(baseCol);
+        float3 graded = lerp(colInk * 1.4, lerp(colIce, float3(0.92, 0.95, 0.99), lum), smoothstep(0.05, 0.95, lum));
+        outCol = lerp(baseCol, graded, saturate(grade_mix));
+
+        outCol *= lerp(1.0, 1.12, rim * 0.4);
+        outCol += colAccent * rim * 0.55 * edge_halo;
+        outCol += colIce * halo * 0.16 * edge_halo;
+
+        float seam = 1.0 - smoothstep(0.0, 0.008, horizonTop - uv.y);
+        outCol += colAccent * seam * 0.35 * step(0.001, horizon_y);
+    } else {
+        float floorDepth = saturate((uv.y - horizonTop) / max(horizon_y, 0.0001));
+        float refY = clamp(1.0 - floorDepth * 0.85, 0.001, 0.999);
+        float ripple = sin(floorDepth * 36.0 - t * 1.6) * 0.0025 * floorDepth;
+        float2 refUV = float2(uv.x + ripple, refY);
+
+        float spread = texel.x * (2.0 + floorDepth * 10.0);
+        float3 r0 = sampleStraight(refUV - float2(spread, 0.0));
+        float3 r1 = sampleStraight(refUV);
+        float3 r2 = sampleStraight(refUV + float2(spread, 0.0));
+        float3 refCol = (r0 + r1 * 2.0 + r2) * 0.25;
+
+        float fade = (1.0 - smoothstep(0.0, 0.92, floorDepth)) * floor_reflect;
+        outCol = lerp(colInk, refCol * 0.78, fade);
+
+        float seam = 1.0 - smoothstep(0.0, 0.04, floorDepth);
+        outCol += colAccent * seam * 0.14;
+    }
+
+    outCol = acesFilm(outCol);
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

@@ -1,0 +1,104 @@
+// @label "Anisotropic Slit Singularity"
+// @description "Back-to-front 2.5D SDF monolith stack morphing between point-pinch and horizontal slit collapse with a brass cap."
+// Native implementation inspired by RippleRenderer._drawBlock (input_file_0.js).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float layer_count; // @min 8 @max 36 @step 1 @default 22 @label "Echo Layers" @group "Geometry"
+uniform float cycle_speed; // @min 0 @max 2.5 @step 0.05 @default 0.85 @label "Cycle Speed" @group "Motion"
+uniform float vanish_line; // @min 0 @max 1 @step 0.02 @default 0.5 @label "Line vs Point Morph" @group "Geometry"
+uniform float line_width; // @min 0.02 @max 0.75 @step 0.02 @default 0.28 @label "Slit Width" @group "Geometry"
+uniform float sway_amp; // @min 0 @max 0.5 @step 0.01 @default 0.22 @label "Linear Shear Sway" @group "Motion"
+
+float hash12(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+
+float3 getNeonColor(int idx) {
+    int i = idx & 3;
+    if (i == 0) return float3(1.000, 0.180, 0.533);
+    if (i == 1) return float3(0.000, 0.898, 1.000);
+    if (i == 2) return float3(1.000, 0.902, 0.000);
+    return float3(0.478, 0.235, 1.000);
+}
+
+float sdGlyphMonolith(float2 p) {
+    float2 q = abs(p) - float2(0.36, 0.11);
+    float outer = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - 0.05;
+    float2 q2 = abs(p) - float2(0.22, 0.03);
+    float inner = length(max(q2, float2(0.0, 0.0))) + min(max(q2.x, q2.y), 0.0) - 0.015;
+    return max(outer, -inner);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 p = (fragCoord - 0.5 * res) / res.y;
+    p.y = -p.y;
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float3 BG_DARK = float3(0.082, 0.098, 0.145);
+    float3 GOLD = float3(0.831, 0.671, 0.333);
+    float3 col = BG_DARK * (1.0 - 0.35 * dot(p, p));
+
+    float side = p.y >= 0.0 ? 1.0 : -1.0;
+    float2 mp = float2(p.x, abs(p.y));
+
+    float anchorY = 0.36;
+    float vanishY = 0.04;
+    float phaseOffset = t * cycle_speed * 4.5;
+    float sway = sway_amp * sin(t * 0.65) * side;
+
+    float lineMix = saturate(vanish_line + 0.35 * sin(t * 0.4));
+    float targetScaleX = lerp(0.025, line_width, lineMix);
+
+    int layers = int(clamp(floor(layer_count + 0.5), 8.0, 36.0));
+    float fLayers = float(layers);
+    float baseShift = floor(phaseOffset);
+    float fracShift = frac(phaseOffset);
+
+    for (int i = 35; i >= 0; i--) {
+        if (i >= layers) continue;
+        float depth = (float(i) + fracShift) / fLayers;
+        float ease = pow(saturate(depth), 1.7);
+
+        float yPos = lerp(anchorY, vanishY, ease);
+        float scaleX = lerp(1.0, targetScaleX, ease);
+        float scaleY = lerp(1.0, 0.025, ease);
+        float xPos = sway * ease;
+
+        float2 localP = (mp - float2(xPos, yPos)) / max(float2(scaleX, scaleY), float2(0.0001, 0.0001));
+        float d = sdGlyphMonolith(localP);
+
+        float aa = max(0.004 / max(min(scaleX, scaleY), 0.025), 0.003);
+        float mask = 1.0 - smoothstep(-aa, aa, d);
+
+        if (mask > 0.001) {
+            float rawBand = float(i) - baseShift;
+            int bandId = int(rawBand - 4.0 * floor(rawBand * 0.25)) & 3;
+            float3 bandCol = getNeonColor(bandId);
+
+            float bevel = smoothstep(-0.04, 0.0, d);
+            float atten = lerp(1.0, 0.35, ease);
+            bandCol = bandCol * atten * (0.92 + 0.18 * bevel);
+            col = lerp(col, bandCol, mask);
+        }
+    }
+
+    float dCap = sdGlyphMonolith(mp - float2(0.0, anchorY));
+    float capMask = 1.0 - smoothstep(-0.004, 0.004, dCap);
+    float rim = smoothstep(-0.025, 0.0, dCap);
+    float3 goldShaded = GOLD * (0.88 + 0.25 * (1.0 - abs(mp.x)) + 0.22 * rim);
+    col = lerp(col, goldShaded, capMask);
+
+    float grain = (hash12(fragCoord + frac(t) * 7.0) - 0.5) * 0.03;
+    col = acesToneMap(col + grain);
+    fragColor = float4(col, 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

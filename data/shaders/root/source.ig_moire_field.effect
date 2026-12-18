@@ -1,0 +1,83 @@
+// @label "Counter-Rotating Moiré Field"
+// @description "Dual-angle fwidth gratings, flux streamline warp and concentric deep-ring pulses stepped at 24fps darkroom cadence."
+// Native implementation inspired by Infinite Gallery (IG-2026 / ROLL_MEDIA_GALLERY).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float density; // @min 20 @max 110 @step 1 @default 52 @label "Grating Density" @group "Optics"
+uniform float shear_angle; // @min 0.02 @max 0.35 @step 0.005 @default 0.11 @label "Counter-Shear Angle" @group "Optics"
+uniform float flux_warp; // @min 0 @max 0.12 @step 0.002 @default 0.035 @label "Flux Warp" @group "Motion"
+uniform float pulse_mix; // @min 0 @max 1 @step 0.02 @default 0.45 @label "Deep Ring Pulse" @group "Appearance"
+uniform float fps_quant; // @min 0 @max 60 @step 1 @default 24 @label "FPS Quantize (0=Off)" @group "Motion"
+
+float2 rot2(float2 p, float a) {
+    float c = cos(a), s = sin(a);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float hash12(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float grating(float coord, float width) {
+    float fw = max(fwidth(coord), 0.0001);
+    float d = abs(frac(coord - 0.5) - 0.5);
+    return 1.0 - smoothstep(width - fw, width + fw, d);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 p = (fragCoord - 0.5 * res) / res.y;
+    p.y = -p.y;
+
+    float rawT = frac(hs_time / 600.0) * 600.0;
+    float t = fps_quant > 0.5 ? (floor(rawT * fps_quant) / fps_quant) : rawT;
+
+    float2 warp = float2(
+        sin(p.y * 5.5 + t * 0.9) * flux_warp,
+        cos(p.x * 4.2 - t * 0.65) * flux_warp * 0.7
+    );
+    float2 q = p + warp;
+
+    float angA = 0.06 + shear_angle * sin(t * 0.35);
+    float angB = -(0.06 + shear_angle * sin(t * 0.35 + 1.0));
+
+    float2 pA = rot2(q, angA);
+    float2 pB = rot2(q, angB);
+
+    float gA = grating(pA.x * density + t * 0.25, 0.16);
+    float gB = grating(pB.x * density - t * 0.22, 0.16);
+
+    float r = length(p);
+    float ringPhase = frac(r * 4.5 - t * 0.28);
+    float ring = smoothstep(0.0, 0.08, ringPhase) * (1.0 - smoothstep(0.08, 0.38, ringPhase));
+    ring *= (1.0 - smoothstep(0.15, 0.95, r));
+
+    float beat = gA * gB;
+
+    float3 colInk = float3(0.016, 0.027, 0.051);
+    float3 colIce = float3(0.561, 0.651, 0.784);
+    float3 colAccent = float3(0.435, 0.831, 1.000);
+
+    float radialGlow = exp(-r * r * 2.4) * 0.12;
+    float3 col = colInk + colAccent * radialGlow;
+    col += colIce * gA * 0.38;
+    col += colAccent * gB * 0.42;
+    col += lerp(colAccent, float3(0.91, 0.93, 0.97), 0.45) * beat * 0.75;
+    col += colAccent * ring * pulse_mix * 0.28;
+
+    float vig = 1.0 - smoothstep(0.38, 1.05, r);
+    col *= lerp(0.28, 1.0, vig);
+
+    col = acesFilm(col);
+    float dither = (hash12(fragCoord) - 0.5) / 255.0;
+    fragColor = float4(saturate(col + dither), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

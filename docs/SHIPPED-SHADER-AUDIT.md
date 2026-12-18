@@ -13,15 +13,15 @@ the hosted SDK matrix, a physical GPU benchmark or live provider test.
 Subsequent canonical-spelling edits affect display names and comments,
 not the shader algorithms; the affected module files were rebuilt.
 
-The current catalog navigation has 126 filters, 61 sources and 42
+The current catalog navigation has 130 filters, 65 sources and 42
 transitions. The native role/property probe verifies
-229 total effects, 197 without declared plugin requirements, 31 requiring
+237 total effects, 205 without declared plugin requirements, 31 requiring
 Sight and one requiring Timeline. The six Book of Shapes effects, six
 Cloud Lab effects, six Material Studies effects, six BX3D Codec effects and
 six BX Video 1 effects passed their focused `--shapes`, `--cloudlab`,
 `--matstudy`, `--bx3d` and `--bxvid` probes (controls, pixel readback,
 generator animation, filter bypass and premultiplied-alpha preservation) on
-Mesa llvmpipe and NVIDIA RTX 2070 SUPER; the full 185-effect corpus and
+Mesa llvmpipe and NVIDIA RTX 2070 SUPER; the full 193-effect corpus and
 isolated Qt dock were not re-run for these additions. The installed-current-path retention
 contract passes. Legacy Shabon/Rikiya import-specific assertions remain
 conditional on those excluded collections being supplied locally.

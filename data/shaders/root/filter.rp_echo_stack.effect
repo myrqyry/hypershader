@@ -1,0 +1,93 @@
+// @label "Convergent Echo Slit-Stack"
+// @description "Luminance-keyed video echoes converging along pow(t, 1.7) depth curves with cyclic sunset print inks and linear shear."
+// Native implementation inspired by RippleRenderer._drawBlock (input_file_0.js).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float echo_layers; // @min 4 @max 18 @step 1 @default 12 @label "Echo Layers" @group "Geometry"
+uniform float cycle_speed; // @min 0 @max 2.5 @step 0.05 @default 0.9 @label "Cycle Speed" @group "Motion"
+uniform float luma_threshold; // @min 0.1 @max 0.85 @step 0.02 @default 0.48 @label "Subject Threshold" @group "Keying"
+uniform float line_width; // @min 0.05 @max 0.85 @step 0.02 @default 0.3 @label "Slit Width" @group "Geometry"
+uniform float sway_amp; // @min 0 @max 0.25 @step 0.01 @default 0.08 @label "Linear Shear Sway" @group "Motion"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float getLuma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+
+float3 getSunsetColor(int idx) {
+    int i = idx & 3;
+    if (i == 0) return float3(0.910, 0.373, 0.420);
+    if (i == 1) return float3(0.949, 0.651, 0.353);
+    if (i == 2) return float3(0.969, 0.827, 0.400);
+    return float3(0.557, 0.435, 0.769);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = clampUV(fragCoord / res);
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float3 accum = dry * 0.55;
+
+    float phaseOffset = t * cycle_speed * 3.2;
+    float baseShift = floor(phaseOffset);
+    float fracShift = frac(phaseOffset);
+    float sway = sway_amp * sin(t * 0.7);
+    int layers = int(clamp(floor(echo_layers + 0.5), 4.0, 18.0));
+    float fLayers = float(layers);
+
+    for (int i = 17; i >= 0; i--) {
+        if (i >= layers) continue;
+        float depth = (float(i) + fracShift) / fLayers;
+        float ease = pow(saturate(depth), 1.7);
+
+        float scaleX = lerp(1.0, line_width, ease);
+        float scaleY = lerp(1.0, 0.08, ease);
+
+        float2 centered = uv - float2(0.5 + sway * ease, 0.5);
+        float2 sampleUV = centered / max(float2(scaleX, scaleY), float2(0.001, 0.001)) + 0.5;
+
+        float inBounds = step(0.002, sampleUV.x) * step(sampleUV.x, 0.998)
+                       * step(0.002, sampleUV.y) * step(sampleUV.y, 0.998);
+        if (inBounds > 0.5) {
+            float3 sCol = sampleStraight(sampleUV);
+            float l = getLuma(sCol);
+            float subjectMask = smoothstep(luma_threshold - 0.12, luma_threshold + 0.14, l);
+
+            float rawBand = float(i) - baseShift;
+            int bandId = int(rawBand - 4.0 * floor(rawBand * 0.25)) & 3;
+            float3 ink = getSunsetColor(bandId);
+
+            float3 echoCol = lerp(sCol, ink * (0.45 + 0.85 * l), 0.78);
+            float fade = (1.0 - ease * 0.65) * subjectMask;
+            accum = lerp(accum, echoCol, fade * 0.82);
+        }
+    }
+
+    float srcLuma = getLuma(dry);
+    float fgMask = smoothstep(luma_threshold - 0.08, luma_threshold + 0.12, srcLuma);
+    float3 fgCol = lerp(dry, dry * float3(1.08, 0.98, 0.82), smoothstep(0.7, 0.98, srcLuma) * 0.35);
+    float3 wet = acesToneMap(lerp(accum, fgCol, fgMask));
+
+    fragColor = float4(lerp(dry, wet, saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

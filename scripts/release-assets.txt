@@ -314,7 +314,7 @@ include 2f28ca4a938d64efde263f90a004ba725ec5dc04 data/shaders/root/filter.astral
 include ccc0db16a813332c12758e838534beb735515724 data/shaders/root/source.astral_gimbal.effect
 include 2ea8b45697f5c2ccc538ade0ab6c9c6d0ed7f156 data/shaders/root/source.astral_heart.effect
 include c2dd88182c2eb6363905ddb7fa4202d6a266df45 data/shaders/root/source.astral_helix.effect
-include 9c17625c42318688a3d78b6828ffc5d321ce7794 data/shaders/README.md
+include d885a29a531371d6094fcb62d0d08f48c0f1b782 data/shaders/README.md
 include 7ec10b471907cb27b8049b0db89a4935fa7661dd data/shaders/root/previews/source.astral_gimbal-222ce75a54e4b12f.png
 include de329f1f9fca47d3ad69f6a9dfc974346088da88 data/shaders/root/previews/source.astral_heart-b1573cb4ee8bfe19.png
 include 8a1aed77cb631ea3b68ad8417cf6cf8f06f36446 data/shaders/root/previews/source.astral_helix-1010e741e36606b9.png
@@ -357,3 +357,11 @@ include 1d2dee4c2a4f3523cfa7ccb729d49988d38aad23 data/shaders/root/source.xmas_s
 include e457478f9f0ab560f7b7200a0af81be306141fe3 data/shaders/root/filter.xmas_hearth_halation.effect
 include fad0c7a18dd57e580be01baa9f57c026a3e3d5dc data/shaders/root/filter.xmas_diorama_tiltshift.effect
 include 6fab874ee11488e98d7a247b4412d300b0478257 data/shaders/root/filter.xmas_frost_melt.effect
+include e4e99d25f16043545c9b1857324d9401c7afd792 data/shaders/root/source.ig_frenet_corridor.effect
+include 2ea901c310a8c5f6bd360004bdfae18a076da2c0 data/shaders/root/source.ig_moire_field.effect
+include 506c7ca0bae41beda98c97f21a2f958bfd01c80c data/shaders/root/filter.ig_horizon_reflect.effect
+include 7184cda48912b025e103a72429a9c1d9498ff2e7 data/shaders/root/filter.ig_flux_refractor.effect
+include 950edef88edfecc4a32f43df919b68c92bb791d4 data/shaders/root/source.rp_horizon_strata.effect
+include 34318445e4821afa1b0d089495994158e2f654dd data/shaders/root/source.rp_slit_singularity.effect
+include ae6f219e59fa099ab0eb0735c8e7703b35f896f3 data/shaders/root/filter.rp_echo_stack.effect
+include c521815e3f1e884e691ee2a3b6e3b350305beb44 data/shaders/root/filter.rp_horizon_compression.effect
