@@ -37,22 +37,30 @@ static bool audio_lockfree_ring_init(struct hypershader_data *s, size_t capacity
 	return true;
 }
 
-/* Lock-free write from OBS audio callback (producer) */
+/* Lock-free SPSC write from OBS audio callback (producer).
+ * Producer owns write_pos exclusively and NEVER mutates read_pos or overwrites
+ * unread slots owned by the consumer. If incoming data exceeds available space,
+ * keep the newest portion that fits. */
 static void audio_lockfree_ring_write(struct hypershader_data *s, const float *samples, size_t count)
 {
+	if (!s || !samples || count == 0 || !s->audio_lockfree_ring.data)
+		return;
 	size_t capacity = s->audio_lockfree_ring.capacity;
+	if (capacity < 2)
+		return;
 	size_t mask = capacity - 1;
-	size_t write_pos = atomic_load(&s->audio_lockfree_ring.write_pos);
-	size_t read_pos = atomic_load(&s->audio_lockfree_ring.read_pos);
+	size_t write_pos = atomic_load_explicit(&s->audio_lockfree_ring.write_pos, memory_order_relaxed);
+	size_t read_pos = atomic_load_explicit(&s->audio_lockfree_ring.read_pos, memory_order_acquire);
 
-	/* Check available space (leave 1 slot to distinguish full from empty) */
+	/* Leave 1 slot to distinguish full from empty */
 	size_t used = (write_pos - read_pos) & mask;
 	size_t available = capacity - 1 - used;
+	if (available == 0)
+		return;
 
 	if (count > available) {
-		/* Buffer overflow - drop oldest samples by advancing read pointer */
-		size_t overflow = count - available;
-		atomic_store(&s->audio_lockfree_ring.read_pos, (read_pos + overflow) & mask);
+		samples += (count - available);
+		count = available;
 	}
 
 	/* Write samples */
@@ -60,16 +68,21 @@ static void audio_lockfree_ring_write(struct hypershader_data *s, const float *s
 		s->audio_lockfree_ring.data[(write_pos + i) & mask] = samples[i];
 	}
 
-	atomic_store(&s->audio_lockfree_ring.write_pos, (write_pos + count) & mask);
+	atomic_store_explicit(&s->audio_lockfree_ring.write_pos, (write_pos + count) & mask, memory_order_release);
 }
 
-/* Lock-free read from worker thread (consumer) */
+/* Lock-free SPSC read from worker thread (consumer).
+ * Consumer owns read_pos exclusively and advances it after copying out samples. */
 static size_t audio_lockfree_ring_read(struct hypershader_data *s, float *out, size_t count)
 {
+	if (!s || !out || count == 0 || !s->audio_lockfree_ring.data)
+		return 0;
 	size_t capacity = s->audio_lockfree_ring.capacity;
+	if (capacity < 2)
+		return 0;
 	size_t mask = capacity - 1;
-	size_t write_pos = atomic_load(&s->audio_lockfree_ring.write_pos);
-	size_t read_pos = atomic_load(&s->audio_lockfree_ring.read_pos);
+	size_t read_pos = atomic_load_explicit(&s->audio_lockfree_ring.read_pos, memory_order_relaxed);
+	size_t write_pos = atomic_load_explicit(&s->audio_lockfree_ring.write_pos, memory_order_acquire);
 
 	size_t available = (write_pos - read_pos) & mask;
 	if (count > available)
@@ -79,28 +92,7 @@ static size_t audio_lockfree_ring_read(struct hypershader_data *s, float *out, s
 		out[i] = s->audio_lockfree_ring.data[(read_pos + i) & mask];
 	}
 
-	atomic_store(&s->audio_lockfree_ring.read_pos, (read_pos + count) & mask);
-	return count;
-}
-
-/* Peek at recent samples without consuming (for FFT window) */
-static size_t audio_lockfree_ring_peek(struct hypershader_data *s, float *out, size_t count)
-{
-	size_t capacity = s->audio_lockfree_ring.capacity;
-	size_t mask = capacity - 1;
-	size_t write_pos = atomic_load(&s->audio_lockfree_ring.write_pos);
-	size_t read_pos = atomic_load(&s->audio_lockfree_ring.read_pos);
-
-	size_t available = (write_pos - read_pos) & mask;
-	if (count > available)
-		count = available;
-
-	/* Read from end of buffer (most recent samples) */
-	size_t start = (write_pos - count) & mask;
-	for (size_t i = 0; i < count; i++) {
-		out[i] = s->audio_lockfree_ring.data[(start + i) & mask];
-	}
-
+	atomic_store_explicit(&s->audio_lockfree_ring.read_pos, (read_pos + count) & mask, memory_order_release);
 	return count;
 }
 
@@ -784,6 +776,11 @@ void *audio_worker(void *p)
 {
 	struct hypershader_data *s = p;
 	uint64_t last_process_ts = 0;
+	/* Consumer-owned sliding window history so audio_lockfree_ring_read
+	 * is the sole mutator of read_pos (strict SPSC). */
+	float *ring_history = NULL;
+	size_t ring_history_cap = 0;
+	size_t ring_history_len = 0;
 
 	/* Signal that worker thread is fully initialized */
 	audio_thread_set_running(&s->audio_thread_mgr);
@@ -824,6 +821,10 @@ void *audio_worker(void *p)
 			pthread_mutex_lock(&s->audio_lock);
 			int next_fft = s->next_audio_fft_size;
 			int next_window = s->next_audio_window_type;
+			if (next_fft < 2)
+				next_fft = 2;
+			else if (next_fft > 16384)
+				next_fft = 16384;
 
 			blog(LOG_INFO, "[hypershader] Worker: Reconfiguring FFT to %d (window %d)", next_fft,
 			     next_window);
@@ -886,13 +887,41 @@ void *audio_worker(void *p)
 			pthread_mutex_unlock(&s->audio_lock);
 		}
 
-		/* make local copy of latest window from lock-free ring (use pre-allocated buffer) */
+		/* Drain available samples from strict SPSC ring into consumer-owned sliding window */
 		float *localbuf = s->audio_localbuf;
+		int win = s->audio_window_size;
 		int n = 0;
 
-		if (s->audio_localbuf && s->audio_localbuf_size >= (size_t)s->audio_window_size) {
-			if (s->audio_lockfree_ring.data) {
-				n = (int)audio_lockfree_ring_peek(s, localbuf, s->audio_window_size);
+		if (win >= 2 && s->audio_localbuf && s->audio_localbuf_size >= (size_t)win) {
+			if (ring_history_cap != (size_t)win) {
+				bfree(ring_history);
+				ring_history = bzalloc((size_t)win * sizeof(float));
+				ring_history_cap = ring_history ? (size_t)win : 0;
+				ring_history_len = 0;
+			}
+			if (ring_history && s->audio_lockfree_ring.data) {
+				size_t total_got = 0;
+				size_t got = 0;
+				while ((got = audio_lockfree_ring_read(s, localbuf, (size_t)win)) > 0) {
+					total_got += got;
+					if (got >= (size_t)win) {
+						memcpy(ring_history, localbuf, (size_t)win * sizeof(float));
+						ring_history_len = (size_t)win;
+					} else if (ring_history_len + got <= (size_t)win) {
+						memcpy(ring_history + ring_history_len, localbuf, got * sizeof(float));
+						ring_history_len += got;
+					} else {
+						size_t keep = (size_t)win - got;
+						memmove(ring_history, ring_history + (ring_history_len - keep),
+							keep * sizeof(float));
+						memcpy(ring_history + keep, localbuf, got * sizeof(float));
+						ring_history_len = (size_t)win;
+					}
+				}
+				if (total_got > 0 && ring_history_len > 0) {
+					memcpy(localbuf, ring_history, ring_history_len * sizeof(float));
+					n = (int)ring_history_len;
+				}
 			}
 
 			if (n > 0) {
@@ -983,17 +1012,18 @@ void *audio_worker(void *p)
 					}
 				}
 			}
-		} else {
+		} else if (win >= 2) {
 			/* Fallback: allocate per-iteration if pre-allocated buffer unavailable */
-			localbuf = (float *)bzalloc(sizeof(float) * (size_t)s->audio_window_size);
+			localbuf = (float *)bzalloc(sizeof(float) * (size_t)win);
 			if (localbuf && s->audio_lockfree_ring.data) {
-				n = (int)audio_lockfree_ring_peek(s, localbuf, s->audio_window_size);
+				n = (int)audio_lockfree_ring_read(s, localbuf, (size_t)win);
 				if (n > 0)
 					compute_audio_features(s, localbuf, n);
 			}
 			bfree(localbuf);
 		}
 	}
+	bfree(ring_history);
 	audio_thread_set_stopped(&s->audio_thread_mgr);
 	return NULL;
 }

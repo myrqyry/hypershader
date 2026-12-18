@@ -1,0 +1,126 @@
+// @label "Flow-Line Vector Engraving"
+// @description "Single-pass tangent-field line integral convolution quantized into flowing vector engraving ribbons."
+// Native implementation from the supplied Book of Shapes concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float line_density; // @min 18 @max 120 @step 1 @default 56 @label "Line Density" @group "Geometry"
+uniform float step_length; // @min 0.5 @max 3 @step 0.05 @default 1.35 @label "Streamline Step (px)" @group "Flow"
+uniform float ink_contrast; // @min 0.4 @max 2.2 @step 0.05 @default 1.2 @label "Ink Contrast" @group "Ink"
+uniform float color_carry; // @min 0 @max 1 @step 0.01 @default 0.30 @label "Color Carry" @group "Appearance"
+uniform float quality; // @min 0 @max 2 @step 1 @default 1 @label "Quality (0 low / 1 standard / 2 high)" @group "Performance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float getLuma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 41.23);
+    return frac(p.x * p.y);
+}
+
+float valueNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float2 flowTangent(float2 uv, float2 stepPx) {
+    float lC = getLuma(sampleStraight(uv));
+    float lR = getLuma(sampleStraight(uv + float2(stepPx.x, 0.0)));
+    float lD = getLuma(sampleStraight(uv + float2(0.0, stepPx.y)));
+    float2 grad = float2(lR - lC, lD - lC);
+    float mag = length(grad);
+    float2 fallback = float2(0.848, 0.530);
+    float2 tang = mag > 0.0001 ? float2(-grad.y, grad.x) / mag : fallback;
+    float coh = smoothstep(0.012, 0.085, mag);
+    float2 dir = lerp(fallback, tang, coh);
+    return dir / max(length(dir), 0.0001);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 px = 1.0 / res;
+    float2 uv = fragCoord * px;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 fieldScale = float2(line_density * aspect, line_density);
+    float2 gradStep = px * 2.0;
+
+    int halfSteps = quality < 0.5 ? 4 : (quality < 1.5 ? 6 : 8);
+    float accum = valueNoise(uv * fieldScale);
+    float totalW = 1.0;
+
+    float2 posF = uv;
+    float2 dirF = flowTangent(posF, gradStep);
+    for (int i = 1; i <= 8; i++) {
+        if (i > halfSteps) break;
+        float2 nextDir = flowTangent(posF, gradStep);
+        if (dot(nextDir, dirF) < 0.0) nextDir = -nextDir;
+        dirF = nextDir;
+        posF = clampUV(posF + dirF * step_length * px);
+        float u = float(i) / float(halfSteps);
+        float w = exp(-u * u * 2.4);
+        accum += valueNoise(posF * fieldScale) * w;
+        totalW += w;
+    }
+
+    float2 posB = uv;
+    float2 dirB = -flowTangent(posB, gradStep);
+    for (int j = 1; j <= 8; j++) {
+        if (j > halfSteps) break;
+        float2 nextDir = flowTangent(posB, gradStep);
+        if (dot(nextDir, dirB) < 0.0) nextDir = -nextDir;
+        dirB = nextDir;
+        posB = clampUV(posB + dirB * step_length * px);
+        float u = float(j) / float(halfSteps);
+        float w = exp(-u * u * 2.4);
+        accum += valueNoise(posB * fieldScale) * w;
+        totalW += w;
+    }
+
+    float lic = accum / max(totalW, 0.0001);
+    float luma = getLuma(dry);
+    float darkness = saturate(1.0 - luma);
+
+    // Contrast-expand smoothed LIC around 0.5 and quantize into ink contour ribbons
+    float centered = (lic - 0.5) * (2.6 * ink_contrast) + 0.5;
+    float ribbon = saturate(centered);
+    float threshold = lerp(0.86, 0.14, darkness);
+    float inkMask = 1.0 - smoothstep(threshold - 0.12, threshold + 0.12, ribbon);
+
+    // Subtle secondary dark contour reinforcement on strong subject edges
+    float lR = getLuma(sampleStraight(uv + float2(px.x, 0.0)));
+    float lD = getLuma(sampleStraight(uv + float2(0.0, px.y)));
+    float edgeInk = smoothstep(0.08, 0.24, length(float2(lR - luma, lD - luma))) * 0.72;
+    inkMask = max(inkMask, edgeInk);
+
+    float3 colPaper  = float3(0.955, 0.942, 0.914);
+    float3 baseInk   = float3(0.080, 0.088, 0.105);
+    float3 tintedInk = lerp(baseInk, dry * 0.45, color_carry);
+
+    float3 outCol = lerp(colPaper, tintedInk, inkMask * 0.94);
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

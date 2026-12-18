@@ -1,0 +1,91 @@
+// @label "Iso-Density Section Z Scanner"
+// @description "Maps video luminance to virtual cloud altitude, slicing it with a sweeping Section Z plane and backlit iso-contours."
+// Native implementation from the supplied Cloud Lab concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float slice_speed; // @min 0 @max 1.5 @step 0.01 @default 0.42 @label "Scan Speed" @group "Motion"
+uniform float slice_width; // @min 0.02 @max 0.25 @step 0.005 @default 0.085 @label "Slice Band Width" @group "Inspection"
+uniform float strata_steps; // @min 3 @max 16 @step 1 @default 8 @label "Iso-Density Strata" @group "Inspection"
+uniform float voxel_grid; // @min 0 @max 1 @step 0.01 @default 0.35 @label "Voxel Grid" @group "Inspection"
+uniform float split_compare; // @min 0 @max 1 @step 0.01 @default 0 @label "Compare Split (X)" @group "Appearance"
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999))));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 px = 1.0 / res;
+    float2 uv = fragCoord * px;
+    float4 src = texture(image, clamp(uv, float2(0.0, 0.0), float2(1.0, 1.0)));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    // Optional Compare split-screen: left of split_compare stays clean dry footage
+    if (split_compare > 0.001 && uv.x < split_compare) {
+        float divider = 1.0 - smoothstep(px.x * 0.5, px.x * 2.0, abs(uv.x - split_compare));
+        float3 splitCol = lerp(dry, float3(0.95, 0.85, 0.55), divider * 0.85);
+        fragColor = float4(lerp(dry, splitCol, saturate(effect_mix)), src.a);
+        return;
+    }
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float zSlice = 0.18 + 0.64 * (0.5 + 0.5 * sin(t * slice_speed * 2.1));
+
+    // Smooth 5-tap altitude field from luminance so contours stay clean
+    float lC = luma(dry);
+    float lL = luma(sampleStraight(uv - float2(px.x, 0.0)));
+    float lR = luma(sampleStraight(uv + float2(px.x, 0.0)));
+    float lU = luma(sampleStraight(uv - float2(0.0, px.y)));
+    float lD = luma(sampleStraight(uv + float2(0.0, px.y)));
+    float altitude = lC * 0.5 + (lL + lR + lU + lD) * 0.125;
+    float slope = length(float2(lR - lL, lD - lU));
+
+    float belowMask = 1.0 - smoothstep(zSlice - slice_width * 0.35, zSlice + slice_width * 0.35, altitude);
+    float bandGlow = exp(-pow((altitude - zSlice) / max(slice_width, 0.005), 2.0) * 3.5);
+
+    // Quantized iso-density strata & topographic contour lines below the slice
+    float steps = max(strata_steps, 2.0);
+    float quant = floor(altitude * steps) / steps;
+    float isoDist = abs(frac(altitude * steps) - 0.5);
+    float contourWidth = clamp(0.06 + slope * 0.35, 0.04, 0.22);
+    float contour = 1.0 - smoothstep(contourWidth * 0.35, contourWidth, isoDist);
+
+    // Subtle 03 Voxels overlay
+    float aspect = res.x / res.y;
+    float2 vox = abs(frac(uv * float2(24.0 * aspect, 24.0)) - 0.5);
+    float gridLine = smoothstep(0.45, 0.495, max(vox.x, vox.y)) * voxel_grid;
+
+    // Backlit atmospheric strata palette for the sliced region
+    float3 shadowCore = float3(0.09, 0.15, 0.28);
+    float3 midVapor   = float3(0.22, 0.56, 0.78);
+    float3 warmCrest  = float3(1.00, 0.78, 0.42);
+    float3 strataCol  = lerp(shadowCore, lerp(midVapor, warmCrest, quant), 0.35 + 0.65 * quant);
+    strataCol = lerp(strataCol, dry * 0.85 + strataCol * 0.35, 0.35);
+    strataCol += lerp(midVapor, warmCrest, altitude) * contour * 0.75;
+    strataCol += float3(0.42, 0.78, 0.96) * gridLine * 0.35;
+
+    // Above-slice preserves footage with restrained cool atmospheric grade
+    float3 aboveCol = lerp(dry, dry * float3(0.96, 0.98, 1.04), 0.25);
+
+    float3 outCol = lerp(aboveCol, strataCol, belowMask);
+    // Glowing laser-like Section Z intersection band
+    float3 sliceCol = lerp(float3(0.28, 0.84, 1.0), float3(1.0, 0.82, 0.42), altitude);
+    outCol += sliceCol * bandGlow * 0.95;
+
+    if (split_compare > 0.001) {
+        float divider = 1.0 - smoothstep(px.x * 0.5, px.x * 2.0, abs(uv.x - split_compare));
+        outCol = lerp(outCol, float3(0.95, 0.85, 0.55), divider * 0.85);
+    }
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

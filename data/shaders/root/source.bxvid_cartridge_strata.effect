@@ -1,0 +1,105 @@
+// @label "Cartridge Bank Strata"
+// @description "Architectural phosphor-glass cross-section of a 1.25 MiB MMC5 ROM memory map pulsing at 30/15 Hz bank-switch rhythms."
+// Native implementation inspired by BX Foundry BX Video 1 (1.25 MiB MMC5 ROM Layout).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float mapper_hz; // @min 15 @max 60 @step 1 @default 30 @label "Bank-Switch Clock (Hz)" @group "Motion"
+uniform float warp_depth; // @min 0 @max 0.08 @step 0.002 @default 0.035 @label "Strata Warp Depth" @group "Geometry"
+uniform float bus_density; // @min 8 @max 64 @step 1 @default 24 @label "Address Bus Density" @group "Layout"
+uniform float glow_intensity; // @min 0.2 @max 1.5 @step 0.02 @default 0.75 @label "Seam Phosphor Glow" @group "Light"
+uniform float dither_strength; // @min 0 @max 1 @step 0.02 @default 0.35 @label "Micro-Dither" @group "Appearance"
+
+float hash11(float p) {
+    p = frac(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return frac(p);
+}
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0 - 0.5;
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float bankSignal(int bankId, float x, float t) {
+    float hz = max(floor(mapper_hz + 0.5), 1.0);
+    float qT = floor(t * hz) / hz;
+    if (bankId == 0) {
+        // Graphics (256 KiB CHR-ROM): crisp 8-step tile density wave
+        return floor(sin(x * 18.0 + qT * 2.2) * 4.0 + 4.0) / 8.0;
+    } else if (bankId == 1) {
+        // Frame Records (608 KiB PRG-ROM): streaming packet bursts
+        float cell = floor(x * bus_density - qT * 6.0);
+        return lerp(0.25, 1.0, hash11(cell));
+    } else if (bankId == 2) {
+        // Sound (176 KiB): DPCM-style 1-bit delta-modulated staircase
+        float s = sin(x * 32.0 - t * 6.5) + 0.5 * cos(x * 13.0 + t * 3.5);
+        return floor(s * 3.0 + 0.5) / 3.0 * 0.5 + 0.5;
+    } else if (bankId == 3) {
+        // Player & Vectors (16 KiB): tight high-frequency sync pulse
+        return 0.5 + 0.5 * sin(x * 90.0 - qT * 14.0);
+    }
+    // Unused Banks (224 KiB): calm dormant padding
+    return 0.15 + 0.08 * sin(x * 6.0 + t * 0.7);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = float2(fragCoord.x / res.x, 1.0 - fragCoord.y / res.y);
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float wave = sin(uv.x * 9.424778 - t * 1.1) * warp_depth;
+    float y = saturate(uv.y + wave * (0.4 + 0.6 * sin(uv.y * 3.14159265)));
+
+    int bankId = 4;
+    float localY = 0.0;
+    float seamDist = 1.0;
+
+    if (y < 0.175) {
+        bankId = 4;
+        localY = y / 0.175;
+        seamDist = min(y, 0.175 - y);
+    } else if (y < 0.188) {
+        bankId = 3;
+        localY = (y - 0.175) / 0.013;
+        seamDist = min(y - 0.175, 0.188 - y);
+    } else if (y < 0.325) {
+        bankId = 2;
+        localY = (y - 0.188) / 0.137;
+        seamDist = min(y - 0.188, 0.325 - y);
+    } else if (y < 0.800) {
+        bankId = 1;
+        localY = (y - 0.325) / 0.475;
+        seamDist = min(y - 0.325, 0.800 - y);
+    } else {
+        bankId = 0;
+        localY = (y - 0.800) / 0.200;
+        seamDist = min(y - 0.800, 1.0 - y);
+    }
+
+    float3 bankColor = float3(0.18, 0.20, 0.26);
+    if (bankId == 0) bankColor = float3(0.20, 0.68, 0.88);
+    else if (bankId == 1) bankColor = float3(0.88, 0.42, 0.24);
+    else if (bankId == 2) bankColor = float3(0.30, 0.82, 0.56);
+    else if (bankId == 3) bankColor = float3(0.98, 0.88, 0.50);
+
+    float sig = bankSignal(bankId, uv.x, t);
+    float rib = 0.82 + 0.18 * sin(localY * 25.13274 + sig * 2.0);
+    float3 col = bankColor * (0.28 + 0.62 * sig) * rib;
+
+    float seamGlow = exp(-seamDist * 140.0) * glow_intensity;
+    col += lerp(bankColor, float3(1.0, 1.0, 1.0), 0.55) * seamGlow;
+
+    col += bayer4x4(fragCoord) * (0.045 * saturate(dither_strength));
+
+    fragColor = float4(acesFilm(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

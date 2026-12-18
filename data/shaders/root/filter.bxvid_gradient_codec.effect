@@ -1,0 +1,123 @@
+// @label "BX Video 1 Gradient Codec"
+// @description "Real-time BX Video 1 pipeline: 4-quadrant 8x8 planar gradient regression, universal tile dictionary snap, 2bpp Bayer dither and MMC5/MMC3 palettes."
+// Native implementation inspired by BX Foundry BX Video 1 (NES Full Motion Video Converter).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float tile_rows; // @min 14 @max 56 @step 1 @default 28 @label "Vertical Tile Rows" @group "PPU"
+uniform float mapper_mode; // @min 0 @max 1 @step 1 @default 0 @label "Mapper (0=MMC5 8x8, 1=MMC3 16x16)" @group "Codec"
+uniform float palette_mode; // @min 0 @max 2 @step 1 @default 0 @label "Palette (0=Color 1=Gray 2=Warm)" @group "Appearance"
+uniform float angle_bins; // @min 4 @max 32 @step 1 @default 16 @label "Dictionary Angles" @group "Codec"
+uniform float dither_amt; // @min 0 @max 1.25 @step 0.02 @default 0.9 @label "Bayer Dither" @group "Codec"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0 - 0.5;
+}
+
+float3 mapToNesRamp(float3 attrRgb, int level, int mode) {
+    float t = float(clamp(level, 0, 3)) / 3.0;
+    if (mode == 1) {
+        float g = lerp(0.05, 0.96, t);
+        return float3(g, g, g);
+    }
+    if (mode == 2) {
+        if (level == 0) return float3(0.06, 0.04, 0.04);
+        if (level == 1) return float3(0.42, 0.20, 0.15);
+        if (level == 2) return float3(0.78, 0.48, 0.34);
+        return float3(0.96, 0.87, 0.75);
+    }
+    // Automatic Color: quantize tile chroma to 12 NES hue angles & build a 4-level ramp
+    float y = max(luma(attrRgb), 0.0001);
+    float3 chroma = attrRgb - float3(y, y, y);
+    float sat = saturate(length(chroma) * 2.2);
+    float hue = sat > 0.0001 ? atan2(chroma.b - chroma.r, chroma.g - 0.5 * (chroma.r + chroma.b)) : 0.0;
+    float qHue = floor((hue / 6.2831853 + 0.5) * 12.0 + 0.5) / 12.0 * 6.2831853 - 3.14159265;
+
+    float3 tint = float3(
+        0.5 + 0.5 * cos(qHue),
+        0.5 + 0.5 * cos(qHue - 2.094395),
+        0.5 + 0.5 * cos(qHue + 2.094395)
+    );
+    float3 dark  = lerp(float3(0.04, 0.04, 0.06), tint * 0.25, sat * 0.45);
+    float3 mid1  = lerp(float3(0.32, 0.32, 0.32), tint * 0.62, sat * 0.85);
+    float3 mid2  = lerp(float3(0.68, 0.68, 0.68), lerp(tint, float3(1.0, 1.0, 1.0), 0.25), sat * 0.80);
+    float3 light = lerp(float3(0.95, 0.95, 0.95), lerp(tint, float3(1.0, 1.0, 1.0), 0.72), sat * 0.55);
+    if (level == 0) return dark;
+    if (level == 1) return mid1;
+    if (level == 2) return mid2;
+    return light;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float rows = max(floor(tile_rows + 0.5), 8.0);
+    float virtualH = rows * 8.0;
+    float virtualW = virtualH * aspect;
+    float2 gridSize = float2(virtualW, virtualH);
+
+    float2 ppuPx = uv * gridSize;
+    float2 tileId = floor(ppuPx / 8.0);
+    float2 localPx = floor(ppuPx - 8.0 * tileId);
+    float2 localUV = (localPx + 0.5) / 8.0 - 0.5;
+
+    // 4-quadrant luminance regression inside the 8x8 tile (OBS top-down Y)
+    float2 tileUVSize = float2(8.0, 8.0) / gridSize;
+    float2 tileOrigin = tileId * tileUVSize;
+    float3 cTL = sampleStraight(tileOrigin + tileUVSize * float2(0.25, 0.25));
+    float3 cTR = sampleStraight(tileOrigin + tileUVSize * float2(0.75, 0.25));
+    float3 cBL = sampleStraight(tileOrigin + tileUVSize * float2(0.25, 0.75));
+    float3 cBR = sampleStraight(tileOrigin + tileUVSize * float2(0.75, 0.75));
+
+    float lTL = luma(cTL), lTR = luma(cTR), lBL = luma(cBL), lBR = luma(cBR);
+    float meanL = 0.25 * (lTL + lTR + lBL + lBR);
+    float2 grad = float2(((lTR + lBR) - (lTL + lBL)) * 0.5,
+                         ((lBL + lBR) - (lTL + lTR)) * 0.5);
+
+    float aBins = max(floor(angle_bins + 0.5), 2.0);
+    float gMag = length(grad);
+    float gAngle = gMag > 0.00001 ? atan2(grad.y, grad.x) : 0.0;
+    float qAngle = floor((gAngle / 6.2831853 + 0.5) * aBins + 0.5) / aBins * 6.2831853 - 3.14159265;
+    float qSlope = floor(saturate(gMag * 1.4) * 6.0 + 0.5) / 6.0;
+    float2 qDir = float2(cos(qAngle), sin(qAngle));
+
+    float tileRamp = saturate(meanL + dot(localUV, qDir) * qSlope * 1.2);
+    float dithered = tileRamp + bayer4x4(localPx) * (dither_amt / 3.0);
+    int level = int(clamp(floor(dithered * 3.0 + 0.5), 0.0, 3.0));
+
+    float3 attrRgb;
+    if (mapper_mode < 0.5) {
+        attrRgb = 0.25 * (cTL + cTR + cBL + cBR);
+    } else {
+        float2 attrBlock = (floor(tileId * 0.5) + 0.5) * (tileUVSize * 2.0);
+        attrRgb = sampleStraight(attrBlock);
+    }
+
+    int mode = int(clamp(floor(palette_mode + 0.5), 0.0, 2.0));
+    float3 nesCol = mapToNesRamp(attrRgb, level, mode);
+    fragColor = float4(lerp(dry, saturate(nesCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

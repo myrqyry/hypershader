@@ -1,0 +1,131 @@
+// @label "Cinepak Vector-Tile Codec"
+// @description "Adaptive quadtree block compression that splits high-variance edges into 4x4 vector tiles while locking smooth regions to 8x8 dithered codebooks."
+// Native implementation inspired by BX Foundry BX3D Engine for NES (Sega CD / Cinepak FMV lineage).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float macro_tile; // @min 6 @max 24 @step 2 @default 12 @label "Macro Tile Size (px)" @group "Codec"
+uniform float split_threshold; // @min 0.02 @max 0.45 @step 0.01 @default 0.14 @label "Quadtree Split Threshold" @group "Codec"
+uniform float dither_strength; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Bayer Dither" @group "Codec"
+uniform float chroma_crush; // @min 0 @max 1 @step 0.02 @default 0.35 @label "FMV Chroma Crush" @group "Appearance"
+uniform float seam_hint; // @min 0 @max 0.5 @step 0.01 @default 0.12 @label "Quadtree Seam Hint" @group "Codec"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0;
+}
+
+float3 quantizeChroma(float3 c, float amount) {
+    float steps = lerp(32.0, 5.0, saturate(amount));
+    float3 q = floor(saturate(c) * steps + 0.5) / steps;
+    return lerp(c, q, saturate(amount));
+}
+
+// Reconstruct a single vector-quantized tile at given block size (5 taps -> 2 endpoints + 2 dither mixes)
+float3 encodeVectorBlock(float2 fragCoord, float2 invRes, float blockPx, float ditherAmt, float crushAmt) {
+    float2 bID = floor(fragCoord / blockPx);
+    float2 bCenter = (bID + 0.5) * blockPx;
+    float2 bLocal = (fragCoord - bID * blockPx) / blockPx - 0.5;
+
+    float2 uvC = bCenter * invRes;
+    float2 ox = float2(blockPx * 0.32 * invRes.x, 0.0);
+    float2 oy = float2(0.0, blockPx * 0.32 * invRes.y);
+
+    float3 c0 = sampleStraight(uvC);
+    float3 c1 = sampleStraight(uvC - ox - oy);
+    float3 c2 = sampleStraight(uvC + ox - oy);
+    float3 c3 = sampleStraight(uvC - ox + oy);
+    float3 c4 = sampleStraight(uvC + ox + oy);
+
+    float l0 = luma(c0);
+    float l1 = luma(c1);
+    float l2 = luma(c2);
+    float l3 = luma(c3);
+    float l4 = luma(c4);
+
+    // 2-endpoint codebook extraction (Cinepak V1/V4 style dark/light poles)
+    float3 vDark = c0; float lMin = l0;
+    float3 vLite = c0; float lMax = l0;
+
+    if (l1 < lMin) { lMin = l1; vDark = c1; }
+    if (l2 < lMin) { lMin = l2; vDark = c2; }
+    if (l3 < lMin) { lMin = l3; vDark = c3; }
+    if (l4 < lMin) { lMin = l4; vDark = c4; }
+
+    if (l1 > lMax) { lMax = l1; vLite = c1; }
+    if (l2 > lMax) { lMax = l2; vLite = c2; }
+    if (l3 > lMax) { lMax = l3; vLite = c3; }
+    if (l4 > lMax) { lMax = l4; vLite = c4; }
+
+    vDark = quantizeChroma(vDark, crushAmt);
+    vLite = quantizeChroma(vLite, crushAmt);
+
+    // Bilinear projection from corner taps to pixel position inside block
+    float2 w = saturate(bLocal + 0.5);
+    float interpL = lerp(lerp(l1, l2, w.x), lerp(l3, l4, w.x), w.y);
+    float tVal = saturate((interpL - lMin) / max(lMax - lMin, 0.06));
+
+    float subPx = max(1.0, floor(blockPx * 0.25));
+    float dither = (bayer4x4(floor(fragCoord / subPx)) - 0.5) * ditherAmt;
+    float qLevel = floor(clamp(tVal * 3.0 + dither, 0.0, 3.0) + 0.5) / 3.0;
+
+    return lerp(vDark, vLite, qLevel);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = fragCoord * invRes;
+
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float bigPx = max(4.0, macro_tile);
+    float2 bigID = floor(fragCoord / bigPx);
+    float2 bigCenter = (bigID + 0.5) * bigPx;
+    float2 uvBig = bigCenter * invRes;
+    float2 ox = float2(bigPx * 0.35 * invRes.x, 0.0);
+    float2 oy = float2(0.0, bigPx * 0.35 * invRes.y);
+
+    // Measure macro-block luminance + chroma contrast to drive adaptive quadtree subdivision
+    float3 mC = sampleStraight(uvBig);
+    float3 mL = sampleStraight(uvBig - ox);
+    float3 mR = sampleStraight(uvBig + ox);
+    float3 mU = sampleStraight(uvBig - oy);
+    float3 mD = sampleStraight(uvBig + oy);
+
+    float lC = luma(mC);
+    float lMin = min(lC, min(min(luma(mL), luma(mR)), min(luma(mU), luma(mD))));
+    float lMax = max(lC, max(max(luma(mL), luma(mR)), max(luma(mU), luma(mD))));
+    float chromaSpan = max(length(mR - mL), length(mD - mU)) * 0.45;
+    float variance = max(lMax - lMin, chromaSpan);
+
+    float activeBlock = variance > split_threshold ? max(2.0, bigPx * 0.5) : bigPx;
+    float3 outCol = encodeVectorBlock(fragCoord, invRes, activeBlock, dither_strength, chroma_crush);
+
+    // Subtle quadtree block seam accent showing where 8x8 splits to 4x4
+    float2 bUV = frac(fragCoord / activeBlock);
+    float seam = step(0.92, max(bUV.x, bUV.y));
+    outCol *= 1.0 - seam * seam_hint * (variance > split_threshold ? 0.55 : 0.35);
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

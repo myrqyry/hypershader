@@ -1,0 +1,125 @@
+// @label "Chipped Enamel & V-Engraving"
+// @description "Renders live footage as a glossy enameled plate with weathered edge chips exposing brushed metal and V-cut engraving."
+// Native implementation inspired by gokayfem/glsl-studies (Wear / Print / Metals).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float chip_amount; // @min 0 @max 1 @step 0.01 @default 0.52 @label "Enamel Chipping" @group "Wear"
+uniform float enamel_gloss; // @min 0 @max 1.5 @step 0.02 @default 0.85 @label "Enamel Gloss" @group "Ceramics"
+uniform float engrave_density; // @min 24 @max 140 @step 1 @default 68 @label "V-Engrave Lines" @group "Print"
+uniform float groove_depth; // @min 0 @max 1 @step 0.01 @default 0.62 @label "Groove Depth" @group "Print"
+uniform float substrate_tint; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Brass Substrate" @group "Metals"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 41.23);
+    return frac(p.x * p.y);
+}
+
+float noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float fbm2(float2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 3; i++) {
+        v += a * noise2D(p);
+        p = p * 2.08 + float2(3.7, -5.1);
+        a *= 0.5;
+    }
+    return v;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 px = 1.0 / res;
+    float2 uv = fragCoord * px;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 p = float2(uv.x * aspect, uv.y);
+
+    // 4-tap luminance gradient for enamel wear concentration & embossing
+    float lC = luma(dry);
+    float lL = luma(sampleStraight(uv - float2(px.x * 1.5, 0.0)));
+    float lR = luma(sampleStraight(uv + float2(px.x * 1.5, 0.0)));
+    float lU = luma(sampleStraight(uv - float2(0.0, px.y * 1.5)));
+    float lD = luma(sampleStraight(uv + float2(0.0, px.y * 1.5)));
+    float2 grad = float2(lR - lL, lD - lU);
+    float edgeEnergy = saturate(length(grad) * 3.8);
+
+    // Weathering flake field biased toward high-contrast edges + outer plate rim
+    float rimWear = smoothstep(0.32, 0.52, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+    float flakeNoise = fbm2(p * 11.0) * 0.65 + noise2D(p * 29.0) * 0.35;
+    float chipField = flakeNoise - (edgeEnergy * 0.42 + rimWear * 0.28) * chip_amount;
+    float chipThreshold = lerp(0.02, 0.54, chip_amount);
+
+    // Crisp coating chip boundary + beveled enamel edge lip + substrate drop shadow
+    float chipMask = 1.0 - smoothstep(chipThreshold - 0.025, chipThreshold + 0.015, chipField);
+    float enamelRim = exp(-pow((chipField - chipThreshold) * 32.0, 2.0)) * step(0.02, chip_amount);
+
+    // Offset sample for coating thickness drop shadow onto exposed metal below
+    float chipFieldSh = fbm2((p - float2(0.004, 0.004)) * 11.0) * 0.65 + noise2D((p - float2(0.004, 0.004)) * 29.0) * 0.35
+                      - (edgeEnergy * 0.42 + rimWear * 0.28) * chip_amount;
+    float dropShadow = (1.0 - smoothstep(chipThreshold - 0.025, chipThreshold + 0.015, chipFieldSh));
+    float shadowOnMetal = chipMask * (1.0 - dropShadow);
+
+    // Profiled V-cut engraving lines modulated by footage darkness
+    float wave = p.y * engrave_density + sin(p.x * 14.0 + lC * 2.4) * 0.35;
+    float cellF = frac(wave) - 0.5;
+    float absF = abs(cellF);
+    float vHalfW = lerp(0.04, 0.34, saturate(1.0 - lC)) * groove_depth;
+    float aa = clamp((engrave_density / res.y) * 0.7, 0.012, 0.16);
+    float inGroove = 1.0 - smoothstep(vHalfW - aa, vHalfW + aa, absF);
+    // V-cut slope flips sign across groove center so one flank catches light and the other shadows
+    float grooveSlope = (cellF >= 0.0 ? 1.0 : -1.0) * inGroove * groove_depth;
+
+    float3 L = normalize(float3(0.45, -0.55, 0.70));
+    float3 V = float3(0.0, 0.0, 1.0);
+    float3 H = normalize(L + V);
+
+    // Glossy enamel surface with subtle vitreous normal and V-cut engraving bevel
+    float3 nEnamel = normalize(float3(-grad.x * 1.4, -grad.y * 1.4 + grooveSlope * 0.65, 1.0));
+    float specEnamel = pow(max(dot(nEnamel, H), 0.0001), 72.0) * enamel_gloss * 0.62;
+    float diffEnamel = 0.62 + 0.45 * saturate(dot(nEnamel, L));
+    float3 enamelCol = dry * diffEnamel * (1.0 - inGroove * 0.48 * groove_depth) + float3(0.98, 0.96, 0.92) * specEnamel;
+    // Exposed white ceramic primer lip right along chip edge
+    enamelCol = lerp(enamelCol, float3(0.88, 0.86, 0.80), enamelRim * 0.55);
+
+    // Brushed metallic substrate (warm aged brass <-> dark gunmetal slate)
+    float brush = noise2D(float2(p.x * 140.0, p.y * 14.0)) * 0.55 + noise2D(float2(p.x * 45.0, p.y * 6.0)) * 0.45;
+    float3 nMetal = normalize(float3((brush - 0.5) * 0.35, (noise2D(p * 32.0) - 0.5) * 0.22 + grooveSlope * 0.45, 1.0));
+    float3 metalTint = lerp(float3(0.24, 0.27, 0.31), float3(0.76, 0.58, 0.30), substrate_tint);
+    float3 metalBase = metalTint * (0.45 + 0.55 * brush) * lerp(float3(1.0, 1.0, 1.0), dry * 0.75 + 0.35, 0.25);
+    float metalSpec = pow(max(dot(nMetal, H), 0.0001), 28.0) * 0.85;
+    float3 metalCol = metalBase * (0.42 + 0.68 * saturate(dot(nMetal, L))) + metalTint * metalSpec;
+    metalCol *= (1.0 - shadowOnMetal * 0.48);
+
+    float3 outCol = lerp(enamelCol, metalCol, chipMask);
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

@@ -1,0 +1,114 @@
+// @label "Trackside Telemetry & Orbital Loop"
+// @description "Miniature brass railway oval with kinematic throttle/brake phases, emerald braking zones, Doppler headlamp cone and crimson brake bloom."
+// Native implementation inspired by BX Foundry Christmas Simulator 3D.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float orbit_speed; // @min 0.15 @max 1.5 @step 0.02 @default 0.55 @label "Orbit Speed" @group "Motion"
+uniform float track_radius; // @min 0.2 @max 0.44 @step 0.01 @default 0.34 @label "Track Radius" @group "Geometry"
+uniform float brake_glow; // @min 0.2 @max 2.5 @step 0.05 @default 1.15 @label "Brake Shoe Bloom" @group "Lighting"
+uniform float headlamp_cone; // @min 0.3 @max 1.5 @step 0.05 @default 0.85 @label "Headlamp Cone" @group "Lighting"
+uniform float tie_density; // @min 24 @max 96 @step 2 @default 56 @label "Sleeper Count" @group "Geometry"
+
+float hash21(float2 p) {
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float angleDiff(float a, float b) {
+    float d = a - b;
+    d = d - 6.2831853 * floor((d + 3.14159265) / 6.2831853);
+    return d;
+}
+
+void getTrainKinematics(float t, out float theta, out float speed, out float brake) {
+    float phase = frac((t * orbit_speed) / 6.2831853) * 6.2831853;
+    float wave = 0.22 * sin(2.0 * phase);
+    theta = frac((phase - wave) / 6.2831853) * 6.2831853;
+    speed = clamp(1.0 - 0.44 * cos(2.0 * phase), 0.15, 1.6);
+    float accel = 0.88 * sin(2.0 * phase);
+    brake = saturate(-accel);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float2 p = float2(uv.x * 0.86, uv.y * 1.08);
+    float r = length(p);
+    float ang = atan2(p.y, p.x);
+
+    float3 col = lerp(float3(0.025, 0.038, 0.034), float3(0.008, 0.011, 0.014), saturate(r * 1.6));
+
+    float treeGlow = exp(-r * 6.5) * (0.45 + 0.08 * sin(t * 1.7));
+    col += float3(0.28, 0.16, 0.06) * treeGlow;
+
+    float dCenter = abs(r - track_radius);
+    float gauge = 0.018;
+    float dRailOuter = abs(r - (track_radius + gauge));
+    float dRailInner = abs(r - (track_radius - gauge));
+    float railMask = smoothstep(0.0038, 0.0012, min(dRailOuter, dRailInner));
+
+    float ties = max(tie_density, 8.0);
+    float tiePhase = abs(frac(ang * ties / 6.2831853) - 0.5);
+    float tieMask = smoothstep(0.22, 0.14, tiePhase) * smoothstep(0.032, 0.026, dCenter);
+
+    float dStation0 = abs(angleDiff(ang, 0.0));
+    float dStation1 = abs(angleDiff(ang, 3.14159265));
+    float stationZone = smoothstep(0.24, 0.06, min(dStation0, dStation1)) * smoothstep(0.048, 0.022, dCenter);
+
+    float trainAng, trainSpeed, trainBrake;
+    getTrainKinematics(t, trainAng, trainSpeed, trainBrake);
+
+    float2 trainPos = float2(cos(trainAng), sin(trainAng)) * track_radius;
+    float2 trainTan = float2(-sin(trainAng), cos(trainAng));
+
+    float2 toFrag = p - trainPos;
+    float distTrain = length(toFrag);
+    float2 dirTrain = toFrag / max(distTrain, 0.0001);
+
+    float fwdAlign = max(dot(dirTrain, trainTan), 0.0);
+    float coneReach = lerp(4.2, 2.6, saturate(trainSpeed * 0.6));
+    float headlamp = pow(max(fwdAlign, 0.0001), 5.0) * exp(-distTrain * coneReach) * headlamp_cone;
+
+    float rearAlign = max(dot(dirTrain, -trainTan), 0.0);
+    float brakeFlare = pow(max(rearAlign, 0.0001), 2.5) * exp(-distTrain * 7.5) * (0.25 + 1.35 * trainBrake) * brake_glow;
+
+    float cabCore = exp(-distTrain * 36.0);
+    float cabHalo = exp(-distTrain * 12.0) * 0.45;
+
+    float3 woodColor = float3(0.11, 0.075, 0.05) * (0.35 + 1.8 * headlamp + 1.2 * cabHalo);
+    float3 brassRail = float3(0.42, 0.31, 0.17) * (0.22 + 2.8 * headlamp + 1.6 * brakeFlare + 1.5 * cabHalo);
+
+    float stationPulse = 0.55 + 0.45 * sin(t * 3.2 - dCenter * 30.0);
+    float3 stationCol = float3(0.08, 0.55, 0.34) * stationZone * (0.35 + 0.65 * stationPulse);
+
+    col = lerp(col, woodColor, tieMask * 0.85);
+    col = lerp(col, brassRail, railMask);
+    col += stationCol;
+
+    col += float3(1.00, 0.82, 0.48) * headlamp * 1.15;
+    col += float3(1.00, 0.24, 0.12) * brakeFlare * 1.10;
+    col += float3(1.00, 0.92, 0.72) * cabCore * 1.40;
+    col += float3(0.95, 0.58, 0.24) * cabHalo * 0.65;
+
+    float outerRing = smoothstep(0.0022, 0.0008, abs(r - (track_radius + 0.068)));
+    float ticks = smoothstep(0.12, 0.04, abs(frac(ang * 24.0 / 6.2831853) - 0.5));
+    col += float3(0.35, 0.45, 0.42) * outerRing * (0.12 + 0.22 * ticks);
+
+    col = acesFilm(col);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    col += (hash21(fragCoord + frac(t)) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

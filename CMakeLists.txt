@@ -18,6 +18,7 @@ option(AUTO_ENABLE_ONNX_RUNTIME "Auto-enable ONNX Runtime support when available
 
 option(HYPERSHADER_FORCE_OBS_MODULE_VER "Force OBS module version for local ABI mismatch" OFF)
 option(HYPERSHADER_DEBUG_ACTIVE_MARKER "Emit DEBUG_ACTIVE marker at module load" OFF)
+option(HYPERSHADER_USE_RUST "Link Rust hypershader_core staticlib for pure parsers" OFF)
 
 include(compilerconfig)
 include(defaults)
@@ -70,7 +71,6 @@ set(
   src/channel_image_compat.c
   src/channel_image_worker.cpp
   src/shader/shader_metadata.c
-  src/shader/shader_visibility.c
   src/jsmn.c
   src/hyper_ui.c
   src/audio/audio_processor.c
@@ -86,6 +86,30 @@ set(
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c ${PLUGIN_SOURCES})
+
+if(HYPERSHADER_USE_RUST)
+  find_program(CARGO_EXECUTABLE cargo REQUIRED)
+  set(HS_RUST_CRATE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/crates/hypershader-core")
+  set(HS_RUST_LIB "${HS_RUST_CRATE_DIR}/target/release/${CMAKE_STATIC_LIBRARY_PREFIX}hypershader_core${CMAKE_STATIC_LIBRARY_SUFFIX}")
+  add_custom_command(
+    OUTPUT "${HS_RUST_LIB}"
+    COMMAND "${CARGO_EXECUTABLE}" build --release --manifest-path "${HS_RUST_CRATE_DIR}/Cargo.toml"
+    WORKING_DIRECTORY "${HS_RUST_CRATE_DIR}"
+    DEPENDS "${HS_RUST_CRATE_DIR}/Cargo.toml" "${HS_RUST_CRATE_DIR}/src/lib.rs"
+    COMMENT "Building Rust hypershader_core staticlib"
+  )
+  add_custom_target(hypershader_core_rs_build DEPENDS "${HS_RUST_LIB}")
+  add_library(hypershader_core_rs STATIC IMPORTED GLOBAL)
+  set_target_properties(hypershader_core_rs PROPERTIES IMPORTED_LOCATION "${HS_RUST_LIB}")
+  add_dependencies(hypershader_core_rs hypershader_core_rs_build)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hypershader_core_rs)
+  if(UNIX AND NOT APPLE)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE pthread dl m)
+  endif()
+else()
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/shader/shader_visibility.c)
+endif()
+
 # Isolate the exact HyperDSP C++20 formula compiler from the plugin's C++17 ABI.
 add_library(hs_formula_core STATIC src/interop/formula_cache.cpp
     vendor/formula-core/formula-curve.cpp vendor/formula-core/tinyexpr/tinyexpr.c)

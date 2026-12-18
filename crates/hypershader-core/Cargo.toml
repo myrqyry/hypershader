@@ -1,0 +1,14 @@
+[package]
+name = "hypershader_core"
+version = "0.1.0"
+edition = "2021"
+description = "Pure Rust core helpers for hypershader (C-ABI staticlib)"
+publish = false
+
+[lib]
+name = "hypershader_core"
+crate-type = ["staticlib"]
+
+[profile.release]
+lto = false
+panic = "abort"

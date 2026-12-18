@@ -1,0 +1,173 @@
+// @label "Breathing Earth Topograph"
+// @description "Sphere-traced isometric 8-bit topographic relief with elevation-dependent NES subpalettes and world-locked 2bpp Bayer dithering."
+// Native implementation inspired by BX Foundry BX Video 1 / Breathing Earth NES RPG engine.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float terrain_scale; // @min 0.6 @max 2.6 @step 0.05 @default 1.35 @label "Terrain Frequency" @group "Terrain"
+uniform float ridge_height; // @min 0.35 @max 1.5 @step 0.02 @default 0.92 @label "Ridge Relief" @group "Terrain"
+uniform float scroll_speed; // @min 0.1 @max 2 @step 0.02 @default 0.55 @label "Flyover Speed" @group "Motion"
+uniform float dither_amt; // @min 0 @max 1.2 @step 0.02 @default 0.9 @label "World Bayer Dither" @group "Codec"
+uniform float palette_mode; // @min 0 @max 2 @step 1 @default 0 @label "Palette (0=Color 1=Gray 2=Warm)" @group "Appearance"
+uniform float contour_contrast; // @min 0 @max 1 @step 0.02 @default 0.55 @label "Strata Contours" @group "Appearance"
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0 - 0.5;
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return frac(p.x * p.y);
+}
+
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float terrainHeight(float2 p) {
+    float2 q = p * terrain_scale;
+    float h = 0.0;
+    float a = 0.56;
+    for (int i = 0; i < 4; i++) {
+        float n = vnoise(q);
+        // Ridged topographic fold
+        h += a * (1.0 - abs(n * 2.0 - 1.0));
+        q = float2(q.x * 1.62 - q.y * 1.18, q.x * 1.18 + q.y * 1.62) + float2(3.7, -2.1);
+        a *= 0.48;
+    }
+    return h * ridge_height;
+}
+
+float3 terrainNormal(float2 p) {
+    float e = 0.035;
+    float hc = terrainHeight(p);
+    float hx = terrainHeight(p + float2(e, 0.0));
+    float hz = terrainHeight(p + float2(0.0, e));
+    return normalize(float3(hc - hx, e, hc - hz));
+}
+
+float3 topoPalette(int band, int level, int mode) {
+    if (mode == 1) {
+        if (level == 0) return float3(0.06, 0.06, 0.07);
+        if (level == 1) return float3(0.32, 0.33, 0.35);
+        if (level == 2) return float3(0.66, 0.67, 0.69);
+        return float3(0.94, 0.95, 0.96);
+    }
+    if (mode == 2) {
+        if (level == 0) return float3(0.08, 0.04, 0.04);
+        if (level == 1) return float3(0.44, 0.21, 0.14);
+        if (level == 2) return float3(0.79, 0.48, 0.30);
+        return float3(0.96, 0.87, 0.72);
+    }
+    float3 c0, c1, c2, c3;
+    if (band == 0) {
+        // Basin water / coastal shelf
+        c0 = float3(0.05, 0.12, 0.28);
+        c1 = float3(0.11, 0.30, 0.58);
+        c2 = float3(0.24, 0.58, 0.78);
+        c3 = float3(0.72, 0.90, 0.95);
+    } else if (band == 1) {
+        // Mossy lowlands
+        c0 = float3(0.06, 0.18, 0.12);
+        c1 = float3(0.14, 0.42, 0.22);
+        c2 = float3(0.36, 0.68, 0.30);
+        c3 = float3(0.76, 0.88, 0.48);
+    } else if (band == 2) {
+        // Ochre highland rock
+        c0 = float3(0.18, 0.11, 0.08);
+        c1 = float3(0.46, 0.28, 0.17);
+        c2 = float3(0.74, 0.52, 0.32);
+        c3 = float3(0.93, 0.82, 0.62);
+    } else {
+        // Sunlit summit chalk
+        c0 = float3(0.22, 0.23, 0.28);
+        c1 = float3(0.50, 0.52, 0.58);
+        c2 = float3(0.78, 0.80, 0.84);
+        c3 = float3(0.97, 0.97, 0.96);
+    }
+    if (level == 0) return c0;
+    if (level == 1) return c1;
+    if (level == 2) return c2;
+    return c3;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    // Snap to 240p-style PPU pixel grid
+    float scale = max(1.0, floor(res.y / 224.0));
+    float2 ppuPx = floor(fragCoord / scale);
+    float2 uv = ((ppuPx + 0.5) * scale - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    // Orthographic isometric camera gliding over terrain
+    float drift = t * scroll_speed;
+    float3 ro = float3(drift * 0.72 + uv.x * 2.8, 2.35 + uv.y * 1.45, drift * 0.95 - uv.x * 1.6);
+    float3 rd = normalize(float3(0.42, -0.68, 0.60));
+    float3 sunDir = normalize(float3(0.62, 0.72, -0.32));
+
+    float dist = 0.05;
+    bool hit = false;
+    float3 hitPos = ro;
+    float hitH = 0.0;
+
+    for (int i = 0; i < 44; i++) {
+        float3 p = ro + rd * dist;
+        float h = terrainHeight(p.xz);
+        float d = p.y - h;
+        if (d < 0.014) {
+            hit = true;
+            hitPos = p;
+            hitH = h;
+            break;
+        }
+        dist += max(d * 0.52, 0.045);
+        if (dist > 10.5) break;
+    }
+
+    int mode = int(clamp(floor(palette_mode + 0.5), 0.0, 2.0));
+    if (!hit) {
+        float skyLum = saturate(0.45 + 0.45 * (1.0 - saturate(uv.y + 0.5)));
+        int skyLvl = int(clamp(floor((skyLum + bayer4x4(ppuPx) * (dither_amt / 3.0)) * 3.0 + 0.5), 0.0, 3.0));
+        fragColor = float4(topoPalette(0, skyLvl, mode), 1.0);
+        return;
+    }
+
+    float3 n = terrainNormal(hitPos.xz);
+    float diff = saturate(dot(n, sunDir));
+    float hemi = 0.5 + 0.5 * n.y;
+    float shade = saturate(0.20 * hemi + 0.84 * diff);
+
+    // Topographic elevation contour bands
+    float contourWave = abs(frac(hitH * 6.5) - 0.5) * 2.0;
+    float contourLine = 1.0 - smoothstep(0.06, 0.18, contourWave);
+    shade = saturate(shade - contourLine * contour_contrast * 0.38);
+
+    // World-space projected 4x4 Bayer dither so patterns stick to terrain facets
+    float2 worldCell = floor(hitPos.xz * 18.0);
+    float dither = bayer4x4(worldCell) * (dither_amt / 3.0);
+    int level = int(clamp(floor((shade + dither) * 3.0 + 0.5), 0.0, 3.0));
+
+    // Elevation-dependent NES subpalette band
+    float normH = saturate(hitH / max(ridge_height * 1.45, 0.25));
+    int band = 0;
+    if (normH > 0.72) band = 3;
+    else if (normH > 0.46) band = 2;
+    else if (normH > 0.22) band = 1;
+
+    float3 col = topoPalette(band, level, mode);
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

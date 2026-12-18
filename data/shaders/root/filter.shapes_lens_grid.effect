@@ -1,0 +1,77 @@
+// @label "Lens Grid & Cell Shift Reframer"
+// @description "Contrast-reactive array of plano-convex optical tiles with directional cell shift, edge dispersion and etched hairlines."
+// Native implementation from the supplied Book of Shapes concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float grid_count; // @min 6 @max 48 @step 1 @default 18 @label "Grid Count" @group "Geometry"
+uniform float lens_power; // @min 0 @max 0.85 @step 0.01 @default 0.42 @label "Lens Power" @group "Optics"
+uniform float cell_shift; // @min 0 @max 0.6 @step 0.01 @default 0.18 @label "Cell Shift" @group "Optics"
+uniform float dispersion; // @min 0 @max 0.04 @step 0.001 @default 0.012 @label "Spectral Dispersion" @group "Optics"
+uniform float frame_opacity; // @min 0 @max 0.8 @step 0.01 @default 0.28 @label "Frame Opacity" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float getLuma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 gridDims = float2(grid_count * aspect, grid_count);
+    float2 cellPos = uv * gridDims;
+    float2 cellId = floor(cellPos);
+    float2 gv = frac(cellPos) - 0.5;
+
+    float2 cellCenterUV = (cellId + 0.5) / gridDims;
+    float2 stepUV = 1.0 / gridDims;
+
+    float lC = getLuma(sampleStraight(cellCenterUV));
+    float lX = getLuma(sampleStraight(cellCenterUV + float2(stepUV.x, 0.0)));
+    float lY = getLuma(sampleStraight(cellCenterUV + float2(0.0, stepUV.y)));
+
+    float2 grad = float2(lX - lC, lY - lC);
+    float localEnergy = saturate(length(grad) * 3.5 + lC * 0.45);
+
+    float r2 = dot(gv, gv);
+    float k = lens_power * (0.35 + 0.65 * localEnergy);
+    float lensFactor = 1.0 - k * (1.0 - 2.0 * r2);
+
+    float2 shift = grad * cell_shift * 1.5;
+
+    float2 baseOffset = (gv * lensFactor + shift) / gridDims;
+    float2 dispVec = gv * (dispersion * k * r2 * 4.0) / gridDims;
+
+    float colR = sampleStraight(cellCenterUV + baseOffset + dispVec).r;
+    float colG = sampleStraight(cellCenterUV + baseOffset).g;
+    float colB = sampleStraight(cellCenterUV + baseOffset - dispVec).b;
+    float3 refracted = float3(colR, colG, colB);
+
+    float cellPx = grid_count / res.y;
+    float2 edgeDist = abs(abs(gv) - 0.5);
+    float hairline = 1.0 - smoothstep(cellPx * 0.4, cellPx * 1.5, min(edgeDist.x, edgeDist.y));
+
+    float bevel = clamp(dot(gv, float2(-0.7071, -0.7071)) * 2.0, -1.0, 1.0);
+    refracted += float3(bevel, bevel, bevel) * (0.045 * frame_opacity * (0.5 + 0.5 * localEnergy));
+
+    float3 frameCol = lerp(float3(0.08, 0.08, 0.08), float3(0.95, 0.95, 0.95), step(0.5, 1.0 - lC));
+    float3 outCol = lerp(refracted, frameCol, hairline * frame_opacity);
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

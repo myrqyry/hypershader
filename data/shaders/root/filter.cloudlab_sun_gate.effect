@@ -1,0 +1,79 @@
+// @label "Crepuscular Sun-Gate Shafts"
+// @description "Signal-driven radial Beer-Lambert crepuscular rays casting golden-hour shafts through footage highlights and silhouettes."
+// Native implementation from the supplied Cloud Lab concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float shafts; // @min 0 @max 2 @step 0.05 @default 0.85 @label "Shaft Intensity" @group "Lighting"
+uniform float threshold; // @min 0.2 @max 0.9 @step 0.01 @default 0.58 @label "Sun-Gate Threshold" @group "Lighting"
+uniform float ray_density; // @min 0.3 @max 1.2 @step 0.02 @default 0.78 @label "Ray Length" @group "Optics"
+uniform float sun_x; // @min 0 @max 1 @step 0.01 @default 0.72 @label "Sun Azimuth (X)" @group "Lighting"
+uniform float sun_y; // @min 0 @max 1 @step 0.01 @default 0.78 @label "Sun Elevation (Y)" @group "Lighting"
+uniform float quality; // @min 0 @max 2 @step 1 @default 1 @label "Quality (0 low / 1 standard / 2 high)" @group "Performance"
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float ignDither(float2 fragCoord) {
+    return frac(52.9829189 * frac(dot(fragCoord, float2(0.06711056, 0.00583715))));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999))));
+}
+
+float3 softHighlightRolloff(float3 col) {
+    return col / (1.0 + max(col - 0.85, float3(0.0, 0.0, 0.0)) * 0.65);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float4 src = texture(image, clamp(uv, float2(0.0, 0.0), float2(1.0, 1.0)));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float2 aspect = float2(res.x / res.y, 1.0);
+    // Convert elevation (0 bottom, 1 top) to OBS top-down UV
+    float2 sunUV = float2(sun_x, 1.0 - sun_y) + float2(sin(t * 0.22) * 0.05, cos(t * 0.17) * 0.03);
+    float sunDist = length((uv - sunUV) * aspect);
+    float miePhase = exp(-sunDist * 1.65);
+
+    int taps = quality < 0.5 ? 12 : (quality < 1.5 ? 20 : 28);
+    float2 delta = (sunUV - uv) * (ray_density / float(taps));
+    float jitter = ignDither(fragCoord);
+    float2 sampleUV = uv + delta * jitter;
+
+    float3 accum = float3(0.0, 0.0, 0.0);
+    float transmittance = 1.0;
+
+    for (int i = 0; i < 28; i++) {
+        if (i >= taps) break;
+        float3 sCol = sampleStraight(sampleUV);
+        float sLum = luma(sCol);
+
+        float gate = smoothstep(threshold, min(threshold + 0.35, 1.0), sLum);
+        float occluder = 1.0 - gate;
+
+        float weight = float(taps - i) / float(taps);
+        accum += sCol * gate * transmittance * weight;
+
+        transmittance *= exp(-occluder * 0.085);
+        sampleUV += delta;
+    }
+
+    float3 shaftCol = accum / float(taps);
+    float3 scatterTint = lerp(float3(0.72, 0.84, 1.05), float3(1.28, 0.86, 0.52), miePhase);
+    float3 lit = dry + shaftCol * scatterTint * shafts * (1.2 + 0.8 * miePhase);
+
+    lit = softHighlightRolloff(lit);
+    lit += (ignDither(fragCoord) - 0.5) / 255.0;
+
+    fragColor = float4(lerp(dry, saturate(lit), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

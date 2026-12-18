@@ -1,0 +1,102 @@
+// @label "Anisotropic Hatch Cell Plotter"
+// @description "Translates live footage into drafting cells whose hatch angles align to edges and density tracks luminance."
+// Native implementation from the supplied Book of Shapes concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float cell_count; // @min 16 @max 96 @step 1 @default 42 @label "Cell Count" @group "Geometry"
+uniform float hatch_freq; // @min 1.5 @max 7 @step 0.1 @default 3.5 @label "Hatch Frequency" @group "Ink"
+uniform float ink_weight; // @min 0.1 @max 0.45 @step 0.01 @default 0.24 @label "Ink Weight" @group "Ink"
+uniform float color_carry; // @min 0 @max 1 @step 0.01 @default 0.35 @label "Color Carry" @group "Appearance"
+uniform float cell_border; // @min 0 @max 0.6 @step 0.01 @default 0.15 @label "Cell Border" @group "Geometry"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float getLuma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float2 turn(float2 p, float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 gridDims = float2(cell_count * aspect, cell_count);
+    float2 cellPos = uv * gridDims;
+    float2 cellId = floor(cellPos);
+    float2 gv = frac(cellPos) - 0.5;
+
+    float2 cellCenterUV = (cellId + 0.5) / gridDims;
+    float2 texelStep = 1.0 / gridDims;
+
+    float lTL = getLuma(sampleStraight(cellCenterUV + float2(-1.0, -1.0) * texelStep));
+    float lTC = getLuma(sampleStraight(cellCenterUV + float2( 0.0, -1.0) * texelStep));
+    float lTR = getLuma(sampleStraight(cellCenterUV + float2( 1.0, -1.0) * texelStep));
+    float lML = getLuma(sampleStraight(cellCenterUV + float2(-1.0,  0.0) * texelStep));
+    float3 cMC = sampleStraight(cellCenterUV);
+    float lMC = getLuma(cMC);
+    float lMR = getLuma(sampleStraight(cellCenterUV + float2( 1.0,  0.0) * texelStep));
+    float lBL = getLuma(sampleStraight(cellCenterUV + float2(-1.0,  1.0) * texelStep));
+    float lBC = getLuma(sampleStraight(cellCenterUV + float2( 0.0,  1.0) * texelStep));
+    float lBR = getLuma(sampleStraight(cellCenterUV + float2( 1.0,  1.0) * texelStep));
+
+    float gx = (lTR + 2.0 * lMR + lBR) - (lTL + 2.0 * lML + lBL);
+    float gy = (lBL + 2.0 * lBC + lBR) - (lTL + 2.0 * lTC + lTR);
+
+    float gradMag = length(float2(gx, gy));
+    float defaultAngle = 0.78539816;
+    float edgeAngle = atan2(gy, gx + 0.000001) + 1.5707963;
+    float coherence = smoothstep(0.04, 0.22, gradMag);
+    float hatchAngle = lerp(defaultAngle, edgeAngle, coherence);
+
+    float2 ruv = turn(gv, hatchAngle);
+
+    float darkness = saturate(1.0 - lMC);
+    float aa = clamp((cell_count / res.y) * hatch_freq * 0.65, 0.012, 0.18);
+
+    float w1 = ink_weight * smoothstep(0.10, 0.65, darkness);
+    float p1 = abs(frac(ruv.y * hatch_freq + 0.5) - 0.5);
+    float hatch1 = 1.0 - smoothstep(w1 - aa, w1 + aa, p1);
+
+    float w2 = ink_weight * 0.85 * smoothstep(0.42, 0.85, darkness);
+    float p2 = abs(frac(ruv.x * hatch_freq + 0.5) - 0.5);
+    float hatch2 = 1.0 - smoothstep(w2 - aa, w2 + aa, p2);
+
+    float w3 = ink_weight * 0.70 * smoothstep(0.72, 0.98, darkness);
+    float p3 = abs(frac((ruv.x + ruv.y) * hatch_freq * 0.7071 + 0.5) - 0.5);
+    float hatch3 = 1.0 - smoothstep(w3 - aa, w3 + aa, p3);
+
+    float inkMask = max(hatch1, max(hatch2, hatch3));
+
+    float cellPx = cell_count / res.y;
+    float2 borderDist = abs(abs(gv) - 0.5);
+    float borderLine = 1.0 - smoothstep(cellPx * 0.4, cellPx * 1.5, min(borderDist.x, borderDist.y));
+
+    float3 colPaper  = float3(0.955, 0.942, 0.912);
+    float3 baseInk   = float3(0.080, 0.088, 0.105);
+    float3 tintedInk = lerp(baseInk, cMC * 0.45, color_carry);
+
+    float3 outCol = lerp(colPaper, tintedInk, inkMask * 0.95);
+    outCol = lerp(outCol, baseInk, borderLine * cell_border * 0.35);
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

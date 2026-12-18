@@ -1,0 +1,143 @@
+// @label "Catadioptric Bauble Diorama"
+// @description "Suspended blown-glass ornament reflecting and refracting a morphing 3D Christmas biome environment with Schlick Fresnel and brass crown."
+// Native implementation inspired by BX Foundry Christmas Simulator 3D.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float bauble_radius; // @min 0.22 @max 0.45 @step 0.01 @default 0.36 @label "Bauble Radius" @group "Geometry"
+uniform float biome_speed; // @min 0.05 @max 0.8 @step 0.02 @default 0.22 @label "Biome Morph Speed" @group "Motion"
+uniform float glass_ior; // @min 1.15 @max 1.85 @step 0.02 @default 1.48 @label "Glass IOR" @group "Optics"
+uniform float bokeh_density; // @min 0.3 @max 1.8 @step 0.05 @default 1 @label "Bulb Bokeh Density" @group "Light"
+uniform float tint_hue; // @min 0 @max 1 @step 0.02 @default 0.04 @label "Glass Tint Hue" @group "Appearance"
+
+float hash21(float2 p) {
+    p = frac(p * float2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return frac(p.x * p.y);
+}
+
+float2 rot2D(float2 v, float a) {
+    float c = cos(a), s = sin(a);
+    return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float3 hueTint(float h) {
+    float tau = 6.2831853;
+    float3 c = 0.5 + 0.5 * cos(tau * (h + float3(0.0, 0.3333, 0.6667)));
+    return saturate(lerp(float3(0.85, 0.14, 0.10), c, 0.72));
+}
+
+float3 sampleDioramaEnv(float3 dir, float biomeBlend, float t) {
+    float tau = 6.2831853;
+    float3 d = dir;
+    float2 xz = rot2D(d.xz, t * 0.18);
+    d.x = xz.x;
+    d.z = xz.y;
+
+    float y = clamp(d.y, -1.0, 1.0);
+    float az = atan2(d.z, d.x);
+
+    float3 hearthSky = lerp(float3(0.18, 0.07, 0.03), float3(0.02, 0.03, 0.04), smoothstep(-0.3, 0.7, y));
+    float3 hearthDir = normalize(float3(0.65, -0.15, 0.74));
+    float fireplace = pow(max(dot(d, hearthDir), 0.0001), 10.0);
+    hearthSky += float3(1.4, 0.55, 0.15) * fireplace * (0.85 + 0.15 * sin(t * 6.5 + az * 3.0));
+
+    float3 alpineSky = lerp(float3(0.08, 0.15, 0.28), float3(0.01, 0.02, 0.06), smoothstep(-0.1, 0.85, y));
+    float3 moonDir = normalize(float3(-0.55, 0.52, 0.65));
+    float moon = pow(max(dot(d, moonDir), 0.0001), 36.0);
+    alpineSky += float3(0.85, 0.92, 1.15) * moon * 1.4;
+
+    float3 env = lerp(hearthSky, alpineSky, biomeBlend);
+
+    float2 gridUV = float2(az / tau * 10.0, y * 5.0);
+    float2 cell = floor(gridUV);
+    float2 f = frac(gridUV) - 0.5;
+    float rnd = hash21(cell);
+    float2 jitter = (float2(hash21(cell + 17.1), hash21(cell + 43.7)) - 0.5) * 0.55;
+    float bulbDist = length(f - jitter);
+    float bulb = smoothstep(0.16, 0.02, bulbDist) * step(0.42, rnd);
+
+    float3 bulbCol = lerp(float3(1.4, 0.92, 0.42), float3(0.35, 0.95, 0.65), step(0.82, rnd));
+    bulbCol = lerp(bulbCol, float3(1.2, 0.28, 0.22), step(0.92, rnd));
+    float twinkle = 0.72 + 0.28 * sin(t * (2.0 + rnd * 3.0) + rnd * tau);
+
+    env += bulbCol * bulb * twinkle * bokeh_density * 1.35;
+    return env;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float biomeBlend = 0.5 + 0.5 * sin(t * biome_speed);
+
+    float2 sway = float2(sin(t * 0.85) * 0.018, cos(t * 1.7) * 0.006);
+    float2 p = uv - sway;
+
+    float3 bg = lerp(float3(0.025, 0.018, 0.022), float3(0.012, 0.022, 0.036), biomeBlend);
+    bg += float3(0.14, 0.08, 0.04) * exp(-length(uv - float2(0.35, -0.22)) * 3.2) * (1.0 - biomeBlend * 0.6);
+    bg += float3(0.05, 0.10, 0.18) * exp(-length(uv - float2(-0.38, 0.28)) * 3.5) * biomeBlend;
+    float3 col = bg;
+
+    float threadX = abs(p.x);
+    float threadMask = smoothstep(0.003, 0.001, threadX) * step(bauble_radius + 0.045, p.y);
+    col = lerp(col, float3(0.65, 0.52, 0.28), threadMask * 0.8);
+
+    float2 capP = p - float2(0.0, bauble_radius + 0.018);
+    float capBox = max(abs(capP.x) - 0.052, abs(capP.y) - 0.032);
+    float capMask = smoothstep(0.004, -0.002, capBox);
+    if (capMask > 0.001) {
+        float flute = 0.5 + 0.5 * cos(capP.x * 160.0);
+        float3 brass = lerp(float3(0.28, 0.20, 0.09), float3(0.95, 0.78, 0.42), flute * 0.7 + 0.3 * (1.0 - abs(capP.x) * 14.0));
+        col = lerp(col, brass, capMask);
+    }
+
+    float r2 = dot(p, p);
+    float rad2 = bauble_radius * bauble_radius;
+    float aa = 1.5 / res.y;
+    float sphereMask = smoothstep(bauble_radius + aa, bauble_radius - aa, sqrt(max(r2, 0.0)));
+
+    if (sphereMask > 0.001) {
+        float z = sqrt(max(rad2 - r2, 0.0));
+        float3 N = normalize(float3(p, max(z, 0.0001)));
+        float3 V = float3(0.0, 0.0, 1.0);
+
+        float NdotV = max(dot(N, V), 0.0);
+        float fresnel = 0.04 + 0.96 * pow(max(1.0 - NdotV, 0.0001), 4.2);
+
+        float3 R = reflect(-V, N);
+        float eta = 1.0 / max(glass_ior, 1.01);
+        float k = 1.0 - eta * eta * (1.0 - NdotV * NdotV);
+        float3 T = k > 0.0 ? (eta * (-V) - (eta * NdotV + sqrt(k)) * N) : R;
+
+        float3 envRefl = sampleDioramaEnv(R, biomeBlend, t);
+        float3 envRefr = sampleDioramaEnv(normalize(T + float3(0.0, 0.0, 0.0001)), biomeBlend, t + 1.2);
+
+        float thickness = lerp(0.4, 1.6, NdotV);
+        float3 tintBase = hueTint(tint_hue);
+        float3 tint = exp(-(float3(1.0, 1.0, 1.0) - clamp(tintBase, float3(0.01), float3(0.99))) * thickness * 2.4);
+
+        float3 L = normalize(float3(-0.45, 0.62, 0.64));
+        float3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0001), 96.0) * 1.8;
+
+        float3 baubleCol = envRefr * tint * 0.95 + envRefl * (0.28 + 0.85 * fresnel) + float3(1.0, 0.95, 0.88) * spec;
+        baubleCol += lerp(float3(0.9, 0.45, 0.2), float3(0.4, 0.65, 1.0), biomeBlend) * pow(max(1.0 - NdotV, 0.0001), 3.0) * 0.28;
+
+        col = lerp(col, baubleCol, sphereMask);
+    }
+
+    col = acesFilm(col);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    col += (hash21(fragCoord + frac(t)) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

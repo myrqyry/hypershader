@@ -282,6 +282,42 @@ static const Contract contracts[] = {
  {"filter.astral_swarm.effect",0,0,0,"0000",0,0},
  {"filter.astral_glass.effect",0,0,0,"0000",0,0},
  {"filter.astral_orbit.effect",0,0,0,"0000",0,0},
+ {"source.shapes_gravity_well.effect",1,0,0,"0000",0,0},
+ {"source.shapes_truchet_weave.effect",1,0,0,"0000",0,0},
+ {"source.shapes_pulsar_ridges.effect",1,0,0,"0000",0,0},
+ {"filter.shapes_hatch_cells.effect",0,0,0,"0000",0,0},
+ {"filter.shapes_lens_grid.effect",0,0,0,"0000",0,0},
+ {"filter.shapes_flow_engraving.effect",0,0,0,"0000",0,0},
+ {"source.cloudlab_section_z.effect",1,0,0,"0000",0,0},
+ {"source.cloudlab_mesocyclone.effect",1,0,0,"0000",0,0},
+ {"source.cloudlab_transmittance.effect",1,0,0,"0000",0,0},
+ {"filter.cloudlab_sun_gate.effect",0,0,0,"0000",0,0},
+ {"filter.cloudlab_shear_erosion.effect",0,0,0,"0000",0,0},
+ {"filter.cloudlab_iso_scanner.effect",0,0,0,"0000",0,0},
+ {"source.matstudy_capillary_pool.effect",1,0,0,"0000",0,0},
+ {"source.matstudy_celadon_kintsugi.effect",1,0,0,"0000",0,0},
+ {"source.matstudy_agate_geode.effect",1,0,0,"0000",0,0},
+ {"filter.matstudy_chipped_enamel.effect",0,0,0,"0000",0,0},
+ {"filter.matstudy_meniscus_refract.effect",0,0,0,"0000",0,0},
+ {"filter.matstudy_woven_textile.effect",0,0,0,"0000",0,0},
+ {"source.bx3d_gradient_codebook.effect",1,0,0,"0000",0,0},
+ {"source.bx3d_breathing_earth.effect",1,0,0,"0000",0,0},
+ {"source.bx3d_sprite_occluder.effect",1,0,0,"0000",0,0},
+ {"filter.bx3d_mmc5_codec.effect",0,0,0,"0000",0,0},
+ {"filter.bx3d_parallax_relief.effect",0,0,0,"0000",0,0},
+ {"filter.bx3d_cinepak_tiles.effect",0,0,0,"0000",0,0},
+ {"source.bxvid_gradient_atlas.effect",1,0,0,"0000",0,0},
+ {"source.bxvid_cartridge_strata.effect",1,0,0,"0000",0,0},
+ {"source.bxvid_earth_topograph.effect",1,0,0,"0000",0,0},
+ {"filter.bxvid_gradient_codec.effect",0,0,0,"0000",0,0},
+ {"filter.bxvid_exgrafix_lensing.effect",0,0,0,"0000",0,0},
+ {"filter.bxvid_dpcm_stream.effect",0,0,0,"0000",0,0},
+ {"source.xmas_trackside_loop.effect",1,0,0,"0000",0,0},
+ {"source.xmas_bauble_diorama.effect",1,0,0,"0000",0,0},
+ {"source.xmas_snowglobe_biomes.effect",1,0,0,"0000",0,0},
+ {"filter.xmas_hearth_halation.effect",0,0,0,"0000",0,0},
+ {"filter.xmas_diorama_tiltshift.effect",0,0,0,"0000",0,0},
+ {"filter.xmas_frost_melt.effect",0,0,0,"0000",0,0},
  {"template.effect",0,0,0,"0000",0,0},
  {"warp_tape.effect",0,0,0,"0000",0,0},
 };
@@ -338,6 +374,12 @@ int main(int argc,char**argv){
   for(auto&e:fs::directory_iterator(root/"tessera"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  std::sort(files.begin(),files.end());
  const bool astralOnly=argc==4&&std::string(argv[3])=="--astral";
+ const bool shapesOnly=argc==4&&std::string(argv[3])=="--shapes";
+ const bool cloudlabOnly=argc==4&&std::string(argv[3])=="--cloudlab";
+ const bool matstudyOnly=argc==4&&std::string(argv[3])=="--matstudy";
+ const bool bx3dOnly=argc==4&&std::string(argv[3])=="--bx3d";
+ const bool bxvidOnly=argc==4&&std::string(argv[3])=="--bxvid";
+ const bool xmasOnly=argc==4&&std::string(argv[3])=="--xmas";
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
@@ -347,9 +389,9 @@ int main(int argc,char**argv){
  const bool latentOnly=argc==4&&std::string(argv[3])=="--latent";
  const bool stratosOnly=argc==4&&std::string(argv[3])=="--stratos";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return astralOnly?p.filename().string().find(".astral_")==std::string::npos:diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
+     return astralOnly?p.filename().string().find(".astral_")==std::string::npos:shapesOnly?p.filename().string().find(".shapes_")==std::string::npos:cloudlabOnly?p.filename().string().find(".cloudlab_")==std::string::npos:matstudyOnly?p.filename().string().find(".matstudy_")==std::string::npos:bx3dOnly?p.filename().string().find(".bx3d_")==std::string::npos:bxvidOnly?p.filename().string().find(".bxvid_")==std::string::npos:xmasOnly?p.filename().string().find(".xmas_")==std::string::npos:diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==(diffusionOnly?4:(astralOnly||taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==(diffusionOnly?4:(astralOnly||shapesOnly||cloudlabOnly||matstudyOnly||bx3dOnly||bxvidOnly||xmasOnly||taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -411,6 +453,50 @@ int main(int argc,char**argv){
      obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
    }
    std::cout<<"SHIPPED_ASTRAL "<<file.filename().string()<<" animated="<<animated<<" PASS="<<behavior<<std::endl;
+ }
+
+ if((file.filename().string().find(".shapes_")!=std::string::npos||file.filename().string().find(".cloudlab_")!=std::string::npos||file.filename().string().find(".matstudy_")!=std::string::npos||file.filename().string().find(".bx3d_")!=std::string::npos||file.filename().string().find(".bxvid_")!=std::string::npos||file.filename().string().find(".xmas_")!=std::string::npos)&&state=="succeeded"){
+   const bool isCloud=file.filename().string().find(".cloudlab_")!=std::string::npos;
+   const bool isMat=file.filename().string().find(".matstudy_")!=std::string::npos;
+   const bool isBx3d=file.filename().string().find(".bx3d_")!=std::string::npos;
+   const bool isBxVid=file.filename().string().find(".bxvid_")!=std::string::npos;
+   const bool isXmas=file.filename().string().find(".xmas_")!=std::string::npos;
+   auto find=[](auto&& self,obs_properties_t* root,const std::string& key)->obs_property_t*{
+     if(!root)return nullptr;
+     for(auto*p=obs_properties_first(root);p;obs_property_next(&p)){
+       if(key==obs_property_name(p))return p;
+       if(obs_property_get_type(p)==OBS_PROPERTY_GROUP)
+         if(auto*child=self(self,obs_property_group_content(p),key))return child;
+     }
+     return nullptr;
+   };
+   std::ifstream text(file);std::string line;std::regex control(R"(^uniform float ([A-Za-z_][A-Za-z_0-9]*);.*@default )");
+   int expected=0,found=0;
+   while(std::getline(text,line)){std::smatch m;if(std::regex_search(line,m,control)){
+     ++expected;auto*p=find(find,props,"param_"+m[1].str());
+     if(p&&obs_property_visible(p))++found;
+   }}
+   auto wait=[&](obs_source_t*src){Frame f;for(int i=0;i<12;i++){drainUI();f=capture(src);std::this_thread::sleep_for(20ms);}return f;};
+   behavior=expected>=5&&found==expected&&frame.size()==W*H*4&&pixels>W*H/10&&max>min+20;
+   size_t animated=0;
+   if(source){
+     auto next=wait(effect);
+     behavior&=next.size()==frame.size()&&opaque==W*H;
+     if(behavior)for(size_t i=0;i<frame.size();i+=4)if(abs(int(next[i])-int(frame[i]))>2||abs(int(next[i+1])-int(frame[i+1]))>2||abs(int(next[i+2])-int(frame[i+2]))>2)animated++;
+     behavior&=animated>W*H/100;
+   }else{
+     auto update=[&](double mix){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",mix);obs_source_update(effect,d);obs_data_release(d);};
+     behavior&=changed>W*H/20;
+     update(0);behavior&=wait(base)==reference;
+     auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
+     auto*alpha=obs_source_create("hs_audit_input",isCloud?"Cloud alpha":"Shapes alpha",d,nullptr);obs_data_release(d);obs_source_inc_showing(alpha);
+     auto dry=capture(alpha);obs_source_filter_remove(base,effect);obs_source_filter_add(alpha,effect);obs_set_output_source(0,alpha);
+     auto bypass=wait(alpha);update(1);auto wet=wait(alpha);
+     behavior&=dry.size()==W*H*4&&bypass.size()==dry.size()&&wet.size()==dry.size();
+     if(behavior)for(size_t i=0;i<dry.size();i+=4){for(int c=0;c<4;c++)behavior&=abs(int(bypass[i+c])-int(dry[i+c]))<=1;behavior&=wet[i+3]==dry[i+3];}
+     obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
+   }
+   std::cout<<(isCloud?"SHIPPED_CLOUD ":(isMat?"SHIPPED_MATSTUDY ":(isBx3d?"SHIPPED_BX3D ":(isBxVid?"SHIPPED_BXVID ":(isXmas?"SHIPPED_XMAS ":"SHIPPED_SHAPES ")))))<<file.filename().string()<<" controls="<<found<<"/"<<expected<<" animated="<<animated<<" PASS="<<behavior<<std::endl;
  }
 
  if(file.filename().string().rfind("source.aurelia_",0)==0){

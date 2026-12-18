@@ -73,6 +73,60 @@ They require neither an external plugin nor texture inputs. The six
 digest-matched preview stills are native renderer captures; see
 [Astral Optics controls and recipes](docs/astral-optics.md).
 
+### Book of Shapes
+
+Three archival plotter-style procedural sources (**Gravity Well Plotter Lattice**,
+**Quarter-Arc Truchet Weave**, **Bell-Envelope Pulsar Ridges**) and three
+signal-driven live-video filters (**Anisotropic Hatch Cell Plotter**,
+**Lens Grid & Cell Shift Reframer**, **Flow-Line Vector Engraving**) run as
+native single-pass effects with no external plugins or texture inputs; see
+[Book of Shapes controls and recipes](docs/book-of-shapes.md).
+
+### Cloud Lab
+
+Three volumetric atmospheric sources (**Tomographic Section Z**,
+**Mesocyclone Standing Wave**, **Radiance Transmittance Ledger**) and three
+signal-driven live-video filters (**Crepuscular Sun-Gate Shafts**,
+**Anisotropic Shear & Erosion Drift**, **Iso-Density Section Z Scanner**) run
+as native single-pass effects with no external plugins or texture inputs; see
+[Cloud Lab controls and recipes](docs/cloud-lab.md).
+
+### Material Studies
+
+Three procedural material sources (**Capillary Wave Pool**,
+**Crazed Celadon & Kintsugi**, **Banded Agate Geode**) and three tactile
+live-video surface filters (**Chipped Enamel & V-Engraving**,
+**Capillary Meniscus Refraction**, **Woven Textile Micro-Fibre**) run as
+native single-pass effects with no external plugins or texture inputs; see
+[Material Studies controls and recipes](docs/material-studies.md).
+
+### BX3D Codec
+
+Three 8-bit 3D tile-codec sources (**Universal Gradient Codebook**,
+**Breathing Earth Torchlit Codec**, **Sixteen-Scale Sprite Occluder**) and
+three signal-driven live-video filters (**MMC5 Gradient Tile Codec**,
+**32-View Quantized Parallax Relief**, **Cinepak Vector-Tile Codec**) run as
+native single-pass effects with no external plugins or texture inputs; see
+[BX3D Codec controls and recipes](docs/bx3d-codec.md).
+
+### BX Video 1
+
+Three NES PPU/ROM-architecture sources (**Universal Gradient Atlas**,
+**Cartridge Bank Strata**, **Breathing Earth Topograph**) and three
+signal-driven live-video filters (**BX Video 1 Gradient Codec**,
+**MMC5 ExGrafix Attribute Lensing**, **DPCM Delta-Modulated Stream**) run as
+native single-pass effects with no external plugins or texture inputs; see
+[BX Video 1 controls and recipes](docs/bx-video-1.md).
+
+### Christmas Simulator 3D
+
+Three diorama sources (**Trackside Telemetry & Orbital Loop**,
+**Catadioptric Bauble Diorama**, **Six-Biome Parallax Snowglobe**) and three
+live-video filters (**Incandescent Bauble Halation**,
+**Diorama Tilt-Shift & Cab Drag**, **Frosted Windowpane Thermal Melt**) run
+as native single-pass effects with no external plugins or texture inputs; see
+[Christmas Simulator 3D controls and recipes](docs/christmas-simulator-3d.md).
+
 ### Beauty Studio
 
 The **Beauty Studio** collection contains ten native webcam filters:
@@ -758,8 +812,8 @@ external plugin, or all effects. Native audio, textures, native Face Mesh
 models and optional plugin enhancements are not external plugin requirements.
 A required plugin flag describes the shader's dependency, not whether that
 plugin is installed or providing a valid signal. The curated catalog has
-193 effects: 108 Filters, 43 Sources and 42 Transitions; 31 have a Sight
-requirement, one (Crowd Glow) has a Timeline requirement, and 161 have no
+229 effects: 126 Filters, 61 Sources and 42 Transitions; 31 have a Sight
+requirement, one (Crowd Glow) has a Timeline requirement, and 197 have no
 declared required external plugin. These flags do not imply that the
 effect needs no other inputs. Custom effects are not automatically
 classified. The Qt Shader Manager offers the same independent filter.
@@ -832,7 +886,7 @@ fixtures and the platform-specific build payloads.
 pinned shared OBS plugin workflow for OBS 32.2.0 and 33.0.3 on Linux,
 Windows x64, macOS ARM64 and macOS Intel. The existing OBS 31.1.1
 baseline remains in place. Linux shared packages must pass the real
-root/Beauty Studio/Tessera/Aurelia render corpus (149 effects in this
+root/Beauty Studio/Tessera/Aurelia render corpus (185 effects in this
 inventory; 37 is the minimum floor), including exact per-effect receipts,
 pixel readback and fallback contracts. Transition and Stream Restoration
 collections use separate probes. Shared packages use version-specific layouts, the reviewed
@@ -899,6 +953,10 @@ See [development notes](DEVELOPMENT.md) for build details.
 - [`docs/SHADER-NOTES-CREDITS.md`](docs/SHADER-NOTES-CREDITS.md) — per-effect notes, credits and provenance
 
 - [Astral Optics](docs/astral-optics.md) — six native optical effects and captured previews.
+- [Book of Shapes](docs/book-of-shapes.md) — six native plotter-style generators and video filters.
+- [Cloud Lab](docs/cloud-lab.md) — six native volumetric sky generators and atmospheric video filters.
+- [Material Studies](docs/material-studies.md) — six native physical-surface generators and tactile video filters.
+- [BX3D Codec](docs/bx3d-codec.md) — six native 8-bit 3D tile-codec generators and signal-driven video filters.
 - [Editable diffusion curves](docs/diffusion-curves.md) — document
   format, local authoring, harmonic reconstruction and texture bundles.
 - [Voronoi Assembly](docs/voronoi-assembly.md) — effect architecture,
@@ -1013,3 +1071,4 @@ rendering, progressive GPU filter export and texture-backed atlas
 updates without recompiling the effect.
 
 See [Diffusion Studio](docs/diffusion-studio.md) for the effect collection.
+ect collection.

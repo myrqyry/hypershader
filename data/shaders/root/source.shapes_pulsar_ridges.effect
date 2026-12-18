@@ -1,0 +1,101 @@
+// @label "Bell-Envelope Pulsar Ridges"
+// @description "Stacked archival ink ridges inside a Gaussian bell envelope with front-to-back horizon occlusion."
+// Native implementation from the supplied Book of Shapes concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float ridge_count; // @min 16 @max 64 @step 1 @default 42 @label "Ridge Count" @group "Geometry"
+uniform float ridge_amp; // @min 0.02 @max 0.28 @step 0.005 @default 0.14 @label "Ridge Amplitude" @group "Geometry"
+uniform float bell_width; // @min 0.12 @max 0.75 @step 0.01 @default 0.30 @label "Bell Width" @group "Geometry"
+uniform float noise_scale; // @min 1.5 @max 12 @step 0.1 @default 4.8 @label "Noise Scale" @group "Geometry"
+uniform float drift_speed; // @min 0 @max 1.5 @step 0.01 @default 0.32 @label "Drift Speed" @group "Motion"
+uniform float stroke_width; // @min 0.7 @max 3 @step 0.05 @default 1.35 @label "Stroke Width (px)" @group "Ink"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.57);
+    return frac(p.x * p.y);
+}
+
+float valueNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float ridgeProfile(float cx, float rowId, float t, float bw, float scale, float amp) {
+    float bell = exp(-(cx * cx) / (2.0 * bw * bw));
+    float2 q = float2(cx * scale + t * 0.45, rowId * 7.31 + t * 0.22);
+    float n1 = valueNoise(q);
+    float n2 = valueNoise(q * 2.13 + float2(11.4, 3.7));
+    float n3 = valueNoise(q * 4.35 - float2(4.2, 8.9));
+    float pulse = pow(saturate(n1 * 0.58 + n2 * 0.29 + n3 * 0.13), 1.55);
+    float shoulder = 0.004 * (1.0 - bell) * (valueNoise(float2(cx * 9.0, rowId * 5.1 + t * 0.2)) - 0.5);
+    return amp * bell * pulse + shoulder;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float aspect = res.x / res.y;
+    float cx = (fragCoord.x / res.x - 0.5) * aspect;
+    float yUp = 1.0 - fragCoord.y / res.y;
+    float pxY = 1.0 / res.y;
+    float dx = 1.0 / res.y;
+
+    float t = frac((hs_time * drift_speed) / 628.3185) * 628.3185;
+    float bw = max(bell_width, 0.05);
+    int count = clamp(int(ridge_count + 0.5), 16, 64);
+    float invSpan = 1.0 / max(float(count - 1), 1.0);
+
+    float maxHorizon = -1.0;
+    float inkMask = 0.0;
+    float accentMask = 0.0;
+    float shadeMask = 0.0;
+
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) break;
+        float fi = float(i) * invSpan;
+        float baseY = lerp(0.10, 0.78, fi);
+        float disp = ridgeProfile(cx, fi, t, bw, noise_scale, ridge_amp);
+        float dispR = ridgeProfile(cx + dx, fi, t, bw, noise_scale, ridge_amp);
+        float ridgeY = baseY + disp;
+        float slope = (dispR - disp) / dx;
+        float perpDistPx = abs(yUp - ridgeY) / (pxY * sqrt(1.0 + slope * slope));
+
+        float visible = smoothstep(maxHorizon - pxY * 0.85, maxHorizon + pxY * 0.85, yUp);
+        float stroke = 1.0 - smoothstep(stroke_width * 0.5 - 0.65, stroke_width * 0.5 + 0.65, perpDistPx);
+
+        float crestWeight = smoothstep(ridge_amp * 0.48, ridge_amp * 0.82, disp);
+        inkMask = max(inkMask, stroke * visible);
+        accentMask = max(accentMask, stroke * visible * crestWeight);
+
+        if (yUp < ridgeY && yUp >= maxHorizon) {
+            float under = smoothstep(0.0, pxY * 7.0, ridgeY - yUp);
+            shadeMask = max(shadeMask, (1.0 - under) * 0.14 * visible);
+        }
+
+        maxHorizon = max(maxHorizon, ridgeY);
+    }
+
+    float3 colPaper  = float3(0.955, 0.942, 0.914);
+    float3 colInk    = float3(0.080, 0.088, 0.105);
+    float3 colShade  = float3(0.840, 0.825, 0.790);
+    float3 colAccent = float3(0.845, 0.235, 0.155);
+
+    float grain = (hash21(floor(fragCoord)) - 0.5) * 0.016;
+    float3 col = colPaper + grain;
+    col = lerp(col, colShade, shadeMask);
+    float3 strokeCol = lerp(colInk, colAccent, accentMask * 0.78);
+    col = lerp(col, strokeCol, inkMask * 0.95);
+
+    float2 edge = abs(fragCoord / res - 0.5) * 2.0;
+    col *= saturate(1.0 - 0.06 * dot(edge, edge));
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

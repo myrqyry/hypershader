@@ -1,0 +1,98 @@
+// @label "Six-Biome Parallax Snowglobe"
+// @description "Vertical elevation glide across living-room hearth, pine forest, alpine ridge and city bokeh inside a snowglobe rim."
+// Native implementation inspired by BX Foundry Christmas Simulator 3D.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float float_speed; // @min 0.05 @max 0.8 @step 0.01 @default 0.22 @label "Elevation Float Speed" @group "Motion"
+uniform float snow_density; // @min 0 @max 1.5 @step 0.05 @default 0.85 @label "Snowfall Density" @group "Atmosphere"
+uniform float globe_radius; // @min 0.34 @max 0.48 @step 0.01 @default 0.44 @label "Globe Radius" @group "Geometry"
+uniform float hearth_warmth; // @min 0 @max 1.5 @step 0.05 @default 1 @label "Hearth & Bulb Glow" @group "Lighting"
+uniform float bokeh_amount; // @min 0 @max 1.5 @step 0.05 @default 0.9 @label "High-Rise Bokeh" @group "Lighting"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return frac(p.x * p.y);
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float snowLayer(float2 uv, float scale, float speed, float t, float seed) {
+    float2 p = uv * scale + float2(sin(t * 0.4 + seed) * 0.35, t * speed);
+    float2 id = floor(p);
+    float2 f = frac(p) - 0.5;
+    float rnd = hash21(id + float2(seed, seed * 1.7));
+    float2 j = (float2(hash21(id + float2(11.3, 5.1)), hash21(id + float2(7.7, 19.2))) - 0.5) * 0.65;
+    float d = length(f - j);
+    float rad = lerp(0.06, 0.16, rnd);
+    return smoothstep(rad, rad * 0.25, d) * step(0.45, rnd);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float elev = 0.5 + 0.5 * sin(t * float_speed); // 0 = hearth/floor, 1 = alpine/high-rise
+
+    // Sky & atmospheric gradient morphing across biomes
+    float3 lowSky = lerp(float3(0.16, 0.07, 0.03), float3(0.04, 0.06, 0.12), elev);
+    float3 highSky = lerp(float3(0.03, 0.07, 0.16), float3(0.01, 0.02, 0.07), elev);
+    float3 col = lerp(lowSky, highSky, saturate(uv.y * 1.15 + 0.55));
+
+    // Distant city high-rise bokeh & amber windows
+    float2 cityGrid = float2(uv.x * 14.0 + elev * 1.4, uv.y * 10.0 - elev * 2.2);
+    float2 cId = floor(cityGrid);
+    float2 cF = frac(cityGrid) - 0.5;
+    float cRnd = hash21(cId);
+    float towerH = lerp(-0.35, 0.24, cRnd);
+    if (uv.y < towerH && uv.y > -0.45) {
+        float3 bCol = lerp(float3(0.05, 0.07, 0.12), float3(0.14, 0.10, 0.08), cRnd);
+        float win = step(0.72, hash21(floor(fragCoord / 7.0))) * step(0.25, cRnd);
+        col = lerp(col, bCol + float3(1.0, 0.72, 0.34) * win * bokeh_amount * 0.55, 0.65);
+    }
+
+    // Parallax 1: Alpine ridge silhouette
+    float alpineY = -0.02 + elev * 0.18 + 0.13 * sin(uv.x * 4.5 + 1.1) + 0.06 * cos(uv.x * 11.3);
+    float alpineMask = smoothstep(alpineY + 0.01, alpineY - 0.01, uv.y);
+    float3 alpineCol = lerp(float3(0.14, 0.22, 0.34), float3(0.76, 0.84, 0.96), saturate((uv.y - (alpineY - 0.12)) * 4.5));
+    col = lerp(col, alpineCol, alpineMask * 0.78);
+
+    // Parallax 2: Pine forest band
+    float pineY = -0.16 + elev * 0.14 + 0.05 * sin(uv.x * 18.0 + t * 0.12) + 0.03 * cos(uv.x * 37.0);
+    float pineMask = smoothstep(pineY + 0.008, pineY - 0.008, uv.y);
+    col = lerp(col, float3(0.03, 0.11, 0.08), pineMask * 0.90);
+
+    // Parallax 3: Warm living-room hearth & tree glow near base
+    float hearthY = -0.28 + (1.0 - elev) * 0.12 + 0.025 * sin(uv.x * 6.0);
+    float hearthMask = smoothstep(hearthY + 0.01, hearthY - 0.01, uv.y);
+    float3 floorCol = lerp(float3(0.18, 0.09, 0.04), float3(0.86, 0.90, 0.96), elev * 0.55);
+    col = lerp(col, floorCol, hearthMask);
+
+    float hearthGlow = exp(-length(uv - float2(0.0, -0.20 + elev * 0.08)) * 4.2) * hearth_warmth;
+    col += float3(1.15, 0.54, 0.18) * hearthGlow * (1.15 - elev * 0.65);
+
+    // Parallax snowfall layers
+    float snow = snowLayer(uv, 11.0, 0.45, t, 1.3) * 0.85
+               + snowLayer(uv, 21.0, 0.82, t, 5.7) * 0.55;
+    col += float3(0.92, 0.96, 1.0) * snow * saturate(snow_density);
+
+    // Snowglobe curved rim & Fresnel glass sheen
+    float r = length(uv);
+    float rim = smoothstep(globe_radius - 0.04, globe_radius, r) * (1.0 - smoothstep(globe_radius, globe_radius + 0.012, r));
+    float outerMask = 1.0 - smoothstep(globe_radius - 0.004, globe_radius + 0.008, r);
+    col *= lerp(0.28, 1.0, outerMask);
+    col += float3(0.75, 0.88, 1.0) * rim * 0.48;
+
+    col = acesFilm(col);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    col += (hash21(fragCoord + frac(t)) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

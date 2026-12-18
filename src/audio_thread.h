@@ -11,6 +11,19 @@
 
 #include <pthread.h>
 #include <stdbool.h>
+#ifdef __cplusplus
+#include <atomic>
+#define AUDIO_THREAD_ATOMIC_BOOL std::atomic<bool>
+#define AUDIO_THREAD_ATOMIC_INIT(ptr, val) std::atomic_init((ptr), (val))
+#define AUDIO_THREAD_ATOMIC_LOAD_ACQ(ptr) std::atomic_load_explicit((ptr), std::memory_order_acquire)
+#define AUDIO_THREAD_ATOMIC_STORE_REL(ptr, val) std::atomic_store_explicit((ptr), (val), std::memory_order_release)
+#else
+#include <stdatomic.h>
+#define AUDIO_THREAD_ATOMIC_BOOL _Atomic bool
+#define AUDIO_THREAD_ATOMIC_INIT(ptr, val) atomic_init((ptr), (val))
+#define AUDIO_THREAD_ATOMIC_LOAD_ACQ(ptr) atomic_load_explicit((ptr), memory_order_acquire)
+#define AUDIO_THREAD_ATOMIC_STORE_REL(ptr, val) atomic_store_explicit((ptr), (val), memory_order_release)
+#endif
 #include <obs-module.h>
 
 /**
@@ -31,7 +44,7 @@ typedef struct audio_thread_manager {
 	pthread_mutex_t state_lock;
 	pthread_cond_t state_cv;
 	audio_thread_state_t state;
-	volatile bool request_stop;
+	AUDIO_THREAD_ATOMIC_BOOL request_stop;
 	void *user_data;
 } audio_thread_manager_t;
 
@@ -46,7 +59,7 @@ static inline bool audio_thread_manager_init(audio_thread_manager_t *mgr)
 		return false;
 
 	mgr->state = AUDIO_THREAD_STATE_STOPPED;
-	mgr->request_stop = false;
+	AUDIO_THREAD_ATOMIC_INIT(&mgr->request_stop, false);
 	mgr->user_data = NULL;
 
 	if (pthread_mutex_init(&mgr->state_lock, NULL) != 0) {
@@ -111,7 +124,7 @@ static inline bool audio_thread_should_stop(audio_thread_manager_t *mgr)
 {
 	if (!mgr)
 		return true;
-	return mgr->request_stop;
+	return AUDIO_THREAD_ATOMIC_LOAD_ACQ(&mgr->request_stop);
 }
 
 /**
@@ -142,7 +155,7 @@ static inline void audio_thread_set_stopped(audio_thread_manager_t *mgr)
 
 	pthread_mutex_lock(&mgr->state_lock);
 	mgr->state = AUDIO_THREAD_STATE_STOPPED;
-	mgr->request_stop = false;
+	AUDIO_THREAD_ATOMIC_STORE_REL(&mgr->request_stop, false);
 	pthread_cond_broadcast(&mgr->state_cv);
 	pthread_mutex_unlock(&mgr->state_lock);
 }
@@ -170,7 +183,7 @@ static inline bool audio_thread_start(audio_thread_manager_t *mgr, void *(*worke
 
 	/* Transition to STARTING atomically */
 	mgr->state = AUDIO_THREAD_STATE_STARTING;
-	mgr->request_stop = false;
+	AUDIO_THREAD_ATOMIC_STORE_REL(&mgr->request_stop, false);
 	mgr->user_data = user_data;
 
 	pthread_mutex_unlock(&mgr->state_lock);
@@ -213,7 +226,7 @@ static inline bool audio_thread_stop(audio_thread_manager_t *mgr, pthread_cond_t
 
 	/* Signal stop request and transition state */
 	mgr->state = AUDIO_THREAD_STATE_STOPPING;
-	mgr->request_stop = true;
+	AUDIO_THREAD_ATOMIC_STORE_REL(&mgr->request_stop, true);
 
 	pthread_mutex_unlock(&mgr->state_lock);
 
@@ -228,7 +241,7 @@ static inline bool audio_thread_stop(audio_thread_manager_t *mgr, pthread_cond_t
 	/* Ensure state is STOPPED */
 	pthread_mutex_lock(&mgr->state_lock);
 	mgr->state = AUDIO_THREAD_STATE_STOPPED;
-	mgr->request_stop = false;
+	AUDIO_THREAD_ATOMIC_STORE_REL(&mgr->request_stop, false);
 	pthread_mutex_unlock(&mgr->state_lock);
 
 	blog(LOG_DEBUG, "[AudioThread] Thread stopped successfully");

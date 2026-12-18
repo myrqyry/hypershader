@@ -1,0 +1,86 @@
+// @label "Anisotropic Shear & Erosion Drift"
+// @description "Dissolves high-contrast silhouettes into directional wind-sheared atmospheric wisps with backlit rim glow."
+// Native implementation from the supplied Cloud Lab concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float shear; // @min 0 @max 0.06 @step 0.001 @default 0.022 @label "Wind Shear" @group "Airflow"
+uniform float updraft; // @min -0.04 @max 0.04 @step 0.001 @default 0.014 @label "Updraft" @group "Airflow"
+uniform float erosion; // @min 0.2 @max 3 @step 0.05 @default 1.35 @label "Edge Erosion" @group "Volume"
+uniform float rim_glow; // @min 0 @max 1 @step 0.01 @default 0.32 @label "Silver-Lining Rim" @group "Lighting"
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999))));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = fragCoord * invRes;
+    float4 src = texture(image, clamp(uv, float2(0.0, 0.0), float2(1.0, 1.0)));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float2 eps = invRes * 1.5;
+    float lL = luma(sampleStraight(uv - float2(eps.x, 0.0)));
+    float lR = luma(sampleStraight(uv + float2(eps.x, 0.0)));
+    float lU = luma(sampleStraight(uv - float2(0.0, eps.y)));
+    float lD = luma(sampleStraight(uv + float2(0.0, eps.y)));
+
+    float2 grad = float2(lR - lL, lD - lU);
+    float gradLen = length(grad);
+    float edgeMag = saturate(gradLen * erosion * 3.0);
+    float2 tangent = gradLen > 0.0001 ? float2(-grad.y, grad.x) / gradLen : float2(1.0, 0.0);
+
+    float t = frac(hs_time / 600.0) * 600.0;
+    float turb = noise2D(uv * float2(6.0, 4.0) - float2(t * 0.35, -t * 0.22)) - 0.5;
+    float2 wind = float2(shear * (0.45 + 0.85 * (1.0 - uv.y)), -updraft);
+    float2 swirlVec = float2(-turb, turb * 0.7) * 0.015;
+    float2 flowDir = wind + swirlVec + tangent * (shear * 0.35);
+
+    float3 vaporAccum = dry;
+    float weightSum = 1.0;
+
+    for (int i = 1; i <= 6; i++) {
+        float stepU = float(i) / 6.0;
+        float2 offset = -flowDir * stepU * (0.35 + 0.65 * edgeMag);
+        float3 tapCol = sampleStraight(uv + offset);
+
+        float w = exp(-stepU * 2.1) * edgeMag;
+        vaporAccum += tapCol * w;
+        weightSum += w;
+    }
+
+    float3 eroded = vaporAccum / max(weightSum, 0.0001);
+
+    float srcLum = luma(dry);
+    float3 rimTint = lerp(float3(0.68, 0.80, 0.98), float3(1.18, 0.88, 0.62), srcLum);
+    eroded += rimTint * edgeMag * edgeMag * rim_glow * (0.4 + 0.6 * srcLum);
+
+    fragColor = float4(lerp(dry, saturate(eroded), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

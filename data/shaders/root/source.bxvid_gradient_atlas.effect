@@ -1,0 +1,119 @@
+// @label "Universal Gradient Atlas"
+// @description "256x224-style PPU nametable of oriented 8x8 dithered gradient tiles quantized to a finite CHR-ROM dictionary at 30/15 fps cadence."
+// Native implementation inspired by BX Foundry BX Video 1 (NES Full Motion Video Converter).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float tile_rows; // @min 14 @max 56 @step 1 @default 28 @label "Vertical Tile Rows" @group "PPU"
+uniform float mapper_fps; // @min 15 @max 60 @step 1 @default 30 @label "Mapper Cadence (fps)" @group "Motion"
+uniform float angle_bins; // @min 4 @max 32 @step 1 @default 16 @label "Dictionary Angles" @group "Codec"
+uniform float slope_bins; // @min 2 @max 12 @step 1 @default 6 @label "Dictionary Slopes" @group "Codec"
+uniform float dither_amt; // @min 0 @max 1.2 @step 0.02 @default 0.85 @label "Bayer Dither" @group "Codec"
+uniform float palette_mode; // @min 0 @max 2 @step 1 @default 0 @label "Palette (0=Color 1=Gray 2=Warm)" @group "Appearance"
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0 - 0.5;
+}
+
+float3 nesSubpalette(int bank, int level, int mode) {
+    if (mode == 1) {
+        if (level == 0) return float3(0.05, 0.05, 0.06);
+        if (level == 1) return float3(0.32, 0.33, 0.35);
+        if (level == 2) return float3(0.67, 0.68, 0.70);
+        return float3(0.95, 0.96, 0.97);
+    }
+    if (mode == 2) {
+        if (level == 0) return float3(0.07, 0.04, 0.04);
+        if (level == 1) return float3(0.45, 0.21, 0.16);
+        if (level == 2) return float3(0.80, 0.49, 0.34);
+        return float3(0.96, 0.87, 0.74);
+    }
+    if (level == 0) return float3(0.04, 0.05, 0.08);
+    float3 p1, p2, p3;
+    if (bank == 0) {
+        p1 = float3(0.11, 0.24, 0.58);
+        p2 = float3(0.24, 0.55, 0.86);
+        p3 = float3(0.74, 0.90, 0.98);
+    } else if (bank == 1) {
+        p1 = float3(0.55, 0.12, 0.18);
+        p2 = float3(0.86, 0.34, 0.28);
+        p3 = float3(0.98, 0.78, 0.68);
+    } else if (bank == 2) {
+        p1 = float3(0.09, 0.38, 0.32);
+        p2 = float3(0.22, 0.70, 0.52);
+        p3 = float3(0.75, 0.96, 0.82);
+    } else {
+        p1 = float3(0.50, 0.30, 0.08);
+        p2 = float3(0.85, 0.60, 0.18);
+        p3 = float3(0.99, 0.91, 0.64);
+    }
+    if (level == 1) return p1;
+    if (level == 2) return p2;
+    return p3;
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float potentialField(float2 p, float t) {
+    float t1 = frac((t * 0.85) / 6.2831853) * 6.2831853;
+    float t2 = frac((t * 0.57) / 6.2831853) * 6.2831853;
+    float w1 = sin(p.x * 2.4 + t1) * cos(p.y * 2.1 - t2);
+    float w2 = sin((p.x * 1.7 - p.y * 2.3) + t2 * 1.5) * 0.65;
+    float r  = length(p - float2(sin(t2) * 0.6, cos(t1) * 0.45));
+    float w3 = cos(r * 4.2 - t1 * 2.0) * 0.55;
+    return 0.5 + 0.28 * (w1 + w2 + w3);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float aspect = res.x / res.y;
+    float fps = max(floor(mapper_fps + 0.5), 1.0);
+    float tWrap = frac(hs_time / 600.0) * 600.0;
+    float qTime = floor(tWrap * fps) / fps;
+
+    float rows = max(floor(tile_rows + 0.5), 8.0);
+    float virtualH = rows * 8.0;
+    float virtualW = virtualH * aspect;
+    float2 uv = float2(fragCoord.x / res.x, 1.0 - fragCoord.y / res.y);
+    float2 ppuPx = uv * float2(virtualW, virtualH);
+    float2 tileId = floor(ppuPx / 8.0);
+    float2 localPx = floor(ppuPx - 8.0 * tileId);
+    float2 localUV = (localPx + 0.5) / 8.0 - 0.5;
+
+    float2 tileCenter = ((tileId + 0.5) * 8.0 / float2(virtualW, virtualH) - 0.5) * float2(aspect, 1.0) * 2.2;
+
+    float eps = 0.04;
+    float fC = potentialField(tileCenter, qTime);
+    float fX = potentialField(tileCenter + float2(eps, 0.0), qTime);
+    float fY = potentialField(tileCenter + float2(0.0, eps), qTime);
+    float2 grad = float2(fX - fC, fY - fC) / eps;
+
+    float aBins = max(floor(angle_bins + 0.5), 2.0);
+    float sBins = max(floor(slope_bins + 0.5), 1.0);
+    float gMag = length(grad);
+    float gAngle = gMag > 0.00001 ? atan2(grad.y, grad.x) : 0.0;
+    float qAngle = floor((gAngle / 6.2831853 + 0.5) * aBins + 0.5) / aBins * 6.2831853 - 3.14159265;
+    float qSlope = floor(saturate(gMag * 0.35) * sBins + 0.5) / sBins;
+    float2 qDir = float2(cos(qAngle), sin(qAngle));
+
+    float tileRamp = saturate(fC + dot(localUV, qDir) * qSlope * 1.15);
+    float dithered = tileRamp + bayer4x4(localPx) * (dither_amt / 3.0);
+    int level = int(clamp(floor(dithered * 3.0 + 0.5), 0.0, 3.0));
+
+    float normAng = frac((qAngle + 3.14159265) / 6.2831853);
+    int palBank = int(clamp(floor(normAng * 4.0), 0.0, 3.0));
+    int mode = int(clamp(floor(palette_mode + 0.5), 0.0, 2.0));
+    float3 col = nesSubpalette(palBank, level, mode);
+
+    float seam = step(7.5, localPx.x) + step(7.5, localPx.y);
+    col *= 1.0 - 0.04 * saturate(seam);
+
+    fragColor = float4(acesFilm(col * 1.05), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

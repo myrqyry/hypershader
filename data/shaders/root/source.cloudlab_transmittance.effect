@@ -1,0 +1,138 @@
+// @label "Radiance Transmittance Ledger"
+// @description "Eight stacked atmospheric optical slabs illustrating Beer-Lambert transmittance, refracted sun shafts and silver-lining rims."
+// Native implementation from the supplied Cloud Lab concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float slab_density; // @min 0.2 @max 2.5 @step 0.05 @default 1.05 @label "Optical Depth" @group "Optics"
+uniform float sun_sweep; // @min 0 @max 1.5 @step 0.01 @default 0.32 @label "Sun Sweep Speed" @group "Motion"
+uniform float caustic_gain; // @min 0 @max 2 @step 0.05 @default 0.95 @label "Shaft Intensity" @group "Lighting"
+uniform float turbulence; // @min 0.1 @max 1.8 @step 0.05 @default 0.85 @label "Slab Turbulence" @group "Geometry"
+uniform float exposure_ev; // @min 0.5 @max 2 @step 0.01 @default 1.05 @label "Exposure (EV)" @group "Lighting"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 41.37);
+    return frac(p.x * p.y);
+}
+
+float noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float fbm2(float2 p) {
+    float v = 0.0;
+    float a = 0.55;
+    for (int i = 0; i < 3; i++) {
+        v += a * noise2D(p);
+        p = p * 2.05 + float2(7.3, -4.1);
+        a *= 0.48;
+    }
+    return v;
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.0001, 0.0001, 0.0001)));
+}
+
+float ignDither(float2 fragCoord) {
+    return frac(52.9829189 * frac(dot(fragCoord, float2(0.06711056, 0.00583715))));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float aspect = res.x / res.y;
+    float2 uv = float2(fragCoord.x / res.x, 1.0 - fragCoord.y / res.y);
+    float pxY = 1.0 / res.y;
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    // Sweeping sun angle tilts the downward caustic shafts
+    float sunSlope = sin(t * sun_sweep) * 0.42;
+    float sunX = 0.5 + sin(t * sun_sweep) * 0.28;
+
+    float3 zenith = float3(0.06, 0.12, 0.25);
+    float3 horizon = float3(0.38, 0.30, 0.32);
+    float3 sky = lerp(horizon, zenith, pow(max(uv.y, 0.0001), 0.72));
+    float sunGlow = exp(-length(float2((uv.x - sunX) * aspect, (uv.y - 0.94))) * 2.4);
+    sky += float3(1.15, 0.72, 0.36) * sunGlow * 0.75;
+
+    float3 accum = float3(0.0, 0.0, 0.0);
+    float T = 1.0;
+    float sunTrans = 1.0;
+
+    // 8 stacked optical slabs from top (zenith) to bottom (ground)
+    for (int i = 0; i < 8; i++) {
+        float fi = float(i);
+        float yTop = 0.88 - fi * 0.098;
+        float yBot = yTop - 0.072;
+        float yMid = 0.5 * (yTop + yBot);
+
+        // Refracted X coordinate along the sun ray arriving at this slab
+        float rayX = uv.x + (yMid - uv.y) * sunSlope;
+        float drift = (fi * 0.37 + 0.18) * t * 0.14;
+
+        float n = fbm2(float2(rayX * aspect * (2.4 + fi * 0.25) + drift, fi * 3.17));
+        float nEdge = fbm2(float2((rayX + 0.015) * aspect * (2.4 + fi * 0.25) + drift, fi * 3.17));
+        float wave = (n - 0.5) * 0.035 * turbulence;
+
+        float topEdge = yTop + wave;
+        float botEdge = yBot + wave * 0.65;
+
+        // Slab optical thickness at this horizontal position
+        float tau = saturate(smoothstep(0.24, 0.84, n)) * slab_density * (0.28 + 0.12 * fi / 7.0);
+        float slabAlpha = 1.0 - exp(-tau);
+
+        // Vertical beam transmission above current pixel
+        float aboveMask = smoothstep(botEdge - 0.01, topEdge + 0.01, uv.y);
+        float insideSlab = smoothstep(botEdge - pxY * 1.5, botEdge + pxY * 1.5, uv.y)
+                         * (1.0 - smoothstep(topEdge - pxY * 1.5, topEdge + pxY * 1.5, uv.y));
+
+        // Crisp optical-bench boundary line and silver-lining crest
+        float topLine = exp(-abs(uv.y - topEdge) / max(pxY * 1.8, 0.001));
+        float fringe = 0.5 + 0.5 * sin((n - nEdge) * 90.0 + fi * 1.4 - t * 1.2);
+
+        // Radiance inside the slab: L_i modulated by accumulated sunTrans from slabs above
+        float3 warmScatter = float3(1.25, 0.78, 0.42);
+        float3 coolScatter = float3(0.22, 0.42, 0.68);
+        float3 slabCol = lerp(coolScatter, warmScatter, sunTrans * (0.45 + 0.55 * sunGlow));
+        slabCol *= (0.35 + 1.15 * sunTrans);
+        slabCol += float3(1.1, 0.90, 0.65) * topLine * (0.35 + 0.65 * sunTrans);
+        slabCol += float3(0.55, 0.85, 1.0) * fringe * 0.18 * sunTrans;
+
+        if (insideSlab > 0.001) {
+            float a = slabAlpha * insideSlab;
+            accum += T * a * slabCol;
+            T *= (1.0 - a * 0.82);
+        }
+
+        // Attenuate sunlight for all lower slabs along the angled ray
+        if (aboveMask < 0.999) {
+            float caustic = exp(-abs(rayX - sunX) * (2.6 + fi * 0.35)) * (1.0 - slabAlpha * 0.55);
+            accum += T * float3(1.15, 0.78, 0.44) * caustic * caustic_gain * sunTrans * 0.085 * (1.0 - aboveMask);
+            sunTrans *= exp(-tau * 0.78);
+        }
+    }
+
+    // Subtle right-edge optical transmittance ledger ticks (Beer-Lambert meter)
+    float meterBand = smoothstep(0.955, 0.962, uv.x) * (1.0 - smoothstep(0.982, 0.988, uv.x));
+    float tick = 1.0 - smoothstep(0.08, 0.22, abs(frac(uv.y * 8.0) - 0.5));
+    float3 meterCol = lerp(float3(0.18, 0.52, 0.78), float3(1.0, 0.78, 0.42), sunTrans);
+
+    float3 col = accum + T * sky;
+    col = lerp(col, meterCol, meterBand * (0.28 + 0.55 * tick));
+
+    col = acesToneMap(col * exposure_ev);
+    col = pow(max(col, float3(0.0, 0.0, 0.0)), float3(0.454545, 0.454545, 0.454545));
+    col += (ignDither(fragCoord) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

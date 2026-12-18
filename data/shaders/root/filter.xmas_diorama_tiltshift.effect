@@ -1,0 +1,84 @@
+// @label "Diorama Tilt-Shift & Cab Drag"
+// @description "Miniature tabletop focal band with micro-contrast unsharp mask, Vogel-disk tilt-shift bokeh and radial cab-velocity edge drag."
+// Native implementation inspired by BX Foundry Christmas Simulator 3D.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float focus_y; // @min 0.15 @max 0.85 @step 0.01 @default 0.48 @label "Focal Plane Y" @group "Optics"
+uniform float focus_band; // @min 0.04 @max 0.35 @step 0.01 @default 0.14 @label "Focus Band Width" @group "Optics"
+uniform float blur_amount; // @min 0.004 @max 0.04 @step 0.001 @default 0.018 @label "Tilt-Shift Blur" @group "Optics"
+uniform float cab_speed; // @min 0 @max 1 @step 0.02 @default 0.35 @label "Cab Speed Drag" @group "Motion"
+uniform float miniature_pop; // @min 0 @max 0.6 @step 0.02 @default 0.25 @label "Diorama Pop" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma709(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = clampUV(fragCoord / res);
+    float aspect = res.x / res.y;
+
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float distFromFocus = abs(uv.y - focus_y);
+    float coc = smoothstep(focus_band, focus_band + 0.30, distFromFocus);
+
+    float2 fromCenter = uv - float2(0.5, focus_y);
+    float radialDist = length(fromCenter);
+    float2 radialDir = fromCenter / max(radialDist, 0.0001);
+
+    float3 wet;
+    if (coc < 0.02) {
+        float2 px = 1.0 / res;
+        float3 blur4 = 0.25 * (
+            sampleStraight(uv + float2(px.x, 0.0)) +
+            sampleStraight(uv - float2(px.x, 0.0)) +
+            sampleStraight(uv + float2(0.0, px.y)) +
+            sampleStraight(uv - float2(0.0, px.y))
+        );
+        wet = dry + (dry - blur4) * (miniature_pop * 1.4);
+    } else {
+        float jitter = hash21(fragCoord + frac(hs_time * 0.25));
+        float blurRad = coc * blur_amount;
+        float3 accum = float3(0.0, 0.0, 0.0);
+        float wSum = 0.0;
+        for (int i = 0; i < 12; i++) {
+            float fi = float(i) + 0.5;
+            float r = sqrt(fi / 12.0);
+            float theta = fi * 2.39996323 + jitter * 6.2831853;
+            float2 bokehOff = float2(cos(theta) / max(aspect, 0.0001), sin(theta)) * (r * blurRad);
+            float speedScale = (fi / 12.0 - 0.5) * cab_speed * radialDist * coc * 0.045;
+            float3 sCol = sampleStraight(uv + bokehOff + radialDir * speedScale);
+            float w = 1.0 + 0.65 * luma709(sCol);
+            accum += sCol * w;
+            wSum += w;
+        }
+        wet = accum / max(wSum, 0.0001);
+    }
+
+    float y = luma709(wet);
+    wet = saturate(lerp(float3(y, y, y), wet, 1.0 + miniature_pop * 0.85));
+
+    fragColor = float4(lerp(dry, wet, saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

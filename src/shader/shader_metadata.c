@@ -56,7 +56,8 @@ static char *parse_quoted_string_safe(const char *start, size_t max_len)
 	result[len] = '\0';
 
 	for (char *p = result; *p; p++) {
-		if (*p < 32 || *p == 127)
+		unsigned char ch = (unsigned char)*p;
+		if (ch < 32 || ch == 127)
 			*p = '_';
 	}
 

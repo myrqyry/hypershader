@@ -1,0 +1,136 @@
+// @label "Capillary Wave Pool"
+// @description "Dispersive capillary ripple packets over a refracted stone bed with analytical caustics and Fresnel sky reflection."
+// Native implementation inspired by gokayfem/glsl-studies (Liquids collection).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float wave_speed; // @min 0 @max 2 @step 0.02 @default 0.75 @label "Wave Speed" @group "Motion"
+uniform float packet_freq; // @min 4 @max 18 @step 0.25 @default 10 @label "Capillary Frequency" @group "Waves"
+uniform float caustic_gain; // @min 0 @max 2 @step 0.05 @default 1.15 @label "Caustic Gain" @group "Light"
+uniform float water_depth; // @min 0.15 @max 1.2 @step 0.02 @default 0.52 @label "Pool Depth" @group "Optics"
+uniform float tint_shift; // @min 0 @max 1 @step 0.01 @default 0.35 @label "Water Tint" @group "Appearance"
+uniform float exposure; // @min 0.5 @max 1.8 @step 0.02 @default 1.05 @label "Exposure" @group "Light"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return frac(p.x * p.y);
+}
+
+float noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float fbmBed(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise2D(p);
+        p = p * 2.07 + float2(5.3, -3.9);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float waveHeight(float2 p, float t) {
+    float h = 0.0;
+    // 4 dispersive capillary ring packets
+    for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float phase = t * 0.48 + fi * 1.5707963;
+        float2 center = float2(sin(phase * 0.65 + fi * 2.1) * 0.58, cos(phase * 0.52 - fi * 1.4) * 0.36);
+        float r = length(p - center);
+        float k = packet_freq * (0.85 + 0.25 * fi);
+        float omega = sqrt(k * 9.81 + k * k * k * 0.015);
+        float env = exp(-r * (1.8 + 0.35 * fi));
+        h += sin(r * k - t * omega * 0.38 + fi * 1.7) * env * 0.22;
+    }
+    // Cross-propagating capillary wave trains
+    float k1 = packet_freq * 1.35;
+    float k2 = packet_freq * 1.82;
+    h += sin(dot(p, float2(0.86, 0.51)) * k1 - t * 3.1) * 0.085;
+    h += sin(dot(p, float2(-0.48, 0.88)) * k2 + t * 3.9) * 0.065;
+    h += (noise2D(p * packet_freq * 0.65 + float2(t * 0.45, -t * 0.32)) - 0.5) * 0.14;
+    return h;
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.0001, 0.0001, 0.0001)));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    float t = frac((hs_time * wave_speed) / 600.0) * 600.0;
+
+    float eps = 0.0055;
+    float hC = waveHeight(uv, t);
+    float hL = waveHeight(uv - float2(eps, 0.0), t);
+    float hR = waveHeight(uv + float2(eps, 0.0), t);
+    float hD = waveHeight(uv - float2(0.0, eps), t);
+    float hU = waveHeight(uv + float2(0.0, eps), t);
+
+    float2 grad = float2(hR - hL, hU - hD) / (2.0 * eps);
+    float laplacian = (hL + hR + hD + hU - 4.0 * hC) / (eps * eps);
+
+    float3 n = normalize(float3(-grad.x * 0.18, -grad.y * 0.18, 1.0));
+    float3 viewDir = normalize(float3(-uv.x * 0.25, -uv.y * 0.25, 1.0));
+    float3 lightDir = normalize(float3(0.45, 0.52, 0.72));
+
+    // Refracted pool bed coordinates (travertine tiles + organic pebble grain)
+    float2 bedUV = uv + n.xy * water_depth * 0.36;
+    float2 tileF = abs(frac(bedUV * 4.5) - 0.5);
+    float grout = smoothstep(0.46, 0.495, max(tileF.x, tileF.y));
+    float stone = fbmBed(bedUV * 6.5);
+    float3 bedCol = lerp(float3(0.56, 0.52, 0.44), float3(0.84, 0.78, 0.67), stone);
+    bedCol = lerp(bedCol, float3(0.24, 0.26, 0.27), grout * 0.55);
+
+    // Focusing caustics from negative surface curvature + subtle chromatic offset
+    float focusR = saturate(-laplacian * 0.00055);
+    float hShift = waveHeight(uv + float2(0.009, -0.006), t);
+    float hShiftL = waveHeight(uv + float2(0.009 - eps, -0.006), t);
+    float hShiftR = waveHeight(uv + float2(0.009 + eps, -0.006), t);
+    float hShiftD = waveHeight(uv + float2(0.009, -0.006 - eps), t);
+    float hShiftU = waveHeight(uv + float2(0.009, -0.006 + eps), t);
+    float lapB = (hShiftL + hShiftR + hShiftD + hShiftU - 4.0 * hShift) / (eps * eps);
+    float focusB = saturate(-lapB * 0.00055);
+
+    float cR = pow(max(focusR, 0.0001), 1.45);
+    float cG = pow(max(0.5 * (focusR + focusB), 0.0001), 1.45);
+    float cB = pow(max(focusB, 0.0001), 1.45);
+    float3 caustics = float3(cR * 1.18, cG * 1.05, cB * 0.92) * caustic_gain * 1.45;
+
+    // Beer-Lambert shallow water absorption
+    float3 absorbA = float3(0.92, 0.34, 0.24);
+    float3 absorbB = float3(0.42, 0.28, 0.56);
+    float3 absorb = lerp(absorbA, absorbB, tint_shift);
+    float3 transmit = exp(-absorb * (water_depth * 2.1 + max(-hC, 0.0) * 0.8));
+
+    float3 refracted = (bedCol + caustics) * transmit;
+
+    // Fresnel sky reflection + sharp sun specular glints
+    float ndv = saturate(dot(n, viewDir));
+    float fresnel = 0.03 + 0.97 * pow(max(1.0 - ndv, 0.0001), 4.2);
+    float3 reflDir = reflect(-viewDir, n);
+    float3 skyRefl = lerp(float3(0.18, 0.36, 0.52), float3(0.86, 0.91, 0.96), saturate(reflDir.y * 0.5 + 0.5));
+
+    float3 halfVec = normalize(lightDir + viewDir);
+    float spec = pow(max(dot(n, halfVec), 0.0001), 140.0) * 1.65;
+    float broadSpec = pow(max(dot(n, halfVec), 0.0001), 22.0) * 0.22;
+
+    float3 col = lerp(refracted, skyRefl, fresnel * 0.72) + float3(1.0, 0.94, 0.82) * (spec + broadSpec);
+    col = acesToneMap(col * exposure);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(0.454545, 0.454545, 0.454545));
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

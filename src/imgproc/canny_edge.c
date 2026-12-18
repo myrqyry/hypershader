@@ -11,6 +11,8 @@
 
 #include "canny_edge.h"
 #include <obs-module.h> /* Required for bmalloc/bfree */
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -60,15 +62,25 @@ static inline int clampi(int x, int lo, int hi)
  */
 static void generate_gaussian_kernel(float sigma, float **kernel, int *size)
 {
+	if (!kernel || !size)
+		return;
+	if (!isfinite(sigma) || sigma <= 0.0f) {
+		*kernel = NULL;
+		*size = 0;
+		return;
+	}
+
 	/* Kernel size = 6*sigma, rounded to nearest odd number */
 	int k = (int)(sigma * 3.0f);
 	if (k < 1)
 		k = 1;
 	*size = 2 * k + 1;
 
-	*kernel = (float *)bmalloc(*size * sizeof(float));
-	if (!*kernel)
+	*kernel = (float *)bmalloc((size_t)(*size) * sizeof(float));
+	if (!*kernel) {
+		*size = 0;
 		return;
+	}
 
 	float sum = 0.0f;
 	float sigma2 = sigma * sigma;
@@ -80,8 +92,10 @@ static void generate_gaussian_kernel(float sigma, float **kernel, int *size)
 	}
 
 	/* Normalize */
-	for (int i = 0; i < *size; i++) {
-		(*kernel)[i] /= sum;
+	if (sum > 0.0f && isfinite(sum)) {
+		for (int i = 0; i < *size; i++) {
+			(*kernel)[i] /= sum;
+		}
 	}
 }
 
@@ -90,11 +104,19 @@ static void generate_gaussian_kernel(float sigma, float **kernel, int *size)
  */
 static bool ensure_buffers(canny_detector_t *c, int width, int height)
 {
-	if (c->buf_width == width && c->buf_height == height) {
+	if (!c || width <= 0 || height <= 0)
+		return false;
+
+	if (c->buf_width == width && c->buf_height == height &&
+	    c->grayscale && c->blurred && c->gradient_mag && c->gradient_dir && c->nms && c->edge_map) {
 		return true; /* Already allocated */
 	}
 
-	size_t pixels = (size_t)width * height;
+	if ((size_t)width > SIZE_MAX / (size_t)height)
+		return false;
+	size_t pixels = (size_t)width * (size_t)height;
+	if (pixels > SIZE_MAX / sizeof(float))
+		return false;
 
 	/* Free old buffers */
 	bfree(c->grayscale);
@@ -113,6 +135,18 @@ static bool ensure_buffers(canny_detector_t *c, int width, int height)
 	c->edge_map = (uint8_t *)bmalloc(pixels);
 
 	if (!c->grayscale || !c->blurred || !c->gradient_mag || !c->gradient_dir || !c->nms || !c->edge_map) {
+		bfree(c->grayscale);
+		bfree(c->blurred);
+		bfree(c->gradient_mag);
+		bfree(c->gradient_dir);
+		bfree(c->nms);
+		bfree(c->edge_map);
+		c->grayscale = NULL;
+		c->blurred = NULL;
+		c->gradient_mag = NULL;
+		c->gradient_dir = NULL;
+		c->nms = NULL;
+		c->edge_map = NULL;
 		c->buf_width = 0;
 		c->buf_height = 0;
 		return false;
@@ -132,12 +166,26 @@ static bool ensure_buffers(canny_detector_t *c, int width, int height)
  */
 static void gaussian_blur(const float *input, float *output, int width, int height, const float *kernel, int ksize)
 {
+	if (!input || !output || width <= 0 || height <= 0)
+		return;
+	if ((size_t)width > SIZE_MAX / (size_t)height)
+		return;
+	size_t pixels = (size_t)width * (size_t)height;
+	if (pixels > SIZE_MAX / sizeof(float))
+		return;
+	size_t bytes = pixels * sizeof(float);
+
+	if (!kernel || ksize <= 0) {
+		memcpy(output, input, bytes);
+		return;
+	}
+
 	int k = ksize / 2;
 
 	/* Buffer for horizontal pass */
-	float *temp = (float *)bmalloc(width * height * sizeof(float));
+	float *temp = (float *)bmalloc(bytes);
 	if (!temp) {
-		memcpy(output, input, width * height * sizeof(float));
+		memcpy(output, input, bytes);
 		return;
 	}
 
@@ -224,7 +272,14 @@ static void compute_gradients(const float *input, float *magnitude, float *direc
 static void non_maximum_suppression(const float *magnitude, const float *direction, float *output, int width,
 				    int height)
 {
-	memset(output, 0, width * height * sizeof(float));
+	if (!magnitude || !direction || !output || width <= 0 || height <= 0)
+		return;
+	if ((size_t)width > SIZE_MAX / (size_t)height)
+		return;
+	size_t pixels = (size_t)width * (size_t)height;
+	if (pixels > SIZE_MAX / sizeof(float))
+		return;
+	memset(output, 0, pixels * sizeof(float));
 
 	for (int y = 1; y < height - 1; y++) {
 		for (int x = 1; x < width - 1; x++) {
@@ -277,7 +332,10 @@ static void hysteresis_thresholding(const float *nms, uint8_t *output, int width
 	const uint8_t EDGE_STRONG = 255;
 
 	/* Step 4: Double threshold classification */
-	for (int i = 0; i < width * height; i++) {
+	if (width <= 0 || height <= 0 || (size_t)width > SIZE_MAX / (size_t)height)
+		return;
+	size_t pixels = (size_t)width * (size_t)height;
+	for (size_t i = 0; i < pixels; i++) {
 		if (nms[i] >= high_thresh) {
 			output[i] = EDGE_STRONG;
 		} else if (nms[i] >= low_thresh) {
@@ -323,7 +381,7 @@ static void hysteresis_thresholding(const float *nms, uint8_t *output, int width
 	}
 
 	/* Final pass: convert weak edges without strong connections to no-edge */
-	for (int i = 0; i < width * height; i++) {
+	for (size_t i = 0; i < pixels; i++) {
 		if (output[i] == EDGE_WEAK) {
 			output[i] = EDGE_NONE;
 		}
@@ -376,12 +434,18 @@ void canny_set_thresholds(canny_detector_t *c, float low_threshold, float high_t
 
 void canny_set_sigma(canny_detector_t *c, float sigma)
 {
-	if (!c)
+	if (!c || !isfinite(sigma) || sigma <= 0.0f)
 		return;
-	if (sigma != c->sigma) {
-		c->sigma = sigma;
+	if (sigma != c->sigma || !c->gauss_kernel) {
+		float *new_kernel = NULL;
+		int new_size = 0;
+		generate_gaussian_kernel(sigma, &new_kernel, &new_size);
+		if (!new_kernel || new_size <= 0)
+			return;
 		bfree(c->gauss_kernel);
-		generate_gaussian_kernel(c->sigma, &c->gauss_kernel, &c->kernel_size);
+		c->gauss_kernel = new_kernel;
+		c->kernel_size = new_size;
+		c->sigma = sigma;
 	}
 }
 
@@ -422,7 +486,8 @@ bool canny_process(canny_detector_t *c, const uint8_t *input, int width, int hei
 
 bool canny_process_rgba(canny_detector_t *c, const uint8_t *input, int width, int height, int stride, uint8_t *output)
 {
-	if (!c || !input || !output || width <= 2 || height <= 2) {
+	if (!c || !input || !output || width <= 2 || height <= 2 || stride <= 0 ||
+	    (size_t)stride < (size_t)width * 4) {
 		return false;
 	}
 

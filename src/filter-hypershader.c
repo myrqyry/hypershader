@@ -1595,17 +1595,20 @@ static void filter_destroy(void *data)
     s->restoration_pressure=NULL;
 
 	/* Native MediaPipe sync exists even if Sight mode skipped the worker. */
-	if (s->mp_thread_run) {
-		log_debug_direct("filter_destroy: Stop MediaPipe thread");
-		pthread_mutex_lock(&s->mp_mutex);
-		s->mp_thread_run = false;
-		pthread_cond_signal(&s->mp_cond);
-		pthread_mutex_unlock(&s->mp_mutex);
-		pthread_join(s->mp_thread, NULL);
-		s->mp_pending_task_active = false;
-		log_debug_direct("filter_destroy: MediaPipe thread joined");
-	}
 	if (s->mp_sync_ready) {
+		pthread_mutex_lock(&s->mp_mutex);
+		const bool mp_running = s->mp_thread_run;
+		if (mp_running) {
+			log_debug_direct("filter_destroy: Stop MediaPipe thread");
+			s->mp_thread_run = false;
+			pthread_cond_signal(&s->mp_cond);
+		}
+		pthread_mutex_unlock(&s->mp_mutex);
+		if (mp_running) {
+			pthread_join(s->mp_thread, NULL);
+			s->mp_pending_task_active = false;
+			log_debug_direct("filter_destroy: MediaPipe thread joined");
+		}
 		pthread_mutex_destroy(&s->mp_mutex);
 		pthread_cond_destroy(&s->mp_cond);
 		s->mp_sync_ready = false;
@@ -2084,76 +2087,127 @@ static void free_shader_resource(shader_resource_t *res)
 	bfree(res);
 }
 
-static shader_resource_t *load_shader_resource(struct hypershader_data *s, const char *path)
-{
-	/* RAII-style resource tracking - initialize all to NULL for safe cleanup */
-	shader_resource_t *res = NULL;
-	char *path_dup = NULL;
-	char *resolved_path = NULL;
-	char *preprocessed_source = NULL;
-	char *error_buf = NULL;
-	shader_meta_t new_meta = {0};
-	struct shader_capabilities new_capabilities = {0};
-	bool success = false;
+/* CPU-only shader preparation (file I/O, metadata parse, include preprocess).
+ * Executed on shader_load_worker_thread outside obs_enter_graphics(). */
+struct shader_load_prepared {
+	char *resolved_path;
+	char *preprocessed_source;
+	bool use_native_loader;
+	shader_meta_t meta;
+	bool channel_required[CHANNEL_COUNT];
+	struct shader_capabilities capabilities;
+	float *audio_values;
+	char *error;
+};
 
-	/* Allocate result structure */
-	res = bzalloc(sizeof(*res));
-	if (!res)
+static void shader_load_prepared_free(struct shader_load_prepared *p)
+{
+	if (!p)
+		return;
+	free_shader_metadata(&p->meta);
+	bfree(p->audio_values);
+	bfree(p->preprocessed_source);
+	bfree(p->resolved_path);
+	bfree(p->error);
+	bfree(p);
+}
+
+static struct shader_load_prepared *prepare_shader_resource(const char *path)
+{
+	struct shader_load_prepared *p = bzalloc(sizeof(*p));
+	if (!p)
 		return NULL;
 
 	if (!path || !path[0]) {
-		res->error = bstrdup("No shader file selected");
-		return res;
-	}
-
-	path_dup = bstrdup(path);
-	if (!path_dup) {
-		res->error = bstrdup("Failed to allocate path");
-		return res;
+		p->error = bstrdup("No shader file selected");
+		return p;
 	}
 
 	/* Parse into candidate-owned state. A rejected shader must never
 	 * mutate the currently loaded resource contract; same-path edits and
 	 * changed includes must not reuse stale metadata. */
-	parse_shader_metadata(path_dup, &new_meta, res->channel_required, &new_capabilities);
+	parse_shader_metadata(path, &p->meta, p->channel_required, &p->capabilities);
 
 	/* Prepare audio values buffer */
-	if (new_meta.num > 0) {
-		res->audio_values = bzalloc(sizeof(float) * new_meta.num);
-		if (!res->audio_values) {
-			res->error = bstrdup("Failed to allocate audio values");
-			goto cleanup_error;
+	if (p->meta.num > 0) {
+		p->audio_values = bzalloc(sizeof(float) * p->meta.num);
+		if (!p->audio_values) {
+			p->error = bstrdup("Failed to allocate audio values");
+			return p;
 		}
 	}
 
-	/* 2. Preprocess shader OUTSIDE graphics context (Rule 7: no blocking I/O) */
-	if (path_dup && path_dup[0] != '/' && path_dup[0] != '\\') {
-		resolved_path = hs_resolve_data_file(path_dup);
-		if (!resolved_path) {
-			res->error = bstrdup("Failed to resolve shader path");
-			goto cleanup_error;
+	/* Preprocess shader OUTSIDE graphics context (no blocking I/O) */
+	if (path[0] != '/' && path[0] != '\\') {
+		p->resolved_path = hs_resolve_data_file(path);
+		if (!p->resolved_path) {
+			p->error = bstrdup("Failed to resolve shader path");
+			return p;
 		}
 	}
 
-	const char *shader_path = resolved_path ? resolved_path : path_dup;
-	preprocessed_source = preprocess_shader(shader_path);
-	bool use_native_loader = false;
+	const char *shader_path = p->resolved_path ? p->resolved_path : path;
+	p->preprocessed_source = preprocess_shader(shader_path);
+	p->use_native_loader = false;
 
-	if (!preprocessed_source) {
+	if (!p->preprocessed_source) {
 		/* Check if file exists and has no includes (use native loader) */
 		char *raw_content = read_file_contents(shader_path);
 		if (raw_content) {
 			if (strstr(raw_content, "#include") == NULL) {
-				use_native_loader = true;
+				p->use_native_loader = true;
 			}
 			bfree(raw_content);
 		}
 
-		if (!use_native_loader) {
-			res->error = bstrdup("Failed to preprocess shader (check #include paths)");
-			goto cleanup_error;
+		if (!p->use_native_loader) {
+			p->error = bstrdup("Failed to preprocess shader (check #include paths)");
+			return p;
 		}
 	}
+
+	return p;
+}
+
+static shader_resource_t *load_shader_resource(struct hypershader_data *s, const char *path,
+					       struct shader_load_prepared *prepared)
+{
+	/* RAII-style resource tracking - initialize all to NULL for safe cleanup */
+	shader_resource_t *res = NULL;
+	char *error_buf = NULL;
+	bool success = false;
+	bool owns_prepared = false;
+
+	/* Allocate result structure */
+	res = bzalloc(sizeof(*res));
+	if (!res) {
+		return NULL;
+	}
+
+	if (!prepared) {
+		prepared = prepare_shader_resource(path);
+		owns_prepared = true;
+		if (!prepared) {
+			res->error = bstrdup("Failed to allocate shader preparation state");
+			return res;
+		}
+	}
+
+	if (prepared->error) {
+		res->error = bstrdup(prepared->error);
+		goto cleanup_error;
+	}
+
+	memcpy(res->channel_required, prepared->channel_required, sizeof(res->channel_required));
+	res->audio_values = prepared->audio_values;
+	prepared->audio_values = NULL; /* Ownership transferred to res */
+
+	const char *shader_path = prepared->resolved_path ? prepared->resolved_path : path;
+	const char *preprocessed_source = prepared->preprocessed_source;
+	const bool use_native_loader = prepared->use_native_loader;
+	shader_meta_t new_meta = prepared->meta;
+	struct shader_capabilities new_capabilities = prepared->capabilities;
+	prepared->meta = (shader_meta_t){0}; /* Ownership transferred into local new_meta */
 
 	/* DEBUG: Log preprocessed source info */
 	{
@@ -2281,7 +2335,8 @@ cleanup_error:
 	/* Centralized cleanup */
 	if (!success) {
 		/* Only free new_meta if we didn't transfer ownership */
-		free_shader_metadata(&new_meta);
+		if (prepared && !prepared->error)
+			free_shader_metadata(&new_meta);
 
 		/* Free audio_values on error */
 		if (res->audio_values) {
@@ -2290,13 +2345,9 @@ cleanup_error:
 		}
 	}
 
-	/* Always free these temporary allocations */
-	if (preprocessed_source)
-		bfree(preprocessed_source);
-	if (resolved_path)
-		bfree(resolved_path);
-	if (path_dup)
-		bfree(path_dup);
+	/* Always free temporary allocations */
+	if (owns_prepared)
+		shader_load_prepared_free(prepared);
 	if (error_buf)
 		bfree(error_buf);
 
@@ -2319,6 +2370,7 @@ struct shader_load_task_data {
 	uint64_t generation;
 	char *path;
 	obs_data_t *settings; /* Copy of settings for applying defaults */
+	struct shader_load_prepared *prepared; /* CPU-only preprocessed data from worker */
 };
 
 extern void *mp_worker_thread(void *data);
@@ -2451,12 +2503,14 @@ static void filter_update(void *data, obs_data_t *settings)
 
 			/* If this is a mapped audio uniform, skip it too (controlled by audio logic) */
 			bool is_mapped = false;
+			pthread_mutex_lock(&s->mutex);
 			for (int m = 0; m < AUDIO_MAP_SLOTS; m++) {
 				if (s->audio_map_name[m] && strcmp(s->audio_map_name[m], info.name) == 0) {
 					is_mapped = true;
 					break;
 				}
 			}
+			pthread_mutex_unlock(&s->mutex);
 			if (is_mapped)
 				continue;
 
@@ -2673,12 +2727,15 @@ static void filter_update(void *data, obs_data_t *settings)
 		snprintf(featbuf, sizeof(featbuf), "mapping_%d_feature", i);
 		const char *mn = obs_data_get_string(settings, namebuf);
 		int mf = (int)obs_data_get_int(settings, featbuf);
+		char *new_name = mn && mn[0] ? bstrdup(mn) : NULL;
+		pthread_mutex_lock(&s->mutex);
 		if (s->audio_map_name[i])
 			bfree(s->audio_map_name[i]);
-		s->audio_map_name[i] = mn && mn[0] ? bstrdup(mn) : NULL;
+		s->audio_map_name[i] = new_name;
 		s->audio_map_feature[i] = mf;
-		s->audio_map_enabled[i] = (s->audio_map_name[i] != NULL);
+		s->audio_map_enabled[i] = (new_name != NULL);
 		s->audio_map_param[i] = NULL; /* will be (re)cached later */
+		pthread_mutex_unlock(&s->mutex);
 	}
 
 	const char *new_path = obs_data_get_string(settings, "shader_file");
@@ -4037,6 +4094,7 @@ static void shader_load_complete_task(void *param)
 	struct shader_load_task_data *task = param;
 	if (!task || !task->s) {
 		if (task) {
+			shader_load_prepared_free(task->prepared);
 			if (task->path)
 				bfree(task->path);
 			if (task->settings)
@@ -4052,6 +4110,7 @@ static void shader_load_complete_task(void *param)
 
 	/* Check if source has been destroyed */
 	if (!s->shader_load_thread_run) {
+		shader_load_prepared_free(task->prepared);
 		if (task->path)
 			bfree(task->path);
 		if (task->settings)
@@ -4071,13 +4130,14 @@ static void shader_load_complete_task(void *param)
         /* Latest request owns the pending status. Do not compile/swap a
          * superseded job, free the current path, or refresh its properties. */
         obs_leave_graphics();
+        shader_load_prepared_free(task->prepared);
         bfree(task->path);
         obs_data_release(task->settings);
         obs_source_release(s->context);
         bfree(task);
         return;
     }
-	shader_resource_t *res = load_shader_resource(s, task->path);
+	shader_resource_t *res = load_shader_resource(s, task->path, task->prepared);
 	const bool compiled = res && res->effect && res->rc;
 
 	if (compiled) {
@@ -4430,10 +4490,12 @@ static void shader_load_complete_task(void *param)
 
 	} else {
 		/* Error handling */
+		pthread_mutex_lock(&s->mutex);
 		if (res && res->error) {
 			if (s->shader_error)
 				bfree(s->shader_error);
 			s->shader_error = bstrdup(res->error);
+			pthread_mutex_unlock(&s->mutex);
 			blog(LOG_ERROR, "[hypershader] ┌─ Shader load failed");
 			blog(LOG_ERROR, "[hypershader] ├─ Path : %s", task->path);
 			blog(LOG_ERROR, "[hypershader] └─ Detail:\n%s", res->error);
@@ -4441,6 +4503,7 @@ static void shader_load_complete_task(void *param)
 			if (s->shader_error)
 				bfree(s->shader_error);
 			s->shader_error = bstrdup("Unknown shader load error");
+			pthread_mutex_unlock(&s->mutex);
 		}
 		blog(LOG_ERROR, "[hypershader] ┌─ Shader load failed");
 		blog(LOG_ERROR, "[hypershader] ├─ Path : %s", task->path);
@@ -4458,6 +4521,7 @@ static void shader_load_complete_task(void *param)
 	check_and_refresh_ui(s);
 
 	/* Cleanup task data */
+	shader_load_prepared_free(task->prepared);
 	if (task->path)
 		bfree(task->path);
 	if (task->settings)
@@ -4493,9 +4557,19 @@ void *shader_load_worker_thread(void *data)
             if(s->kind==HYPER_KIND_FILTER && !obs_data_get_bool(task_data->settings,"hs_library_preview") &&
                task_data->path && !strcmp(task_data->path,"shaders/root/stream-restoration/filter.adaptive_restoration.effect"))
                 hs_restoration_pressure_start(s->restoration_pressure);
+            /* Perform disk I/O, metadata parsing, and preprocessing on the
+             * worker thread BEFORE entering the graphics context. */
+            task_data->prepared = prepare_shader_resource(task_data->path);
             /* Queue completion task to graphics thread */
-			obs_source_get_ref(s->context);
-			obs_queue_task(OBS_TASK_GRAPHICS, shader_load_complete_task, task_data, false);
+			obs_source_t *source_ref = obs_source_get_ref(s->context);
+			if (source_ref) {
+				obs_queue_task(OBS_TASK_GRAPHICS, shader_load_complete_task, task_data, false);
+			} else {
+				shader_load_prepared_free(task_data->prepared);
+				bfree(task_data->path);
+				obs_data_release(task_data->settings);
+				bfree(task_data);
+			}
 		}
 	}
 
@@ -4506,7 +4580,7 @@ void *mp_worker_thread(void *data)
 {
 	struct hypershader_data *s = data;
 
-	while (s->mp_thread_run) {
+	for (;;) {
 		pthread_mutex_lock(&s->mp_mutex);
 		while (s->mp_thread_run && !s->mp_pending_task_active) {
 			pthread_cond_wait(&s->mp_cond, &s->mp_mutex);
@@ -4564,8 +4638,15 @@ void *mp_worker_thread(void *data)
 				}
 			}
 
-			obs_source_get_ref(s->context);
-			obs_queue_task(OBS_TASK_GRAPHICS, mp_update_textures_task, update_data, false);
+			obs_source_t *source_ref = obs_source_get_ref(s->context);
+			if (source_ref) {
+				obs_queue_task(OBS_TASK_GRAPHICS, mp_update_textures_task, update_data, false);
+			} else {
+				bfree(update_data->mask_buffer);
+				bfree(update_data->landmark_data);
+				bfree(update_data->ref_landmark_data);
+				bfree(update_data);
+			}
 		}
 
 		/* Mark pre-allocated buffer as available for next frame (no bfree - it's reused) */
@@ -5401,8 +5482,12 @@ static float performance_modulated_value(struct hypershader_data *s,
     const int driver=route->driver;
     if(driver>=8&&driver<=10){
         if(m->audio_tag)return base;
+        bool mapped=false;
+        pthread_mutex_lock(&s->mutex);
         for(int i=0;i<AUDIO_MAP_SLOTS;i++)
-            if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name))return base;
+            if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name)){mapped=true;break;}
+        pthread_mutex_unlock(&s->mutex);
+        if(mapped)return base;
         float value=0;
         if(!hs_data_snapshot_read(snapshot,route->uuid,route->age,driver-8,&value))return base;
         if(driver!=8)value=m->min+value*(m->max-m->min);
@@ -5422,8 +5507,12 @@ static float performance_modulated_value(struct hypershader_data *s,
             return base;
 	} else if(driver>=HS_MOD_INTENT_FIRST&&driver<=HS_MOD_INTENT_LAST){
         if(!s->render_music_intent_present)return base;
+        bool mapped=false;
+        pthread_mutex_lock(&s->mutex);
         for(int i=0;i<AUDIO_MAP_SLOTS;i++)
-            if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name))return base;
+            if(s->audio_map_name[i]&&!strcmp(s->audio_map_name[i],m->name)){mapped=true;break;}
+        pthread_mutex_unlock(&s->mutex);
+        if(mapped)return base;
         signal=s->render_music_intent[driver-HS_MOD_INTENT_FIRST];
     } else if (driver <= 5) {
 		uint64_t pcm = atomic_load_explicit(&s->last_audio_capture_ns, memory_order_acquire);
@@ -6398,10 +6487,12 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 				s->effect = NULL; /* Recreated after queued update */
 			}
 
-			s->hot_reload_state.reload_pending = true;
-			s->hot_reload_state.last_reload_attempt = now;
-			obs_source_get_ref(s->context);
-			obs_queue_task(OBS_TASK_UI, handle_hot_reload_update_task, s->context, false);
+			obs_source_t *source_ref = obs_source_get_ref(s->context);
+			if (source_ref) {
+				s->hot_reload_state.reload_pending = true;
+				s->hot_reload_state.last_reload_attempt = now;
+				obs_queue_task(OBS_TASK_UI, handle_hot_reload_update_task, source_ref, false);
+			}
 		}
 	}
 

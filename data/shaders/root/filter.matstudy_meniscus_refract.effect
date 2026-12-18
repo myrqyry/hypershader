@@ -1,0 +1,136 @@
+// @label "Capillary Meniscus Refraction"
+// @description "Coalesced liquid droplets and capillary bridges refract live video with meniscus rims, dispersion and glass condensation."
+// Native implementation inspired by gokayfem/glsl-studies (Liquids / Interfaces).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float drop_scale; // @min 3 @max 18 @step 0.25 @default 7.5 @label "Droplet Scale" @group "Liquids"
+uniform float refract_strength; // @min 0 @max 0.12 @step 0.002 @default 0.045 @label "Refraction" @group "Optics"
+uniform float creep_speed; // @min 0 @max 1.5 @step 0.02 @default 0.32 @label "Gravity Creep" @group "Motion"
+uniform float fog_amount; // @min 0 @max 1 @step 0.01 @default 0.38 @label "Glass Condensation" @group "Optics"
+uniform float specular_gain; // @min 0 @max 2 @step 0.02 @default 0.95 @label "Meniscus Specular" @group "Light"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float2 hash22(float2 p) {
+    float n = hash21(p);
+    return float2(n, hash21(p + float2(23.1, 17.7)));
+}
+
+float smin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / max(k, 0.0001);
+    return min(a, b) - h * h * k * 0.25;
+}
+
+// Smooth-min coalesced capillary droplets + creeping teardrop trails
+float dropletSDF(float2 p, float t) {
+    float2 g = p;
+    float2 i = floor(g);
+    float2 f = frac(g);
+    float d = 1.5;
+
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            float2 o = float2(float(x), float(y));
+            float2 id = i + o;
+            float2 rnd = hash22(id);
+            // Slow periodic downward creep with slight horizontal meander
+            float slide = frac(t * (0.08 + 0.14 * rnd.x) + rnd.y);
+            float wobble = sin(slide * 6.2831853 + rnd.x * 12.0) * 0.08;
+            float2 center = o + float2(0.18 + 0.64 * rnd.x + wobble, slide);
+            float2 rel = f - center;
+            // Teardrop elongation along vertical gravity axis
+            rel.y *= 0.78;
+            float radius = 0.15 + 0.16 * rnd.y;
+            float dropD = length(rel) - radius;
+            d = smin(d, dropD, 0.11);
+        }
+    }
+    return d;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 px = 1.0 / res;
+    float2 uv = fragCoord * px;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 p = float2(uv.x * aspect, uv.y) * drop_scale;
+    float t = frac((hs_time * creep_speed) / 600.0) * 600.0;
+
+    // Two layered droplet scales for primary coalesced beads + fine mist micro-beads
+    float d1 = dropletSDF(p, t);
+    float d2 = dropletSDF(p * 1.85 + float2(4.3, -2.1), t * 0.6) / 1.85;
+    float d = smin(d1, d2, 0.05);
+
+    float eps = 0.015;
+    float dx = smin(dropletSDF(p + float2(eps, 0.0), t), dropletSDF((p + float2(eps, 0.0)) * 1.85 + float2(4.3, -2.1), t * 0.6) / 1.85, 0.05) - d;
+    float dy = smin(dropletSDF(p + float2(0.0, eps), t), dropletSDF((p + float2(0.0, eps)) * 1.85 + float2(4.3, -2.1), t * 0.6) / 1.85, 0.05) - d;
+    float2 grad = float2(dx, dy) / eps;
+
+    float aa = max((drop_scale / res.y) * 1.6, 0.006);
+    float inDrop = 1.0 - smoothstep(-aa, aa, d);
+    float height = saturate(-d / 0.24);
+    float dome = sqrt(max(height * (2.0 - height), 0.0001));
+    float rim = exp(-pow((d + 0.014) * 32.0, 2.0)) * inDrop;
+
+    // Spherical-cap surface normal pointing outward near meniscus contact rim
+    float2 nXY = grad * (1.0 - dome * 0.65) * 1.25;
+    float3 N = normalize(float3(nXY.x, nXY.y, max(0.35, dome)));
+
+    // Frosted glass condensation between droplets (4-tap soft blur)
+    float3 glassCol = dry;
+    if (fog_amount > 0.001) {
+        float2 fogStep = px * (3.5 * fog_amount);
+        float3 blur = (sampleStraight(uv + float2(fogStep.x, fogStep.y))
+                     + sampleStraight(uv + float2(-fogStep.x, fogStep.y))
+                     + sampleStraight(uv + float2(fogStep.x, -fogStep.y))
+                     + sampleStraight(uv + float2(-fogStep.x, -fogStep.y))) * 0.25;
+        glassCol = lerp(dry, lerp(blur, float3(0.84, 0.89, 0.93), 0.14), fog_amount * 0.78);
+    }
+
+    // Refracted footage through the droplet with subtle edge dispersion
+    float2 refrOff = float2(N.x / aspect, N.y) * refract_strength;
+    float2 dispOff = refrOff * 0.12;
+    float3 dropCol = float3(
+        sampleStraight(uv - refrOff - dispOff).r,
+        sampleStraight(uv - refrOff).g,
+        sampleStraight(uv - refrOff + dispOff).b
+    );
+
+    // Meniscus total-internal-reflection dark contact ring + bright catchlight
+    float3 L = normalize(float3(-0.48, -0.58, 0.66));
+    float3 V = float3(0.0, 0.0, 1.0);
+    float3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0001), 88.0) * specular_gain * 1.35;
+    float rimLight = pow(max(1.0 - saturate(dot(N, V)), 0.0001), 3.0) * 0.35 * specular_gain;
+    float bottomGlow = saturate(dot(N.xy, float2(0.45, 0.85))) * rim * 0.38;
+
+    dropCol *= (1.0 - rim * 0.28);
+    dropCol += float3(0.95, 0.98, 1.0) * (spec + rimLight + bottomGlow);
+
+    // Subtle dark contact shadow just outside the droplet bottom rim
+    float outerShadow = exp(-pow((d - 0.018) * 26.0, 2.0)) * (1.0 - inDrop) * 0.18;
+    float3 outCol = lerp(glassCol * (1.0 - outerShadow), dropCol, inDrop);
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

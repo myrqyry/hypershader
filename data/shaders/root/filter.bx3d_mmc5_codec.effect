@@ -1,0 +1,122 @@
+// @label "MMC5 Gradient Tile Codec"
+// @description "Fits a 2D luminance gradient plane and local 4-color MMC5 palette per 8x8 block with 8-direction codebook snapping and Bayer dithering."
+// Native implementation inspired by BX Foundry BX3D Engine for NES.
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float tile_size; // @min 4 @max 24 @step 1 @default 8 @label "Tile Size (px)" @group "Codec"
+uniform float dither_strength; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Bayer Dither" @group "Codec"
+uniform float codebook_snap; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Codebook Angle Snap" @group "Codec"
+uniform float chroma_boost; // @min 0.5 @max 1.6 @step 0.02 @default 1.15 @label "MMC5 Chroma Boost" @group "Appearance"
+uniform float tile_grid_hint; // @min 0 @max 0.4 @step 0.01 @default 0.08 @label "Tile Seam Hint" @group "Codec"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0;
+}
+
+float3 boostSaturation(float3 c, float sat) {
+    float l = luma(c);
+    return saturate(lerp(float3(l, l, l), c, sat));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = fragCoord * invRes;
+
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float tilePx = max(2.0, tile_size);
+    float2 tileID = floor(fragCoord / tilePx);
+    float2 tileCenterPx = (tileID + 0.5) * tilePx;
+    float2 tileLocal = (fragCoord - tileID * tilePx) / tilePx - 0.5;
+    float2 tileUV = frac(fragCoord / tilePx);
+
+    float2 uvC = tileCenterPx * invRes;
+    float2 offX = float2(tilePx * 0.35 * invRes.x, 0.0);
+    float2 offY = float2(0.0, tilePx * 0.35 * invRes.y);
+
+    // 5-tap block analysis of incoming footage
+    float3 cC = sampleStraight(uvC);
+    float3 cL = sampleStraight(uvC - offX);
+    float3 cR = sampleStraight(uvC + offX);
+    float3 cU = sampleStraight(uvC - offY);
+    float3 cD = sampleStraight(uvC + offY);
+
+    float lC = luma(cC);
+    float lL = luma(cL);
+    float lR = luma(cR);
+    float lU = luma(cU);
+    float lD = luma(cD);
+
+    // Extract local dark & light chroma endpoints for this tile's 4-color MMC5 palette
+    float3 cDark = cC; float lMin = lC;
+    float3 cLite = cC; float lMax = lC;
+
+    if (lL < lMin) { lMin = lL; cDark = cL; }
+    if (lR < lMin) { lMin = lR; cDark = cR; }
+    if (lU < lMin) { lMin = lU; cDark = cU; }
+    if (lD < lMin) { lMin = lD; cDark = cD; }
+
+    if (lL > lMax) { lMax = lL; cLite = cL; }
+    if (lR > lMax) { lMax = lR; cLite = cR; }
+    if (lU > lMax) { lMax = lU; cLite = cU; }
+    if (lD > lMax) { lMax = lD; cLite = cD; }
+
+    float3 pal0 = boostSaturation(cDark * 0.88, chroma_boost);
+    float3 pal3 = boostSaturation(min(cLite * 1.08 + float3(0.02, 0.02, 0.02), float3(1.0, 1.0, 1.0)), chroma_boost);
+    float3 pal1 = lerp(pal0, pal3, 0.333333);
+    float3 pal2 = lerp(pal0, pal3, 0.666667);
+
+    // 2D luminance gradient across the tile (OBS top-down Y: D - U)
+    float2 grad = float2(lR - lL, lD - lU);
+    float gradMag = length(grad);
+    if (gradMag > 0.0001 && codebook_snap > 0.0) {
+        float ang = atan2(grad.y, grad.x);
+        float stepAng = 0.78539816;
+        float qAng = floor(ang / stepAng + 0.5) * stepAng;
+        float2 qGrad = float2(cos(qAng), sin(qAng)) * gradMag;
+        grad = lerp(grad, qGrad, saturate(codebook_snap));
+    }
+
+    float span = max(lMax - lMin, 0.08);
+    float meanL = (lC + lL + lR + lU + lD) * 0.2;
+    float reconL = meanL + dot(grad, tileLocal) * 1.35;
+    float normT = saturate((reconL - lMin) / span);
+
+    float subPx = max(1.0, floor(tilePx * 0.25));
+    float2 nesGrid = floor(fragCoord / subPx);
+    float dither = (bayer4x4(nesGrid) - 0.5) * dither_strength;
+    float qIdx = floor(clamp(normT * 3.0 + dither, 0.0, 3.0) + 0.5);
+
+    float3 filtered = pal3;
+    if (qIdx < 0.5) filtered = pal0;
+    else if (qIdx < 1.5) filtered = pal1;
+    else if (qIdx < 2.5) filtered = pal2;
+
+    float seam = step(0.92, max(tileUV.x, tileUV.y));
+    filtered *= 1.0 - seam * tile_grid_hint * 0.45;
+
+    fragColor = float4(lerp(dry, saturate(filtered), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

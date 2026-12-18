@@ -1,0 +1,182 @@
+// @label "Banded Agate Geode"
+// @description "Concentric botryoidal chalcedony mineral strata grown around a sparkling faceted druzy quartz cavity."
+// Native implementation inspired by gokayfem/glsl-studies (Minerals / Optics).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float band_freq; // @min 6 @max 42 @step 0.5 @default 19 @label "Strata Frequency" @group "Minerals"
+uniform float warp_amount; // @min 0.05 @max 0.6 @step 0.01 @default 0.24 @label "Botryoidal Warp" @group "Minerals"
+uniform float cavity_size; // @min 0.1 @max 0.45 @step 0.01 @default 0.24 @label "Druzy Cavity Size" @group "Minerals"
+uniform float druzy_sparkle; // @min 0 @max 2.5 @step 0.05 @default 1.35 @label "Druzy Sparkle" @group "Optics"
+uniform float light_speed; // @min 0 @max 1.5 @step 0.02 @default 0.45 @label "Light Orbit Speed" @group "Light"
+uniform float exposure; // @min 0.5 @max 2.0 @step 0.01 @default 1.05 @label "Exposure (EV)" @group "Light"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return frac(p.x * p.y);
+}
+
+float2 hash22(float2 p) {
+    float n = hash21(p);
+    return float2(n, hash21(p + float2(29.7, 13.4)));
+}
+
+float noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float fbm2(float2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise2D(p);
+        p = p * 2.03 + float2(4.7, -6.1);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.0001, 0.0001, 0.0001)));
+}
+
+float cavityField(float2 p) {
+    float2 q = p * float2(0.88, 1.08);
+    float ang = atan2(q.y, q.x + 0.000001);
+    float lobes = 0.065 * sin(ang * 3.0 + 0.5) + 0.042 * cos(ang * 5.0 - 1.1) + 0.022 * sin(ang * 7.0 + 2.3);
+    float w = (fbm2(q * 2.6 + float2(2.1, -1.4)) - 0.5) * warp_amount;
+    return length(q) + lobes + w;
+}
+
+float3 agatePalette(float s) {
+    // Rich natural banded agate: obsidian indigo, carnelian amber, chalcedony milk-white, slate blue
+    float3 c0 = float3(0.08, 0.10, 0.16);
+    float3 c1 = float3(0.74, 0.34, 0.16);
+    float3 c2 = float3(0.92, 0.89, 0.82);
+    float3 c3 = float3(0.24, 0.40, 0.52);
+    float3 c4 = float3(0.84, 0.62, 0.34);
+
+    float w1 = 0.5 + 0.5 * sin(s * 6.2831853);
+    float w2 = 0.5 + 0.5 * sin(s * 14.3 + 1.4);
+    float w3 = pow(0.5 + 0.5 * cos(s * 29.0 - 0.7), 4.0);
+    float3 col = lerp(c0, c3, smoothstep(0.15, 0.85, w1));
+    col = lerp(col, c1, smoothstep(0.45, 0.88, w2) * 0.78);
+    col = lerp(col, c4, smoothstep(0.65, 0.95, 0.5 + 0.5 * sin(s * 9.7 + 2.2)) * 0.55);
+    col = lerp(col, c2, w3 * 0.85);
+    return col;
+}
+
+// Faceted druzy quartz crystal micro-facets returning float4(facetNormal.xyz, edgeMask)
+float4 druzyFacets(float2 p) {
+    float2 g = p * 26.0;
+    float2 i = floor(g);
+    float2 f = frac(g);
+    float minD = 8.0;
+    float secD = 8.0;
+    float2 bestId = float2(0.0, 0.0);
+    float2 bestR = float2(0.0, 0.0);
+
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            float2 o = float2(float(x), float(y));
+            float2 rnd = hash22(i + o);
+            float2 r = o + rnd * 0.84 + 0.08 - f;
+            float d = dot(r, r);
+            if (d < minD) {
+                secD = minD;
+                minD = d;
+                bestId = i + o;
+                bestR = r;
+            } else if (d < secD) {
+                secD = d;
+            }
+        }
+    }
+
+    float2 rndN = (hash22(bestId + float2(7.3, 19.1)) - 0.5) * 1.65;
+    float3 facetN = normalize(float3(rndN.x + bestR.x * 0.45, rndN.y + bestR.y * 0.45, 0.85));
+    float ridge = smoothstep(0.02, 0.14, sqrt(secD) - sqrt(minD));
+    return float4(facetN, ridge);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    float t = frac((hs_time * light_speed) / 600.0) * 600.0;
+
+    float d = cavityField(uv);
+    float eps = 0.004;
+    float dx = cavityField(uv + float2(eps, 0.0)) - cavityField(uv - float2(eps, 0.0));
+    float dy = cavityField(uv + float2(0.0, eps)) - cavityField(uv - float2(0.0, eps));
+    float2 bandGrad = float2(dx, dy) / (2.0 * eps);
+
+    // Subtle parallax inner band layer for chalcedony translucency
+    float3 V = normalize(float3(-uv.x * 0.35, -uv.y * 0.35, 1.0));
+    float3 L = normalize(float3(cos(t * 0.85) * 0.76, sin(t * 0.62) * 0.58, 0.78));
+    float3 L2 = normalize(float3(-cos(t * 0.85) * 0.58, -sin(t * 0.62) * 0.44, 0.68));
+    float3 H1 = normalize(L + V);
+    float3 H2 = normalize(L2 + V);
+
+    float dInner = cavityField(uv - V.xy * 0.025);
+    float strata = d * (band_freq * 0.12) + 0.03 * sin(t * 0.25);
+    float strataInner = dInner * (band_freq * 0.12) + 0.03 * sin(t * 0.25);
+
+    float3 surfBand = agatePalette(strata);
+    float3 deepBand = agatePalette(strataInner + 0.04);
+    float3 agateBase = lerp(surfBand, deepBand, 0.35);
+
+    // Outer rough basalt rind far from cavity
+    float rindMask = smoothstep(0.54, 0.68, d);
+    float rindNoise = fbm2(uv * 18.0);
+    float3 rindCol = float3(0.14, 0.13, 0.12) * (0.65 + 0.7 * rindNoise);
+    agateBase = lerp(agateBase, rindCol, rindMask);
+
+    // Polished agate slab normal (micro-grooved along mineral bands)
+    float groove = sin(strata * 38.0) * 0.035;
+    float3 nAgate = normalize(float3(bandGrad.x * groove + (rindNoise - 0.5) * rindMask * 0.45,
+                                     bandGrad.y * groove + (rindNoise - 0.5) * rindMask * 0.45, 1.0));
+
+    float ndl1 = saturate(dot(nAgate, L));
+    float ndl2 = saturate(dot(nAgate, L2));
+    float specAgate = pow(max(dot(nAgate, H1), 0.0001), lerp(110.0, 14.0, rindMask)) * lerp(0.95, 0.18, rindMask)
+                    + pow(max(dot(nAgate, H2), 0.0001), 42.0) * 0.22 * (1.0 - rindMask);
+    // Anisotropic sheen along chalcedony bands
+    float2 bandTang = normalize(float2(-bandGrad.y, bandGrad.x) + float2(0.0001, 0.0));
+    float aniso = pow(max(1.0 - abs(dot(bandTang, H1.xy)), 0.0001), 8.0) * 0.24 * (1.0 - rindMask);
+
+    float3 agateLit = agateBase * (0.34 + 0.78 * ndl1 + 0.22 * ndl2)
+                    + float3(1.0, 0.95, 0.88) * (specAgate + aniso);
+
+    // Central druzy quartz crystal cavity
+    float cavityMask = 1.0 - smoothstep(cavity_size - 0.018, cavity_size + 0.012, d);
+    float cavityRim = exp(-pow((d - cavity_size) * 28.0, 2.0));
+    float4 druzy = druzyFacets(uv);
+    float3 nDruzy = druzy.xyz;
+    float depthFade = smoothstep(0.0, cavity_size, d);
+
+    float dSpec1 = pow(max(dot(nDruzy, H1), 0.0001), 64.0) * druzy_sparkle * 1.9;
+    float dSpec2 = pow(max(dot(nDruzy, H2), 0.0001), 48.0) * druzy_sparkle * 0.9;
+    float dDiff = saturate(dot(nDruzy, L));
+    float3 quartzBase = lerp(float3(0.10, 0.11, 0.18), float3(0.46, 0.44, 0.56), depthFade * 0.75 + 0.25 * druzy.w);
+    float3 crystalTint = lerp(float3(0.86, 0.92, 1.0), float3(1.0, 0.88, 0.72), saturate(nDruzy.x * 0.5 + 0.5));
+    float3 druzyLit = quartzBase * (0.28 + 0.65 * dDiff) + crystalTint * (dSpec1 + dSpec2);
+
+    // White milky quartz rim collar between chalcedony and druzy cavity
+    float3 col = lerp(agateLit, druzyLit, cavityMask);
+    col = lerp(col, float3(0.95, 0.94, 0.90) * (0.55 + 0.5 * ndl1), cavityRim * 0.65);
+
+    col = acesToneMap(col * exposure);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(0.454545, 0.454545, 0.454545));
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

@@ -1,0 +1,177 @@
+// @label "Crazed Celadon & Kintsugi"
+// @description "Two-scale Voronoi ceramic crackle glaze with pooled celadon subsurface tint and brushed metallic gold kintsugi seams."
+// Native implementation inspired by gokayfem/glsl-studies (Ceramics / Wear / Metals).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float cell_scale; // @min 2.5 @max 12 @step 0.25 @default 5.2 @label "Shard Scale" @group "Ceramics"
+uniform float seam_width; // @min 0.01 @max 0.08 @step 0.002 @default 0.032 @label "Kintsugi Width" @group "Metals"
+uniform float gold_roughness; // @min 0.08 @max 0.65 @step 0.01 @default 0.24 @label "Gold Roughness" @group "Metals"
+uniform float glaze_depth; // @min 0.2 @max 1.5 @step 0.02 @default 0.85 @label "Glaze Pooling" @group "Ceramics"
+uniform float light_speed; // @min 0 @max 1.5 @step 0.02 @default 0.42 @label "Studio Light Orbit" @group "Light"
+uniform float exposure; // @min 0.5 @max 2.0 @step 0.01 @default 1.05 @label "Exposure (EV)" @group "Light"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 41.23);
+    return frac(p.x * p.y);
+}
+
+float2 hash22(float2 p) {
+    float n = hash21(p);
+    return float2(n, hash21(p + float2(37.2, 17.9)));
+}
+
+float noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float fbm2(float2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise2D(p);
+        p = p * 2.06 + float2(5.3, -3.7);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.0001, 0.0001, 0.0001)));
+}
+
+// Exact Voronoi edge distance (iq two-pass) returning float4(edgeDist, cellId, bestVec.x, bestVec.y)
+float4 voronoiEdge(float2 x) {
+    float2 n = floor(x);
+    float2 f = frac(x);
+    float2 mg = float2(0.0, 0.0);
+    float2 mr = float2(0.0, 0.0);
+    float md = 8.0;
+    float cid = 0.0;
+
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            float2 g = float2(float(i), float(j));
+            float2 o = hash22(n + g) * 0.82 + 0.09;
+            float2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) {
+                md = d;
+                mr = r;
+                mg = g;
+                cid = hash21(n + g + float2(11.7, 29.3));
+            }
+        }
+    }
+
+    float edgeD = 8.0;
+    for (int j2 = -1; j2 <= 1; j2++) {
+        for (int i2 = -1; i2 <= 1; i2++) {
+            float2 g = mg + float2(float(i2), float(j2));
+            float2 o = hash22(n + g) * 0.82 + 0.09;
+            float2 r = g + o - f;
+            float2 diff = r - mr;
+            if (dot(diff, diff) > 0.00001) {
+                float d = dot(0.5 * (mr + r), normalize(diff));
+                edgeD = min(edgeD, d);
+            }
+        }
+    }
+    return float4(edgeD, cid, mr.x, mr.y);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    float px = 1.0 / res.y;
+    float t = frac((hs_time * light_speed) / 600.0) * 600.0;
+
+    // Slight organic fracture warp so shard seams feel hand-broken rather than Euclidean
+    float2 warp = float2(fbm2(uv * 3.8 + float2(1.2, 4.1)), fbm2(uv * 3.8 + float2(7.4, 2.3))) - 0.5;
+    float2 p = uv * cell_scale + warp * 0.24;
+
+    float4 vMain = voronoiEdge(p);
+    float4 vCraze = voronoiEdge(p * 3.1 + float2(vMain.y * 5.0, vMain.y * 2.7));
+
+    float seamD = vMain.x;
+    float crazeD = vCraze.x;
+
+    // Kintsugi gold lacquer ridge sitting slightly proud of the fractured join
+    float aa = max(px * cell_scale * 1.4, 0.002);
+    float goldMask = 1.0 - smoothstep(seam_width - aa, seam_width + aa, seamD);
+    float goldProfile = saturate(1.0 - seamD / max(seam_width, 0.001));
+    float goldCrown = sqrt(max(goldProfile, 0.0001));
+
+    // Fine ceramic crazing hairlines inside celadon shards
+    float crazeLine = (1.0 - smoothstep(0.004, 0.018, crazeD)) * (1.0 - goldMask);
+
+    // Subtle shard-to-shard normal tilt + kiln glaze undulation
+    float2 shardTilt = (hash22(float2(vMain.y * 19.1, vMain.y * 7.3)) - 0.5) * 0.12;
+    float glazeWaveX = fbm2(uv * 7.0 + float2(0.02, 0.0)) - fbm2(uv * 7.0 - float2(0.02, 0.0));
+    float glazeWaveY = fbm2(uv * 7.0 + float2(0.0, 0.02)) - fbm2(uv * 7.0 - float2(0.0, 0.02));
+    float3 nGlaze = normalize(float3(shardTilt.x - glazeWaveX * 1.6, shardTilt.y - glazeWaveY * 1.6, 1.0));
+
+    // Gold lacquer rounded meniscus normal + fine brush micro-grain
+    float2 seamDir = normalize(float2(vMain.z, vMain.w) + float2(0.0001, 0.0));
+    float brush = (noise2D(uv * 110.0) - 0.5) * 0.22;
+    float3 nGold = normalize(float3(seamDir.x * (1.0 - goldCrown) * 0.65 + brush,
+                                    seamDir.y * (1.0 - goldCrown) * 0.65 - brush * 0.6, 1.0));
+    float3 N = normalize(lerp(nGlaze, nGold, goldMask));
+
+    // Studio key light orbiting overhead + cool fill light
+    float3 V = normalize(float3(-uv.x * 0.25, -uv.y * 0.25, 1.0));
+    float3 L1 = normalize(float3(cos(t * 1.65) * 0.92, sin(t * 1.25) * 0.72 + 0.12, 0.72));
+    float3 L2 = normalize(float3(-cos(t * 1.65) * 0.65, -0.45, 0.72));
+
+    // Celadon glaze subsurface color: pools richer jade near edges and crazing
+    float pool = saturate(glaze_depth * (0.45 + 0.55 * fbm2(uv * 4.5 + float2(vMain.y, 0.0)))
+                          + (1.0 - smoothstep(0.0, 0.22, seamD)) * 0.28);
+    float3 paleJade = float3(0.68, 0.80, 0.75);
+    float3 deepJade = float3(0.24, 0.44, 0.38);
+    float3 celadonBase = lerp(paleJade, deepJade, saturate(pool * 0.78));
+    // Dark tea-stained craze hairlines
+    celadonBase = lerp(celadonBase, float3(0.14, 0.21, 0.19), crazeLine * 0.52);
+
+    // Diffuse + sharp ceramic clearcoat specular
+    float ndl1 = saturate(dot(N, L1));
+    float ndl2 = saturate(dot(N, L2));
+    float3 H1 = normalize(L1 + V);
+    float3 H2 = normalize(L2 + V);
+    float ndh1 = saturate(dot(N, H1));
+    float ndh2 = saturate(dot(N, H2));
+    float ndv = saturate(dot(N, V));
+
+    float fresnelCer = 0.04 + 0.96 * pow(max(1.0 - ndv, 0.0001), 5.0);
+    float specCer = pow(max(ndh1, 0.0001), 96.0) * 1.15 + pow(max(ndh2, 0.0001), 40.0) * 0.25;
+    float3 ceramicLit = celadonBase * (0.28 + 0.78 * ndl1 + 0.24 * ndl2)
+                      + float3(0.95, 0.98, 0.96) * (specCer + fresnelCer * 0.22);
+
+    // Metallic brushed kintsugi gold (urushi + powdered gold leaf)
+    float3 goldF0 = float3(1.00, 0.78, 0.34);
+    float goldPow = lerp(120.0, 14.0, saturate(gold_roughness));
+    float3 Fgold = goldF0 + (float3(1.0, 1.0, 1.0) - goldF0) * pow(max(1.0 - ndv, 0.0001), 4.0);
+    float specGold1 = pow(max(ndh1, 0.0001), goldPow) * (1.8 + 1.4 * (1.0 - gold_roughness));
+    float specGold2 = pow(max(ndh2, 0.0001), goldPow * 0.45) * 0.55;
+    float3 goldEnv = lerp(float3(0.18, 0.13, 0.06), float3(0.85, 0.68, 0.34), saturate(N.y * 0.5 + 0.5 + 0.25 * cos(t * 0.75 + uv.x * 2.5)));
+    float3 goldLit = goldF0 * (0.16 + 0.35 * ndl1) + Fgold * (specGold1 + specGold2 + goldEnv * 0.55);
+
+    // Subtle lacquer contact shadow along the ceramic lip next to the gold seam
+    float seamAO = smoothstep(seam_width, seam_width + 0.045, seamD);
+    ceramicLit *= (0.76 + 0.24 * seamAO);
+
+    float3 col = lerp(ceramicLit, goldLit, goldMask);
+    col = acesToneMap(col * exposure);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(0.454545, 0.454545, 0.454545));
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

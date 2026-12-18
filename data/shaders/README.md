@@ -65,6 +65,68 @@ without external textures, a browser, or a separate shader runtime.
 See [Astral Optics](../../docs/astral-optics.md) for controls, recipes and
 qualification limits.
 
+## Book of Shapes
+
+Three archival plotter-style generators and three signal-driven live video
+filters inspired by minimal geometric drafting rules: gravitational lensing
+lattices, quarter-arc Truchet weaves, stacked bell-envelope pulsar ridges,
+anisotropic hatch cells, contrast-reactive lens grids and tangent-field flow
+engraving. Native single-pass effects without external textures.
+See [Book of Shapes](../../docs/book-of-shapes.md) for controls, recipes and
+qualification limits.
+
+## Cloud Lab
+
+Three volumetric atmospheric generators and three signal-driven live video
+filters inspired by real-time cloud tomography and non-fluid-solver airflow:
+Section Z ellipsoid slicing, rotating mesocyclone standing waves, stacked
+Beer-Lambert transmittance slabs, crepuscular sun-gate shafts, anisotropic
+shear/erosion drift and iso-density luminance scanning. Native single-pass
+effects without external textures. See [Cloud Lab](../../docs/cloud-lab.md) for
+controls, recipes and qualification limits.
+
+## Material Studies
+
+Three procedural material generators and three live-video surface filters
+inspired by physical material studies: capillary wave pools, crazed celadon
+glaze with gold kintsugi seams, banded agate geodes with druzy quartz, chipped
+enamel with V-cut engraving, capillary meniscus droplet refraction and woven
+micro-fibre textiles. Native single-pass effects without external textures.
+See [Material Studies](../../docs/material-studies.md) for controls, recipes
+and qualification limits.
+
+## BX3D Codec
+
+Three 8-bit 3D tile-codec generators and three signal-driven live video filters
+inspired by the BX3D Engine for NES: universal 8×8 gradient tile codebooks with
+32-view orbits, torchlit Breathing Earth caverns with per-tile MMC5 banks,
+sixteen-scale ridge-occluded sprites, live MMC5 gradient tile encoding, 32-view
+quantized parallax relief and adaptive 8×8/4×4 Cinepak vector-tile compression.
+Native single-pass effects without external textures. See
+[BX3D Codec](../../docs/bx3d-codec.md) for controls, recipes and qualification
+limits.
+
+## BX Video 1
+
+Three PPU/ROM-architecture generators and three signal-driven live video
+filters inspired by BX Foundry's BX Video 1 NES FMV converter: universal 8×8
+gradient tile atlases, 1.25 MiB MMC5 ROM bank strata, Breathing Earth
+isometric 2bpp topography, live 4-quadrant BX Video 1 gradient encoding,
+edge-driven MMC5/MMC3 attribute lensing and 1-bit DPCM scanline delta
+modulation. Native single-pass effects without external textures. See
+[BX Video 1](../../docs/bx-video-1.md) for controls, recipes and qualification
+limits.
+
+## Christmas Simulator 3D
+
+Three diorama and railway sources and three warm-holiday video filters
+inspired by BX Foundry's Christmas Simulator 3D: orbital toy-train telemetry,
+catadioptric bauble optics, six-biome vertical snowglobe parallax,
+incandescent Vogel-disk halation, miniature tilt-shift with cab-speed drag
+and frost-crystal thermal melt. Native single-pass effects without external
+textures. See [Christmas Simulator 3D](../../docs/christmas-simulator-3d.md)
+for controls, recipes and qualification limits.
+
 ## TransitionFX collection
 
 33 independently authored A/B scene transitions inspired by [TransitionFX](https://github.com/EmbarrassingMoment/TransitionFX_Dev), including geometric wipes, animated grids, rings, stochastic masks, CRT collapse, pixelation and a custom grayscale texture mask. Select **hypershader Transition** in OBS, then the **Transitionfx** category and a **TFX:** preset. The [collection guide](../../docs/transitionfx.md) lists every effect and controls.

@@ -1,0 +1,69 @@
+// @label "DPCM Delta-Modulated Stream"
+// @description "Simulates 1-bit NES DPCM slope-overload delta encoding along scanlines, carving stepped contour telemetry and granular flat-field dither."
+// Native implementation inspired by BX Foundry BX Video 1 (176 KiB DPCM Sound & Frame Record Streaming).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float step_size; // @min 0.03 @max 0.28 @step 0.005 @default 0.11 @label "Delta Step Size" @group "Codec"
+uniform float sample_stride; // @min 1 @max 6 @step 0.5 @default 2.5 @label "Scanline Stride (px)" @group "Codec"
+uniform float slope_gain; // @min 0.2 @max 2 @step 0.05 @default 1.05 @label "Slope Overload Rim" @group "Telemetry"
+uniform float color_carry; // @min 0 @max 1 @step 0.02 @default 0.68 @label "Chroma Carry" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = fragCoord * invRes;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float stride = max(sample_stride, 1.0);
+    float dx = stride * invRes.x;
+    float delta = max(step_size, 0.01);
+
+    // Initialize 1-bit DPCM accumulator 7 steps behind the current scanline pixel
+    float acc = luma(sampleStraight(uv - float2(7.0 * dx, 0.0)));
+    acc = floor(acc / delta + 0.5) * delta;
+
+    float overload = 0.0;
+    float lastBit = 0.0;
+    for (int i = 6; i >= 0; i--) {
+        float target = luma(sampleStraight(uv - float2(float(i) * dx, 0.0)));
+        float err = target - acc;
+        float bit = err >= 0.0 ? 1.0 : -1.0;
+        acc = saturate(acc + bit * delta);
+        overload = max(overload, abs(target - acc));
+        lastBit = bit;
+    }
+
+    // Subtle granular alternating tick on flat regions + telemetry highlight on slope overload
+    float flatNoise = abs(lastBit) * 0.02 * (frac(floor(fragCoord.x / stride) * 0.5) * 2.0 - 0.5);
+    float outY = saturate(acc + flatNoise);
+
+    float origY = luma(dry);
+    float3 chroma = dry - float3(origY, origY, origY);
+    // Warm amber/emerald telemetry pulse where 1-bit DPCM lags behind steep edges
+    float olMask = saturate(overload * 3.2 * slope_gain);
+    float3 olTint = lastBit > 0.0 ? float3(0.96, 0.72, 0.34) : float3(0.26, 0.78, 0.62);
+
+    float3 recon = saturate(float3(outY, outY, outY) + chroma * saturate(color_carry));
+    recon = lerp(recon, saturate(recon * 0.65 + olTint * 0.55), olMask * 0.65);
+
+    fragColor = float4(lerp(dry, saturate(recon), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

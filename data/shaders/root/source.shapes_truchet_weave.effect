@@ -1,0 +1,94 @@
+// @label "Quarter-Arc Truchet Weave"
+// @description "Interlocking quarter-circle Truchet ribbons with traveling 90-degree tile flips and plotter hatching."
+// Native implementation from the supplied Book of Shapes concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float tile_scale; // @min 3 @max 18 @step 0.5 @default 7 @label "Tile Scale" @group "Geometry"
+uniform float ribbon_width; // @min 0.06 @max 0.28 @step 0.005 @default 0.17 @label "Ribbon Width" @group "Geometry"
+uniform float flip_speed; // @min 0 @max 1.5 @step 0.01 @default 0.45 @label "Flip Speed" @group "Motion"
+uniform float show_grid; // @min 0 @max 1 @step 0.01 @default 0.25 @label "Construction Grid" @group "Ink"
+uniform float hatch_mix; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Hatch Fill" @group "Ink"
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float2 turn(float2 p, float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    float px = tile_scale / res.y;
+
+    float2 p = uv * tile_scale;
+    float2 cellId = floor(p);
+    float2 gv = frac(p) - 0.5;
+
+    float2 gridEdge = abs(abs(gv) - 0.5);
+    float gridLine = 1.0 - smoothstep(px * 0.5, px * 1.6, min(gridEdge.x, gridEdge.y));
+
+    float h = hash21(cellId);
+    float baseFlip = step(0.5, h);
+
+    float t = frac((hs_time * flip_speed) / 628.3185) * 628.3185;
+    float wave = sin(t + cellId.x * 0.42 + cellId.y * 0.31 + h * 6.2831853);
+    float flipProgress = smoothstep(0.65, 0.98, wave);
+    float angle = (baseFlip + flipProgress) * 1.5707963;
+
+    float2 ruv = turn(gv, angle);
+
+    float2 cA = float2(0.5, 0.5);
+    float2 cB = float2(-0.5, -0.5);
+
+    float dA = abs(length(ruv - cA) - 0.5);
+    float dB = abs(length(ruv - cB) - 0.5);
+
+    float dArc = min(dA, dB);
+    float2 arcVec = dA < dB ? (ruv - cA) : (ruv - cB);
+    float arcAngle = atan2(arcVec.y, arcVec.x + 0.000001);
+
+    float parity = step(0.25, frac((cellId.x + cellId.y) * 0.5));
+    float ribbonMask = 1.0 - smoothstep(ribbon_width - px, ribbon_width + px, dArc);
+
+    float outerBorder = 1.0 - smoothstep(px * 0.7, px * 1.8, abs(dArc - ribbon_width));
+    float innerBorder = 1.0 - smoothstep(px * 0.6, px * 1.6, abs(dArc - ribbon_width * 0.55));
+    float centerLine  = 1.0 - smoothstep(px * 0.5, px * 1.4, dArc);
+
+    float hatchWave = abs(frac(arcAngle * 26.0 / 3.14159265) - 0.5);
+    float hatchLine = 1.0 - smoothstep(0.08, 0.16, hatchWave);
+    float hatchBand = ribbonMask * smoothstep(ribbon_width * 0.55, ribbon_width * 0.58, dArc);
+
+    float3 colPaper  = float3(0.960, 0.950, 0.925);
+    float3 colInk    = float3(0.075, 0.095, 0.145);
+    float3 colFillA  = float3(0.910, 0.895, 0.855);
+    float3 colFillB  = float3(0.845, 0.875, 0.905);
+    float3 colAccent = float3(0.140, 0.340, 0.580);
+
+    float grain = (hash21(floor(fragCoord)) - 0.5) * 0.016;
+    float3 col = colPaper + grain;
+
+    col = lerp(col, colInk, gridLine * show_grid * 0.25);
+
+    float3 fillCol = lerp(colFillA, colFillB, parity);
+    col = lerp(col, fillCol, ribbonMask);
+
+    col = lerp(col, colAccent, hatchBand * hatchLine * hatch_mix * 0.45);
+
+    col = lerp(col, colInk, innerBorder * 0.45);
+    col = lerp(col, colAccent, centerLine * 0.55);
+    col = lerp(col, colInk, outerBorder * 0.95);
+
+    float2 edge = abs(fragCoord / res - 0.5) * 2.0;
+    col *= saturate(1.0 - 0.05 * dot(edge, edge));
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

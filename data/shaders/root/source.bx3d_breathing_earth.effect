@@ -1,0 +1,168 @@
+// @label "Breathing Earth Torchlit Codec"
+// @description "1990s ray-traced subterranean cavern sliced into 8x8 NES tiles with flickering torch irradiance and MMC5 palette heat-shifting."
+// Native implementation inspired by BX3D Engine for NES (BX Foundry).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float tile_size; // @min 4 @max 16 @step 1 @default 8 @label "Tile Size (px)" @group "Codec"
+uniform float travel_speed; // @min 0.2 @max 3 @step 0.05 @default 1.35 @label "Tunnel Travel Speed" @group "Motion"
+uniform float torch_flicker; // @min 0 @max 0.5 @step 0.01 @default 0.22 @label "Torch Flicker" @group "Light"
+uniform float dither_mix; // @min 0 @max 1 @step 0.01 @default 0.9 @label "Bayer Dither" @group "Codec"
+uniform float tile_grid_hint; // @min 0 @max 0.4 @step 0.01 @default 0.12 @label "Tile Seam Hint" @group "Codec"
+uniform float torch_reach; // @min 0.4 @max 2 @step 0.05 @default 1.05 @label "Torch Reach" @group "Light"
+
+float bayer4x4(float2 p) {
+    float2 c = floor(p - 4.0 * floor(p * 0.25));
+    float x1 = step(1.5, c.x);
+    float x0 = step(0.5, c.x - 2.0 * x1);
+    float y1 = step(1.5, c.y);
+    float y0 = step(0.5, c.y - 2.0 * y1);
+    float xy0 = abs(x0 - y0);
+    float xy1 = abs(x1 - y1);
+    float idx = xy0 * 8.0 + y0 * 4.0 + xy1 * 2.0 + y1;
+    return (idx + 0.5) / 16.0;
+}
+
+float2 tunnelPath(float z) {
+    return float2(sin(z * 0.28) * 1.35 + cos(z * 0.13) * 0.6,
+                  cos(z * 0.22) * 0.75);
+}
+
+float caveSDF(float3 p) {
+    float2 center = tunnelPath(p.z);
+    float2 q = p.xy - center;
+    float baseRadius = 1.65 + 0.25 * sin(p.z * 0.7);
+    float rock = 0.22 * sin(p.x * 2.3 + p.z * 1.4) * cos(p.y * 2.1 - p.z * 1.1)
+               + 0.12 * sin(p.x * 5.1 - p.y * 4.7 + p.z * 2.6);
+    return baseRadius - length(q) + rock;
+}
+
+float3 caveNormal(float3 p) {
+    float2 e = float2(0.015, 0.0);
+    return normalize(float3(
+        caveSDF(p + e.xyy) - caveSDF(p - e.xyy),
+        caveSDF(p + e.yxy) - caveSDF(p - e.yxy),
+        caveSDF(p + e.yyx) - caveSDF(p - e.yyx)
+    ));
+}
+
+float3 cavePalette(int bank, float level) {
+    float3 c0, c1, c2, c3;
+    if (bank == 0) {
+        c0 = float3(0.03, 0.03, 0.06);
+        c1 = float3(0.09, 0.10, 0.16);
+        c2 = float3(0.20, 0.21, 0.28);
+        c3 = float3(0.38, 0.36, 0.42);
+    } else if (bank == 1) {
+        c0 = float3(0.08, 0.04, 0.04);
+        c1 = float3(0.28, 0.14, 0.08);
+        c2 = float3(0.58, 0.33, 0.16);
+        c3 = float3(0.86, 0.62, 0.32);
+    } else {
+        c0 = float3(0.18, 0.06, 0.04);
+        c1 = float3(0.54, 0.20, 0.08);
+        c2 = float3(0.88, 0.50, 0.16);
+        c3 = float3(0.99, 0.88, 0.58);
+    }
+
+    if (level < 0.5) return c0;
+    if (level < 1.5) return c1;
+    if (level < 2.5) return c2;
+    return c3;
+}
+
+float traceCaveIrradiance(float2 uv, float t) {
+    float zPos = t * travel_speed;
+    float3 ro = float3(tunnelPath(zPos), zPos);
+    float3 ta = float3(tunnelPath(zPos + 2.2), zPos + 2.2);
+
+    float3 ww = normalize(ta - ro);
+    float3 uu = normalize(cross(ww, float3(0.0, 1.0, 0.0)));
+    float3 vv = cross(uu, ww);
+    float3 rd = normalize(uv.x * uu + uv.y * vv + 1.35 * ww);
+
+    float flicker = 1.0 + torch_flicker * (sin(t * 7.3) * 0.5 + sin(t * 13.1) * 0.35 + cos(t * 23.7) * 0.15);
+    float3 torchPos = ro + ww * 1.15 + uu * (0.28 + 0.05 * sin(t * 2.4)) - vv * 0.22;
+
+    float dist = 0.05;
+    bool hit = false;
+    float3 p = ro;
+
+    for (int i = 0; i < 48; i++) {
+        p = ro + rd * dist;
+        float d = caveSDF(p);
+        if (d < 0.01) {
+            hit = true;
+            break;
+        }
+        dist += max(d * 0.65, 0.03);
+        if (dist > 16.0) break;
+    }
+
+    if (!hit) return 0.02;
+
+    float3 n = caveNormal(p);
+    float3 toTorch = torchPos - p;
+    float dTorch = length(toTorch);
+    float3 lDir = toTorch / max(dTorch, 0.0001);
+
+    float diff = max(dot(n, lDir), 0.0);
+    float spec = pow(max(dot(reflect(-lDir, n), -rd), 0.0001), 10.0);
+    float reach = max(torch_reach, 0.25);
+    float atten = (flicker * reach) / (1.0 + (0.22 / reach) * dTorch * dTorch);
+    float depthFog = exp(-dist * (0.14 / max(reach, 0.4)));
+
+    float irr = (0.06 + (0.95 * diff + 0.35 * spec) * atten) * depthFog;
+    return saturate(irr);
+}
+
+float2 pxToUV(float2 pxPos, float2 res) {
+    float2 uv = (pxPos - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    return uv;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float scale = max(1.0, floor(res.y / 240.0));
+    float tilePx = max(2.0, tile_size * scale * 0.5);
+
+    float2 tileID = floor(fragCoord / tilePx);
+    float2 tileCenterPx = (tileID + 0.5) * tilePx;
+    float2 tileUV = frac(fragCoord / tilePx);
+
+    float nesScale = max(scale * 0.5, 1.0);
+    float2 nesPixel = floor(fragCoord / nesScale);
+    float2 pixelUV = pxToUV((nesPixel + 0.5) * nesScale, res);
+    float2 centerUV = pxToUV(tileCenterPx, res);
+
+    float tileIrr = traceCaveIrradiance(centerUV, t);
+    float pixIrr  = traceCaveIrradiance(pixelUV, t);
+
+    int bank = 0;
+    float bankMin = 0.0;
+    float bankMax = 0.34;
+    if (tileIrr > 0.60) {
+        bank = 2;
+        bankMin = 0.45;
+        bankMax = 1.00;
+    } else if (tileIrr > 0.24) {
+        bank = 1;
+        bankMin = 0.16;
+        bankMax = 0.72;
+    }
+
+    float localNorm = saturate((pixIrr - bankMin) / max(bankMax - bankMin, 0.0001));
+    float dither = (bayer4x4(nesPixel) - 0.5) * saturate(dither_mix);
+    float qLevel = floor(clamp(localNorm * 3.0 + dither, 0.0, 3.0) + 0.5);
+
+    float3 col = cavePalette(bank, qLevel);
+
+    float edge = step(0.92, max(tileUV.x, tileUV.y));
+    col *= 1.0 - edge * saturate(tile_grid_hint) * 0.35;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

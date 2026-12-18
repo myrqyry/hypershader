@@ -1,0 +1,183 @@
+// @label "Tomographic Section Z"
+// @description "Backlit cumulus ellipsoid assembly carved by 3D gyroid erosion and bisected by a sweeping Section Z iso-density plane."
+// Native implementation from the supplied Cloud Lab concept brief.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float cloud_density; // @min 0.4 @max 3 @step 0.05 @default 1.35 @label "Cloud Density" @group "Volume"
+uniform float erosion; // @min 0 @max 0.8 @step 0.01 @default 0.42 @label "Erosion" @group "Volume"
+uniform float slice_speed; // @min 0 @max 1.5 @step 0.01 @default 0.35 @label "Section Z Speed" @group "Inspection"
+uniform float sun_azimuth; // @min -3.14 @max 3.14 @step 0.01 @default 0.65 @label "Sun Azimuth" @group "Lighting"
+uniform float exposure_ev; // @min 0.5 @max 2 @step 0.01 @default 1.05 @label "Exposure (EV)" @group "Lighting"
+uniform float quality; // @min 0 @max 2 @step 1 @default 1 @label "Quality (0 low / 1 standard / 2 high)" @group "Performance"
+
+float smin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / max(k, 0.0001);
+    return min(a, b) - h * h * k * 0.25;
+}
+
+float2 turn(float2 p, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+float gyroid(float3 p) {
+    return dot(sin(p), cos(p.yzx));
+}
+
+float erosionFBM(float3 p, float t) {
+    float acc = 0.0;
+    float amp = 0.55;
+    float3 shift = float3(t * 0.18, -t * 0.12, t * 0.08);
+    for (int i = 0; i < 3; i++) {
+        acc += amp * gyroid(p + shift);
+        p = p * 2.07 + float3(1.7, -2.3, 0.9);
+        p.xz = turn(p.xz, 0.6);
+        amp *= 0.48;
+    }
+    return acc;
+}
+
+float phaseHG(float cosTheta, float g) {
+    float g2 = g * g;
+    float denom = max(1.0 + g2 - 2.0 * g * cosTheta, 0.001);
+    return (1.0 - g2) / (12.5663706 * pow(denom, 1.5));
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.0001, 0.0001, 0.0001)));
+}
+
+float ignDither(float2 fragCoord) {
+    return frac(52.9829189 * frac(dot(fragCoord, float2(0.06711056, 0.00583715))));
+}
+
+float cloudDensity(float3 p, float t) {
+    float3 q = p;
+    q.x -= sin(t * 0.25) * 0.15;
+
+    float d = length((q - float3( 0.00, -0.15,  0.00)) / float3(1.15, 0.72, 0.90)) - 0.85;
+    d = smin(d, length((q - float3(-0.75, -0.25,  0.20)) / float3(0.80, 0.55, 0.75)) - 0.65, 0.45);
+    d = smin(d, length((q - float3( 0.72, -0.10, -0.15)) / float3(0.85, 0.65, 0.80)) - 0.70, 0.45);
+    d = smin(d, length((q - float3( 0.10,  0.52,  0.05)) / float3(0.70, 0.68, 0.65)) - 0.62, 0.40);
+    d = smin(d, length((q - float3(-0.35,  0.28, -0.25)) / float3(0.60, 0.55, 0.60)) - 0.55, 0.35);
+
+    float ero = erosionFBM(p * 2.1, t);
+    float erodedDist = d + ero * erosion;
+    return saturate(smoothstep(0.28, -0.45, erodedDist));
+}
+
+float3 skyBackground(float3 rd, float3 sunDir) {
+    float elev = saturate(rd.y * 0.5 + 0.5);
+    float3 zenith  = float3(0.08, 0.16, 0.32);
+    float3 horizon = float3(0.52, 0.44, 0.42);
+    float3 sky = lerp(horizon, zenith, pow(max(elev, 0.0001), 0.65));
+
+    float sunDot = max(dot(rd, sunDir), 0.0);
+    sky += float3(1.0, 0.62, 0.28) * pow(max(sunDot, 0.0001), 12.0) * 0.45;
+    sky += float3(1.0, 0.90, 0.72) * pow(max(sunDot, 0.0001), 240.0) * 1.4;
+    return sky;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float camYaw = sin(t * 0.14) * 0.38;
+    float3 ro = float3(sin(camYaw) * 3.6, 0.18, cos(camYaw) * 3.6);
+    float3 target = float3(0.0, 0.05, 0.0);
+    float3 fwd = normalize(target - ro);
+    float3 right = normalize(cross(float3(0.0, 1.0, 0.0), fwd));
+    float3 up = cross(fwd, right);
+    float3 rd = normalize(fwd * 1.45 + right * uv.x + up * uv.y);
+
+    float3 sunDir = normalize(float3(sin(sun_azimuth), 0.32, -cos(sun_azimuth)));
+    float3 skyCol = skyBackground(rd, sunDir);
+
+    float sliceZ = sin(t * slice_speed) * 0.85;
+
+    float b = dot(ro, rd);
+    float c = dot(ro, ro) - 4.84;
+    float disc = b * b - c;
+
+    float3 accumLight = float3(0.0, 0.0, 0.0);
+    float transmittance = 1.0;
+
+    if (disc > 0.0) {
+        float sqrtD = sqrt(disc);
+        float tMin = max(-b - sqrtD, 0.05);
+        float tMax = -b + sqrtD;
+
+        float tSlice = abs(rd.z) > 0.0001 ? (sliceZ - ro.z) / rd.z : -1.0;
+        float tStart = tMin;
+
+        if (ro.z > sliceZ && rd.z < -0.0001 && tSlice > tMin && tSlice < tMax) {
+            tStart = tSlice;
+            float3 pSlice = ro + rd * tSlice;
+            float dSlice = cloudDensity(pSlice, t);
+
+            if (dSlice > 0.01) {
+                float iso = abs(frac(dSlice * 7.0) - 0.5);
+                float contour = smoothstep(0.07, 0.015, iso);
+                float2 vox = abs(frac(pSlice.xy * 6.0) - 0.5);
+                float grid = smoothstep(0.47, 0.495, max(vox.x, vox.y)) * 0.25;
+
+                float3 sliceTint = lerp(float3(0.18, 0.58, 0.82), float3(1.0, 0.78, 0.38), dSlice);
+                float3 sliceEmit = sliceTint * (0.35 * dSlice + contour * 1.15 + grid);
+
+                float sliceAlpha = clamp(dSlice * 0.65 + contour * 0.45, 0.0, 0.92);
+                accumLight += transmittance * sliceAlpha * sliceEmit;
+                transmittance *= (1.0 - sliceAlpha * 0.72);
+            }
+        }
+
+        float marchLen = max(tMax - tStart, 0.0);
+        int steps = quality < 0.5 ? 28 : (quality < 1.5 ? 44 : 60);
+        if (marchLen > 0.01 && transmittance > 0.02) {
+            float dt = marchLen / float(steps);
+            float jitter = ignDither(fragCoord) * dt;
+            float cosTheta = dot(rd, sunDir);
+            float phase = lerp(phaseHG(cosTheta, 0.68), phaseHG(cosTheta, -0.25), 0.35);
+
+            float3 sunColor = float3(1.25, 0.76, 0.42);
+            float3 ambColor = float3(0.22, 0.30, 0.46);
+
+            for (int i = 0; i < 60; i++) {
+                if (i >= steps || transmittance < 0.02) break;
+                float tCur = tStart + (float(i) + 0.5) * dt + jitter;
+                if (tCur > tMax) break;
+
+                float3 p = ro + rd * tCur;
+                if (p.z > sliceZ + 0.005) continue;
+
+                float dens = cloudDensity(p, t);
+                if (dens > 0.005) {
+                    float shadowDens = cloudDensity(p + sunDir * 0.35, t);
+                    float sunTrans = exp(-shadowDens * cloud_density * 2.2);
+                    float powder = 1.0 - exp(-dens * 2.5);
+
+                    float3 L_i = sunColor * sunTrans * (0.45 + 1.8 * phase) * (0.65 + 0.35 * powder)
+                               + ambColor * (0.55 + 0.45 * saturate(p.y + 0.5));
+
+                    float sigma = dens * cloud_density * dt * 2.4;
+                    float alpha = 1.0 - exp(-sigma);
+
+                    accumLight += transmittance * alpha * L_i;
+                    transmittance *= (1.0 - alpha);
+                }
+            }
+        }
+    }
+
+    float3 col = accumLight + transmittance * skyCol;
+    col = acesToneMap(col * exposure_ev);
+    col = pow(max(col, float3(0.0, 0.0, 0.0)), float3(0.454545, 0.454545, 0.454545));
+    col += (ignDither(fragCoord) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

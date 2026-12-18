@@ -1,0 +1,78 @@
+// @label "MMC5 ExGrafix Attribute Lensing"
+// @description "Edge-driven luma/chroma decoupling: high-contrast edges trigger 16x16 MMC3 chroma attribute snapping and 8x8 Bayer facet quantization."
+// Native implementation inspired by BX Foundry BX Video 1 (MMC5 8x8 vs. MMC3 16x16 attributes).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float tile_rows; // @min 16 @max 56 @step 1 @default 28 @label "Vertical Tile Rows" @group "PPU"
+uniform float clash_thresh; // @min 0.02 @max 0.4 @step 0.01 @default 0.14 @label "Attribute Clash Threshold" @group "Codec"
+uniform float chroma_snap; // @min 0 @max 1 @step 0.01 @default 0.85 @label "16x16 Chroma Snap" @group "Codec"
+uniform float edge_highlight; // @min 0 @max 0.8 @step 0.02 @default 0.35 @label "Tile Rim Highlight" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0 - 0.5;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float2 texel = 1.5 / res;
+    float lL = luma(sampleStraight(uv - float2(texel.x, 0.0)));
+    float lR = luma(sampleStraight(uv + float2(texel.x, 0.0)));
+    float lU = luma(sampleStraight(uv - float2(0.0, texel.y)));
+    float lD = luma(sampleStraight(uv + float2(0.0, texel.y)));
+
+    float2 edgeVec = float2(lR - lL, lD - lU);
+    float edgeMag = length(edgeVec);
+    float clash = smoothstep(clash_thresh, clash_thresh + 0.25, edgeMag);
+
+    float aspect = res.x / res.y;
+    float rows = max(floor(tile_rows + 0.5), 8.0);
+    float2 gridSize = float2(rows * 8.0 * aspect, rows * 8.0);
+    float2 ppuPx = uv * gridSize;
+    float2 localPx = floor(ppuPx - 8.0 * floor(ppuPx / 8.0));
+
+    float2 attrUV = (floor(ppuPx / 16.0) + 0.5) * (16.0 / gridSize);
+    float3 attrRgb = sampleStraight(attrUV);
+
+    float origY = luma(dry);
+    float attrY = luma(attrRgb);
+    float3 origC = dry - float3(origY, origY, origY);
+    float3 attrC = attrRgb - float3(attrY, attrY, attrY);
+
+    float qWeight = saturate(0.24 + clash * 0.65);
+    float ditherY = saturate(origY + bayer4x4(localPx) * (0.06 + 0.14 * clash));
+    float qY = floor(ditherY * 5.0 + 0.5) / 5.0;
+    float finalY = lerp(origY, qY, qWeight);
+
+    float3 finalC = lerp(origC, attrC, saturate(0.28 + clash * 0.72) * saturate(chroma_snap));
+    float3 effect = saturate(float3(finalY, finalY, finalY) + finalC);
+
+    float tileBorder = max(step(7.2, localPx.x), step(7.2, localPx.y));
+    effect += float3(0.95, 0.92, 0.85) * ((0.08 + clash * 0.92) * tileBorder * edge_highlight * 0.25);
+
+    fragColor = float4(lerp(dry, saturate(effect), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

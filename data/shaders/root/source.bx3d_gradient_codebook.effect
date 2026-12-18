@@ -1,0 +1,215 @@
+// @label "Universal Gradient Codebook"
+// @description "Raymarched 3D River Fork island quantized to 32 discrete camera views and reconstructed with 8x8 dithered gradient tiles and per-tile MMC5 palettes."
+// Native implementation inspired by BX Foundry BX3D Engine for NES.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float tile_size; // @min 4 @max 16 @step 0.5 @default 8 @label "Tile Size (NES px)" @group "Codec"
+uniform float view_count; // @min 8 @max 64 @step 1 @default 32 @label "Discrete Views" @group "Camera"
+uniform float orbit_speed; // @min 0 @max 2 @step 0.02 @default 0.72 @label "Orbit Speed" @group "Camera"
+uniform float dither_strength; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Bayer Dither" @group "Codec"
+uniform float codebook_snap; // @min 0 @max 1 @step 0.01 @default 1 @label "Codebook Angle Snap" @group "Codec"
+uniform float palette_warmth; // @min 0 @max 1 @step 0.01 @default 0.35 @label "CRT Palette Warmth" @group "Appearance"
+
+float bayer4x4(float2 p) {
+    float2 q = floor(p) - 4.0 * floor(floor(p) * 0.25);
+    float2 l = q - 2.0 * floor(q * 0.5);
+    float2 h = floor(q * 0.5);
+    return (4.0 * (2.0 * abs(l.x - l.y) + l.y) + 2.0 * abs(h.x - h.y) + h.y + 0.5) / 16.0;
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float islandHeight(float2 p) {
+    float r = length(p);
+    float mask = smoothstep(3.4, 0.7, r);
+    float h = 0.0;
+    h += 0.95 * vnoise(p * 0.65 + float2(1.3, 2.7));
+    h += 0.45 * vnoise(p * 1.45 - float2(4.1, 0.8));
+    h += 0.18 * vnoise(p * 2.80 + float2(0.5, 3.2));
+    float riverArg = p.x - 0.35 * sin(p.y * 1.2);
+    float river = exp(-(riverArg * riverArg) * 6.5) * smoothstep(2.2, 0.0, r);
+    return max(0.0, h * mask * 1.55 - river * 0.45);
+}
+
+float3 islandNormal(float2 p) {
+    float e = 0.03;
+    float hc = islandHeight(p);
+    float hx = islandHeight(p + float2(e, 0.0));
+    float hz = islandHeight(p + float2(0.0, e));
+    return normalize(float3(hc - hx, e, hc - hz));
+}
+
+// Returns float4(luminance, materialID, height, hit)
+float4 renderIslandSample(float2 uv, float camAngle, float t) {
+    float camDist = 4.5;
+    float3 ro = float3(cos(camAngle) * camDist, 2.35, sin(camAngle) * camDist);
+    float3 ta = float3(0.0, 0.35, 0.0);
+
+    float3 ww = normalize(ta - ro);
+    float3 uu = normalize(cross(ww, float3(0.0, 1.0, 0.0)));
+    float3 vv = cross(uu, ww);
+    float3 rd = normalize(uv.x * uu + uv.y * vv + 1.65 * ww);
+
+    float3 sunDir = normalize(float3(0.55, 0.78, 0.35));
+
+    float dist = 0.2;
+    float hitMat = 0.0;
+    float hitH = 0.0;
+    float3 hitPos = float3(0.0, 0.0, 0.0);
+    float hit = 0.0;
+
+    for (int i = 0; i < 48; i++) {
+        float3 p = ro + rd * dist;
+        float h = islandHeight(p.xz);
+        float dTerrain = p.y - h;
+        float dWater = p.y - 0.12;
+        float d = min(dTerrain, dWater);
+
+        if (d < 0.012) {
+            hit = 1.0;
+            hitPos = p;
+            hitH = h;
+            if (dWater < dTerrain) {
+                hitMat = 1.0;
+            } else if (h < 0.24) {
+                hitMat = 2.0;
+            } else if (h < 0.85) {
+                hitMat = 3.0;
+            } else {
+                hitMat = 4.0;
+            }
+            break;
+        }
+        dist += max(d * 0.55, 0.04);
+        if (dist > 14.0) break;
+    }
+
+    if (hit < 0.5) {
+        float cloud = vnoise(float2(rd.x * 3.5 + t * 0.22, rd.z * 3.5 - t * 0.12));
+        float skyL = saturate(0.40 + 0.45 * (1.0 - max(rd.y, 0.0)) + 0.18 * cloud);
+        return float4(skyL, 0.0, 0.0, 0.0);
+    }
+
+    float lum = 0.5;
+    if (hitMat < 1.5) {
+        float wave = sin(hitPos.x * 5.2 + t * 3.2) * cos(hitPos.z * 4.6 - t * 2.5);
+        float3 n = normalize(float3(wave * 0.11, 1.0, wave * 0.11));
+        float diff = max(dot(n, sunDir), 0.0);
+        float spec = pow(max(dot(reflect(-sunDir, n), -rd), 0.0001), 10.0);
+        lum = saturate(0.26 + 0.46 * diff + 0.44 * spec);
+    } else {
+        float3 n = islandNormal(hitPos.xz);
+        float diff = max(dot(n, sunDir), 0.0);
+        float hemi = 0.5 + 0.5 * n.y;
+        float fog = exp(-dist * 0.075);
+        lum = saturate((0.18 * hemi + 0.82 * diff) * fog + 0.12 * (1.0 - fog));
+    }
+
+    return float4(lum, hitMat, hitH, 1.0);
+}
+
+float3 mmc5Palette(float matID, float level) {
+    float3 c0 = float3(0.11, 0.21, 0.49);
+    float3 c1 = float3(0.24, 0.45, 0.78);
+    float3 c2 = float3(0.52, 0.74, 0.94);
+    float3 c3 = float3(0.88, 0.94, 0.98);
+
+    if (matID >= 0.5 && matID < 1.5) {
+        c0 = float3(0.05, 0.14, 0.36);
+        c1 = float3(0.10, 0.33, 0.64);
+        c2 = float3(0.24, 0.62, 0.82);
+        c3 = float3(0.75, 0.92, 0.96);
+    } else if (matID >= 1.5 && matID < 2.5) {
+        c0 = float3(0.32, 0.20, 0.12);
+        c1 = float3(0.62, 0.44, 0.24);
+        c2 = float3(0.86, 0.71, 0.44);
+        c3 = float3(0.97, 0.90, 0.72);
+    } else if (matID >= 2.5 && matID < 3.5) {
+        c0 = float3(0.08, 0.22, 0.12);
+        c1 = float3(0.16, 0.46, 0.20);
+        c2 = float3(0.42, 0.72, 0.28);
+        c3 = float3(0.78, 0.90, 0.46);
+    } else if (matID >= 3.5) {
+        c0 = float3(0.24, 0.17, 0.15);
+        c1 = float3(0.50, 0.36, 0.28);
+        c2 = float3(0.76, 0.60, 0.44);
+        c3 = float3(0.94, 0.87, 0.74);
+    }
+
+    if (level < 0.5) return c0;
+    if (level < 1.5) return c1;
+    if (level < 2.5) return c2;
+    return c3;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float tau = 6.2831853;
+    float views = max(view_count, 1.0);
+    float rawView = frac((t * orbit_speed) / tau) * views;
+    float camAngle = (floor(rawView) / views) * tau;
+
+    float scale = max(1.0, floor(res.y / 240.0));
+    float tilePx = max(2.0, tile_size * scale * 0.5);
+
+    float2 tileID = floor(fragCoord / tilePx);
+    float2 tileLocal = (fragCoord - tileID * tilePx) / tilePx - 0.5;
+    float2 tileCenterPx = (tileID + 0.5) * tilePx;
+
+    float2 uvC = (tileCenterPx - 0.5 * res) / res.y;
+    float2 uvX = (tileCenterPx + float2(tilePx * 0.5, 0.0) - 0.5 * res) / res.y;
+    float2 uvY = (tileCenterPx + float2(0.0, tilePx * 0.5) - 0.5 * res) / res.y;
+    uvC.y = -uvC.y;
+    uvX.y = -uvX.y;
+    uvY.y = -uvY.y;
+
+    float4 sC = renderIslandSample(uvC, camAngle, t);
+    float4 sX = renderIslandSample(uvX, camAngle, t);
+    float4 sY = renderIslandSample(uvY, camAngle, t);
+
+    float2 grad = float2(sX.x - sC.x, sY.x - sC.x) * 2.0;
+    float gradMag = length(grad);
+    if (gradMag > 0.0001 && codebook_snap > 0.0) {
+        float ang = atan2(grad.y, grad.x);
+        float stepAng = 0.78539816; // PI / 4 (8 universal gradient orientations)
+        float qAng = floor(ang / stepAng + 0.5) * stepAng;
+        float2 qGrad = float2(cos(qAng), sin(qAng)) * min(gradMag, 0.45);
+        grad = lerp(grad, qGrad, saturate(codebook_snap));
+    }
+
+    float tileLum = saturate(sC.x + dot(grad, tileLocal));
+
+    float2 nesPixel = floor(fragCoord / max(scale * 0.5, 1.0));
+    float threshold = bayer4x4(nesPixel) - 0.5;
+    float dithered = clamp(tileLum * 3.0 + threshold * dither_strength, 0.0, 3.0);
+    float qLevel = floor(dithered + 0.5);
+
+    float3 col = mmc5Palette(sC.y, qLevel);
+    float3 warmTint = float3(1.06, 1.01, 0.92);
+    col = lerp(col, saturate(col * warmTint), saturate(palette_warmth));
+
+    float2 vigUV = fragCoord / res - 0.5;
+    float vig = 1.0 - 0.20 * dot(vigUV, vigUV);
+    col = pow(max(col * vig, float3(0.0001, 0.0001, 0.0001)), float3(0.96, 0.96, 0.96));
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

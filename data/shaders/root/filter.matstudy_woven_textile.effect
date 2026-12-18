@@ -1,0 +1,106 @@
+// @label "Woven Textile Micro-Fibre"
+// @description "Translates live footage into an interlaced warp-and-weft fabric with twisted yarn fibres, crossing occlusion and velvet sheen."
+// Native implementation inspired by gokayfem/glsl-studies (Textiles / Fibres).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float weave_density; // @min 18 @max 96 @step 1 @default 44 @label "Weave Density" @group "Textiles"
+uniform float yarn_thickness; // @min 0.45 @max 0.92 @step 0.01 @default 0.78 @label "Yarn Thickness" @group "Textiles"
+uniform float fibre_twist; // @min 0 @max 1 @step 0.01 @default 0.65 @label "Fibre Twist" @group "Fibres"
+uniform float sheen_gain; // @min 0 @max 1.5 @step 0.02 @default 0.55 @label "Grazing Sheen" @group "Light"
+uniform float occlude_depth; // @min 0 @max 1 @step 0.01 @default 0.62 @label "Crossing Occlusion" @group "Textiles"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.57);
+    return frac(p.x * p.y);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float4 src = texture(image, clampUV(uv));
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 gridDims = float2(weave_density * aspect, weave_density);
+    float2 cellPos = uv * gridDims;
+    float2 cellId = floor(cellPos);
+    float2 gv = frac(cellPos) - 0.5; // [-0.5, 0.5]
+
+    // 2x2 twill-inspired over/under weave parity
+    float parity = step(0.25, frac((cellId.x + cellId.y) * 0.5));
+    // Sample yarn dye color at cell center with slight warm/cool warp-vs-weft dye offset
+    float2 cellCenterUV = (cellId + 0.5) / gridDims;
+    float3 cellCol = sampleStraight(cellCenterUV);
+    float3 warpDye = saturate(cellCol * float3(1.04, 1.00, 0.95));
+    float3 weftDye = saturate(cellCol * float3(0.95, 1.00, 1.05));
+
+    float halfW = yarn_thickness * 0.5;
+    float aa = clamp((weave_density / res.y) * 0.85, 0.015, 0.14);
+
+    // Horizontal weft yarn (runs along X, cross-section in Y)
+    float weftDist = abs(gv.y);
+    float weftMask = 1.0 - smoothstep(halfW - aa, halfW + aa, weftDist);
+    float weftNormY = clamp(gv.y / max(halfW, 0.01), -1.0, 1.0);
+    float weftCylZ = sqrt(max(1.0 - weftNormY * weftNormY, 0.02));
+    // Arching Z height as weft passes over/under crossing warp
+    float weftArch = cos(gv.x * 3.14159265) * (parity > 0.5 ? 1.0 : -1.0);
+    float weftSlopeX = -sin(gv.x * 3.14159265) * (parity > 0.5 ? 0.45 : -0.45);
+    float weftStrand = 0.5 + 0.5 * sin((gv.y * 22.0 + gv.x * 9.0 + hash21(float2(0.0, cellId.y)) * 6.2831853));
+
+    // Vertical warp yarn (runs along Y, cross-section in X)
+    float warpDist = abs(gv.x);
+    float warpMask = 1.0 - smoothstep(halfW - aa, halfW + aa, warpDist);
+    float warpNormX = clamp(gv.x / max(halfW, 0.01), -1.0, 1.0);
+    float warpCylZ = sqrt(max(1.0 - warpNormX * warpNormX, 0.02));
+    float warpArch = cos(gv.y * 3.14159265) * (parity > 0.5 ? -1.0 : 1.0);
+    float warpSlopeY = -sin(gv.y * 3.14159265) * (parity > 0.5 ? -0.45 : 0.45);
+    float warpStrand = 0.5 + 0.5 * sin((gv.x * 22.0 - gv.y * 9.0 + hash21(float2(cellId.x, 0.0)) * 6.2831853));
+
+    // Select front thread at crossing using arch height, fall back to whichever thread covers pixel
+    bool weftFront = (weftMask > 0.01 && warpMask > 0.01) ? (weftArch >= warpArch) : (weftMask >= warpMask);
+    float threadMask = max(weftMask, warpMask);
+
+    float3 threadDye = weftFront ? weftDye : warpDye;
+    float cylZ = weftFront ? weftCylZ : warpCylZ;
+    float arch = weftFront ? weftArch : warpArch;
+    float strand = weftFront ? weftStrand : warpStrand;
+    float3 N = weftFront
+        ? normalize(float3(weftSlopeX, weftNormY * 0.85, max(cylZ, 0.15)))
+        : normalize(float3(warpNormX * 0.85, warpSlopeY, max(cylZ, 0.15)));
+
+    // Twisted micro-fibre shading + crossing ambient occlusion
+    float fibreMod = lerp(1.0, 0.80 + 0.34 * strand, fibre_twist);
+    float ao = lerp(1.0, saturate(0.55 + 0.45 * arch) * (0.45 + 0.55 * cylZ), occlude_depth);
+
+    float3 L = normalize(float3(0.45, -0.55, 0.72));
+    float3 V = float3(0.0, 0.0, 1.0);
+    float3 H = normalize(L + V);
+    float diff = 0.38 + 0.72 * saturate(dot(N, L));
+    // Anisotropic grazing textile sheen (Charlie / velvet-style rim along cylinder edges)
+    float grazing = pow(max(1.0 - saturate(dot(N, V)), 0.0001), 2.4);
+    float spec = pow(max(dot(N, H), 0.0001), 16.0) * 0.28 + grazing * 0.48;
+
+    float3 threadLit = threadDye * diff * fibreMod * ao
+                     + lerp(threadDye, float3(0.95, 0.94, 0.90), 0.45) * spec * sheen_gain * ao;
+
+    // Dark backing visible in tiny interstices between yarns
+    float3 backing = dry * 0.14;
+    float3 outCol = lerp(backing, threadLit, threadMask);
+
+    fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

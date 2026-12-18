@@ -1,0 +1,228 @@
+// @label "Sixteen-Scale Sprite Occluder"
+// @description "Multi-layer 2.5D island ridges with an orbiting lantern figure snapped to 16 discrete NES sprite scales and hill-edge Z-occlusion."
+// Native implementation inspired by BX3D Engine for NES (BX Foundry).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float tile_size; // @min 4 @max 16 @step 1 @default 8 @label "Tile Size (px)" @group "Codec"
+uniform float scale_levels; // @min 4 @max 32 @step 1 @default 16 @label "Discrete Sprite Scales" @group "Sprite"
+uniform float orbit_speed; // @min 0.1 @max 2 @step 0.02 @default 0.85 @label "Orbit Speed" @group "Motion"
+uniform float ridge_relief; // @min 0.3 @max 1.5 @step 0.02 @default 0.85 @label "Ridge Relief" @group "Terrain"
+uniform float dither_strength; // @min 0 @max 1 @step 0.01 @default 0.85 @label "Bayer Dither" @group "Codec"
+uniform float crest_rim; // @min 0 @max 1 @step 0.02 @default 0.45 @label "Hill Crest Rim" @group "Terrain"
+
+float bayer4x4(float2 p) {
+    float2 c = floor(p - 4.0 * floor(p * 0.25));
+    float x1 = step(1.5, c.x);
+    float x0 = step(0.5, c.x - 2.0 * x1);
+    float y1 = step(1.5, c.y);
+    float y0 = step(0.5, c.y - 2.0 * y1);
+    float xy0 = abs(x0 - y0);
+    float xy1 = abs(x1 - y1);
+    float idx = xy0 * 8.0 + y0 * 4.0 + xy1 * 2.0 + y1;
+    return (idx + 0.5) / 16.0;
+}
+
+// Three analytical River Fork ridge horizons at depths z=0.82 (far), z=0.52 (mid), z=0.22 (near)
+float hillFar(float x, float t) {
+    float p = x * 2.4 + t * 0.12;
+    return (0.04 + 0.18 * sin(p) + 0.08 * cos(p * 2.3 + 1.1)) * ridge_relief + 0.06;
+}
+
+float hillMid(float x, float t) {
+    float p = x * 3.1 - t * 0.18;
+    float ridge = 0.15 * sin(p + 0.7) + 0.09 * cos(p * 1.9 - 0.5) + 0.04 * sin(p * 4.1);
+    return ridge * ridge_relief - 0.08;
+}
+
+float hillNear(float x, float t) {
+    float p = x * 3.9 + t * 0.26;
+    float ridge = 0.13 * cos(p - 0.4) + 0.07 * sin(p * 2.2 + 1.8);
+    return ridge * ridge_relief - 0.24;
+}
+
+float3 mmc5LayerPalette(int bank, float level) {
+    float3 c0, c1, c2, c3;
+    if (bank == 0) {
+        // Sky palette
+        c0 = float3(0.11, 0.20, 0.48);
+        c1 = float3(0.24, 0.46, 0.78);
+        c2 = float3(0.54, 0.76, 0.94);
+        c3 = float3(0.92, 0.95, 0.98);
+    } else if (bank == 1) {
+        // Far ridge (misty blue-emerald)
+        c0 = float3(0.08, 0.22, 0.28);
+        c1 = float3(0.16, 0.42, 0.44);
+        c2 = float3(0.34, 0.64, 0.56);
+        c3 = float3(0.66, 0.84, 0.72);
+    } else if (bank == 2) {
+        // Mid hill (sunlit River Fork emerald)
+        c0 = float3(0.07, 0.20, 0.11);
+        c1 = float3(0.16, 0.46, 0.19);
+        c2 = float3(0.42, 0.72, 0.27);
+        c3 = float3(0.80, 0.91, 0.46);
+    } else if (bank == 3) {
+        // Near hill (terracotta / warm meadow)
+        c0 = float3(0.22, 0.14, 0.10);
+        c1 = float3(0.48, 0.31, 0.19);
+        c2 = float3(0.76, 0.57, 0.34);
+        c3 = float3(0.95, 0.86, 0.62);
+    } else if (bank == 4) {
+        // Foreground river shimmer
+        c0 = float3(0.05, 0.14, 0.36);
+        c1 = float3(0.10, 0.35, 0.66);
+        c2 = float3(0.26, 0.64, 0.84);
+        c3 = float3(0.78, 0.94, 0.98);
+    } else {
+        // Oblo traveler & warm lantern sprite palette (crimson cap, lantern gold)
+        c0 = float3(0.14, 0.06, 0.08);
+        c1 = float3(0.74, 0.18, 0.18);
+        c2 = float3(0.94, 0.60, 0.20);
+        c3 = float3(1.00, 0.94, 0.68);
+    }
+
+    if (level < 0.5) return c0;
+    if (level < 1.5) return c1;
+    if (level < 2.5) return c2;
+    return c3;
+}
+
+// Evaluates Oblo-inspired traveler + lantern SDF in local sprite space [-1, 1]
+// Returns float2(hitMask, paletteLevel 0..3)
+float2 evalObloSprite(float2 lp, float t) {
+    // Pointed gnome cap (triangle/cone)
+    float2 capP = lp - float2(0.0, 0.36);
+    float capW = saturate(0.46 - capP.y * 0.72);
+    float capMask = step(abs(capP.x), capW) * step(-0.08, capP.y) * step(capP.y, 0.62);
+
+    // Round cloak body
+    float2 bodyP = (lp - float2(0.0, -0.14)) * float2(1.15, 0.85);
+    float bodyD = length(bodyP);
+    float bodyMask = step(bodyD, 0.36);
+
+    // Face slit beneath cap brim
+    float2 faceP = (lp - float2(0.0, 0.16)) * float2(1.0, 1.45);
+    float faceMask = step(length(faceP), 0.21);
+
+    // Bobbing warm lantern held out to the side
+    float2 lantPos = float2(0.46, 0.02 + 0.05 * sin(t * 7.0));
+    float lantD = length(lp - lantPos);
+    float lantCore = step(lantD, 0.13);
+    float lantGlow = step(lantD, 0.22);
+
+    // Boots stepping underneath
+    float stride = sin(t * 9.0) * 0.08;
+    float bootL = step(length(lp - float2(-0.15 + stride, -0.52)), 0.10);
+    float bootR = step(length(lp - float2( 0.15 - stride, -0.52)), 0.10);
+
+    float mask = saturate(capMask + bodyMask + faceMask + lantGlow + bootL + bootR);
+    if (mask < 0.5) return float2(0.0, 0.0);
+
+    // Outline rim + material level (0=outline, 1=crimson cap/cloak, 2=ochre trim/glow, 3=face/lantern core)
+    float lvl = 1.0;
+    if (bootL > 0.5 || bootR > 0.5) lvl = 0.0;
+    if (bodyMask > 0.5) lvl = lp.x > 0.06 ? 2.0 : 1.0;
+    if (faceMask > 0.5) lvl = 3.0;
+    if (capMask > 0.5) lvl = (capP.x > capW * 0.35) ? 2.0 : 1.0;
+    if (lantGlow > 0.5) lvl = 2.0;
+    if (lantCore > 0.5) lvl = 3.0;
+
+    return float2(1.0, lvl);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float scale = max(1.0, floor(res.y / 240.0));
+    float nesScale = max(scale * 0.5, 1.0);
+    float2 nesPixel = floor(fragCoord / nesScale);
+    float2 uv = ((nesPixel + 0.5) * nesScale - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    float tilePx = max(2.0, tile_size * scale * 0.5);
+    float2 tileID = floor(fragCoord / tilePx);
+    float2 tileCenterUV = ((tileID + 0.5) * tilePx - 0.5 * res) / res.y;
+    tileCenterUV.y = -tileCenterUV.y;
+
+    // 3 analytical terrain horizons + foreground river level
+    float hFar  = hillFar(uv.x, t);
+    float hMid  = hillMid(uv.x, t);
+    float hNear = hillNear(uv.x, t);
+    float hRiver = -0.35 + 0.015 * sin(uv.x * 10.0 + t * 2.8);
+
+    // Orbiting sprite moves in 3D ellipse (x, z) weaving between the 3 hills
+    float orbAng = t * orbit_speed;
+    float sprX = sin(orbAng) * 0.62;
+    float sprZ = 0.50 + 0.42 * cos(orbAng); // 0.08 (front) .. 0.92 (behind far hill)
+
+    // Quantize sprite depth into N discrete BX3D scale levels (default 16)
+    float levels = max(floor(scale_levels + 0.5), 2.0);
+    float qDepth = floor(saturate(sprZ) * (levels - 1.0) + 0.5) / (levels - 1.0);
+    float sprRadius = lerp(0.24, 0.055, qDepth);
+
+    // Ground-height tracking: sprite stands smoothly on the elevation plane matching its depth
+    float groundY = lerp(lerp(hillNear(sprX, t), hillMid(sprX, t), smoothstep(0.15, 0.55, sprZ)),
+                         hillFar(sprX, t), smoothstep(0.55, 0.90, sprZ));
+    float sprY = groundY + sprRadius * 0.56 + abs(sin(t * 4.5)) * sprRadius * 0.14;
+
+    // Evaluate terrain layer at this pixel
+    int layerBank = 0;
+    float layerLum = saturate(0.35 + 0.65 * (1.0 - saturate(uv.y + 0.35)) + 0.12 * sin(uv.x * 4.0 + t * 0.7));
+
+    if (uv.y < hRiver) {
+        layerBank = 4;
+        float rip = sin(uv.x * 22.0 + t * 4.0) * cos(uv.y * 40.0 - t * 3.0);
+        layerLum = saturate(0.35 + 0.35 * rip + 0.25 * (1.0 - abs(uv.x - sprX)));
+    } else if (uv.y < hNear) {
+        layerBank = 3;
+        float slope = hillNear(uv.x + 0.02, t) - hillNear(uv.x - 0.02, t);
+        float crest = saturate(1.0 - (hNear - uv.y) * 4.5);
+        layerLum = saturate(0.46 - slope * 6.5 + crest * crest_rim * 0.72);
+    } else if (uv.y < hMid) {
+        layerBank = 2;
+        float slope = hillMid(uv.x + 0.02, t) - hillMid(uv.x - 0.02, t);
+        float crest = saturate(1.0 - (hMid - uv.y) * 4.2);
+        layerLum = saturate(0.44 - slope * 6.0 + crest * crest_rim * 0.68);
+    } else if (uv.y < hFar) {
+        layerBank = 1;
+        float slope = hillFar(uv.x + 0.02, t) - hillFar(uv.x - 0.02, t);
+        float crest = saturate(1.0 - (hFar - uv.y) * 4.0);
+        layerLum = saturate(0.42 - slope * 5.0 + crest * crest_rim * 0.64);
+    }
+
+    // Subtle warm lantern glow on terrain crests when sprite is nearby
+    float distToSpr = length(uv - float2(sprX, sprY));
+    float lanternCast = exp(-distToSpr * 4.5) * (1.0 - qDepth * 0.55) * 0.32;
+    layerLum = saturate(layerLum + lanternCast);
+
+    // 8x8 tile-aligned Bayer dithering on terrain
+    float threshold = (bayer4x4(nesPixel) - 0.5) * saturate(dither_strength);
+    float qLevel = floor(clamp(layerLum * 3.0 + threshold, 0.0, 3.0) + 0.5);
+    float3 col = mmc5LayerPalette(layerBank, qLevel);
+
+    // Analytical hill-edge Z-occlusion: closer ridges clip the sprite cleanly
+    bool occluded = false;
+    if (sprZ > 0.22 && uv.y < hNear) occluded = true;
+    if (sprZ > 0.52 && uv.y < hMid)  occluded = true;
+    if (sprZ > 0.82 && uv.y < hFar)  occluded = true;
+
+    if (!occluded) {
+        // Snap sprite UV to discrete 16-level pixel grid (12x12 texels per sprite)
+        float2 localSpr = (uv - float2(sprX, sprY)) / max(sprRadius, 0.001);
+        float2 sprTexel = (floor((localSpr * 0.5 + 0.5) * 14.0) + 0.5) / 14.0 * 2.0 - 1.0;
+        if (abs(localSpr.x) <= 1.0 && abs(localSpr.y) <= 1.0) {
+            float2 sprHit = evalObloSprite(sprTexel, t);
+            if (sprHit.x > 0.5) {
+                col = mmc5LayerPalette(5, sprHit.y);
+            }
+        }
+    }
+
+    // Subtle tile center horizon vignette
+    float2 vigUV = fragCoord / res - 0.5;
+    col *= 1.0 - 0.18 * dot(vigUV, vigUV);
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER
