@@ -170,3 +170,7 @@ ported from Infinite Gallery (`IG-2026 / ROLL_MEDIA_GALLERY`). See
 ## Ripple Pinch
 
 Two horizon-pinch sources and two signal-driven echo/compression filters ported from Ripple Pinch. See [Ripple Pinch](../../docs/ripple-pinch.md).
+
+## Anime.js v4 Logo Reveal
+
+Two generative motion/lattice sources and two signal-driven onion-shear and rack-focus video filters ported from Anime.js v4 Logo Reveal. See [Anime.js v4 Logo Reveal](../../docs/animejs-v4-reveal.md).

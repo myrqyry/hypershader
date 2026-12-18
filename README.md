@@ -812,8 +812,8 @@ external plugin, or all effects. Native audio, textures, native Face Mesh
 models and optional plugin enhancements are not external plugin requirements.
 A required plugin flag describes the shader's dependency, not whether that
 plugin is installed or providing a valid signal. The curated catalog has
-237 effects: 130 Filters, 65 Sources and 42 Transitions; 31 have a Sight
-requirement, one (Crowd Glow) has a Timeline requirement, and 205 have no
+241 effects: 132 Filters, 67 Sources and 42 Transitions; 31 have a Sight
+requirement, one (Crowd Glow) has a Timeline requirement, and 209 have no
 declared required external plugin. These flags do not imply that the
 effect needs no other inputs. Custom effects are not automatically
 classified. The Qt Shader Manager offers the same independent filter.
@@ -886,7 +886,7 @@ fixtures and the platform-specific build payloads.
 pinned shared OBS plugin workflow for OBS 32.2.0 and 33.0.3 on Linux,
 Windows x64, macOS ARM64 and macOS Intel. The existing OBS 31.1.1
 baseline remains in place. Linux shared packages must pass the real
-root/Beauty Studio/Tessera/Aurelia render corpus (193 effects in this
+root/Beauty Studio/Tessera/Aurelia render corpus (197 effects in this
 inventory; 37 is the minimum floor), including exact per-effect receipts,
 pixel readback and fallback contracts. Transition and Stream Restoration
 collections use separate probes. Shared packages use version-specific layouts, the reviewed

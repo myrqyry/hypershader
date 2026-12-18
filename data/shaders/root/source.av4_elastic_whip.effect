@@ -1,0 +1,157 @@
+// @label "Elastic Whip & Ground Caustics"
+// @description "Analytic quadratic Bezier filament falling with damped elastic overshoot onto a charcoal floor with impact shockwaves and reflections."
+// Native implementation inspired by Anime.js v4 Logo Reveal (FALL / WIGGLE).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float cycle_duration; // @min 2 @max 8 @step 0.1 @default 4 @label "Cycle Duration (s)" @group "Timing"
+uniform float elasticity; // @min 0.6 @max 3 @step 0.05 @default 1.4 @label "Elasticity" @group "Physics"
+uniform float whip_amp; // @min 0.1 @max 0.7 @step 0.02 @default 0.38 @label "Whip Amplitude" @group "Physics"
+uniform float thickness; // @min 0.008 @max 0.05 @step 0.002 @default 0.022 @label "Filament Thickness" @group "Geometry"
+uniform float glow_intensity; // @min 0.2 @max 2.5 @step 0.05 @default 1.15 @label "Glow Intensity" @group "Lighting"
+
+float ign(float2 p) {
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float elasticWave(float t, float freq, float damp) {
+    float tc = max(t, 0.0);
+    return exp(-damp * tc) * sin(freq * tc);
+}
+
+float sdBezier(float2 pos, float2 A, float2 B, float2 C) {
+    float2 a = B - A;
+    float2 b = A - 2.0 * B + C;
+    float2 c = a * 2.0;
+    float2 d = A - pos;
+
+    float bb = dot(b, b);
+    if (bb < 0.000001) {
+        float2 pa = pos - A;
+        float2 ba = C - A;
+        float h = saturate(dot(pa, ba) / max(dot(ba, ba), 0.000001));
+        return length(pa - ba * h);
+    }
+
+    float kk = 1.0 / bb;
+    float kx = kk * dot(a, b);
+    float ky = kk * (2.0 * dot(a, a) + dot(d, b)) / 3.0;
+    float kz = kk * dot(d, a);
+
+    float p = ky - kx * kx;
+    float p3 = p * p * p;
+    float q = kx * (2.0 * kx * kx - 3.0 * ky) + kz;
+    float h = q * q + 4.0 * p3;
+
+    float res = 0.0;
+    if (h >= 0.0) {
+        h = sqrt(max(h, 0.0));
+        float2 x = (float2(h, -h) - q) * 0.5;
+        float2 uv = sign(x) * pow(max(abs(x), float2(0.0000001, 0.0000001)), float2(1.0 / 3.0, 1.0 / 3.0));
+        float t = saturate(uv.x + uv.y - kx);
+        float2 qv = d + (c + b * t) * t;
+        res = dot(qv, qv);
+    } else {
+        float z = sqrt(max(-p, 0.0000001));
+        float v = acos(clamp(q / max(p * z * 2.0, -0.000001), -1.0, 1.0)) / 3.0;
+        float m = cos(v);
+        float n = sin(v) * 1.732050808;
+        float3 t = saturate(float3(m + m, -n - m, n - m) * z - kx);
+        float2 qx = d + (c + b * t.x) * t.x;
+        float2 qy = d + (c + b * t.y) * t.y;
+        res = min(dot(qx, qx), dot(qy, qy));
+    }
+    return sqrt(max(res, 0.0));
+}
+
+float3 evalWhipScene(float2 p, float tNorm) {
+    float3 colBg = float3(0.085, 0.082, 0.080);
+    float3 colGround = float3(0.145, 0.141, 0.137);
+    float3 colVermilion = float3(1.000, 0.294, 0.294);
+    float3 colCyan = float3(0.294, 1.000, 0.992);
+
+    float groundY = -0.24;
+    float impactTime = 0.18;
+
+    float fallProg = saturate(tNorm / impactTime);
+    float fallEase = fallProg * fallProg * fallProg * fallProg;
+    float postT = max(tNorm - impactTime, 0.0);
+
+    float squash = elasticWave(postT, 18.0 * elasticity, 5.5);
+    float heightScale = lerp(1.45, 1.0, fallEase) * (1.0 - 0.35 * squash);
+    float widthScale = lerp(0.70, 1.0, fallEase) * (1.0 + 0.45 * squash);
+
+    float whipTip = elasticWave(postT, 13.0 * elasticity, 3.2) * whip_amp;
+    float whipMid = elasticWave(max(postT - 0.03, 0.0), 13.0 * elasticity, 3.6) * whip_amp * 0.55;
+
+    float baseY = lerp(0.85, groundY, fallEase);
+    float2 A = float2(0.0, baseY);
+    float2 B = float2(whipMid, baseY + 0.26 * heightScale);
+    float2 C = float2(whipTip, baseY + 0.54 * heightScale);
+
+    float3 col = colBg * (1.15 - 0.45 * dot(p, p));
+
+    float isGround = smoothstep(groundY + 0.003, groundY - 0.003, p.y);
+    if (isGround > 0.001) {
+        float2 rp = float2(p.x, 2.0 * groundY - p.y);
+        float dRefl = sdBezier(rp, A, B, C);
+        float depthFade = exp(-max(groundY - p.y, 0.0) * 5.5);
+
+        float ringR = postT * 1.65;
+        float distX = abs(p.x);
+        float ring = exp(-pow((distX - ringR) * 18.0, 2.0)) * exp(-postT * 4.5) * step(impactTime, tNorm);
+        float ring2 = exp(-pow((distX - ringR * 0.65) * 24.0, 2.0)) * exp(-postT * 5.5) * step(impactTime, tNorm);
+
+        float3 floorCol = colGround * (0.9 + 0.2 * depthFade);
+        float3 reflTint = lerp(colVermilion, colCyan, saturate(abs(whipTip) * 3.0));
+        floorCol += reflTint * exp(-dRefl * 14.0) * 0.42 * depthFade * glow_intensity;
+        floorCol += (colVermilion * ring + colCyan * ring2 * 0.8) * depthFade * 0.85;
+        col = lerp(col, floorCol, isGround);
+    }
+
+    float horizonLine = exp(-abs(p.y - groundY) * 260.0);
+    col += float3(0.35, 0.34, 0.33) * horizonLine * (0.4 + 0.6 * exp(-abs(p.x) * 2.5));
+
+    float dWhip = sdBezier(p, A, B, C);
+    float radius = thickness * widthScale;
+
+    float velocityTint = saturate(abs(whipTip) * 3.8 + smoothstep(0.18, 0.30, tNorm) * 0.25 * exp(-postT * 2.2));
+    float3 whipCol = lerp(colVermilion, colCyan, velocityTint);
+
+    float core = smoothstep(radius + 0.004, radius - 0.004, dWhip) * (1.0 - isGround * 0.92);
+    float halo = exp(-max(dWhip - radius, 0.0) * 26.0) * 0.55 * glow_intensity * (1.0 - isGround * 0.7);
+    float hotCore = smoothstep(radius * 0.55, 0.0, dWhip) * (1.0 - isGround);
+
+    col += whipCol * halo;
+    col = lerp(col, whipCol, core);
+    col += float3(1.0, 1.0, 1.0) * hotCore * 0.35;
+
+    float popPulse = exp(-pow((tNorm - 0.22) * 14.0, 2.0));
+    float dTip = length(p - C);
+    col += colVermilion * exp(-dTip * 18.0) * popPulse * 1.4 * glow_intensity;
+
+    return col;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    float dur = max(cycle_duration, 0.5);
+    float tWrap = frac(hs_time / (dur * 256.0)) * (dur * 256.0);
+    float tNorm = frac(tWrap / dur);
+
+    float3 col = evalWhipScene(uv, tNorm);
+    col = acesFilm(col);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    col += (ign(fragCoord) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

@@ -1,0 +1,88 @@
+// @label "Sweech Anisotropic Onion-Shear"
+// @description "Edge-driven directional onion-skin echoes and elastic italic shear in vermilion and cyan over live video."
+// Native implementation inspired by Anime.js v4 Logo Reveal (SWEECH).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float shear_strength; // @min 0 @max 0.25 @step 0.005 @default 0.08 @label "Italic Shear" @group "Motion"
+uniform float onion_length; // @min 0.005 @max 0.09 @step 0.002 @default 0.032 @label "Onion Trail Reach" @group "Trail"
+uniform float edge_threshold; // @min 0.05 @max 0.5 @step 0.01 @default 0.18 @label "Edge Threshold" @group "Detection"
+uniform float pulse_rate; // @min 0 @max 2 @step 0.05 @default 0.55 @label "Pulse Rate" @group "Timing"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float elasticPulse(float t) {
+    float p = frac(t);
+    return exp(-6.5 * p) * sin(14.0 * p);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = clampUV(fragCoord * invRes);
+
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float3 colVermilion = float3(1.000, 0.294, 0.294);
+    float3 colCyan = float3(0.294, 1.000, 0.992);
+
+    float tWrap = frac(hs_time / 600.0) * 600.0;
+    float impulse = elasticPulse(tWrap * pulse_rate);
+    float shear = impulse * shear_strength;
+
+    float2 suv = clampUV(float2(uv.x - (uv.y - 0.5) * shear, uv.y));
+
+    float tl = luma(sampleStraight(suv + invRes * float2(-1.0, -1.0)));
+    float tc = luma(sampleStraight(suv + invRes * float2( 0.0, -1.0)));
+    float tr = luma(sampleStraight(suv + invRes * float2( 1.0, -1.0)));
+    float ml = luma(sampleStraight(suv + invRes * float2(-1.0,  0.0)));
+    float3 mc = sampleStraight(suv);
+    float mr = luma(sampleStraight(suv + invRes * float2( 1.0,  0.0)));
+    float bl = luma(sampleStraight(suv + invRes * float2(-1.0,  1.0)));
+    float bc = luma(sampleStraight(suv + invRes * float2( 0.0,  1.0)));
+    float br = luma(sampleStraight(suv + invRes * float2( 1.0,  1.0)));
+
+    float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+    float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+    float edgeMag = sqrt(max(gx * gx + gy * gy, 0.0));
+    float edgeMask = smoothstep(edge_threshold, edge_threshold + 0.35, edgeMag);
+
+    float3 onionAccum = float3(0.0, 0.0, 0.0);
+    float weightSum = 0.0;
+    float dirSign = impulse >= 0.0 ? 1.0 : -1.0;
+    float stepScale = onion_length * (0.35 + 0.65 * abs(impulse));
+    float mcLuma = luma(mc);
+
+    for (int i = 1; i <= 6; i++) {
+        float fi = float(i) / 6.0;
+        float2 offset = float2(-dirSign * fi * stepScale, 0.0);
+        float3 tapCol = sampleStraight(suv + offset);
+        float tapDiff = abs(luma(tapCol) - mcLuma);
+        float w = (1.0 - fi) * smoothstep(0.04, 0.28, tapDiff);
+        float3 tint = lerp(colVermilion, colCyan, fi);
+        onionAccum += tapCol * tint * w;
+        weightSum += w;
+    }
+
+    float3 trail = onionAccum / max(weightSum, 1.0);
+    float3 wet = mc + trail * (0.45 + 0.55 * edgeMask) * 0.95;
+    wet = wet / (1.0 + max(wet - float3(0.85, 0.85, 0.85), float3(0.0, 0.0, 0.0)) * 0.45);
+
+    fragColor = float4(lerp(dry, saturate(wet), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

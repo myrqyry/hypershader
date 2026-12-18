@@ -1,0 +1,79 @@
+// @label "Rack-Focus FOUR Defocus"
+// @description "16-tap Vogel-disk rack-focus bokeh with vermilion highlight bloom and matte charcoal shadow grounding."
+// Native implementation inspired by Anime.js v4 Logo Reveal (FOUR).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float max_blur; // @min 0.004 @max 0.06 @step 0.002 @default 0.024 @label "Peak Defocus" @group "Optics"
+uniform float rack_speed; // @min 0 @max 1.5 @step 0.02 @default 0.35 @label "Rack Speed" @group "Motion"
+uniform float vermilion_bloom; // @min 0 @max 1.5 @step 0.05 @default 0.65 @label "Vermilion Bloom" @group "Lighting"
+uniform float charcoal_lift; // @min 0 @max 0.35 @step 0.01 @default 0.12 @label "Charcoal Lift" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float ign(float2 p) {
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = clampUV(fragCoord / res);
+
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float3 colVermilion = float3(1.000, 0.294, 0.294);
+    float3 colCharcoal = float3(0.145, 0.141, 0.137);
+
+    float aspect = res.x / res.y;
+    float2 aspectVec = float2(1.0 / max(aspect, 0.0001), 1.0);
+    float tWrap = frac(hs_time / 600.0) * 600.0;
+
+    float rack = 0.5 - 0.5 * cos(tWrap * rack_speed * 6.2831853);
+    rack = rack * rack;
+
+    float2 centered = (uv - 0.5) * float2(aspect, 1.0);
+    float radialBlur = smoothstep(0.18, 0.85, length(centered));
+    float blurRadius = max_blur * saturate(rack * 0.85 + radialBlur * 0.45);
+
+    float rot = ign(fragCoord) * 6.2831853;
+    float3 accum = float3(0.0, 0.0, 0.0);
+    float3 bloomAccum = float3(0.0, 0.0, 0.0);
+    float wSum = 0.0;
+
+    for (int i = 0; i < 16; i++) {
+        float r = sqrt((float(i) + 0.5) / 16.0) * blurRadius;
+        float theta = float(i) * 2.39996323 + rot;
+        float2 offset = float2(cos(theta), sin(theta)) * r * aspectVec;
+
+        float3 s = hs_feedback_straight(texture(image, clampUV(uv + offset)));
+        float lum = luma(s);
+
+        float w = 1.0 + pow(max(lum, 0.0), 3.0) * 3.5;
+        accum += s * w;
+        wSum += w;
+
+        float hi = smoothstep(0.65, 1.0, lum);
+        bloomAccum += lerp(float3(1.0, 1.0, 1.0), colVermilion, 0.65) * hi * w;
+    }
+
+    float3 defocused = accum / max(wSum, 0.00001);
+    float3 bloom = (bloomAccum / max(wSum, 0.00001)) * vermilion_bloom * (0.4 + 0.6 * rack);
+
+    float shadowMask = 1.0 - smoothstep(0.0, 0.35, luma(defocused));
+    float3 wet = lerp(defocused, max(defocused, colCharcoal), shadowMask * charcoal_lift) + bloom;
+    wet = wet / (1.0 + max(wet - float3(0.9, 0.9, 0.9), float3(0.0, 0.0, 0.0)) * 0.5);
+
+    fragColor = float4(lerp(dry, saturate(wet), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

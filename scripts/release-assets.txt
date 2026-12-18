@@ -314,7 +314,7 @@ include 2f28ca4a938d64efde263f90a004ba725ec5dc04 data/shaders/root/filter.astral
 include ccc0db16a813332c12758e838534beb735515724 data/shaders/root/source.astral_gimbal.effect
 include 2ea8b45697f5c2ccc538ade0ab6c9c6d0ed7f156 data/shaders/root/source.astral_heart.effect
 include c2dd88182c2eb6363905ddb7fa4202d6a266df45 data/shaders/root/source.astral_helix.effect
-include d885a29a531371d6094fcb62d0d08f48c0f1b782 data/shaders/README.md
+include 0db0c00ff1734ac141ae8062804e6cfd4ce5a219 data/shaders/README.md
 include 7ec10b471907cb27b8049b0db89a4935fa7661dd data/shaders/root/previews/source.astral_gimbal-222ce75a54e4b12f.png
 include de329f1f9fca47d3ad69f6a9dfc974346088da88 data/shaders/root/previews/source.astral_heart-b1573cb4ee8bfe19.png
 include 8a1aed77cb631ea3b68ad8417cf6cf8f06f36446 data/shaders/root/previews/source.astral_helix-1010e741e36606b9.png
@@ -365,3 +365,7 @@ include 950edef88edfecc4a32f43df919b68c92bb791d4 data/shaders/root/source.rp_hor
 include 34318445e4821afa1b0d089495994158e2f654dd data/shaders/root/source.rp_slit_singularity.effect
 include ae6f219e59fa099ab0eb0735c8e7703b35f896f3 data/shaders/root/filter.rp_echo_stack.effect
 include c521815e3f1e884e691ee2a3b6e3b350305beb44 data/shaders/root/filter.rp_horizon_compression.effect
+include fd13d155d21970e1dadd5240a7f1ee3ad46cdc93 data/shaders/root/source.av4_elastic_whip.effect
+include 4774d2c940e80781744bf1e2331bb749af1c5c45 data/shaders/root/source.av4_sweech_lattice.effect
+include 93af7da34c40653c2405ec0490686990a4859f6f data/shaders/root/filter.av4_rack_focus.effect
+include 8a7177cce5047051d7725db3d034975086876f55 data/shaders/root/filter.av4_onion_shear.effect

@@ -109,6 +109,11 @@ __pycache__/
 !/data/shaders/root/filter.xmas_frost_melt.effect
 !/data/shaders/root/filter.ig_flux_refractor.effect
 !/data/shaders/root/filter.rp_horizon_compression.effect
+!/data/shaders/root/filter.av4_sweech_shear.effect
+!/data/shaders/root/filter.av4_rack_focus.effect
+!/data/shaders/root/filter.av4_onion_shear.effect
+!/data/shaders/root/source.av4_sweech_lattice.effect
+!/data/shaders/root/source.av4_elastic_whip.effect
 !/data/shaders/root/filter.rp_echo_stack.effect
 !/data/shaders/root/source.rp_slit_singularity.effect
 !/data/shaders/root/source.rp_horizon_strata.effect

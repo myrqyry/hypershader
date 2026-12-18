@@ -1,0 +1,105 @@
+// @label "Sweech Onion-Skin Lattice"
+// @description "Center-staggered sheared monolith grid with elastic rebound and 4-layer vermilion/cyan onion-skin ghosts."
+// Native implementation inspired by Anime.js v4 Logo Reveal (SWEECH).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float grid_scale; // @min 2 @max 10 @step 0.5 @default 5 @label "Lattice Scale" @group "Geometry"
+uniform float shear_amount; // @min 0.1 @max 0.7 @step 0.02 @default 0.36 @label "Italic Shear" @group "Motion"
+uniform float stagger_amt; // @min 0 @max 0.2 @step 0.005 @default 0.065 @label "Center Stagger" @group "Motion"
+uniform float onion_spread; // @min 0.005 @max 0.08 @step 0.002 @default 0.028 @label "Onion Spread" @group "Trail"
+uniform float cycle_speed; // @min 0.1 @max 1.2 @step 0.02 @default 0.45 @label "Cycle Speed" @group "Timing"
+
+float ign(float2 p) {
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+float3 acesFilm(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float elasticStep(float t) {
+    float tc = saturate(t);
+    if (tc <= 0.0) return 0.0;
+    if (tc >= 1.0) return 1.0;
+    return 1.0 - exp(-7.5 * tc) * cos(16.0 * tc);
+}
+
+float2 evalSweechState(float phase) {
+    float p = frac(phase);
+    float s = p < 0.5 ? elasticStep(p * 2.4) : (1.0 - elasticStep((p - 0.5) * 2.4));
+    float p2 = frac(phase + 0.008);
+    float s2 = p2 < 0.5 ? elasticStep(p2 * 2.4) : (1.0 - elasticStep((p2 - 0.5) * 2.4));
+    float vel = clamp((s2 - s) * 18.0, -1.5, 1.5);
+    return float2(s * 2.0 - 1.0, vel);
+}
+
+float sdRoundedBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0, 0.0))) - r;
+}
+
+float3 evalOnionLattice(float2 uv, float time) {
+    float3 colBg = float3(0.110, 0.106, 0.102);
+    float3 colWhite = float3(0.960, 0.960, 0.955);
+    float3 colVermilion = float3(1.000, 0.294, 0.294);
+    float3 colCyan = float3(0.294, 1.000, 0.992);
+
+    float2 g = uv * grid_scale;
+    float2 id = floor(g + 0.5);
+    float2 local = g - id;
+
+    float gridLine = max(
+        smoothstep(0.015, 0.0, abs(abs(local.x) - 0.5)),
+        smoothstep(0.015, 0.0, abs(abs(local.y) - 0.5))
+    );
+    float3 col = colBg + float3(0.03, 0.03, 0.03) * gridLine;
+
+    float delay = (abs(id.x) + abs(id.y) * 0.5) * stagger_amt;
+    float basePhase = time * cycle_speed - delay;
+    float isAccent = step(0.82, frac(sin(dot(id, float2(12.9898, 78.233))) * 43758.5453));
+
+    for (int k = 4; k >= 0; k--) {
+        float fk = float(k);
+        float phase = basePhase - fk * onion_spread;
+        float2 st = evalSweechState(phase);
+        float shear = st.x * shear_amount;
+        float vel = st.y;
+
+        float2 q = local;
+        q.x -= q.y * shear;
+        q.x /= (1.0 + abs(vel) * 0.45);
+
+        float2 boxSize = isAccent > 0.5 ? float2(0.16, 0.16) : float2(0.14, 0.28);
+        float d = sdRoundedBox(q, boxSize, 0.035);
+        float mask = smoothstep(0.018, -0.012, d);
+
+        if (k == 0) {
+            float3 heroCol = lerp(colWhite, colVermilion, isAccent);
+            col = lerp(col, heroCol, mask);
+        } else {
+            float ghostAlpha = (1.0 - fk / 5.0) * 0.42 * smoothstep(0.04, 0.35, abs(vel));
+            float3 ghostTint = vel >= 0.0 ? colVermilion : colCyan;
+            col += ghostTint * mask * ghostAlpha;
+        }
+    }
+
+    col *= 1.08 - 0.32 * dot(uv, uv);
+    return col;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+
+    float tWrap = frac(hs_time / 600.0) * 600.0;
+    float3 col = evalOnionLattice(uv, tWrap);
+    col = acesFilm(col);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    col += (ign(fragCoord) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER
