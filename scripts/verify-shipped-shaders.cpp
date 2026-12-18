@@ -330,6 +330,18 @@ static const Contract contracts[] = {
  {"source.av4_sweech_lattice.effect",1,0,0,"0000",0,0},
  {"filter.av4_onion_shear.effect",0,0,0,"0000",0,0},
  {"filter.av4_rack_focus.effect",0,0,0,"0000",0,0},
+ {"source.triptych_magma_cauldrons.effect",1,0,0,"0000",0,0},
+ {"source.triptych_indigo_advection.effect",1,0,0,"0000",0,0},
+ {"filter.triptych_thermal_wake.effect",0,0,0,"0000",0,0},
+ {"filter.triptych_ink_bloom.effect",0,0,0,"0000",0,0},
+ {"source.knot_coral_exclusion.effect",1,0,0,"0000",0,0},
+ {"source.knot_dharmachakra_wheel.effect",1,0,0,"0000",0,0},
+ {"filter.knot_contour_repulsion.effect",0,0,0,"0000",0,0},
+ {"filter.knot_coral_relief.effect",0,0,0,"0000",0,0},
+ {"source.so_coral_knot.effect",1,0,0,"0000",0,0},
+ {"source.so_dharmachakra_gear.effect",1,0,0,"0000",0,0},
+ {"filter.so_editorial_repulsion.effect",0,0,0,"0000",0,0},
+ {"filter.so_coral_relief.effect",0,0,0,"0000",0,0},
  {"template.effect",0,0,0,"0000",0,0},
  {"warp_tape.effect",0,0,0,"0000",0,0},
 };
@@ -395,6 +407,9 @@ int main(int argc,char**argv){
  const bool igOnly=argc==4&&std::string(argv[3])=="--ig";
  const bool rpOnly=argc==4&&std::string(argv[3])=="--rp";
  const bool av4Only=argc==4&&std::string(argv[3])=="--av4";
+ const bool triptychOnly=argc==4&&std::string(argv[3])=="--triptych";
+ const bool knotOnly=argc==4&&std::string(argv[3])=="--knot";
+ const bool soOnly=argc==4&&std::string(argv[3])=="--so";
  const bool taikoOnly=argc==4&&std::string(argv[3])=="--taiko";
  const bool foundryOnly=argc==4&&std::string(argv[3])=="--foundry";
  const bool lookdevOnly=argc==4&&std::string(argv[3])=="--lookdev";
@@ -404,9 +419,9 @@ int main(int argc,char**argv){
  const bool latentOnly=argc==4&&std::string(argv[3])=="--latent";
  const bool stratosOnly=argc==4&&std::string(argv[3])=="--stratos";
  if(argc==4)files.erase(std::remove_if(files.begin(),files.end(),[&](const fs::path& p){
-     return astralOnly?p.filename().string().find(".astral_")==std::string::npos:shapesOnly?p.filename().string().find(".shapes_")==std::string::npos:cloudlabOnly?p.filename().string().find(".cloudlab_")==std::string::npos:matstudyOnly?p.filename().string().find(".matstudy_")==std::string::npos:bx3dOnly?p.filename().string().find(".bx3d_")==std::string::npos:bxvidOnly?p.filename().string().find(".bxvid_")==std::string::npos:xmasOnly?p.filename().string().find(".xmas_")==std::string::npos:igOnly?p.filename().string().find(".ig_")==std::string::npos:rpOnly?p.filename().string().find(".rp_")==std::string::npos:av4Only?p.filename().string().find(".av4_")==std::string::npos:diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
+     return astralOnly?p.filename().string().find(".astral_")==std::string::npos:shapesOnly?p.filename().string().find(".shapes_")==std::string::npos:cloudlabOnly?p.filename().string().find(".cloudlab_")==std::string::npos:matstudyOnly?p.filename().string().find(".matstudy_")==std::string::npos:bx3dOnly?p.filename().string().find(".bx3d_")==std::string::npos:bxvidOnly?p.filename().string().find(".bxvid_")==std::string::npos:xmasOnly?p.filename().string().find(".xmas_")==std::string::npos:igOnly?p.filename().string().find(".ig_")==std::string::npos:rpOnly?p.filename().string().find(".rp_")==std::string::npos:av4Only?p.filename().string().find(".av4_")==std::string::npos:triptychOnly?p.filename().string().find(".triptych_")==std::string::npos:knotOnly?p.filename().string().find(".knot_")==std::string::npos:soOnly?p.filename().string().find(".so_")==std::string::npos:diffusionOnly?p.filename().string().find(".diffusion_")==std::string::npos:numoOnly?p.filename().string().find(".numo_")==std::string::npos:celOnly?p.filename().string().find(".cel_")==std::string::npos:latentOnly?p.filename().string().find(".latent_")==std::string::npos:taikoOnly?p.filename().string().find(".taiko_")==std::string::npos:foundryOnly?p.filename().string().find(".foundry_")==std::string::npos:lookdevOnly?p.filename().string().find(".lookdev_")==std::string::npos:stratosOnly?p.filename().string().find(".stratos_")==std::string::npos:p.filename()!=argv[3];
  }),files.end());
- bool all=argc==4?files.size()==((diffusionOnly||igOnly||rpOnly||av4Only)?4:(astralOnly||shapesOnly||cloudlabOnly||matstudyOnly||bx3dOnly||bxvidOnly||xmasOnly||taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
+ bool all=argc==4?files.size()==((diffusionOnly||igOnly||rpOnly||av4Only||triptychOnly||knotOnly||soOnly)?4:(astralOnly||shapesOnly||cloudlabOnly||matstudyOnly||bx3dOnly||bxvidOnly||xmasOnly||taikoOnly||foundryOnly||lookdevOnly||stratosOnly||latentOnly||celOnly||numoOnly)?6:1):files.size()==sizeof(contracts)/sizeof(contracts[0]);
  for(auto&file:files){
  char label[512];auto rel="root/"+fs::relative(file,root).generic_string();
  if(!hs_shader_display_label_from_file(label,sizeof(label),rel.c_str(),file.c_str()))return 5;
@@ -470,7 +485,7 @@ int main(int argc,char**argv){
    std::cout<<"SHIPPED_ASTRAL "<<file.filename().string()<<" animated="<<animated<<" PASS="<<behavior<<std::endl;
  }
 
- if((file.filename().string().find(".shapes_")!=std::string::npos||file.filename().string().find(".cloudlab_")!=std::string::npos||file.filename().string().find(".matstudy_")!=std::string::npos||file.filename().string().find(".bx3d_")!=std::string::npos||file.filename().string().find(".bxvid_")!=std::string::npos||file.filename().string().find(".xmas_")!=std::string::npos||file.filename().string().find(".ig_")!=std::string::npos||file.filename().string().find(".rp_")!=std::string::npos||file.filename().string().find(".av4_")!=std::string::npos)&&state=="succeeded") {
+ if((file.filename().string().find(".shapes_")!=std::string::npos||file.filename().string().find(".cloudlab_")!=std::string::npos||file.filename().string().find(".matstudy_")!=std::string::npos||file.filename().string().find(".bx3d_")!=std::string::npos||file.filename().string().find(".bxvid_")!=std::string::npos||file.filename().string().find(".xmas_")!=std::string::npos||file.filename().string().find(".ig_")!=std::string::npos||file.filename().string().find(".rp_")!=std::string::npos||file.filename().string().find(".av4_")!=std::string::npos||file.filename().string().find(".triptych_")!=std::string::npos||file.filename().string().find(".so_")!=std::string::npos)&&state=="succeeded") {
    const bool isCloud=file.filename().string().find(".cloudlab_")!=std::string::npos;
    const bool isMat=file.filename().string().find(".matstudy_")!=std::string::npos;
    const bool isBx3d=file.filename().string().find(".bx3d_")!=std::string::npos;

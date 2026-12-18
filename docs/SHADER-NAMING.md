@@ -91,9 +91,9 @@ and preset IDs remain unchanged to avoid needless disruptions locally.
 **External Plugins** is independent of Category. It offers All shaders,
 No required external plugin, Requires external plugin, LLL.sight and
 Timeline. The default is All shaders. The same shared exact-ID flags
-drive the Qt Shader Manager. The 241-effect curated library declares
+drive the Qt Shader Manager. The 249-effect curated library declares
 31 Sight requirements, one Timeline requirement (Crowd Glow), and
-209 without a declared external plugin requirement. The filter does not
+217 without a declared external plugin requirement. The filter does not
 detect installed modules, test provider health or classify custom effects.
 Audio, texture bindings, native Face Mesh and optional enhancements
 remain separate input contracts. Required-plugin filtering is navigation,

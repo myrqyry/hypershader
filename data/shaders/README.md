@@ -174,3 +174,15 @@ Two horizon-pinch sources and two signal-driven echo/compression filters ported 
 ## Anime.js v4 Logo Reveal
 
 Two generative motion/lattice sources and two signal-driven onion-shear and rack-focus video filters ported from Anime.js v4 Logo Reveal. See [Anime.js v4 Logo Reveal](../../docs/animejs-v4-reveal.md).
+
+## Triptych Inertia Field
+
+Two generative inertial/advection sources and two signal-driven thermal and ink-bloom video filters ported from the Three.js / WebGL Triptych study. See [Triptych Inertia Field](../../docs/triptych-inertia-field.md).
+
+## Shape-Outside Editorial
+
+Two generative knot/gear sources and two signal-driven editorial repulsion and coral relief video filters ported from the Three.js `TorusKnotGeometry` + CSS `shape-outside` study. See [Shape-Outside Editorial](../../docs/shape-outside-editorial.md).
+
+## Coral Knot Editorial
+
+Two generative knot/wheel sources and two signal-driven contour-repulsion and specular-relief video filters ported from the Three.js TorusKnot and shape-outside editorial study. See [Coral Knot Editorial](../../docs/coral-knot-editorial.md).

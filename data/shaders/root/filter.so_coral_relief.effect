@@ -1,0 +1,86 @@
+// @label "Glossy Coral Specular Relief"
+// @description "3x3 Scharr normal reconstruction with GGX microfacet specular shading in coral enamel and aquamarine glaze."
+// Native implementation inspired by MeshStandardMaterial(color: #FF7F50, roughness: 0).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float relief_depth; // @min 0.5 @max 6 @step 0.1 @default 2.6 @label "Relief Depth" @group "Optics"
+uniform float roughness; // @min 0.04 @max 0.6 @step 0.01 @default 0.12 @label "Enamel Roughness" @group "Material"
+uniform float chroma_keep; // @min 0 @max 1 @step 0.02 @default 0.25 @label "Original Chroma" @group "Appearance"
+uniform float spec_boost; // @min 0.2 @max 2.5 @step 0.05 @default 1.2 @label "Specular Boost" @group "Lighting"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = clampUV(fragCoord / res);
+
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float3 COL_AQUA = float3(0.400, 0.804, 0.667);
+    float3 COL_CORAL = float3(1.000, 0.498, 0.314);
+    float3 COL_MOCCA = float3(1.000, 0.894, 0.710);
+
+    float2 texel = 1.5 / res;
+    float tl = luma(sampleStraight(uv + texel * float2(-1.0, -1.0)));
+    float tc = luma(sampleStraight(uv + texel * float2( 0.0, -1.0)));
+    float tr = luma(sampleStraight(uv + texel * float2( 1.0, -1.0)));
+    float ml = luma(sampleStraight(uv + texel * float2(-1.0,  0.0)));
+    float mc = luma(dry);
+    float mr = luma(sampleStraight(uv + texel * float2( 1.0,  0.0)));
+    float bl = luma(sampleStraight(uv + texel * float2(-1.0,  1.0)));
+    float bc = luma(sampleStraight(uv + texel * float2( 0.0,  1.0)));
+    float br = luma(sampleStraight(uv + texel * float2( 1.0,  1.0)));
+
+    float dx = (3.0 * tr + 10.0 * mr + 3.0 * br) - (3.0 * tl + 10.0 * ml + 3.0 * bl);
+    float dy = (3.0 * bl + 10.0 * bc + 3.0 * br) - (3.0 * tl + 10.0 * tc + 3.0 * tr);
+
+    float3 N = normalize(float3(-dx * relief_depth * 0.12, -dy * relief_depth * 0.12, 1.0));
+    float3 V = float3(0.0, 0.0, 1.0);
+    float3 L = normalize(float3(0.0, 6.0, 5.0));
+    float3 H = normalize(L + V);
+
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 0.001);
+    float NdotH = max(dot(N, H), 0.0);
+    float VdotH = max(dot(V, H), 0.0);
+
+    float rough = clamp(roughness, 0.04, 0.95);
+    float a = rough * rough;
+    float a2 = a * a;
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / max(3.14159265 * denom * denom, 0.00001);
+    float F = 0.04 + 0.96 * pow(max(saturate(1.0 - VdotH), 0.00001), 5.0);
+    float spec = D * F * 0.22 * spec_boost;
+
+    float3 glaze = lerp(COL_AQUA * 0.75, COL_CORAL, smoothstep(0.18, 0.78, mc));
+    float3 albedo = lerp(glaze, dry, saturate(chroma_keep));
+
+    float3 ambient = albedo * (0.42 + 0.15 * N.y);
+    float3 diffuse = albedo * NdotL * 0.78;
+    float3 rim = COL_MOCCA * pow(max(1.0 - NdotV, 0.00001), 3.0) * 0.55;
+
+    float3 wet = acesToneMap(ambient + diffuse + float3(spec, spec, spec) + rim);
+    fragColor = float4(lerp(dry, wet, saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

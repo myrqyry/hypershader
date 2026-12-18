@@ -1,0 +1,137 @@
+// @label "Coral Knot & Exclusion Field"
+// @description "Sphere-traced (2,3) torus knot in glossy coral enamel with ray-miss shape-outside deflection of aquamarine editorial text ribbons."
+// Native implementation inspired by the Three.js TorusKnot + shape-outside editorial experiment.
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float orbit_speed; // @min 0 @max 2 @step 0.05 @default 0.45 @label "Orbit Speed" @group "Motion"
+uniform float surface_rough; // @min 0.03 @max 0.6 @step 0.01 @default 0.06 @label "Roughness" @group "Material"
+uniform float line_density; // @min 10 @max 60 @step 1 @default 28 @label "Text Line Density" @group "Editorial"
+uniform float shape_margin; // @min 0.05 @max 0.8 @step 0.02 @default 0.28 @label "Shape Margin" @group "Editorial"
+uniform float repulsion; // @min 0 @max 0.8 @step 0.02 @default 0.35 @label "Line Repulsion" @group "Editorial"
+
+float2 rot2(float2 p, float a) {
+    float s = sin(a), c = cos(a);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+float3 acesToneMap(float3 x) {
+    x = max(x, float3(0.0, 0.0, 0.0));
+    return saturate((x * (2.51 * x + 0.03)) / max(x * (2.43 * x + 0.59) + 0.14, float3(0.00001, 0.00001, 0.00001)));
+}
+
+float hash12(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float sdTorusKnot23(float3 p) {
+    float r = length(p.xz) - 1.15;
+    float theta = atan2(p.z, p.x);
+    float2 q = rot2(float2(r, p.y), 1.5 * theta);
+    q.x = abs(q.x) - 0.36;
+    return (length(q) - 0.26) * 0.65;
+}
+
+float mapScene(float3 p, float t) {
+    p.xz = rot2(p.xz, t * orbit_speed);
+    p.yz = rot2(p.yz, 0.45 * sin(t * orbit_speed * 0.7) + 0.25);
+    return sdTorusKnot23(p);
+}
+
+float3 calcNormal(float3 p, float t) {
+    float2 e = float2(0.0015, -0.0015);
+    float3 n = e.xyy * mapScene(p + e.xyy, t) +
+               e.yyx * mapScene(p + e.yyx, t) +
+               e.yxy * mapScene(p + e.yxy, t) +
+               e.xxx * mapScene(p + e.xxx, t);
+    float len = length(n);
+    return len > 0.000001 ? (n / len) : float3(0.0, 1.0, 0.0);
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = (fragCoord - 0.5 * res) / res.y;
+    uv.y = -uv.y;
+    float t = frac(hs_time / 600.0) * 600.0;
+
+    float3 COL_AQUA = float3(0.400, 0.804, 0.667);
+    float3 COL_CORAL = float3(1.000, 0.498, 0.314);
+    float3 COL_SLATE = float3(0.439, 0.502, 0.565);
+    float3 COL_MOCCA = float3(1.000, 0.894, 0.710);
+    float3 COL_WHITE = float3(0.985, 0.990, 0.995);
+
+    float3 ro = float3(0.0, 0.55, 5.2);
+    float3 ww = normalize(-ro);
+    float3 uu = normalize(cross(ww, float3(0.0, 1.0, 0.0)));
+    float3 vv = cross(uu, ww);
+    float3 rd = normalize(uv.x * uu + uv.y * vv + 2.35 * ww);
+
+    float dist = 0.0;
+    float minApproach = 10.0;
+    bool hit = false;
+    for (int i = 0; i < 64; i++) {
+        float3 p = ro + rd * dist;
+        float d = mapScene(p, t);
+        minApproach = min(minApproach, max(d, 0.0));
+        if (d < 0.0018) {
+            hit = true;
+            break;
+        }
+        dist += d;
+        if (dist > 14.0) break;
+    }
+
+    float3 col;
+    if (hit) {
+        float3 p = ro + rd * dist;
+        float3 N = calcNormal(p, t);
+        float3 V = -rd;
+        float3 L = normalize(float3(0.0, 6.0, 5.0));
+        float3 H = normalize(L + V);
+
+        float NdotL = max(dot(N, L), 0.0);
+        float NdotV = max(dot(N, V), 0.001);
+        float NdotH = max(dot(N, H), 0.0);
+        float VdotH = max(dot(V, H), 0.0);
+
+        float rough = clamp(surface_rough, 0.03, 0.95);
+        float a = rough * rough;
+        float a2 = a * a;
+        float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+        float D = a2 / max(3.14159265 * denom * denom, 0.00001);
+        float F = 0.04 + 0.96 * pow(saturate(1.0 - VdotH), 5.0);
+        float spec = D * F * 0.35;
+
+        float3 ambient = COL_CORAL * (0.38 + 0.22 * (0.5 + 0.5 * N.y)) * lerp(float3(1.0, 1.0, 1.0), COL_AQUA, 0.25);
+        float3 diffuse = COL_CORAL * NdotL * 0.85;
+        float3 fresnelRim = lerp(COL_MOCCA, COL_WHITE, 0.5) * pow(saturate(1.0 - NdotV), 4.0) * 0.45;
+        col = ambient + diffuse + float3(spec, spec, spec) + fresnelRim;
+    } else {
+        col = COL_AQUA;
+        float marginMask = smoothstep(shape_margin * 0.65, shape_margin * 1.15, minApproach);
+        float contourRing = exp(-pow((minApproach - shape_margin * 0.78) * 28.0, 2.0));
+
+        float sgnY = uv.y >= 0.0 ? 1.0 : -1.0;
+        float deflect = (1.0 - marginMask) * repulsion * sgnY;
+        float lineCoord = (uv.y + deflect) * line_density;
+        float lineId = floor(lineCoord);
+        float lineFrac = frac(lineCoord);
+
+        float barMask = smoothstep(0.18, 0.24, lineFrac) * (1.0 - smoothstep(0.56, 0.62, lineFrac));
+        float wordNoise = hash12(float2(floor(uv.x * 9.0 + hash12(float2(lineId, 1.7)) * 4.0), lineId));
+        float wordMask = step(0.16, wordNoise);
+        float pageMask = smoothstep(0.88, 0.84, abs(uv.x)) * smoothstep(0.46, 0.43, abs(uv.y));
+
+        col = lerp(col, COL_WHITE, barMask * wordMask * marginMask * pageMask * 0.72);
+        col = lerp(col, COL_SLATE, contourRing * 0.38);
+    }
+
+    col = acesToneMap(col);
+    col = pow(max(col, float3(0.0001, 0.0001, 0.0001)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    col += (hash12(fragCoord + frac(t)) - 0.5) / 255.0;
+
+    fragColor = float4(saturate(col), 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

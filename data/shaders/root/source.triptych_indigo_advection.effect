@@ -1,0 +1,82 @@
+// @label "Nested Indigo Advection"
+// @description "Two-stage q -> r fBm fluid warp with sumi-indigo void blending, violet-cyan rim caustics and luma-weighted grain."
+// Native implementation inspired by Three.js / WebGL Triptych (inkBloom + ghostly).
+#include "../../stdlib/hypershader_standard.glsl"
+
+uniform float drift_speed; // @min 0 @max 2 @step 0.05 @default 0.3 @label "Drift Speed" @group "Motion"
+uniform float ink_scale; // @min 0.5 @max 3.5 @step 0.05 @default 1.35 @label "Ink Scale" @group "Geometry"
+uniform float warp_depth; // @min 0.2 @max 2.8 @step 0.05 @default 1.45 @label "Warp Nesting" @group "Fluid"
+uniform float caustic_rim; // @min 0 @max 1.5 @step 0.05 @default 0.65 @label "Caustic Rim" @group "Lighting"
+uniform float film_grain; // @min 0 @max 0.15 @step 0.005 @default 0.025 @label "Film Grain" @group "Appearance"
+
+float hash21(float2 p) {
+    p = frac(p * float2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return frac(p.x * p.y);
+}
+
+float noise2(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(
+        lerp(hash21(i), hash21(i + float2(1.0, 0.0)), f.x),
+        lerp(hash21(i + float2(0.0, 1.0)), hash21(i + float2(1.0, 1.0)), f.x),
+        f.y
+    );
+}
+
+float fbm4(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise2(p);
+        p = float2(0.8 * p.x + 0.6 * p.y, -0.6 * p.x + 0.8 * p.y) * 2.03;
+        a *= 0.5;
+    }
+    return v;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float aspect = res.x / res.y;
+    float2 p = (fragCoord * 2.0 - res) / res.y;
+    p.y = -p.y;
+    float tScale = max(drift_speed, 0.05);
+
+    float t = hs_time;
+    float2 sp = p * ink_scale;
+
+    float2 q = float2(
+        fbm4(sp + t * 0.25 * tScale),
+        fbm4(sp + float2(1.8, 3.4) - t * 0.22 * tScale)
+    );
+    float2 r = float2(
+        fbm4(sp + q * warp_depth + float2(5.5, 7.3) + t * 0.35 * tScale),
+        fbm4(sp + q * warp_depth + float2(8.3, 2.8) - t * 0.30 * tScale)
+    );
+
+    float ink = fbm4(sp + r * 0.75);
+    float breathe = 0.85 + 0.15 * sin(t * 0.55 + frac(hs_time * 0.35) * 3.14159);
+    float d = length(p);
+    float aperture = 1.0 - smoothstep(0.15 * breathe, 1.35 * breathe, d - ink * 0.35);
+
+    float3 voidCol = float3(0.01, 0.005, 0.03);
+    float3 indigoCol = float3(0.09, 0.02, 0.28);
+    float3 rimCol = lerp(float3(0.35, 0.18, 0.75), float3(0.20, 0.72, 0.88), saturate(r.x));
+
+    float filament = pow(max(abs(r.x - q.y), 0.0001), 1.6);
+    float vapor = pow(max(ink, 0.0001), 2.1);
+
+    float3 col = lerp(voidCol, indigoCol, saturate(vapor * 1.6));
+    col += rimCol * filament * caustic_rim * smoothstep(0.25, 0.85, ink);
+    col *= aperture;
+
+    col = col / (1.0 + col * 0.55);
+    float grain = hash21(fragCoord + frac(hs_time) * 100.0) * 2.0 - 1.0;
+    col = saturate(col + grain * film_grain * (col + 0.04));
+
+    fragColor = float4(col, 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

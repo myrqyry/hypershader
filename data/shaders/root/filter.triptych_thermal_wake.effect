@@ -1,0 +1,102 @@
+// @label "Thermal Wake & Crust Relief"
+// @description "Sobel edge ignition with fBm crust fracturing, thermal magma ramp, slate retention and luma-weighted film grain."
+// Native implementation inspired by Three.js / WebGL Triptych (molten + FilmGrainShader).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float edge_sens; // @min 0.2 @max 6 @step 0.1 @default 2.4 @label "Edge Ignition" @group "Detection"
+uniform float crust_speed; // @min 0 @max 3 @step 0.05 @default 0.85 @label "Crust Boil Speed" @group "Motion"
+uniform float slate_preserve; // @min 0 @max 1 @step 0.05 @default 0.35 @label "Footage Retain" @group "Appearance"
+uniform float film_grain; // @min 0 @max 0.15 @step 0.005 @default 0.03 @label "Film Grain" @group "Appearance"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma709(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.5);
+    return frac(p.x * p.y);
+}
+
+float noise2(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(
+        lerp(hash21(i), hash21(i + float2(1.0, 0.0)), f.x),
+        lerp(hash21(i + float2(0.0, 1.0)), hash21(i + float2(1.0, 1.0)), f.x),
+        f.y
+    );
+}
+
+float fbm3(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; i++) {
+        v += a * noise2(p);
+        p = p * 2.05 + float2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float3 moltenRamp(float h) {
+    float3 crust = float3(0.14, 0.03, 0.015);
+    float3 magma = float3(1.00, 0.30, 0.02);
+    float3 core = float3(1.00, 0.92, 0.42);
+    float3 c = lerp(crust, magma, smoothstep(0.08, 0.52, h));
+    return lerp(c, core, smoothstep(0.76, 1.0, h));
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 invRes = 1.0 / res;
+    float2 uv = clampUV(fragCoord * invRes);
+
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float tl = luma709(sampleStraight(uv + invRes * float2(-1.0, -1.0)));
+    float tc = luma709(sampleStraight(uv + invRes * float2( 0.0, -1.0)));
+    float tr = luma709(sampleStraight(uv + invRes * float2( 1.0, -1.0)));
+    float ml = luma709(sampleStraight(uv + invRes * float2(-1.0,  0.0)));
+    float mr = luma709(sampleStraight(uv + invRes * float2( 1.0,  0.0)));
+    float bl = luma709(sampleStraight(uv + invRes * float2(-1.0,  1.0)));
+    float bc = luma709(sampleStraight(uv + invRes * float2( 0.0,  1.0)));
+    float br = luma709(sampleStraight(uv + invRes * float2( 1.0,  1.0)));
+
+    float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+    float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+    float edgeMag = sqrt(max(gx * gx + gy * gy, 0.0));
+
+    float baseLuma = luma709(dry);
+    float t = frac(hs_time / 600.0) * 600.0 * crust_speed;
+    float aspect = res.x / res.y;
+    float crust = fbm3(uv * float2(aspect, 1.0) * 10.0 - float2(0.0, t * 0.45));
+
+    float heat = saturate(edgeMag * edge_sens * (0.65 + 0.7 * crust) + pow(max(baseLuma, 0.0001), 3.0) * 0.45);
+    float3 molten = moltenRamp(heat) * (0.25 + 1.35 * heat);
+
+    float3 slate = lerp(float3(baseLuma * 0.28, baseLuma * 0.22, baseLuma * 0.20), dry, saturate(slate_preserve));
+    float3 wet = slate + molten;
+    wet = wet / (1.0 + wet * 0.45);
+
+    float grain = hash21(fragCoord + frac(hs_time) * 100.0) * 2.0 - 1.0;
+    wet = saturate(wet + grain * film_grain * wet);
+
+    fragColor = float4(lerp(dry, wet, saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

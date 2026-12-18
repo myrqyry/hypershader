@@ -1,0 +1,90 @@
+// @label "Ink-Bloom Structure Advection"
+// @description "Two-stage q -> r fBm shadow advection with sumi-indigo tinting and highlight anchoring over live video."
+// Native implementation inspired by Three.js / WebGL Triptych (inkBloom + ghostly).
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/feedback.glsl"
+
+uniform float effect_mix; // @min 0 @max 1 @step 0.01 @default 1 @label "Mix" @group "Appearance"
+uniform float advect_strength; // @min 0 @max 0.06 @step 0.001 @default 0.018 @label "Ink Bleed Strength" @group "Fluid"
+uniform float flow_speed; // @min 0 @max 2 @step 0.05 @default 0.35 @label "Flow Speed" @group "Motion"
+uniform float indigo_tint; // @min 0 @max 1 @step 0.05 @default 0.45 @label "Sumi Indigo Tint" @group "Appearance"
+uniform float highlight_lock; // @min 0 @max 1 @step 0.05 @default 0.75 @label "Highlight Anchor" @group "Keying"
+
+float2 clampUV(float2 uv) {
+    return clamp(uv, float2(0.001, 0.001), float2(0.999, 0.999));
+}
+
+float luma709(float3 c) {
+    return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+float3 sampleStraight(float2 uv) {
+    return hs_feedback_straight(texture(image, clampUV(uv)));
+}
+
+float hash21(float2 p) {
+    p = frac(p * float2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return frac(p.x * p.y);
+}
+
+float noise2(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(
+        lerp(hash21(i), hash21(i + float2(1.0, 0.0)), f.x),
+        lerp(hash21(i + float2(0.0, 1.0)), hash21(i + float2(1.0, 1.0)), f.x),
+        f.y
+    );
+}
+
+float fbm3(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; i++) {
+        v += a * noise2(p);
+        p = float2(0.8 * p.x + 0.6 * p.y, -0.6 * p.x + 0.8 * p.y) * 2.03;
+        a *= 0.5;
+    }
+    return v;
+}
+
+void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
+    float2 res = max(hs_resolution.xy, float2(1.0, 1.0));
+    float2 uv = clampUV(fragCoord / res);
+
+    float4 src = texture(image, uv);
+    float3 dry = hs_feedback_straight(src);
+    fragColor = float4(dry, src.a);
+    if (effect_mix <= 0.00001 || src.a <= 0.00001) return;
+
+    float aspect = res.x / res.y;
+    float2 p = uv * float2(aspect, 1.0) * 3.5;
+    float t = frac(hs_time / 600.0) * 600.0 * flow_speed;
+
+    float2 q = float2(
+        fbm3(p + t * 0.12),
+        fbm3(p + float2(1.8, 3.4) - t * 0.09)
+    );
+    float2 r = float2(
+        fbm3(p + q * 1.4 + float2(5.5, 7.3) + t * 0.15),
+        fbm3(p + q * 1.4 + float2(8.3, 2.8) - t * 0.11)
+    ) - 0.5;
+
+    float baseLuma = luma709(dry);
+    float shadowMask = pow(max(1.0 - baseLuma * saturate(highlight_lock), 0.0001), 1.6);
+    float2 dispScale = float2(1.0 / max(aspect, 0.0001), 1.0);
+
+    float3 advCol = sampleStraight(uv + r * advect_strength * shadowMask * dispScale);
+    float3 advCol2 = sampleStraight(uv + r * advect_strength * 0.5 * shadowMask * dispScale);
+    float3 blended = lerp(advCol, advCol2, 0.4);
+
+    float3 indigoInk = float3(0.06, 0.015, 0.18);
+    float inkDensity = smoothstep(0.55, 0.05, luma709(blended)) * shadowMask;
+    float3 wet = lerp(blended, lerp(blended, indigoInk, 0.65), inkDensity * saturate(indigo_tint));
+
+    fragColor = float4(lerp(dry, saturate(wet), saturate(effect_mix)), src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER
