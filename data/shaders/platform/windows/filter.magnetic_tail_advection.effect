@@ -1,0 +1,100 @@
+// Auto-generated Windows variant.
+// Do not edit directly; update the source shader and re-run
+// tools/shader_tools/generate_platform_variants.py
+
+#include "../../stdlib/hypershader_standard.glsl"
+
+// @min 0.0 @max 1.0 @step 0.01 @default 1.0 @label "Mix"
+uniform float u_mix = 1.0;
+
+// @min 0.0 @max 0.48 @step 0.01 @default 0.30 @label "Horizon Split"
+uniform float u_horizonSplit = 0.30;
+
+// @min 0.005 @max 0.12 @step 0.002 @default 0.045 @label "Tail Span"
+uniform float u_tailSpan = 0.045;
+
+// @min 0.15 @max 0.90 @step 0.01 @default 0.52 @label "Luma Threshold"
+uniform float u_lumaThresh = 0.52;
+
+// @min 0.0 @max 2.0 @step 0.05 @default 0.95 @label "Tail Gain"
+// @audio "level" @gain 0.45 @smooth 0.65
+uniform float u_tailGain = 0.95;
+
+float hs_hash12(vec2 p)
+{
+    vec3 p3 = frac(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float hs_luminance(vec3 c)
+{
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+vec4 hs_sample_safe(vec2 uv)
+{
+    return texture(image, clamp(uv, vec2(0.001), vec2(0.999)));
+}
+
+vec3 hs_screen_blend(vec3 base, vec3 top)
+{
+    return 1.0 - (1.0 - clamp(base, 0.0, 1.0)) * (1.0 - clamp(top, 0.0, 1.0));
+}
+
+vec3 hs_compute_magnetic_tail(vec2 uv, float t)
+{
+    float distCenter = abs(uv.y - 0.5) * 2.0;
+    float horizonWeight = smoothstep(u_horizonSplit, 0.98, distCenter);
+
+    float bandId = floor(uv.y * 90.0);
+    float timeBucket = floor(mod(t, 600.0) * 18.0);
+    float bandRnd = hs_hash12(vec2(bandId, timeBucket));
+    float dir = (bandRnd > 0.5) ? 1.0 : -1.0;
+
+    float reach = u_tailSpan * (0.35 + 0.65 * horizonWeight) * (0.6 + 0.8 * bandRnd);
+
+    vec3 accum = vec3(0.0);
+    float weightSum = 1e-5;
+
+    for (int i = 1; i <= 8; i++)
+    {
+        float fi = float(i) / 8.0;
+        vec2 tapUV = uv + vec2(dir * fi * reach, 0.0);
+        vec3 tapCol = hs_sample_safe(tapUV).rgb;
+
+        float luma = hs_luminance(tapCol);
+        float energy = smoothstep(u_lumaThresh, 1.0, luma);
+
+        float decay = exp(-fi * 2.6);
+        float w = decay * energy;
+
+        vec3 tint = mix(vec3(1.0, 0.92, 0.82), vec3(0.65, 0.85, 1.0), fi);
+        accum += tapCol * tint * w;
+        weightSum += decay;
+    }
+
+    return (accum / weightSum) * (0.35 + 0.65 * horizonWeight) * u_tailGain;
+}
+
+void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord)
+{
+    vec2 res = max(hs_resolution.xy, vec2(1.0));
+    vec2 uv = fragCoord / res;
+    vec4 src = hs_sample_safe(uv);
+
+    if (u_mix <= 0.0001)
+    {
+        fragColor = src;
+        return;
+    }
+
+    vec3 tail = hs_compute_magnetic_tail(uv, hs_time);
+    vec3 wet = hs_screen_blend(src.rgb, tail);
+    wet = clamp((wet - 0.5) * 1.08 + 0.5, 0.0, 1.0);
+
+    vec3 finalCol = mix(src.rgb, wet, clamp(u_mix, 0.0, 1.0));
+    fragColor = vec4(finalCol, src.a);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

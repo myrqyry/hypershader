@@ -1,0 +1,125 @@
+// Auto-generated Windows variant.
+// Do not edit directly; update the source shader and re-run
+// tools/shader_tools/generate_platform_variants.py
+
+#include "../../stdlib/hypershader_standard.glsl"
+
+// @min 0.05 @max 0.48 @step 0.01 @default 0.26 @label "Horizon Split"
+uniform float u_horizonSplit = 0.26;
+
+// @min 0.05 @max 0.65 @step 0.01 @default 0.28 @label "Tail Length"
+uniform float u_tailLength = 0.28;
+
+// @min 12.0 @max 80.0 @step 1.0 @default 36.0 @label "Lane Density"
+uniform float u_density = 36.0;
+
+// @min 0.2 @max 4.0 @step 0.05 @default 1.35 @label "Sweep Speed"
+// @audio "level" @gain 0.4 @smooth 0.65
+uniform float u_speed = 1.35;
+
+// @min 0.0 @max 2.0 @step 0.05 @default 0.85 @label "Phosphor Bloom"
+// @audio "treble" @gain 0.35 @smooth 0.7
+uniform float u_bloom = 0.85;
+
+float hs_hash12(vec2 p)
+{
+    vec3 p3 = frac(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+vec2 hs_hash22(vec2 p)
+{
+    vec3 p3 = frac(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+vec3 hs_aces_tone_map(vec3 x)
+{
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+vec3 hs_phosphor_palette(float t)
+{
+    vec3 cold = vec3(0.18, 0.62, 0.85);
+    vec3 warm = vec3(1.00, 0.82, 0.58);
+    vec3 core = vec3(0.96, 0.98, 1.00);
+    vec3 col = mix(cold, warm, smoothstep(0.15, 0.85, t));
+    return mix(col, core, smoothstep(0.75, 1.0, t));
+}
+
+vec2 hs_tracking_layer(vec2 uv, float t, float lanes, float seedOffset)
+{
+    float distFromCenter = abs(uv.y - 0.5) * 2.0;
+    float horizonMask = smoothstep(u_horizonSplit, 0.95, distFromCenter);
+
+    float rowId = floor(uv.y * lanes);
+    float rowLocalY = frac(uv.y * lanes) - 0.5;
+
+    float laneRand = hs_hash12(vec2(rowId, seedOffset));
+    float dir = (laneRand > 0.5) ? 1.0 : -1.0;
+    float laneSpeed = u_speed * (0.65 + 0.85 * hs_hash12(vec2(rowId, seedOffset + 19.7)));
+
+    float adv = mod(t * laneSpeed, 100.0) * 0.25;
+    float coord = uv.x * (1.2 + laneRand * 1.4) - dir * adv + laneRand * 7.13;
+    float phase = frac(coord);
+    float cellId = floor(coord);
+
+    vec2 cellRnd = hs_hash22(vec2(cellId + rowId * 13.7, seedOffset));
+
+    float spawnProb = mix(0.08, 0.88, horizonMask);
+    float activeMask = step(1.0 - spawnProb, cellRnd.x);
+
+    float headPos = 0.15 + 0.7 * cellRnd.y;
+    float d = (dir > 0.0) ? (headPos - phase) : (phase - headPos);
+    d = frac(d);
+
+    float tailLen = max(0.02, u_tailLength * (0.4 + 0.9 * cellRnd.y));
+    float tailProfile = exp(-d / tailLen) * smoothstep(0.0, 0.015, d);
+
+    float radius = mix(0.32, 0.04, clamp(d / (tailLen * 2.5), 0.0, 1.0));
+    float vertSharp = exp(-(rowLocalY * rowLocalY) / max(radius * radius * 0.18, 1e-4));
+    float vertBlur = exp(-(rowLocalY * rowLocalY) / max(radius * radius * 1.45, 1e-4));
+
+    float coreEnergy = activeMask * tailProfile * vertSharp * (0.35 + 0.65 * horizonMask);
+    float haloEnergy = activeMask * tailProfile * vertBlur * (0.25 + 0.75 * horizonMask);
+    return vec2(coreEnergy, haloEnergy);
+}
+
+void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord)
+{
+    vec2 res = max(hs_resolution.xy, vec2(1.0));
+    vec2 uv = fragCoord / res;
+    vec2 p = (fragCoord - 0.5 * res) / max(res.y, 1.0);
+
+    float r2 = dot(p, p);
+    float vignette = smoothstep(1.35, 0.18, r2);
+
+    float centerGlow = exp(-abs(uv.y - 0.5) * 4.5) * 0.06;
+    vec3 col = vec3(0.015, 0.024, 0.036) + vec3(0.04, 0.09, 0.13) * centerGlow;
+
+    float t = mod(hs_time, 3600.0);
+    vec2 l1 = hs_tracking_layer(uv, t, u_density, 1.0);
+    vec2 l2 = hs_tracking_layer(uv, t, u_density * 1.85, 17.3);
+    vec2 l3 = hs_tracking_layer(uv, t, u_density * 0.55, 41.9);
+
+    float core = l1.x * 0.85 + l2.x * 0.55 + l3.x * 0.45;
+    float halo = l1.y * 0.70 + l2.y * 0.45 + l3.y * 0.60;
+
+    float temp = clamp(core * 0.9 + abs(uv.y - 0.5) * 0.5, 0.0, 1.0);
+    col += hs_phosphor_palette(temp) * core * 1.45;
+    col += vec3(0.22, 0.58, 0.82) * halo * u_bloom * 0.55;
+
+    float dither = (hs_hash12(fragCoord + frac(t) * 100.0) - 0.5) / 255.0;
+    col = hs_aces_tone_map(col * vignette) + dither;
+    col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+    fragColor = vec4(col, 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER

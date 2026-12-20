@@ -1,0 +1,107 @@
+#include "../../stdlib/hypershader_standard.glsl"
+
+// @min 2.0 @max 20.0 @step 0.5 @default 6.0 @label "Channel Dwell (s)"
+uniform float u_channelDwell = 6.0;
+
+// @min 0.3 @max 2.5 @step 0.05 @default 1.1 @label "Static Window (s)"
+uniform float u_staticWindow = 1.1;
+
+// @min 3.0 @max 16.0 @step 0.25 @default 7.5 @label "Carrier Scale"
+uniform float u_carrierScale = 7.5;
+
+// @min 0.5 @max 2.5 @step 0.05 @default 1.35 @label "Glow Power"
+// @audio "treble" @gain 0.4 @smooth 0.65
+uniform float u_glowPower = 1.35;
+
+float hs_hash12(vec2 p)
+{
+    vec3 p3 = frac(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+vec3 hs_cosine_palette(float t, vec3 a, vec3 b, vec3 c, vec3 d)
+{
+    return a + b * cos(6.2831853 * (c * t + d));
+}
+
+vec3 hs_aces_tone_map(vec3 x)
+{
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+vec3 hs_evaluate_channel(vec2 p, float t, float chIndex)
+{
+    float angleBase = chIndex * 0.8975979;
+    float freqMod = 1.0 + 0.18 * sin(chIndex * 2.1);
+    float field = 0.0;
+
+    for (int i = 0; i < 4; i++)
+    {
+        float fi = float(i);
+        float ang = angleBase + fi * (0.785398 + 0.15 * chIndex);
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float waveFreq = u_carrierScale * freqMod * (1.0 + 0.35 * fi);
+        float dirSign = (mod(fi, 2.0) < 0.5) ? 1.0 : -1.0;
+        float phase = dot(p, dir) * waveFreq + t * (1.1 + 0.35 * fi) * dirSign;
+        phase += sin(length(p) * (3.0 + chIndex) - t * 0.8) * 0.65;
+        field += sin(phase);
+    }
+    field *= 0.25;
+
+    float crest = pow(max(1.0 - abs(field), 0.0), 4.0);
+    float ribbon = smoothstep(0.15, 0.95, abs(field));
+
+    vec3 phaseShift = vec3(0.00, 0.22, 0.48) + chIndex * 0.142857;
+    vec3 col = hs_cosine_palette(
+        field * 0.35 + length(p) * 0.25,
+        vec3(0.32, 0.34, 0.38),
+        vec3(0.38, 0.36, 0.34),
+        vec3(1.0, 0.9, 0.8),
+        phaseShift
+    );
+
+    return col * (ribbon * 0.45 + crest * u_glowPower);
+}
+
+void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord)
+{
+    vec2 res = max(hs_resolution.xy, vec2(1.0));
+    vec2 uv = fragCoord / res;
+    vec2 p = (fragCoord - 0.5 * res) / max(res.y, 1.0);
+
+    float cycle = max(u_channelDwell, u_staticWindow + 0.5);
+    float totalLoop = cycle * 7.0;
+    float tWrap = mod(hs_time, totalLoop);
+
+    float chCurr = floor(tWrap / cycle);
+    float chNext = mod(chCurr + 1.0, 7.0);
+    float localT = mod(tWrap, cycle);
+
+    float transStart = cycle - u_staticWindow;
+    float transNorm = clamp((localT - transStart) / max(u_staticWindow, 1e-4), 0.0, 1.0);
+    float desync = smoothstep(0.0, 1.0, sin(transNorm * 3.14159265));
+
+    float tearBand = hs_hash12(vec2(floor(uv.y * 42.0), floor(hs_time * 24.0)));
+    vec2 pWarped = p;
+    pWarped.x += (tearBand - 0.5) * 0.22 * desync;
+
+    float blend = smoothstep(0.35, 0.65, transNorm);
+    vec3 colCurr = hs_evaluate_channel(pWarped, tWrap, chCurr);
+    vec3 colNext = hs_evaluate_channel(pWarped, tWrap, chNext);
+    vec3 carrier = mix(colCurr, colNext, blend);
+
+    float snow = hs_hash12(fragCoord + frac(hs_time * 59.94) * 512.0);
+    float coarseSnow = hs_hash12(floor(fragCoord * 0.35) + floor(hs_time * 30.0) * 17.0);
+    vec3 rfStatic = vec3(mix(snow, coarseSnow, 0.45)) * vec3(0.88, 0.94, 1.0);
+
+    vec3 col = mix(carrier, rfStatic * 0.85 + carrier * 0.25, desync * 0.82);
+
+    float vig = smoothstep(1.38, 0.2, dot(p, p));
+    col = hs_aces_tone_map(col * vig);
+    col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+
+    fragColor = vec4(col, 1.0);
+}
+
+HYPERSHADER_PIXEL_WRAPPER
