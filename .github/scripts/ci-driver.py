@@ -133,6 +133,8 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     env["LD_LIBRARY_PATH"] = str(prefix / "lib")
     env["LIBGL_ALWAYS_SOFTWARE"] = "1"
     env["HS_AUDIT_LOG"] = str(work / "shader-audit.log")
+    # Software rendering must cover the whole catalog, not stop at the older time budget.
+    env.setdefault("HS_AUDIT_TIMEOUT", "480")
     run("bash", ROOT / "scripts/verify-shipped-shaders.sh", binary, data, env=env)
     log = (work / "shader-audit.log").read_text(errors="replace")
     expected = {p.name for p in (data / "shaders/root").glob("*.effect")}
