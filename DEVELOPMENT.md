@@ -242,7 +242,8 @@ CPU/GPU parity.
 
 Install optional dependencies from
 [tools/requirements-diffusion-curves.txt](tools/requirements-diffusion-curves.txt)
-in a dedicated environment.
+in a dedicated environment. On Ubuntu, the PyQt6 editor also requires
+`libegl1` and `libgl1`, including with the offscreen Qt platform.
 
 ### Native rendering tests
 
