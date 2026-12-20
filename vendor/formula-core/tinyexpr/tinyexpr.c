@@ -67,6 +67,19 @@ enum {
 
 enum {TE_CONSTANT = 1};
 
+/* Keep the ISO C flexible array out of C++ translation units. */
+#ifdef __CC_ARM
+#pragma anon_unions
+#endif
+
+
+struct te_expr {
+    int type;
+    union {double value; const double *bound; const void *function;};
+    void *parameters[];
+};
+
+
 
 typedef struct state {
     const char *next;

@@ -32,16 +32,8 @@ extern "C" {
 #endif
 
 
-#ifdef __CC_ARM
-#pragma anon_unions
-#endif
-
-
-typedef struct te_expr {
-    int type;
-    union {double value; const double *bound; const void *function;};
-    void *parameters[];
-} te_expr;
+/* Expression layout is private to the C implementation. */
+typedef struct te_expr te_expr;
 
 
 enum {
