@@ -135,6 +135,10 @@ static bool animeReference(const Frame& src,const Frame& actual,const AnimeLayer
 // catalog requires an intentional role/input/fallback expectation here.
 struct Contract {const char* file; bool source,audio,sight; const char* slots; bool absentPass, absentTransparent;};
 static const Contract contracts[] = {
+ {"gen_bipolar_tracking_horizon.effect",1,1,0,"0000",0,0},
+ {"gen_seven_channel_carrier.effect",1,1,0,"0000",0,0},
+ {"filter.magnetic_tail_advection.effect",0,1,0,"0000",0,0},
+ {"filter.tri_phase_carrier_demodulator.effect",0,1,0,"0000",0,0},
  {"audio_demo.effect",1,1,0,"0000",0,0},
  {"filter.afterimage_press.effect",0,1,0,"0000",0,0},
  {"filter.temporal_ghosts.effect",0,0,1,"0000",0,0},
@@ -338,7 +342,7 @@ static const Contract contracts[] = {
  {"source.knot_dharmachakra_wheel.effect",1,0,0,"0000",0,0},
  {"filter.knot_contour_repulsion.effect",0,0,0,"0000",0,0},
  {"filter.knot_coral_relief.effect",0,0,0,"0000",0,0},
- {"source.so_coral_knot.effect",1,0,0,"0000",0,0},
+ {"filter.xmas_frost_melt.effect",0,0,0,"0000",0,0},
  {"source.so_dharmachakra_gear.effect",1,0,0,"0000",0,0},
  {"filter.so_editorial_repulsion.effect",0,0,0,"0000",0,0},
  {"filter.so_coral_relief.effect",0,0,0,"0000",0,0},

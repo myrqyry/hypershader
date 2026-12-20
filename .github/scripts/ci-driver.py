@@ -38,23 +38,33 @@ def assets(selection="include"):
             expected[path.removeprefix("data/")] = ROOT / path
     return expected
 
-def verify_assets(data, *, staging=False):
-    expected = assets()
+def package_assets(target, selection="include"):
+    pinned = assets(selection)
+    if target == "linux-x86_64":
+        # Linux's CMake install omits platform variants and the transitions
+        # directory. The full source archive still checks and ships its pins.
+        pinned = {name: path for name, path in pinned.items()
+                  if not {"platform", "transitions"}.intersection(Path(name).parts[:-1])}
+    return pinned
+
+
+def verify_assets(data, target, *, staging=False):
+    expected = package_assets(target)
     actual = files(data)
     # The CMake install can contain an explicitly withheld test fixture.
     # It is never admitted to the published payload. Unknown or modified
     # files still fail, including a modified withheld fixture.
-    withheld = assets("exclude") if staging else {}
+    withheld = package_assets(target, "exclude") if staging else {}
     permitted = expected | {n: p for n, p in withheld.items() if n in actual}
     if set(actual) != set(permitted) or any(actual[n].read_bytes() != permitted[n].read_bytes() for n in permitted):
         raise RuntimeError(f"Installed asset mismatch: {set(actual) ^ set(permitted)}")
 
-def remove_withheld(data):
-    for name in assets("exclude"):
+def remove_withheld(data, target):
+    for name in package_assets(target, "exclude"):
         path = data / name
         if path.exists():
             path.unlink()
-    verify_assets(data)
+    verify_assets(data, target)
 
 def prepare_payload(stage, package, target, version):
     if version not in ("32.2.0", "33.0.3"):
@@ -74,7 +84,7 @@ def prepare_payload(stage, package, target, version):
     elif target in ("macos-arm64", "macos-x86_64"):
         bundle = stage / "hypershader.plugin"
         data = bundle / "Contents/Resources"
-        verify_assets(data, staging=True)
+        verify_assets(data, target, staging=True)
         binary = bundle / "Contents/MacOS/hypershader"
         if not binary.is_file() or not binary.stat().st_size:
             raise RuntimeError("Missing native module")
@@ -83,13 +93,13 @@ def prepare_payload(stage, package, target, version):
             raise RuntimeError("Invalid plugin bundle metadata")
         files(bundle)
         shutil.copytree(bundle, package / bundle.name)
-        remove_withheld(package / bundle.name / "Contents/Resources")
+        remove_withheld(package / bundle.name / "Contents/Resources", target)
         result = package / bundle.name / "Contents/MacOS/hypershader"
         shutil.copy2(ROOT / "LICENSE", package / bundle.name / "Contents/Resources/LICENSE")
         return result
     else:
         raise RuntimeError(f"Unsupported target {target}")
-    verify_assets(data, staging=True)
+    verify_assets(data, target, staging=True)
     if not binary.is_file() or not binary.stat().st_size:
         raise RuntimeError("Missing native module")
     dest = package / "hypershader"
@@ -97,7 +107,7 @@ def prepare_payload(stage, package, target, version):
     module.parent.mkdir(parents=True)
     shutil.copy2(binary, module)
     shutil.copytree(data, dest / "data")
-    remove_withheld(dest / "data")
+    remove_withheld(dest / "data", target)
     shutil.copy2(ROOT / "LICENSE", dest / "LICENSE")
     return module
 

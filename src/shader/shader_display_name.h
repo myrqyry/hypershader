@@ -166,6 +166,7 @@ static inline bool hs_shader_display_label(char *out, size_t capacity, const cha
             "audio_pulse.effect", "blurred_gradient.effect",
             "bubble_metaballs.effect", "bubble_physics.effect",
             "dog_siren_anim.effect", "liquid_grid_flow.effect",
+            "gen_bipolar_tracking_horizon.effect", "gen_seven_channel_carrier.effect",
             "magnetic_balls.effect", "numbers_tunnel.effect",
             "orphic_turing_bloom.effect", "plasma.effect",
             "raytracing_demo.effect", "reaction_diffusion.effect",
