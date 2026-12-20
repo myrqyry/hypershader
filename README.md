@@ -1072,3 +1072,27 @@ updates without recompiling the effect.
 
 See [Diffusion Studio](docs/diffusion-studio.md) for the effect collection.
 ect collection.
+
+### VCR DNA Generative & Filter Shaders
+
+The shader library includes four native `.effect` implementations under `data/shaders/root/` with generated Windows and macOS variants under `data/shaders/platform/windows/` and `data/shaders/platform/macos/`:
+
+- `gen_bipolar_tracking_horizon.effect` — Dual-band split-horizon tracking lanes with bidirectional comet advection, exponential tail decay, and audio-reactive sweep speed (`level`) and phosphor bloom (`treble`).
+- `gen_seven_channel_carrier.effect` — Seven-channel harmonic carrier ring buffer with periodic RF desync envelopes, horizontal sync-tear warp, and audio-reactive glow (`treble`).
+- `filter.magnetic_tail_advection.effect` — Luminance-gated directional magnetic tail advection composited over `image` with alpha preservation, dry/wet `u_mix` passthrough, and audio-reactive tail gain (`level`).
+- `filter.tri_phase_carrier_demodulator.effect` — Edge-energy-gated three-state horizontal phase-slip and YIQ chroma lag demodulator with contrast roll-off, alpha preservation, and audio-reactive phase slip (`peak`).
+
+### Build, Variant Generation, Validation, and Install Commands
+
+```bash
+# Generate Windows and macOS platform variants
+python3 tools/shader_tools/generate_platform_variants.py
+
+# Static and native vocabulary validation
+node scripts/validate-static.js
+python3 scripts/test-native-shader-vocabulary.py
+
+# Build and install into OBS Studio (~/.config/obs-studio/plugins/hypershader)
+cmake --build build-rs -j
+./install.sh build-rs
+```
