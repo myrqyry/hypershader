@@ -198,6 +198,30 @@ bool scalar_matches(const Result& dry,const Result& actual,double levels,
              <<" changed="<<changed<<" alpha_changed="<<alphaChanged<<"\n";
     return outliers==0&&alphaChanged==0&&(neutral?changed==0:changed>W*H/4);
 }
+// Dense independent curve sampling, not a repeat of the cubic solver.
+bool bezier_matches(const Result& actual)
+{
+    if (actual.pixels.size() != W*H*4) return false;
+    const double x[] = {.08, -.08, .65, .12};
+    const double y[] = {.10, .10, .52, .13};
+    bool ok = true;
+    for (int n = 0; n < 4; ++n) {
+        double distance2 = 1.0;
+        for (int i = 0; i <= 65536; ++i) {
+            double t = i / 65536.0;
+            double dx = -.4 + .8 * t - x[n];
+            double dy = (n == 3 ? 0.0 : 2.0*t*(1.0-t)) - y[n];
+            distance2 = std::min(distance2, dx*dx + dy*dy);
+        }
+        const auto* p = &actual.pixels[((H/2)*W + 20 + 40*n)*4];
+        double measured = (p[0]*256u + p[1])/65535.0;
+        double expected = std::sqrt(distance2);
+        std::cout << "ELASTIC_WHIP fixture=" << n << " gpu=" << measured
+                  << " reference=" << expected << " valid=" << int(p[2]) << "\n";
+        ok &= p[2] == 255 && p[3] == 255 && std::abs(measured-expected) <= .0001;
+    }
+    return ok;
+}
 int main(int argc, char **argv)
 {
 	if (argc != 4 && argc != 5)
@@ -205,7 +229,8 @@ int main(int argc, char **argv)
     adaptiveSharpen=argc==5&&std::string(argv[4])=="--adaptive-sharpen";
     posterize=argc==5&&std::string(argv[4])=="--posterize";
     colorAdjust=argc==5&&std::string(argv[4])=="--color-adjust";
-    if(argc==5&&!adaptiveSharpen&&!posterize&&!colorAdjust)return 2;
+    const bool elasticWhip=argc==5&&std::string(argv[4])=="--elastic-whip";
+    if(argc==5&&!adaptiveSharpen&&!posterize&&!colorAdjust&&!elasticWhip)return 2;
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 2;
 	obs_video_info video{};
@@ -266,7 +291,9 @@ int main(int argc, char **argv)
 		std::cout << "RENDER file=" << fs::path(argv[n]).filename() << " compile=" << state
 			  << " bins=" << a.distinct << " mean=" << a.mean << " nonzero=" << a.nonzero
 			  << " input_delta=" << a.mean_difference << "\n";
-        if(adaptiveSharpen){
+        if(elasticWhip){
+            ok &= state == "succeeded" && bezier_matches(a);
+        }else if(adaptiveSharpen){
             if(state!="succeeded")std::cerr<<"Adaptive Sharpen compile failed: "<<error<<"\n";
             ok &= state=="succeeded";
             ok &= sharpen_matches(dry,a,0.45); // manifest default before any control edit

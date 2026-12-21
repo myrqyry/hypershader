@@ -59,7 +59,7 @@ float3 sampleDioramaEnv(float3 dir, float biomeBlend, float t) {
     float rnd = hash21(cell);
     float2 jitter = (float2(hash21(cell + 17.1), hash21(cell + 43.7)) - 0.5) * 0.55;
     float bulbDist = length(f - jitter);
-    float bulb = smoothstep(0.16, 0.02, bulbDist) * step(0.42, rnd);
+    float bulb = (1.0 - smoothstep(0.02, 0.16, bulbDist)) * step(0.42, rnd);
 
     float3 bulbCol = lerp(float3(1.4, 0.92, 0.42), float3(0.35, 0.95, 0.65), step(0.82, rnd));
     bulbCol = lerp(bulbCol, float3(1.2, 0.28, 0.22), step(0.92, rnd));
@@ -86,12 +86,12 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float3 col = bg;
 
     float threadX = abs(p.x);
-    float threadMask = smoothstep(0.003, 0.001, threadX) * step(bauble_radius + 0.045, p.y);
+    float threadMask = (1.0 - smoothstep(0.001, 0.003, threadX)) * step(bauble_radius + 0.045, p.y);
     col = lerp(col, float3(0.65, 0.52, 0.28), threadMask * 0.8);
 
     float2 capP = p - float2(0.0, bauble_radius + 0.018);
     float capBox = max(abs(capP.x) - 0.052, abs(capP.y) - 0.032);
-    float capMask = smoothstep(0.004, -0.002, capBox);
+    float capMask = (1.0 - smoothstep(-0.002, 0.004, capBox));
     if (capMask > 0.001) {
         float flute = 0.5 + 0.5 * cos(capP.x * 160.0);
         float3 brass = lerp(float3(0.28, 0.20, 0.09), float3(0.95, 0.78, 0.42), flute * 0.7 + 0.3 * (1.0 - abs(capP.x) * 14.0));
@@ -101,7 +101,7 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float r2 = dot(p, p);
     float rad2 = bauble_radius * bauble_radius;
     float aa = 1.5 / res.y;
-    float sphereMask = smoothstep(bauble_radius + aa, bauble_radius - aa, sqrt(max(r2, 0.0)));
+    float sphereMask = (1.0 - smoothstep(bauble_radius - aa, bauble_radius + aa, sqrt(max(r2, 0.0))));
 
     if (sphereMask > 0.001) {
         float z = sqrt(max(rad2 - r2, 0.0));

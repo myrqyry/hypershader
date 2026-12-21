@@ -50,8 +50,8 @@ float3 evalOnionLattice(float2 uv, float time) {
     float2 local = g - id;
 
     float gridLine = max(
-        smoothstep(0.015, 0.0, abs(abs(local.x) - 0.5)),
-        smoothstep(0.015, 0.0, abs(abs(local.y) - 0.5))
+        (1.0 - smoothstep(0.0, 0.015, abs(abs(local.x) - 0.5))),
+        (1.0 - smoothstep(0.0, 0.015, abs(abs(local.y) - 0.5)))
     );
     float3 col = colBg + float3(0.03, 0.03, 0.03) * gridLine;
 
@@ -72,7 +72,7 @@ float3 evalOnionLattice(float2 uv, float time) {
 
         float2 boxSize = isAccent > 0.5 ? float2(0.16, 0.16) : float2(0.14, 0.28);
         float d = sdRoundedBox(q, boxSize, 0.035);
-        float mask = smoothstep(0.018, -0.012, d);
+        float mask = (1.0 - smoothstep(-0.012, 0.018, d));
 
         if (k == 0) {
             float3 heroCol = lerp(colWhite, colVermilion, isAccent);

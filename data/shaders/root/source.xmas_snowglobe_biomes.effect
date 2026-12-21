@@ -58,18 +58,18 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
 
     // Parallax 1: Alpine ridge silhouette
     float alpineY = -0.02 + elev * 0.18 + 0.13 * sin(uv.x * 4.5 + 1.1) + 0.06 * cos(uv.x * 11.3);
-    float alpineMask = smoothstep(alpineY + 0.01, alpineY - 0.01, uv.y);
+    float alpineMask = (1.0 - smoothstep(alpineY - 0.01, alpineY + 0.01, uv.y));
     float3 alpineCol = lerp(float3(0.14, 0.22, 0.34), float3(0.76, 0.84, 0.96), saturate((uv.y - (alpineY - 0.12)) * 4.5));
     col = lerp(col, alpineCol, alpineMask * 0.78);
 
     // Parallax 2: Pine forest band
     float pineY = -0.16 + elev * 0.14 + 0.05 * sin(uv.x * 18.0 + t * 0.12) + 0.03 * cos(uv.x * 37.0);
-    float pineMask = smoothstep(pineY + 0.008, pineY - 0.008, uv.y);
+    float pineMask = (1.0 - smoothstep(pineY - 0.008, pineY + 0.008, uv.y));
     col = lerp(col, float3(0.03, 0.11, 0.08), pineMask * 0.90);
 
     // Parallax 3: Warm living-room hearth & tree glow near base
     float hearthY = -0.28 + (1.0 - elev) * 0.12 + 0.025 * sin(uv.x * 6.0);
-    float hearthMask = smoothstep(hearthY + 0.01, hearthY - 0.01, uv.y);
+    float hearthMask = (1.0 - smoothstep(hearthY - 0.01, hearthY + 0.01, uv.y));
     float3 floorCol = lerp(float3(0.18, 0.09, 0.04), float3(0.86, 0.90, 0.96), elev * 0.55);
     col = lerp(col, floorCol, hearthMask);
 

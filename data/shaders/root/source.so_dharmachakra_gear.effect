@@ -75,7 +75,7 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float phase2 = dampedPhase(t - 0.44);
 
     float ripple = sin(rDist * 48.0 - phase0 * 4.0) * 0.5 + 0.5;
-    col = lerp(col, COL_WHITE, ripple * smoothstep(0.65, 0.15, rDist) * 0.06);
+    col = lerp(col, COL_WHITE, ripple * (1.0 - smoothstep(0.15, 0.65, rDist)) * 0.06);
 
     float dGear = sdOuterGear(rot2(p, -phase0 * gear_ratio * 0.3333));
     float gearMask = 1.0 - smoothstep(-px, px, dGear);

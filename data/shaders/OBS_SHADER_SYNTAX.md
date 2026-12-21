@@ -17,6 +17,8 @@ Use this guide when authoring hypershader `.effect` files that should run cleanl
 
 - Avoid `mat2` (`float2x2`) in OBS effect shaders.
 - Avoid dynamic array-heavy logic for OpenGL-style backends.
+- Keep `smoothstep` edges strictly ascending. For a descending mask, use
+  `1.0 - smoothstep(low, high, value)` rather than reversing the edges.
 - Keep loop bounds constant when possible.
 - For simple `hs_shade_pixel` effects, finish with `HYPERSHADER_PIXEL_WRAPPER`. Full native effects may declare their own techniques/passes.
 

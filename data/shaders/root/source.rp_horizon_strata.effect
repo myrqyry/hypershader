@@ -65,7 +65,7 @@ float3 renderStrata(float2 uv, float aspect, float t) {
             float depthShade = lerp(1.05, 0.62, ease * ease);
             bandCol *= depthShade * (0.88 + 0.12 * seam);
 
-            float goldCap = smoothstep(0.06, 0.015, ease);
+            float goldCap = (1.0 - smoothstep(0.015, 0.06, ease));
             float sheen = 0.85 + 0.30 * pow(max(0.0001, 1.0 - abs(xRel) / max(halfW, 0.0001)), 2.0);
             bandCol = lerp(bandCol, GOLD * sheen, goldCap);
 

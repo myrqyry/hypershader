@@ -81,7 +81,7 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float3 blended = lerp(advCol, advCol2, 0.4);
 
     float3 indigoInk = float3(0.06, 0.015, 0.18);
-    float inkDensity = smoothstep(0.55, 0.05, luma709(blended)) * shadowMask;
+    float inkDensity = (1.0 - smoothstep(0.05, 0.55, luma709(blended))) * shadowMask;
     float3 wet = lerp(blended, lerp(blended, indigoInk, 0.65), inkDensity * saturate(indigo_tint));
 
     fragColor = float4(lerp(dry, saturate(wet), saturate(effect_mix)), src.a);

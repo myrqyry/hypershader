@@ -65,7 +65,7 @@ float cloudDensity(float3 p, float t) {
 
     float ero = erosionFBM(p * 2.1, t);
     float erodedDist = d + ero * erosion;
-    return saturate(smoothstep(0.28, -0.45, erodedDist));
+    return saturate((1.0 - smoothstep(-0.45, 0.28, erodedDist)));
 }
 
 float3 skyBackground(float3 rd, float3 sunDir) {
@@ -121,7 +121,7 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
 
             if (dSlice > 0.01) {
                 float iso = abs(frac(dSlice * 7.0) - 0.5);
-                float contour = smoothstep(0.07, 0.015, iso);
+                float contour = (1.0 - smoothstep(0.015, 0.07, iso));
                 float2 vox = abs(frac(pSlice.xy * 6.0) - 0.5);
                 float grid = smoothstep(0.47, 0.495, max(vox.x, vox.y)) * 0.25;
 

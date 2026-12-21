@@ -97,7 +97,7 @@ void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord)
 
     vec3 col = mix(carrier, rfStatic * 0.85 + carrier * 0.25, desync * 0.82);
 
-    float vig = smoothstep(1.38, 0.2, dot(p, p));
+    float vig = (1.0 - smoothstep(0.2, 1.38, dot(p, p)));
     col = hs_aces_tone_map(col * vig);
     col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
 

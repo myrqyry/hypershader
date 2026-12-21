@@ -173,6 +173,18 @@ scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data
 
 See [the per-shader audit](docs/SHIPPED-SHADER-AUDIT.md) for coverage and limitations.
 
+### Elastic Whip distance and shader masks
+
+```sh
+python3 -B scripts/test-shader-smoothstep.py
+bash scripts/verify-elastic-whip.sh /path/to/hypershader.so /path/to/data
+```
+
+The static check rejects nonascending literal smoothstep edges. The isolated
+OBS OpenGL probe reads the shipped Bézier routine and compares rendered
+distance samples to an independent dense curve sample, covering both
+concave sides, a single-root case, and straight-line fallback.
+
 ### Fixed full-float tables and Voronoi Assembly
 
 ```sh

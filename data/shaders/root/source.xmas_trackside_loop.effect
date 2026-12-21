@@ -55,15 +55,15 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float gauge = 0.018;
     float dRailOuter = abs(r - (track_radius + gauge));
     float dRailInner = abs(r - (track_radius - gauge));
-    float railMask = smoothstep(0.0038, 0.0012, min(dRailOuter, dRailInner));
+    float railMask = (1.0 - smoothstep(0.0012, 0.0038, min(dRailOuter, dRailInner)));
 
     float ties = max(tie_density, 8.0);
     float tiePhase = abs(frac(ang * ties / 6.2831853) - 0.5);
-    float tieMask = smoothstep(0.22, 0.14, tiePhase) * smoothstep(0.032, 0.026, dCenter);
+    float tieMask = (1.0 - smoothstep(0.14, 0.22, tiePhase)) * (1.0 - smoothstep(0.026, 0.032, dCenter));
 
     float dStation0 = abs(angleDiff(ang, 0.0));
     float dStation1 = abs(angleDiff(ang, 3.14159265));
-    float stationZone = smoothstep(0.24, 0.06, min(dStation0, dStation1)) * smoothstep(0.048, 0.022, dCenter);
+    float stationZone = (1.0 - smoothstep(0.06, 0.24, min(dStation0, dStation1))) * (1.0 - smoothstep(0.022, 0.048, dCenter));
 
     float trainAng, trainSpeed, trainBrake;
     getTrainKinematics(t, trainAng, trainSpeed, trainBrake);
@@ -100,8 +100,8 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     col += float3(1.00, 0.92, 0.72) * cabCore * 1.40;
     col += float3(0.95, 0.58, 0.24) * cabHalo * 0.65;
 
-    float outerRing = smoothstep(0.0022, 0.0008, abs(r - (track_radius + 0.068)));
-    float ticks = smoothstep(0.12, 0.04, abs(frac(ang * 24.0 / 6.2831853) - 0.5));
+    float outerRing = (1.0 - smoothstep(0.0008, 0.0022, abs(r - (track_radius + 0.068))));
+    float ticks = (1.0 - smoothstep(0.04, 0.12, abs(frac(ang * 24.0 / 6.2831853) - 0.5)));
     col += float3(0.35, 0.45, 0.42) * outerRing * (0.12 + 0.22 * ticks);
 
     col = acesFilm(col);

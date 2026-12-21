@@ -57,7 +57,7 @@ float sdBezier(float2 pos, float2 A, float2 B, float2 C) {
         res = dot(qv, qv);
     } else {
         float z = sqrt(max(-p, 0.0000001));
-        float v = acos(clamp(q / max(p * z * 2.0, -0.000001), -1.0, 1.0)) / 3.0;
+        float v = acos(clamp(q / min(p * z * 2.0, -0.000001), -1.0, 1.0)) / 3.0;
         float m = cos(v);
         float n = sin(v) * 1.732050808;
         float3 t = saturate(float3(m + m, -n - m, n - m) * z - kx);
@@ -95,7 +95,7 @@ float3 evalWhipScene(float2 p, float tNorm) {
 
     float3 col = colBg * (1.15 - 0.45 * dot(p, p));
 
-    float isGround = smoothstep(groundY + 0.003, groundY - 0.003, p.y);
+    float isGround = (1.0 - smoothstep(groundY - 0.003, groundY + 0.003, p.y));
     if (isGround > 0.001) {
         float2 rp = float2(p.x, 2.0 * groundY - p.y);
         float dRefl = sdBezier(rp, A, B, C);
@@ -122,9 +122,9 @@ float3 evalWhipScene(float2 p, float tNorm) {
     float velocityTint = saturate(abs(whipTip) * 3.8 + smoothstep(0.18, 0.30, tNorm) * 0.25 * exp(-postT * 2.2));
     float3 whipCol = lerp(colVermilion, colCyan, velocityTint);
 
-    float core = smoothstep(radius + 0.004, radius - 0.004, dWhip) * (1.0 - isGround * 0.92);
+    float core = (1.0 - smoothstep(radius - 0.004, radius + 0.004, dWhip)) * (1.0 - isGround * 0.92);
     float halo = exp(-max(dWhip - radius, 0.0) * 26.0) * 0.55 * glow_intensity * (1.0 - isGround * 0.7);
-    float hotCore = smoothstep(radius * 0.55, 0.0, dWhip) * (1.0 - isGround);
+    float hotCore = (1.0 - smoothstep(0.0, radius * 0.55, dWhip)) * (1.0 - isGround);
 
     col += whipCol * halo;
     col = lerp(col, whipCol, core);

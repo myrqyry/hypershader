@@ -121,7 +121,7 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
         float barMask = smoothstep(0.18, 0.24, lineFrac) * (1.0 - smoothstep(0.56, 0.62, lineFrac));
         float wordNoise = hash12(float2(floor(uv.x * 9.0 + hash12(float2(lineId, 1.7)) * 4.0), lineId));
         float wordMask = step(0.16, wordNoise);
-        float pageMask = smoothstep(0.88, 0.84, abs(uv.x)) * smoothstep(0.46, 0.43, abs(uv.y));
+        float pageMask = (1.0 - smoothstep(0.84, 0.88, abs(uv.x))) * (1.0 - smoothstep(0.43, 0.46, abs(uv.y)));
 
         col = lerp(col, COL_WHITE, barMask * wordMask * marginMask * pageMask * 0.72);
         col = lerp(col, COL_SLATE, contourRing * 0.38);

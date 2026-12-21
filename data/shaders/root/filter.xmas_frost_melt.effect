@@ -82,7 +82,7 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float2 refUV = clampUV(uv + float2(dN.x / max(aspect, 0.0001), dN.y) * frostMask * refract_amt);
     float3 refrCol = hs_feedback_straight(texture(image, refUV));
 
-    float crystalEdge = smoothstep(0.14, 0.01, v.x) * frostMask;
+    float crystalEdge = (1.0 - smoothstep(0.01, 0.14, v.x)) * frostMask;
     float meltRim = exp(-abs(srcY - melt_threshold) * 14.0) * rim_sparkle;
 
     float3 frostTint = lerp(float3(0.76, 0.88, 1.0), float3(1.0, 0.96, 0.92), crystalEdge);

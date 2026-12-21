@@ -81,8 +81,8 @@ float mesocycloneDensity(float3 p, float t) {
     float wallRadius = 1.15 + 0.38 * q.y + 0.25 * wave;
 
     float eyeMask = smoothstep(0.45, 1.05, r);
-    float outerMask = smoothstep(wallRadius + 1.1, wallRadius - 0.15, r);
-    float vertMask = smoothstep(-1.35, -0.45, q.y) * smoothstep(1.55, 0.55, q.y);
+    float outerMask = (1.0 - smoothstep(wallRadius - 0.15, wallRadius + 1.1, r));
+    float vertMask = smoothstep(-1.35, -0.45, q.y) * (1.0 - smoothstep(0.55, 1.55, q.y));
 
     float baseShape = eyeMask * outerMask * vertMask * (0.45 + 0.55 * wave);
     if (baseShape < 0.01) return 0.0;
