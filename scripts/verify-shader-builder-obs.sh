@@ -29,3 +29,6 @@ xvfb-run -a -s '-screen 0 1280x720x24' timeout 25 "$scratch/verify-colormap-pixe
     "$scratch/data/shaders/generated-colormap_spectral.effect" \
     "$scratch/data/shaders/generated-colormap_lava_waves.effect" \
     "$scratch/data/shaders/generated-colormap_space.effect"
+xvfb-run -a -s '-screen 0 1280x720x24' timeout 25 "$scratch/verify-colormap-pixels" --numeric \
+    "$scratch/data/shaders/generated-numeric.effect" \
+    "$scratch/data/shaders/generated-integer-output.effect"

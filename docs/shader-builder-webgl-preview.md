@@ -28,6 +28,15 @@ pixel identity and timing are not guaranteed to match OBS.
 - The Qt dock's editor is separate and unchanged. The browser-based graph
   builder is not automatically embedded in that dock.
 
+## Numeric connections
+
+The preview and native export use the same wire conversions for float,
+integer, and vector ports. Scalars splat across vector components; an
+added alpha is 1. Vectors use the first component for scalar inputs,
+drop excess components when narrowed, and add a zero Z component when
+widened from two components. Integer inputs truncate toward zero.
+Vector values accept both coordinate (x/y/z/w) and channel (r/g/b/a) names.
+
 ## Traceable node code
 
 The existing visual graph generates both native OBS `.effect` files and an
@@ -57,11 +66,12 @@ bash scripts/verify-shader-builder-browser.sh
 python3 scripts/verify-native-boundary.py
 ```
 
-The first test covers native effect output and browser GLSL conversion.
-The second compiles **three generated native effects** in an isolated real libobs
-OpenGL context under Xvfb, without installing or opening the user's OBS.
-The third checks rendered WebGL2 pixel values, live changes, compile errors,
-and the default builder graph in headless Chrome.
+The first test checks emitted code and the native CLI. The second compiles
+generated effects and checks numeric and colormap pixels in an isolated
+libobs OpenGL context under Xvfb. The third checks rendered WebGL2 pixels,
+live changes, and compile errors in headless Chrome. The numeric fixture
+exercises all 25 source/target type combinations and integer output on both
+renderers.
 
 To explore manually, serve `tools/shader-builder` with a local static HTTP
 server and open `index.html` in a WebGL2-capable browser.

@@ -39,7 +39,8 @@ Pixel render(const char *filename) {
     return result;
 }
 int main(int argc,char**argv){
-    if(argc!=5)return 2;
+    const bool numeric=argc==4 && std::string(argv[1])=="--numeric";
+    if(argc!=5 && !numeric)return 2;
     if(!obs_startup("en-US",nullptr,nullptr))return 1;
     obs_video_info info{};
     info.graphics_module="libobs-opengl";
@@ -51,9 +52,21 @@ int main(int argc,char**argv){
     if(obs_reset_video(&info)!=OBS_VIDEO_SUCCESS){obs_shutdown();return 1;}
     std::array<Pixel,4> pixels{};
     obs_enter_graphics();
-    for(int i=0;i<4;++i) pixels[i]=render(argv[i+1]);
+    for(int i=0;i<(numeric?2:4);++i) pixels[i]=render(argv[i+(numeric?2:1)]);
     obs_leave_graphics();
     obs_shutdown();
+    if(numeric){
+        constexpr int expected[2][4]={{64,128,191,255},{255,255,255,255}};
+        bool ok=true;
+        for(int i=0;i<2;++i){
+            const auto& c=pixels[i];
+            std::cout<<"BUILDER_NATIVE_PIXEL " << argv[i+2] << " = "
+                     <<int(c[0])<<","<<int(c[1])<<","<<int(c[2])<<","<<int(c[3])<<"\n";
+            for(int ch=0;ch<4;++ch)ok &= std::abs(int(c[ch])-expected[i][ch])<=2;
+        }
+        std::cout<<(ok?"PASS":"FAIL")<<": native numeric graph and integer output pixels\n";
+        return ok?0:1;
+    }
     // Regression colors measured at t=0.5 from the pinned upstream formulas.
     // Allow a little backend rounding variation, but reject wrong color math.
     constexpr int baseline[4][3]={{128,255,128},{255,255,191},{124,72,131},{137,0,104}};

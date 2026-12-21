@@ -136,18 +136,7 @@ class ShaderCodeGenerator {
         const edge = graph.getInputConnection(node.id, 'color');
         if (edge) {
             const inputVar = this.getNodeVariable(edge.from.nodeId, edge.from.port);
-            const inputNode = graph.getNode(edge.from.nodeId);
-            const inputType = inputNode?.definition.outputs?.find(o => o.name === edge.from.port)?.type || 'float4';
-            
-            // Convert to float4 if needed
-            if (inputType === 'float3') {
-                return `    finalColor = float4(${inputVar}, 1.0);`;
-            } else if (inputType === 'float') {
-                return `    finalColor = float4(${inputVar}, ${inputVar}, ${inputVar}, 1.0);`;
-            } else if (inputType === 'float2') {
-                return `    finalColor = float4(${inputVar}, 0.0, 1.0);`;
-            }
-            return `    finalColor = ${inputVar};`;
+            return `    finalColor = ${this.convertType(inputVar, edge, graph, 'float4')};`;
         }
         return `    finalColor = float4(0.0, 0.0, 0.0, 1.0); // No input connected`;
     }
@@ -240,36 +229,23 @@ class ShaderCodeGenerator {
 
         if (fromType === targetType) return varName;
 
-        // Swizzle conversions
-        if (fromType === 'float' && targetType === 'float2') {
-            return `float2(${varName}, ${varName})`;
-        }
-        if (fromType === 'float' && targetType === 'float3') {
-            return `float3(${varName}, ${varName}, ${varName})`;
-        }
-        if (fromType === 'float' && targetType === 'float4') {
-            return `float4(${varName}, ${varName}, ${varName}, 1.0)`;
-        }
-        if (fromType === 'float2' && targetType === 'float') {
-            return `${varName}.x`;
-        }
-        if (fromType === 'float3' && targetType === 'float') {
-            return `${varName}.x`;
-        }
-        if (fromType === 'float4' && targetType === 'float') {
-            return `${varName}.x`;
-        }
-        if (fromType === 'float4' && targetType === 'float3') {
-            return `${varName}.rgb`;
-        }
-        if (fromType === 'float3' && targetType === 'float4') {
-            return `float4(${varName}, 1.0)`;
-        }
-        if (fromType === 'float2' && targetType === 'float3') {
-            return `float3(${varName}, 0.0)`;
-        }
+        // Same policy in native effects and WebGL: first component for scalar
+        // reads, truncate vectors, and pad with Z=0 / alpha=1.
+        const widths = {int: 1, float: 1, float2: 2, float3: 3, float4: 4};
+        const fromWidth = widths[fromType];
+        const toWidth = widths[targetType];
+        if (!fromWidth || !toWidth) return varName;
+        if (targetType === 'int') return `int(${varName}${fromWidth > 1 ? '.x' : ''})`;
+        if (targetType === 'float') return fromWidth > 1 ? `${varName}.x` : `float(${varName})`;
 
-        return varName;
+        if (fromWidth > toWidth) return `${varName}.${'xyzw'.slice(0, toWidth)}`;
+        const scalar = fromType === 'int' ? `float(${varName})` : varName;
+        const args = fromWidth === 1
+            ? Array(Math.min(toWidth, 3)).fill(scalar)
+            : [varName];
+        if (fromWidth === 2 && toWidth > 2) args.push('0.0');
+        if (toWidth === 4) args.push('1.0');
+        return `${targetType}(${args.join(', ')})`;
     }
 
     formatNumber(num) {
@@ -287,20 +263,20 @@ class ShaderCodeGenerator {
             case 'float':
                 return this.formatNumber(value);
             case 'float2':
-                if (typeof value === 'object') {
-                    return `float2(${this.formatNumber(value.x || 0)}, ${this.formatNumber(value.y || 0)})`;
-                }
-                return `float2(${this.formatNumber(value)}, ${this.formatNumber(value)})`;
             case 'float3':
-                if (typeof value === 'object') {
-                    return `float3(${this.formatNumber(value.x ?? value.r ?? 0)}, ${this.formatNumber(value.y ?? value.g ?? 0)}, ${this.formatNumber(value.z ?? value.b ?? 0)})`;
-                }
-                return `float3(${this.formatNumber(value)}, ${this.formatNumber(value)}, ${this.formatNumber(value)})`;
-            case 'float4':
-                if (typeof value === 'object') {
-                    return `float4(${this.formatNumber(value.x ?? value.r ?? 0)}, ${this.formatNumber(value.y ?? value.g ?? 0)}, ${this.formatNumber(value.z ?? value.b ?? 0)}, ${this.formatNumber(value.w ?? value.a ?? 1)})`;
-                }
-                return `float4(${this.formatNumber(value)}, ${this.formatNumber(value)}, ${this.formatNumber(value)}, 1.0)`;
+            case 'float4': {
+                const width = Number(type.slice(-1));
+                const object = value !== null && typeof value === 'object';
+                const components = Array.from({length: width}, (_, i) => {
+                    const fallback = i === 3 ? 1 : 0;
+                    // Channel and coordinate spellings share one convention.
+                    const component = object
+                        ? value['xyzw'[i]] ?? value['rgba'[i]] ?? fallback
+                        : i === 3 ? 1 : value ?? 0;
+                    return this.formatNumber(component);
+                });
+                return `${type}(${components.join(', ')})`;
+            }
             case 'bool':
                 return value ? 'true' : 'false';
             default:

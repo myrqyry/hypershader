@@ -5,6 +5,7 @@
 <script src="../nodes/colormap-kernels.js"></script>
     <script src="../engine/codegen.js"></script>
 <script src="../preview.js"></script>
+<script src="numeric-fixture.js"></script>
 <script>
 try {
     const catalog = new NodeCatalog(NODE_CATALOG);
@@ -65,10 +66,18 @@ try {
         colormapSamples.push(colors[0].join(','));
     }
     if (new Set(colormapSamples).size !== 4) throw new Error('Four colormaps should have distinct output');
+    for (const [isInteger, expected] of [[false,[64,128,191,255]], [true,[255,255,255,255]]]) {
+        renderer.setShader(compiler.buildPreviewShader(window.buildNumericFixture(catalog, isInteger)));
+        renderer.renderFrame(200);
+        const actual = Array.from(sample());
+        if (actual.some((channel, i) => Math.abs(channel - expected[i]) > 2)) {
+            throw new Error('Numeric graph pixel mismatch: ' + actual);
+        }
+    }
     renderer.dispose();
-    document.getElementById('result').textContent = 'PASS: real WebGL2 pixels, 4 responsive colormaps, live update, compile rejection';
+    document.getElementById('result').textContent = 'PASS: real WebGL2 pixels, 4 responsive colormaps, 25 numeric conversions, live update, compile rejection';
 } catch (err) {
-    document.getElementById('result').textContent = 'FAIL: ' + (err?.stack || String(err));
+    document.getElementById('result').textContent = 'FAIL: ' + (err?.stack || String(err)).replace(/\s+/g, ' ');
 }
 </script>
 </body></html>
