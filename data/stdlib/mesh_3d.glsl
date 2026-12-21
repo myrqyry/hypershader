@@ -18,14 +18,28 @@ struct Vertex3D {
 
 // Triangle structure
 struct Triangle3D {
-    Vertex3D vertices[3];
+    Vertex3D v0;
+    Vertex3D v1;
+    Vertex3D v2;
     float3 normal;
     float area;
 };
 
 // Mesh structure
 struct Mesh3D {
-    Triangle3D triangles[128]; // Reduced from 512 to prevent register pressure
+    // OBS drops array members. Twelve slots cover the native cube and octahedron.
+    Triangle3D t0;
+    Triangle3D t1;
+    Triangle3D t2;
+    Triangle3D t3;
+    Triangle3D t4;
+    Triangle3D t5;
+    Triangle3D t6;
+    Triangle3D t7;
+    Triangle3D t8;
+    Triangle3D t9;
+    Triangle3D t10;
+    Triangle3D t11;
     int triangle_count;
     float3 bounds_min;
     float3 bounds_max;
@@ -42,7 +56,105 @@ struct MeshInstance3D {
     bool visible;
 };
 
+// The native effect parser does not retain array parameters or struct fields.
+struct MeshInstances3D {
+    MeshInstance3D i0;
+    MeshInstance3D i1;
+    MeshInstance3D i2;
+    MeshInstance3D i3;
+    MeshInstance3D i4;
+    MeshInstance3D i5;
+    MeshInstance3D i6;
+    MeshInstance3D i7;
+    MeshInstance3D i8;
+    MeshInstance3D i9;
+    MeshInstance3D i10;
+    MeshInstance3D i11;
+    MeshInstance3D i12;
+    MeshInstance3D i13;
+    MeshInstance3D i14;
+    MeshInstance3D i15;
+};
+
+// Put this first in the pixel entry point. The OBS effect compiler emits
+// structs in first-use order and does not resolve nested type dependencies.
+#define HS_MESH_DECLARE_TYPES Vertex3D hsMeshVertexType; Triangle3D hsMeshTriangleType; MeshInstance3D hsMeshInstanceType;
+
+// The index must refer to an initialized triangle below triangle_count.
+Triangle3D meshTriangleAt(Mesh3D mesh, int index) {
+    if (index == 1) return mesh.t1;
+    if (index == 2) return mesh.t2;
+    if (index == 3) return mesh.t3;
+    if (index == 4) return mesh.t4;
+    if (index == 5) return mesh.t5;
+    if (index == 6) return mesh.t6;
+    if (index == 7) return mesh.t7;
+    if (index == 8) return mesh.t8;
+    if (index == 9) return mesh.t9;
+    if (index == 10) return mesh.t10;
+    if (index == 11) return mesh.t11;
+    return mesh.t0;
+}
+
+void meshSetTriangle(inout Mesh3D mesh, int index, Triangle3D tri) {
+    if (index == 0) mesh.t0 = tri;
+    else if (index == 1) mesh.t1 = tri;
+    else if (index == 2) mesh.t2 = tri;
+    else if (index == 3) mesh.t3 = tri;
+    else if (index == 4) mesh.t4 = tri;
+    else if (index == 5) mesh.t5 = tri;
+    else if (index == 6) mesh.t6 = tri;
+    else if (index == 7) mesh.t7 = tri;
+    else if (index == 8) mesh.t8 = tri;
+    else if (index == 9) mesh.t9 = tri;
+    else if (index == 10) mesh.t10 = tri;
+    else if (index == 11) mesh.t11 = tri;
+}
+
+MeshInstance3D meshInstanceAt(MeshInstances3D instances, int index) {
+    if (index == 1) return instances.i1;
+    if (index == 2) return instances.i2;
+    if (index == 3) return instances.i3;
+    if (index == 4) return instances.i4;
+    if (index == 5) return instances.i5;
+    if (index == 6) return instances.i6;
+    if (index == 7) return instances.i7;
+    if (index == 8) return instances.i8;
+    if (index == 9) return instances.i9;
+    if (index == 10) return instances.i10;
+    if (index == 11) return instances.i11;
+    if (index == 12) return instances.i12;
+    if (index == 13) return instances.i13;
+    if (index == 14) return instances.i14;
+    if (index == 15) return instances.i15;
+    return instances.i0;
+}
+
 // === MESH CREATION UTILITIES ===
+
+Vertex3D makeMeshVertex(float3 position, float3 normal, float2 uv,
+                        float3 tangent, float3 bitangent, float4 color) {
+    Vertex3D v;
+    v.position = position;
+    v.normal = normal;
+    v.uv = uv;
+    v.tangent = tangent;
+    v.bitangent = bitangent;
+    v.color = color;
+    return v;
+}
+
+Triangle3D makeMeshTriangle(Vertex3D a, Vertex3D b, Vertex3D c) {
+    Triangle3D triangle;
+    triangle.v0 = a;
+    triangle.v1 = b;
+    triangle.v2 = c;
+    float3 crossProduct = cross(b.position - a.position, c.position - a.position);
+    float twiceArea = length(crossProduct);
+    triangle.normal = twiceArea > 0.0 ? crossProduct / twiceArea : float3(0.0);
+    triangle.area = twiceArea * 0.5;
+    return triangle;
+}
 
 // Create a simple cube mesh
 Mesh3D createCubeMesh(float size) {
@@ -50,77 +162,75 @@ Mesh3D createCubeMesh(float size) {
     mesh.triangle_count = 12; // 6 faces * 2 triangles each
 
     float halfSize = size * 0.5;
-    float3 positions[8] = {
-        float3(-halfSize, -halfSize, -halfSize), // 0: bottom-back-left
-        float3( halfSize, -halfSize, -halfSize), // 1: bottom-back-right
-        float3( halfSize,  halfSize, -halfSize), // 2: top-back-right
-        float3(-halfSize,  halfSize, -halfSize), // 3: top-back-left
-        float3(-halfSize, -halfSize,  halfSize), // 4: bottom-front-left
-        float3( halfSize, -halfSize,  halfSize), // 5: bottom-front-right
-        float3( halfSize,  halfSize,  halfSize), // 6: top-front-right
-        float3(-halfSize,  halfSize,  halfSize)  // 7: top-front-left
-    };
+    float3 positions[8];
+    positions[0] = float3(-halfSize, -halfSize, -halfSize);
+    positions[1] = float3( halfSize, -halfSize, -halfSize);
+    positions[2] = float3( halfSize,  halfSize, -halfSize);
+    positions[3] = float3(-halfSize,  halfSize, -halfSize);
+    positions[4] = float3(-halfSize, -halfSize,  halfSize);
+    positions[5] = float3( halfSize, -halfSize,  halfSize);
+    positions[6] = float3( halfSize,  halfSize,  halfSize);
+    positions[7] = float3(-halfSize,  halfSize,  halfSize);
 
-    float2 uvs[4] = {
-        float2(0.0, 0.0),
-        float2(1.0, 0.0),
-        float2(1.0, 1.0),
-        float2(0.0, 1.0)
-    };
+    float2 uvs[4];
+    uvs[0] = float2(0.0, 0.0);
+    uvs[1] = float2(1.0, 0.0);
+    uvs[2] = float2(1.0, 1.0);
+    uvs[3] = float2(0.0, 1.0);
 
     // Front face (Z+)
-    mesh.triangles[0].vertices[0] = Vertex3D(positions[4], float3(0.0, 0.0, 1.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[0].vertices[1] = Vertex3D(positions[5], float3(0.0, 0.0, 1.0), uvs[1], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[0].vertices[2] = Vertex3D(positions[6], float3(0.0, 0.0, 1.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t0.v0 = makeMeshVertex(positions[4], float3(0.0, 0.0, 1.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t0.v1 = makeMeshVertex(positions[5], float3(0.0, 0.0, 1.0), uvs[1], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t0.v2 = makeMeshVertex(positions[6], float3(0.0, 0.0, 1.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
-    mesh.triangles[1].vertices[0] = Vertex3D(positions[4], float3(0.0, 0.0, 1.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[1].vertices[1] = Vertex3D(positions[6], float3(0.0, 0.0, 1.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[1].vertices[2] = Vertex3D(positions[7], float3(0.0, 0.0, 1.0), uvs[3], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t1.v0 = makeMeshVertex(positions[4], float3(0.0, 0.0, 1.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t1.v1 = makeMeshVertex(positions[6], float3(0.0, 0.0, 1.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t1.v2 = makeMeshVertex(positions[7], float3(0.0, 0.0, 1.0), uvs[3], float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
     // Back face (Z-)
-    mesh.triangles[2].vertices[0] = Vertex3D(positions[1], float3(0.0, 0.0, -1.0), uvs[0], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[2].vertices[1] = Vertex3D(positions[0], float3(0.0, 0.0, -1.0), uvs[1], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[2].vertices[2] = Vertex3D(positions[3], float3(0.0, 0.0, -1.0), uvs[2], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t2.v0 = makeMeshVertex(positions[1], float3(0.0, 0.0, -1.0), uvs[0], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t2.v1 = makeMeshVertex(positions[0], float3(0.0, 0.0, -1.0), uvs[1], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t2.v2 = makeMeshVertex(positions[3], float3(0.0, 0.0, -1.0), uvs[2], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
-    mesh.triangles[3].vertices[0] = Vertex3D(positions[1], float3(0.0, 0.0, -1.0), uvs[0], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[3].vertices[1] = Vertex3D(positions[3], float3(0.0, 0.0, -1.0), uvs[2], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[3].vertices[2] = Vertex3D(positions[2], float3(0.0, 0.0, -1.0), uvs[3], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t3.v0 = makeMeshVertex(positions[1], float3(0.0, 0.0, -1.0), uvs[0], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t3.v1 = makeMeshVertex(positions[3], float3(0.0, 0.0, -1.0), uvs[2], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t3.v2 = makeMeshVertex(positions[2], float3(0.0, 0.0, -1.0), uvs[3], float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
     // Left face (X-)
-    mesh.triangles[4].vertices[0] = Vertex3D(positions[0], float3(-1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[4].vertices[1] = Vertex3D(positions[4], float3(-1.0, 0.0, 0.0), uvs[1], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[4].vertices[2] = Vertex3D(positions[7], float3(-1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t4.v0 = makeMeshVertex(positions[0], float3(-1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t4.v1 = makeMeshVertex(positions[4], float3(-1.0, 0.0, 0.0), uvs[1], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t4.v2 = makeMeshVertex(positions[7], float3(-1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
-    mesh.triangles[5].vertices[0] = Vertex3D(positions[0], float3(-1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[5].vertices[1] = Vertex3D(positions[7], float3(-1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[5].vertices[2] = Vertex3D(positions[3], float3(-1.0, 0.0, 0.0), uvs[3], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t5.v0 = makeMeshVertex(positions[0], float3(-1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t5.v1 = makeMeshVertex(positions[7], float3(-1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t5.v2 = makeMeshVertex(positions[3], float3(-1.0, 0.0, 0.0), uvs[3], float3(0.0, 0.0, -1.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
     // Right face (X+)
-    mesh.triangles[6].vertices[0] = Vertex3D(positions[5], float3(1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[6].vertices[1] = Vertex3D(positions[1], float3(1.0, 0.0, 0.0), uvs[1], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[6].vertices[2] = Vertex3D(positions[2], float3(1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t6.v0 = makeMeshVertex(positions[5], float3(1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t6.v1 = makeMeshVertex(positions[1], float3(1.0, 0.0, 0.0), uvs[1], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t6.v2 = makeMeshVertex(positions[2], float3(1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
-    mesh.triangles[7].vertices[0] = Vertex3D(positions[5], float3(1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[7].vertices[1] = Vertex3D(positions[2], float3(1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
-    mesh.triangles[7].vertices[2] = Vertex3D(positions[6], float3(1.0, 0.0, 0.0), uvs[3], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t7.v0 = makeMeshVertex(positions[5], float3(1.0, 0.0, 0.0), uvs[0], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t7.v1 = makeMeshVertex(positions[2], float3(1.0, 0.0, 0.0), uvs[2], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
+    mesh.t7.v2 = makeMeshVertex(positions[6], float3(1.0, 0.0, 0.0), uvs[3], float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float4(1.0));
 
     // Bottom face (Y-)
-    mesh.triangles[8].vertices[0] = Vertex3D(positions[0], float3(0.0, -1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
-    mesh.triangles[8].vertices[1] = Vertex3D(positions[1], float3(0.0, -1.0, 0.0), uvs[1], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
-    mesh.triangles[8].vertices[2] = Vertex3D(positions[5], float3(0.0, -1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
+    mesh.t8.v0 = makeMeshVertex(positions[0], float3(0.0, -1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
+    mesh.t8.v1 = makeMeshVertex(positions[1], float3(0.0, -1.0, 0.0), uvs[1], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
+    mesh.t8.v2 = makeMeshVertex(positions[5], float3(0.0, -1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
 
-    mesh.triangles[9].vertices[0] = Vertex3D(positions[0], float3(0.0, -1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
-    mesh.triangles[9].vertices[1] = Vertex3D(positions[5], float3(0.0, -1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
-    mesh.triangles[9].vertices[2] = Vertex3D(positions[4], float3(0.0, -1.0, 0.0), uvs[3], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
+    mesh.t9.v0 = makeMeshVertex(positions[0], float3(0.0, -1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
+    mesh.t9.v1 = makeMeshVertex(positions[5], float3(0.0, -1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
+    mesh.t9.v2 = makeMeshVertex(positions[4], float3(0.0, -1.0, 0.0), uvs[3], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0));
 
     // Top face (Y+)
-    mesh.triangles[10].vertices[0] = Vertex3D(positions[3], float3(0.0, 1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
-    mesh.triangles[10].vertices[1] = Vertex3D(positions[7], float3(0.0, 1.0, 0.0), uvs[1], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
-    mesh.triangles[10].vertices[2] = Vertex3D(positions[6], float3(0.0, 1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
+    mesh.t10.v0 = makeMeshVertex(positions[3], float3(0.0, 1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
+    mesh.t10.v1 = makeMeshVertex(positions[7], float3(0.0, 1.0, 0.0), uvs[1], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
+    mesh.t10.v2 = makeMeshVertex(positions[6], float3(0.0, 1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
 
-    mesh.triangles[11].vertices[0] = Vertex3D(positions[3], float3(0.0, 1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
-    mesh.triangles[11].vertices[1] = Vertex3D(positions[6], float3(0.0, 1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
-    mesh.triangles[11].vertices[2] = Vertex3D(positions[2], float3(0.0, 1.0, 0.0), uvs[3], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
+    mesh.t11.v0 = makeMeshVertex(positions[3], float3(0.0, 1.0, 0.0), uvs[0], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
+    mesh.t11.v1 = makeMeshVertex(positions[6], float3(0.0, 1.0, 0.0), uvs[2], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
+    mesh.t11.v2 = makeMeshVertex(positions[2], float3(0.0, 1.0, 0.0), uvs[3], float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0));
 
     // Calculate bounds
     mesh.bounds_min = float3(-halfSize);
@@ -129,86 +239,82 @@ Mesh3D createCubeMesh(float size) {
     mesh.radius = length(float3(halfSize));
 
     // Calculate triangle normals and areas
-    for (int i = 0; i < mesh.triangle_count; i++) {
-        Triangle3D tri = mesh.triangles[i];
-        float3 e1 = tri.vertices[1].position - tri.vertices[0].position;
-        float3 e2 = tri.vertices[2].position - tri.vertices[0].position;
+    for (int i = 0; i < min(mesh.triangle_count, 12); i++) {
+        Triangle3D tri = meshTriangleAt(mesh, i);
+        float3 e1 = tri.v1.position - tri.v0.position;
+        float3 e2 = tri.v2.position - tri.v0.position;
         tri.normal = normalize(cross(e1, e2));
         tri.area = length(cross(e1, e2)) * 0.5;
-        mesh.triangles[i] = tri;
+        meshSetTriangle(mesh, i, tri);
     }
 
     return mesh;
 }
 
-// Create a sphere mesh (icosahedral approximation)
+// Create a sphere mesh using the fixed octahedron approximation.
 Mesh3D createSphereMesh(float radius, int subdivisions) {
     Mesh3D mesh;
-    // This would be complex to implement fully here
-    // For now, return a simple octahedron sphere approximation
+    // The subdivisions argument is reserved; this helper returns eight faces.
     mesh.triangle_count = 8;
 
     float r = radius;
-    float3 positions[6] = {
-        float3(0.0, r, 0.0),   // Top
-        float3(0.0, -r, 0.0),  // Bottom
-        float3(-r, 0.0, 0.0),  // Left
-        float3(r, 0.0, 0.0),   // Right
-        float3(0.0, 0.0, r),   // Front
-        float3(0.0, 0.0, -r)   // Back
-    };
+    float3 positions[6];
+    positions[0] = float3(0.0, r, 0.0);
+    positions[1] = float3(0.0, -r, 0.0);
+    positions[2] = float3(-r, 0.0, 0.0);
+    positions[3] = float3(r, 0.0, 0.0);
+    positions[4] = float3(0.0, 0.0, r);
+    positions[5] = float3(0.0, 0.0, -r);
 
     // Create 8 triangles for octahedron
-    int triIndex = 0;
-
     // Top pyramid
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[4], normalize(positions[4]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
+    mesh.t0 = makeMeshTriangle(
+        makeMeshVertex(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[4], normalize(positions[4]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
     );
 
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[4], normalize(positions[4]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
+    mesh.t1 = makeMeshTriangle(
+        makeMeshVertex(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[4], normalize(positions[4]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
     );
 
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[5], normalize(positions[5]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
+    mesh.t2 = makeMeshTriangle(
+        makeMeshVertex(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[5], normalize(positions[5]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
     );
 
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[5], normalize(positions[5]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
-        Vertex3D(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
+    mesh.t3 = makeMeshTriangle(
+        makeMeshVertex(positions[0], normalize(positions[0]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[5], normalize(positions[5]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0)),
+        makeMeshVertex(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), float4(1.0))
     );
 
     // Bottom pyramid
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[4], normalize(positions[4]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
+    mesh.t4 = makeMeshTriangle(
+        makeMeshVertex(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[4], normalize(positions[4]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
     );
 
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[4], normalize(positions[4]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
+    mesh.t5 = makeMeshTriangle(
+        makeMeshVertex(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[4], normalize(positions[4]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
     );
 
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[5], normalize(positions[5]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
+    mesh.t6 = makeMeshTriangle(
+        makeMeshVertex(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[5], normalize(positions[5]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[3], normalize(positions[3]), float2(1.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
     );
 
-    mesh.triangles[triIndex++] = Triangle3D(
-        Vertex3D(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
-        Vertex3D(positions[5], normalize(positions[5]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
+    mesh.t7 = makeMeshTriangle(
+        makeMeshVertex(positions[1], normalize(positions[1]), float2(0.5, 0.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[2], normalize(positions[2]), float2(0.0, 0.5), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0)),
+        makeMeshVertex(positions[5], normalize(positions[5]), float2(0.5, 1.0), float3(1.0, 0.0, 0.0), float3(0.0, 0.0, -1.0), float4(1.0))
     );
 
     // Calculate bounds
@@ -226,22 +332,15 @@ Mesh3D createSphereMesh(float radius, int subdivisions) {
 Mesh3D transformMesh(Mesh3D mesh, float4x4 transform) {
     Mesh3D result = mesh;
 
-    for (int i = 0; i < mesh.triangle_count; i++) {
-        for (int j = 0; j < 3; j++) {
-            float4 pos = mul(transform, float4(mesh.triangles[i].vertices[j].position, 1.0));
-            float4 normal = mul(transform, float4(mesh.triangles[i].vertices[j].normal, 0.0));
-
-            result.triangles[i].vertices[j].position = pos.xyz;
-            result.triangles[i].vertices[j].normal = normalize(normal.xyz);
-        }
-
-        // Recalculate triangle normal
-        Triangle3D tri = result.triangles[i];
-        float3 e1 = tri.vertices[1].position - tri.vertices[0].position;
-        float3 e2 = tri.vertices[2].position - tri.vertices[0].position;
-        tri.normal = normalize(cross(e1, e2));
-        tri.area = length(cross(e1, e2)) * 0.5;
-        result.triangles[i] = tri;
+    for (int i = 0; i < min(mesh.triangle_count, 12); i++) {
+        Triangle3D tri = meshTriangleAt(mesh, i);
+        tri.v0.position = mul(transform, float4(tri.v0.position, 1.0)).xyz;
+        tri.v0.normal = normalize(mul(transform, float4(tri.v0.normal, 0.0)).xyz);
+        tri.v1.position = mul(transform, float4(tri.v1.position, 1.0)).xyz;
+        tri.v1.normal = normalize(mul(transform, float4(tri.v1.normal, 0.0)).xyz);
+        tri.v2.position = mul(transform, float4(tri.v2.position, 1.0)).xyz;
+        tri.v2.normal = normalize(mul(transform, float4(tri.v2.normal, 0.0)).xyz);
+        meshSetTriangle(result, i, makeMeshTriangle(tri.v0, tri.v1, tri.v2));
     }
 
     // Update bounds (simplified)
@@ -257,9 +356,9 @@ bool rayTriangleIntersect(float3 rayOrigin, float3 rayDir, Triangle3D triangle,
                          out float t, out float u, out float v, out float3 normal) {
     const float EPSILON = 0.0000001;
 
-    float3 vertex0 = triangle.vertices[0].position;
-    float3 vertex1 = triangle.vertices[1].position;
-    float3 vertex2 = triangle.vertices[2].position;
+    float3 vertex0 = triangle.v0.position;
+    float3 vertex1 = triangle.v1.position;
+    float3 vertex2 = triangle.v2.position;
 
     float3 edge1 = vertex1 - vertex0;
     float3 edge2 = vertex2 - vertex0;
@@ -297,11 +396,11 @@ bool rayMeshIntersect(float3 rayOrigin, float3 rayDir, Mesh3D mesh, out float hi
     hitT = 1000000.0;
     bool hit = false;
 
-    for (int i = 0; i < mesh.triangle_count; i++) {
+    for (int i = 0; i < min(mesh.triangle_count, 12); i++) {
         float t, u, v;
         float3 normal;
 
-        if (rayTriangleIntersect(rayOrigin, rayDir, mesh.triangles[i], t, u, v, normal)) {
+        if (rayTriangleIntersect(rayOrigin, rayDir, meshTriangleAt(mesh, i), t, u, v, normal)) {
             if (t > 0.0 && t < hitT) {
                 hitT = t;
                 hitNormal = normal;
@@ -361,20 +460,37 @@ float3 renderMesh(Mesh3D mesh, float3 rayOrigin, float3 rayDir, float3 lightDir,
 // === INSTANCED RENDERING ===
 
 // Render multiple mesh instances
-float3 renderMeshInstances(MeshInstance3D instances[16], int instanceCount, Mesh3D baseMesh,
+float3 renderMeshInstances(MeshInstances3D instances, int instanceCount, Mesh3D baseMesh,
                           float3 rayOrigin, float3 rayDir, float3 lightDir, float3 lightColor) {
 
     float closestT = 1000000.0;
     MeshInstance3D closestInstance;
+    float3 closestNormal = float3(0.0);
 
     // Find closest intersection
-    for (int i = 0; i < instanceCount; i++) {
-        if (!instances[i].visible) continue;
+    for (int i = 0; i < min(instanceCount, 16); i++) {
+        MeshInstance3D instance = meshInstanceAt(instances, i);
+        if (!instance.visible) continue;
 
-        // Transform ray to local space
-        float4x4 invTransform = inverse(instances[i].transform);
-        float3 localRayOrigin = mul(invTransform, float4(rayOrigin, 1.0)).xyz;
-        float3 localRayDir = mul(invTransform, float4(rayDir, 0.0)).xyz;
+        // Invert the affine basis explicitly; inverse() is not portable OBS effect syntax.
+        float4x4 transform = instance.transform;
+        float3 origin = mul(transform, float4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float3 xAxis = mul(transform, float4(1.0, 0.0, 0.0, 0.0)).xyz;
+        float3 yAxis = mul(transform, float4(0.0, 1.0, 0.0, 0.0)).xyz;
+        float3 zAxis = mul(transform, float4(0.0, 0.0, 1.0, 0.0)).xyz;
+        float3 invX = cross(yAxis, zAxis);
+        float3 invY = cross(zAxis, xAxis);
+        float3 invZ = cross(xAxis, yAxis);
+        float det = dot(xAxis, invX);
+        float volume = length(xAxis) * length(yAxis) * length(zAxis);
+        if (volume == 0.0 || abs(det) <= 0.000001 * volume) continue;
+        invX /= det;
+        invY /= det;
+        invZ /= det;
+        float3 offset = rayOrigin - origin;
+        float3 localRayOrigin = float3(dot(invX, offset), dot(invY, offset), dot(invZ, offset));
+        // Do not normalize here: t must remain in the original ray's units.
+        float3 localRayDir = float3(dot(invX, rayDir), dot(invY, rayDir), dot(invZ, rayDir));
 
         float hitT;
         float3 hitNormal;
@@ -382,23 +498,21 @@ float3 renderMeshInstances(MeshInstance3D instances[16], int instanceCount, Mesh
         if (rayMeshIntersect(localRayOrigin, localRayDir, baseMesh, hitT, hitNormal)) {
             if (hitT > 0.0 && hitT < closestT) {
                 closestT = hitT;
-                closestInstance = instances[i];
+                closestInstance = instance;
+                // Normals use the inverse transpose, including under nonuniform scale.
+                closestNormal = normalize(invX * hitNormal.x + invY * hitNormal.y + invZ * hitNormal.z);
             }
         }
     }
 
     if (closestT < 1000000.0) {
-        // Transform hit point back to world space
-        float3 localHitPos = mul(closestInstance.transform, float4(rayOrigin + rayDir * closestT, 1.0)).xyz;
-        float3 localNormal = mul(closestInstance.transform, float4(hitNormal, 0.0)).xyz;
-
         // PBR shading with instance material
         vec3 view_dir = -rayDir;
         vec3 half_dir = normalize(view_dir + lightDir);
 
-        float NdotL = dotClamped(localNormal, lightDir);
-        float NdotV = dotClamped(localNormal, view_dir);
-        float NdotH = dotClamped(localNormal, half_dir);
+        float NdotL = dotClamped(closestNormal, lightDir);
+        float NdotV = dotClamped(closestNormal, view_dir);
+        float NdotH = dotClamped(closestNormal, half_dir);
         float LdotH = dotClamped(lightDir, half_dir);
 
         vec3 F0 = computeF0(closestInstance.color, closestInstance.metallic);
@@ -407,7 +521,7 @@ float3 renderMeshInstances(MeshInstance3D instances[16], int instanceCount, Mesh
 
         vec3 color = (diffuse + specular) * lightColor * NdotL;
         color += closestInstance.color * 0.1; // Ambient
-        color += rimlight(localNormal, view_dir, vec3(0.2), 2.0, 0.3);
+        color += rimlight(closestNormal, view_dir, vec3(0.2), 2.0, 0.3);
 
         return color;
     }
@@ -424,11 +538,10 @@ void calculateMeshBounds(inout Mesh3D mesh) {
     mesh.bounds_min = float3(1000000.0);
     mesh.bounds_max = float3(-1000000.0);
 
-    for (int i = 0; i < mesh.triangle_count; i++) {
-        for (int j = 0; j < 3; j++) {
-            mesh.bounds_min = min(mesh.bounds_min, mesh.triangles[i].vertices[j].position);
-            mesh.bounds_max = max(mesh.bounds_max, mesh.triangles[i].vertices[j].position);
-        }
+    for (int i = 0; i < min(mesh.triangle_count, 12); i++) {
+        Triangle3D tri = meshTriangleAt(mesh, i);
+        mesh.bounds_min = min(mesh.bounds_min, min(tri.v0.position, min(tri.v1.position, tri.v2.position)));
+        mesh.bounds_max = max(mesh.bounds_max, max(tri.v0.position, max(tri.v1.position, tri.v2.position)));
     }
 
     mesh.center = (mesh.bounds_min + mesh.bounds_max) * 0.5;

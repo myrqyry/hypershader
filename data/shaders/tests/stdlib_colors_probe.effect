@@ -1,0 +1,21 @@
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/math.glsl"
+#include "../../stdlib/colors.glsl"
+
+void hs_shade_pixel(out float4 color, in float2 fragCoord)
+{
+    float3 base = float3(1.0, 0.1, 0.1);
+    float3 blend = float3(0.5, 0.2, 0.2);
+    float3 overlay = blendOverlay(base, blend);
+    float3 hard = blendHardLight(blend, base);
+    float3 black = rgb2lab(float3(0.0));
+    float3 white = rgb2lab(float3(1.0));
+    float3 blue = rgb2lab(float3(0.0, 0.0, 0.3));
+    bool valid = length(overlay - float3(1.0, 0.04, 0.04)) < 0.001 &&
+                 length(hard - overlay) < 0.001 &&
+                 length(black - float3(0.0, 0.5, 0.5)) < 0.001 &&
+                 length(white - float3(1.0, 0.5, 0.5)) < 0.001 &&
+                 length(blue - float3(0.04614, 0.73444, 0.16009)) < 0.003;
+    color = valid ? float4(0.25, 0.5, 0.75, 1.0) : float4(1.0, 0.0, 1.0, 1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER

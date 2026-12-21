@@ -1,0 +1,59 @@
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/math.glsl"
+#include "../../stdlib/lighting.glsl"
+#include "../../stdlib/materials.glsl"
+#include "../../stdlib/mesh_3d.glsl"
+
+void hs_shade_pixel(out float4 color, in float2 fragCoord)
+{
+    HS_MESH_DECLARE_TYPES
+    Mesh3D mesh = createSphereMesh(1.0, 0);
+    float3 origin = float3(0.25, 0.25, 3.0);
+    float3 direction = float3(0.0, 0.0, -1.0);
+    float hitT;
+    float3 hitNormal;
+    bool hit = rayMeshIntersect(origin, direction, mesh, hitT, hitNormal);
+    float3 normal = normalize(float3(1.0, 1.0, 1.0));
+    bool valid = mesh.triangle_count == 8 && hit && abs(hitT - 2.5) < 0.001 &&
+                 length(hitNormal - normal) < 0.001 &&
+                 abs(mesh.t0.area - sqrt(3.0) * 0.5) < 0.001;
+
+    // This OpenGL probe uses GLSL column construction for translated fixtures.
+    float4x4 nearTransform = float4x4(
+        2.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.5, 0.0,
+        0.0, 0.0, 1.0, 1.0);
+    float4x4 farTransform = float4x4(
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.4, 0.0, -1.0, 1.0);
+    MeshInstances3D instances;
+    instances.i0.transform = nearTransform;
+    instances.i0.color = float3(0.7, 0.15, 0.08);
+    instances.i0.metallic = 0.0;
+    instances.i0.roughness = 0.5;
+    instances.i0.visible = true;
+    instances.i1.transform = farTransform;
+    instances.i1.color = float3(0.1, 0.8, 0.1);
+    instances.i1.metallic = 0.0;
+    instances.i1.roughness = 0.5;
+    instances.i1.visible = true;
+    float3 light = normalize(float3(0.5, 1.0, 2.0));
+    float3 actual = renderMeshInstances(instances, 2, mesh, origin, direction, light, float3(1.0));
+    Mesh3D world = transformMesh(mesh, nearTransform);
+    float3 expected = renderMesh(world, origin, direction, light, float3(1.0), instances.i0.color, 0.0, 0.5);
+    MeshInstance3D saved = instances.i0;
+    instances.i0 = instances.i1;
+    instances.i1 = saved;
+    float3 reversed = renderMeshInstances(instances, 2, mesh, origin, direction, light, float3(1.0));
+    Mesh3D cube = createCubeMesh(2.0);
+    bool cubeHit = rayMeshIntersect(origin, direction, cube, hitT, hitNormal);
+    valid = valid && cube.triangle_count == 12 && cubeHit && abs(hitT - 2.0) < 0.001 &&
+            length(hitNormal - float3(0.0, 0.0, 1.0)) < 0.001;
+    color = float4(valid ? 0.25 : 1.0,
+                   length(expected) > 0.05 ? 0.5 : 0.0,
+                   length(actual - expected) < 0.002 && length(reversed - expected) < 0.002 ? 0.75 : 0.0, 1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER

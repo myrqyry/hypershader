@@ -124,7 +124,8 @@ int main(int argc, char **argv) {
  const bool vector=(mode=="vector");
  const bool scalar=(mode=="scalar");
  const bool audit=(mode=="audit");
- if(!missing && !apply && mode!="math" && mode!="wrapper" && mode!="managed" && mode!="vector" && mode!="scalar" && mode!="macro" && mode!="bloom" && mode!="bloom_off" && mode!="audit" && mode!="sampling" && mode!="compat") return 2;
+ const bool stdlib_contract=(mode=="colors" || mode=="mesh" || mode=="postprocess");
+ if(!stdlib_contract && !missing && !apply && mode!="math" && mode!="wrapper" && mode!="managed" && mode!="vector" && mode!="scalar" && mode!="macro" && mode!="bloom" && mode!="bloom_off" && mode!="audit" && mode!="sampling" && mode!="compat") return 2;
  if(!obs_startup("en-US",nullptr,nullptr))return 1;
  obs_set_ui_task_handler(test_ui_task_handler);
  obs_video_info video{};
@@ -156,7 +157,25 @@ int main(int argc, char **argv) {
  }
  auto *source=obs_source_create("hyper_halation_test_source","Stdlib test video",nullptr,nullptr);
  TestSource *primary=active;
+ obs_source_t* postprocess_input=nullptr;
+ if (mode=="postprocess") {
+   postprocess_input=obs_source_create("hyper_halation_test_source","Stdlib depth and motion",nullptr,nullptr);
+   if (!postprocess_input) { obs_source_release(source); obs_shutdown(); return 1; }
+   Frame map(W*H*4,255);
+   for (size_t i=0;i<map.size();i+=4) { map[i]=64; map[i+1]=160; map[i+2]=32; }
+   obs_enter_graphics();
+   gs_texture_set_image(active->texture,map.data(),W*4,false);
+   obs_leave_graphics();
+   active=primary;
+   obs_source_inc_showing(postprocess_input);
+ }
  auto *settings=obs_data_create();
+ if (postprocess_input) {
+   obs_data_set_int(settings,"channel0_type",2);
+   obs_data_set_int(settings,"channel1_type",2);
+   obs_data_set_string(settings,"channel0_source",obs_source_get_name(postprocess_input));
+   obs_data_set_string(settings,"channel1_source",obs_source_get_name(postprocess_input));
+ }
  obs_data_set_string(settings,"shader_file",shaderFile.c_str());
  if(audit)obs_data_set_double(settings,"speed",0);
  auto *filter=obs_source_create("hypershader_filter","Stdlib test",settings,nullptr);
@@ -164,6 +183,7 @@ int main(int argc, char **argv) {
  if(!source||!filter){obs_shutdown();return 1;}
  obs_source_filter_add(source,filter);
  obs_source_inc_showing(source);
+ if (postprocess_input) obs_set_output_source(0,source);
  // A second independently configured filter must keep the original shader.
  obs_source_t *other=nullptr,*other_filter=nullptr;
  if(apply){
@@ -292,7 +312,22 @@ int main(int argc, char **argv) {
     if(i>20) {
        if(exact)++unchanged;
        if(!missing && output.size()==input.size()) {
-          if(mode=="sampling") {
+          if(stdlib_contract) {
+             bool ok = true;
+             for (size_t j = 0; j < output.size(); j += 4) {
+                if (std::abs(int(output[j])-64)>2 || std::abs(int(output[j+1])-128)>2 ||
+                    std::abs(int(output[j+2])-191)>2 || output[j+3]!=255) {
+                   if (i == 30)
+                      std::cout << "STDLIB_CONTRACT_MISMATCH mode=" << mode
+                                << " pixel=" << j/4 << " actual=" << int(output[j])
+                                << "," << int(output[j+1]) << "," << int(output[j+2])
+                                << "," << int(output[j+3]) << "\n";
+                   ok = false;
+                   break;
+                }
+             }
+             if (ok) ++verified;
+          } else if(mode=="sampling") {
              // Clamp samples the distinct right edge; repeat/fetch sample this pixel.
              bool ok=true;
              for(size_t j=0;j<input.size();j+=4) {
@@ -381,9 +416,14 @@ int main(int argc, char **argv) {
    obs_source_release(audit_filter);obs_source_release(audit_source);
    drain_ui_tasks();
  }
+ if (postprocess_input) obs_set_output_source(0,nullptr);
  obs_source_dec_showing(source);
  obs_source_filter_remove(source,filter);
  obs_source_release(filter);obs_source_release(source);
+ if (postprocess_input) {
+   obs_source_dec_showing(postprocess_input);
+   obs_source_release(postprocess_input);
+ }
  drain_ui_tasks();
  obs_shutdown();
  return pass?0:1;

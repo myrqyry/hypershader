@@ -1,0 +1,36 @@
+#include "../../stdlib/hypershader_standard.glsl"
+#include "../../stdlib/math.glsl"
+#include "../../stdlib/noise.glsl"
+#include "../../stdlib/postprocess_3d.glsl"
+
+void hs_shade_pixel(out float4 color, in float2 fragCoord)
+{
+    float2 resolution = hs_resolution.xy;
+    float2 uv = fragCoord / resolution;
+    float3 dry = image.Sample(textureSampler, uv).rgb;
+    float3 base = dry * 0.6 + 0.05;
+    float3 bloom = applyBloom(uv, resolution, 0.45, 0.1, 0.1) - dry;
+    float3 depth = applyDepthOfField(uv, resolution, 0.8, 0.1, 3.0, 0.0, 16) - dry;
+    float3 motion = applyMotionBlur(uv, resolution, 9.0, 8) - dry;
+    float3 chroma = applyChromaticAberration(uv, resolution, 0.3) - dry;
+    float3 expected = acesTonemap(base + bloom + depth + motion + chroma);
+    float3 actual = applyPostProcessing(base, uv, resolution,
+        0.45, 0.1, 0.1, 0.8, 0.1, 3.0, 0.0, 9.0, 0.3, 0.0, 0.0, 1.0, 1.0, 1.0);
+    float zeroFocus = calculateCoC(0.0, 0.0, 0.1, 3.0);
+    float zeroDepth = calculateCoC(0.0, 0.8, 0.1, 3.0);
+    float3 dof1 = applyDepthOfField(uv, resolution, 0.8, 0.1, 3.0, 0.0, 1);
+    float3 mv1 = applyMotionBlur(uv, resolution, 9.0, 1);
+    float3 mv0 = applyMotionBlur(uv, resolution, 9.0, 0);
+    float3 cam0 = applyCameraMotionBlur(uv, resolution, float3(2.0, 1.0, 0.0), 2.0, 0);
+    float3 depthInput = hs_input0.Sample(textureSampler, uv).rgb;
+    float3 velocityInput = hs_input1.Sample(textureSampler, uv).rgb;
+    bool inputsBound = abs(depthInput.r - 64.0/255.0) < 0.01 &&
+                       abs(velocityInput.g - 160.0/255.0) < 0.01;
+    bool valid = length(actual - expected) < 0.002 &&
+                 abs(zeroFocus) < 0.001 && abs(zeroDepth - 3.0) < 0.001 &&
+                 length(dof1 - dry) < 0.001 && length(mv1 - dry) < 0.001 && length(mv0 - dry) < 0.001 &&
+                 length(cam0 - dry) < 0.001;
+    color = inputsBound && valid ? float4(0.25, 0.5, 0.75, 1.0)
+                                  : float4(depthInput.r, velocityInput.g, valid ? 1.0 : 0.0, 1.0);
+}
+HYPERSHADER_PIXEL_WRAPPER

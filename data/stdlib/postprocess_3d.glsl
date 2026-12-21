@@ -4,6 +4,18 @@
 #ifndef _STDLIB_POSTPROCESS_3D_H_
 #define _STDLIB_POSTPROCESS_3D_H_
 
+// Include hypershader_standard.glsl, math.glsl and noise.glsl first.
+// OBS can translate Sample only when the texture is a named uniform.
+#ifndef HS_POSTPROCESS_COLOR
+#define HS_POSTPROCESS_COLOR image
+#endif
+#ifndef HS_POSTPROCESS_DEPTH
+#define HS_POSTPROCESS_DEPTH hs_input0
+#endif
+#ifndef HS_POSTPROCESS_VELOCITY
+#define HS_POSTPROCESS_VELOCITY hs_input1
+#endif
+
 // === BLOOM EFFECT ===
 
 // Extract bright areas for bloom. Softness is clamped so a zero-valued
@@ -21,13 +33,13 @@ float3 extractBrightAreas(float3 color, float threshold, float softness) {
 // bloom; this helper is the portable single-pass form for hypershader shaders.
 // These helpers sample the native global image: include hypershader_standard.glsl first.
 float bloomKarisWeight(float3 color) {
-    float luma = dot(max(color, 0.0), float3(0.2126, 0.7152, 0.0722));
-    return 1.0 / (1.0 + luma);
+    float brightness = dot(max(color, 0.0), float3(0.2126, 0.7152, 0.0722));
+    return 1.0 / (1.0 + brightness);
 }
 
 float4 bloomWeightedBrightTap(float2 uv, float threshold,
                               float softness, float spatialWeight) {
-    float3 bright = extractBrightAreas(image.Sample(textureSampler, uv).rgb, threshold, softness);
+    float3 bright = extractBrightAreas(HS_POSTPROCESS_COLOR.Sample(textureSampler, uv).rgb, threshold, softness);
     float weight = spatialWeight * bloomKarisWeight(bright);
     return float4(bright * weight, weight);
 }
@@ -68,7 +80,7 @@ float3 bloomGather13(float2 uv, float2 resolution, float radius,
 // wide-footprint + Karis-stabilized behavior inside one shader invocation.
 float3 applyBloom(float2 uv, float2 resolution, float intensity,
                   float threshold, float softness) {
-    float3 scene = image.Sample(textureSampler, uv).rgb;
+    float3 scene = HS_POSTPROCESS_COLOR.Sample(textureSampler, uv).rgb;
     if (intensity <= 0.0) return scene;
     float3 nearBloom = bloomGather13(uv, resolution, 1.0, threshold, softness);
     float3 midBloom = bloomGather13(uv, resolution, 2.0, threshold, softness);
@@ -81,8 +93,9 @@ float3 applyBloom(float2 uv, float2 resolution, float intensity,
 
 // Circle of confusion calculation
 float calculateCoC(float depth, float focusDistance, float focusRange, float maxCoC) {
-    float coc = abs(depth - focusDistance) / depth;
-    coc = smoothstep(focusRange, focusRange * 2.0, coc);
+    float coc = abs(depth - focusDistance) / max(depth, 0.0001);
+    float range = max(focusRange, 0.0001);
+    coc = smoothstep(range, range * 2.0, coc);
     return clamp(coc * maxCoC, 0.0, maxCoC);
 }
 
@@ -99,21 +112,23 @@ float bokehCircle(float2 uv, float size) {
 }
 
 // Depth of field with bokeh
-float3 applyDepthOfField(sampler2D colorTex, sampler2D depthTex, float2 uv, float2 resolution,
+float3 applyDepthOfField(float2 uv, float2 resolution,
                         float focusDistance, float focusRange, float maxCoC,
                         float bokehShape, int samples) {
 
-    float centerDepth = texture(depthTex, uv).r;
+    if (samples <= 1) return texture(HS_POSTPROCESS_COLOR, uv).rgb;
+
+    float centerDepth = texture(HS_POSTPROCESS_DEPTH, uv).r;
     float centerCoC = calculateCoC(centerDepth, focusDistance, focusRange, maxCoC);
 
     if (centerCoC < 0.001) {
-        return texture(colorTex, uv).rgb;
+        return texture(HS_POSTPROCESS_COLOR, uv).rgb;
     }
 
     float3 result = float3(0.0);
     float totalWeight = 0.0;
 
-    float2 texelSize = 1.0 / resolution;
+    float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
 
     for (int i = 0; i < samples; i++) {
         // Golden angle spiral for sample distribution
@@ -124,8 +139,8 @@ float3 applyDepthOfField(sampler2D colorTex, sampler2D depthTex, float2 uv, floa
         float2 sampleUV = uv + offset * texelSize;
 
         // Sample color and depth
-        float3 sampleColor = texture(colorTex, sampleUV).rgb;
-        float sampleDepth = texture(depthTex, sampleUV).r;
+        float3 sampleColor = texture(HS_POSTPROCESS_COLOR, sampleUV).rgb;
+        float sampleDepth = texture(HS_POSTPROCESS_DEPTH, sampleUV).r;
         float sampleCoC = calculateCoC(sampleDepth, focusDistance, focusRange, maxCoC);
 
         // Bokeh weight based on shape
@@ -142,50 +157,54 @@ float3 applyDepthOfField(sampler2D colorTex, sampler2D depthTex, float2 uv, floa
         totalWeight += weight;
     }
 
-    return totalWeight > 0.0 ? result / totalWeight : texture(colorTex, uv).rgb;
+    return totalWeight > 0.0 ? result / totalWeight : texture(HS_POSTPROCESS_COLOR, uv).rgb;
 }
 
 // === MOTION BLUR ===
 
 // Velocity buffer motion blur
-float3 applyMotionBlur(sampler2D colorTex, sampler2D velocityTex, float2 uv, float2 resolution,
+float3 applyMotionBlur(float2 uv, float2 resolution,
                       float intensity, int samples) {
 
-    float2 velocity = texture(velocityTex, uv).rg;
+    if (samples <= 1) return texture(HS_POSTPROCESS_COLOR, uv).rgb;
+
+    float2 velocity = texture(HS_POSTPROCESS_VELOCITY, uv).rg;
     velocity *= intensity;
 
     if (length(velocity) < 0.001) {
-        return texture(colorTex, uv).rgb;
+        return texture(HS_POSTPROCESS_COLOR, uv).rgb;
     }
 
-    float3 result = texture(colorTex, uv).rgb;
-    float2 texelSize = 1.0 / resolution;
+    float3 result = texture(HS_POSTPROCESS_COLOR, uv).rgb;
+    float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
 
     for (int i = 1; i < samples; i++) {
         float t = float(i) / float(samples - 1);
         float2 offset = velocity * t * texelSize;
-        result += texture(colorTex, uv - offset).rgb;
+        result += texture(HS_POSTPROCESS_COLOR, uv - offset).rgb;
     }
 
     return result / float(samples);
 }
 
 // Camera motion blur (simulated)
-float3 applyCameraMotionBlur(sampler2D colorTex, float2 uv, float2 resolution,
+float3 applyCameraMotionBlur(float2 uv, float2 resolution,
                            float3 cameraVelocity, float intensity, int samples) {
+
+    if (samples <= 1) return texture(HS_POSTPROCESS_COLOR, uv).rgb;
 
     float2 velocity = cameraVelocity.xy * intensity;
     if (length(velocity) < 0.001) {
-        return texture(colorTex, uv).rgb;
+        return texture(HS_POSTPROCESS_COLOR, uv).rgb;
     }
 
-    float3 result = texture(colorTex, uv).rgb;
-    float2 texelSize = 1.0 / resolution;
+    float3 result = texture(HS_POSTPROCESS_COLOR, uv).rgb;
+    float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
 
     for (int i = 1; i < samples; i++) {
         float t = float(i) / float(samples - 1);
         float2 offset = velocity * t * texelSize;
-        result += texture(colorTex, uv - offset).rgb;
+        result += texture(HS_POSTPROCESS_COLOR, uv - offset).rgb;
     }
 
     return result / float(samples);
@@ -194,7 +213,7 @@ float3 applyCameraMotionBlur(sampler2D colorTex, float2 uv, float2 resolution,
 // === CHROMATIC ABERRATION ===
 
 // Radial chromatic aberration
-float3 applyChromaticAberration(sampler2D tex, float2 uv, float2 resolution, float intensity) {
+float3 applyChromaticAberration(float2 uv, float2 resolution, float intensity) {
     float2 center = float2(0.5, 0.5);
     float2 dir = uv - center;
     float dist = length(dir);
@@ -202,15 +221,15 @@ float3 applyChromaticAberration(sampler2D tex, float2 uv, float2 resolution, flo
     // Sample different channels with different offsets
     float2 offset = dir * intensity * dist * dist;
 
-    float r = texture(tex, uv - offset * 0.8).r;
-    float g = texture(tex, uv - offset * 0.4).g;
-    float b = texture(tex, uv + offset * 0.4).b;
+    float r = texture(HS_POSTPROCESS_COLOR, uv - offset * 0.8).r;
+    float g = texture(HS_POSTPROCESS_COLOR, uv - offset * 0.4).g;
+    float b = texture(HS_POSTPROCESS_COLOR, uv + offset * 0.4).b;
 
     return float3(r, g, b);
 }
 
 // Spectral chromatic aberration (more realistic)
-float3 applySpectralChromaticAberration(sampler2D tex, float2 uv, float2 resolution, float intensity) {
+float3 applySpectralChromaticAberration(float2 uv, float2 resolution, float intensity) {
     float2 center = float2(0.5, 0.5);
     float2 dir = uv - center;
     float dist = length(dir);
@@ -220,9 +239,9 @@ float3 applySpectralChromaticAberration(sampler2D tex, float2 uv, float2 resolut
     float2 offsetG = dir * intensity * dist * dist * 0.98;
     float2 offsetB = dir * intensity * dist * dist * 0.96;
 
-    float r = texture(tex, uv - offsetR).r;
-    float g = texture(tex, uv - offsetG).g;
-    float b = texture(tex, uv + offsetB).b;
+    float r = texture(HS_POSTPROCESS_COLOR, uv - offsetR).r;
+    float g = texture(HS_POSTPROCESS_COLOR, uv - offsetG).g;
+    float b = texture(HS_POSTPROCESS_COLOR, uv + offsetB).b;
 
     return float3(r, g, b);
 }
@@ -320,8 +339,8 @@ float3 applyLensFlare(float3 color, float2 uv, float2 lightPos, float intensity)
 // === SCREEN SPACE AMBIENT OCCLUSION (SSAO) ===
 
 // Simple SSAO
-float calculateSSAO(sampler2D depthTex, float2 uv, float2 resolution, float radius, int samples) {
-    float depth = texture(depthTex, uv).r;
+float calculateSSAO(float2 uv, float2 resolution, float radius, int samples) {
+    float depth = texture(HS_POSTPROCESS_DEPTH, uv).r;
     float occlusion = 0.0;
 
     float2 texelSize = 1.0 / resolution;
@@ -330,7 +349,7 @@ float calculateSSAO(sampler2D depthTex, float2 uv, float2 resolution, float radi
         float angle = (float(i) / float(samples)) * 2.0 * PI;
         float2 offset = float2(cos(angle), sin(angle)) * radius * texelSize;
 
-        float sampleDepth = texture(depthTex, uv + offset).r;
+        float sampleDepth = texture(HS_POSTPROCESS_DEPTH, uv + offset).r;
         float diff = depth - sampleDepth;
 
         if (diff > 0.0) {
@@ -377,9 +396,10 @@ float3 uncharted2Tonemap(float3 color, float exposure) {
 
 // === COMBINED POST-PROCESSING PIPELINE ===
 
-// Full post-processing pipeline
-float3 applyPostProcessing(float3 color, sampler2D colorTex, sampler2D depthTex,
-                          sampler2D velocityTex, float2 uv, float2 resolution,
+// Single-pass post-processing. Each spatial filter reads the original color
+// texture and contributes its difference from the original center sample.
+// A serial chain of filtered images requires intermediate render targets.
+float3 applyPostProcessing(float3 color, float2 uv, float2 resolution,
                           // Bloom parameters
                           float bloomIntensity, float bloomThreshold, float bloomSoftness,
                           // DOF parameters
@@ -392,28 +412,23 @@ float3 applyPostProcessing(float3 color, sampler2D colorTex, sampler2D depthTex,
                           float vignetteIntensity, float filmGrainIntensity,
                           float contrast, float saturation, float exposure) {
 
-    // Start with original color
     float3 result = color;
-
-    // Apply bloom
-    if (bloomIntensity > 0.0) {
-        result = applyBloom(uv, resolution, bloomIntensity, bloomThreshold, bloomSoftness);
-    }
-
-    // Apply depth of field
-    if (maxCoC > 0.0) {
-        result = applyDepthOfField(colorTex, depthTex, uv, resolution,
-                                 focusDistance, focusRange, maxCoC, bokehShape, 16);
-    }
-
-    // Apply motion blur
-    if (motionBlurIntensity > 0.0) {
-        result = applyMotionBlur(colorTex, velocityTex, uv, resolution, motionBlurIntensity, 8);
-    }
-
-    // Apply chromatic aberration
-    if (chromaticAberrationIntensity > 0.0) {
-        result = applyChromaticAberration(colorTex, uv, resolution, chromaticAberrationIntensity);
+    if (bloomIntensity > 0.0 || maxCoC > 0.0 ||
+        motionBlurIntensity > 0.0 || chromaticAberrationIntensity > 0.0) {
+        float3 center = texture(HS_POSTPROCESS_COLOR, uv).rgb;
+        if (bloomIntensity > 0.0) {
+            result += applyBloom(uv, resolution, bloomIntensity, bloomThreshold, bloomSoftness) - center;
+        }
+        if (maxCoC > 0.0) {
+            result += applyDepthOfField(uv, resolution,
+                                        focusDistance, focusRange, maxCoC, bokehShape, 16) - center;
+        }
+        if (motionBlurIntensity > 0.0) {
+            result += applyMotionBlur(uv, resolution, motionBlurIntensity, 8) - center;
+        }
+        if (chromaticAberrationIntensity > 0.0) {
+            result += applyChromaticAberration(uv, resolution, chromaticAberrationIntensity) - center;
+        }
     }
 
     // Apply vignette

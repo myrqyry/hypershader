@@ -90,7 +90,9 @@ float3 rgb2lab(float3 rgb) {
     
     // XYZ to LAB
     xyz = xyz / float3(0.9505, 1.0, 1.089); // D65 reference
-    xyz = (xyz > 0.008856) ? pow(xyz, float3(1.0/3.0)) : (7.787 * xyz) + 16.0/116.0;
+    float3 linearBranch = 7.787 * xyz + 16.0 / 116.0;
+    float3 cubicBranch = pow(max(xyz, 0.0), float3(1.0 / 3.0));
+    xyz = lerp(linearBranch, cubicBranch, step(0.008856, xyz));
     
     float l = (116.0 * xyz.y) - 16.0;
     float a = 500.0 * (xyz.x - xyz.y);
@@ -140,9 +142,9 @@ float3 blendMultiply(float3 base, float3 blend) {
 }
 
 float3 blendOverlay(float3 base, float3 blend) {
-    return (base.r < 0.5 && base.g < 0.5 && base.b < 0.5) ? 
-           (2.0 * base * blend) : 
-           (1.0 - 2.0 * (1.0 - base) * (1.0 - blend));
+    float3 dark = 2.0 * base * blend;
+    float3 light = 1.0 - 2.0 * (1.0 - base) * (1.0 - blend);
+    return lerp(dark, light, step(0.5, base));
 }
 
 float3 blendSoftLight(float3 base, float3 blend) {

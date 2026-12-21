@@ -185,6 +185,34 @@ OBS OpenGL probe reads the shipped Bézier routine and compares rendered
 distance samples to an independent dense curve sample, covering both
 concave sides, a single-root case, and straight-line fallback.
 
+### Native color, mesh and post-processing helpers
+
+```sh
+STDLIB_TEST_MODES="colors mesh postprocess" \
+  bash scripts/verify-stdlib-loader.sh /path/to/hypershader.so /path/to/data
+```
+
+The native probes exercise Overlay, Hard Light and mixed-branch Lab,
+cube and octahedron hits, nearest-instance shading under nonuniform scale,
+and post-processing with bound depth and velocity channels.
+
+For mesh shaders, place the `HS_MESH_DECLARE_TYPES` macro before any mesh
+use in the pixel entry point. OBS emits nested types in first-use order
+and strips array members, so the native mesh holds up to 12 triangles and
+the instance set holds up to 16 named slots. The sphere helper is an
+eight-face octahedron; its subdivision argument is reserved.
+
+For post-processing, include the standard, math and noise headers first.
+Use named textures rather than passing samplers as function parameters.
+`HS_POSTPROCESS_COLOR`, `HS_POSTPROCESS_DEPTH`, and
+`HS_POSTPROCESS_VELOCITY` select those uniforms before the header is
+included; the defaults are `image`, `hs_input0`, and `hs_input1`. Enable
+depth and motion stages only when their corresponding inputs are bound.
+The combined pass accumulates changes relative to the original texture
+and preserves the supplied base color. It is not a serial render graph;
+feeding a filtered result into the next stage requires an intermediate
+texture.
+
 ### Fixed full-float tables and Voronoi Assembly
 
 ```sh
