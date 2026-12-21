@@ -49,7 +49,7 @@ class ShaderCodeGenerator {
             }
 
             // Generate code for this node
-            const code = this.generateNodeCode(node, graph);
+            const code = this.generateNodeCode(node, graph, true);
             if (code) {
                 codeLines.push(this.traceNodeCode(node, code));
             }
@@ -68,12 +68,12 @@ class ShaderCodeGenerator {
         return `    // @node ${id} ${type}\n${code}\n    // @endnode`;
     }
 
-    generateNodeCode(node, graph) {
+    generateNodeCode(node, graph, nativeUniforms = false) {
         const def = node.definition;
         
         // Handle built-in nodes
         if (def.category === 'Input') {
-            return this.generateInputNode(node, def);
+            return this.generateInputNode(node, def, nativeUniforms);
         }
         
         if (def.category === 'Output') {
@@ -93,7 +93,7 @@ class ShaderCodeGenerator {
         return null;
     }
 
-    generateInputNode(node, def) {
+    generateInputNode(node, def, nativeUniforms) {
         const varName = this.getNodeVariable(node.id, 'output');
         
         switch (node.type) {
@@ -110,6 +110,9 @@ class ShaderCodeGenerator {
             case 'input_texture':
                 return `    float4 ${varName} = image.Sample(textureSampler, v_in.uv);`;
             case 'input_float':
+                if (nativeUniforms && def.exposeAsUniform) {
+                    return `    float ${varName} = u_${node.id}_value;`;
+                }
                 const floatVal = node.values.value ?? 0;
                 return `    float ${varName} = ${this.formatNumber(floatVal)};`;
             case 'input_float2':
@@ -402,6 +405,10 @@ ${body}
         
         const uniformLines = Array.from(uniforms.entries()).map(([name, u]) => {
             let line = `uniform ${u.type} ${name}`;
+            if (u.type === 'float' && u.default !== undefined) {
+                // A real effect default also works outside the plugin's metadata parser.
+                line += ` = ${this.formatNumber(u.default)}`;
+            }
             const meta = [];
             if (u.default !== undefined) meta.push(`@default ${u.default}`);
             if (u.min !== undefined) meta.push(`@min ${u.min}`);

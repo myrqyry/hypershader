@@ -99,8 +99,16 @@ for (const [type, expected] of [
   assert.ok(graph.connect(source.id,'output',len.id,'v'));
   assert.match(compile(), /length\(v\d+\.xy\)/);
 }
+const exposedFloat = build('input_float');
+exposedFloat.graph.setNodeValue(exposedFloat.input.id, 'value', 0.25);
+const floatEffect = codegen.generate(exposedFloat.graph);
+assert.match(floatEffect, /uniform float u_node_1_value = 0\.25; \/\/ @default 0\.25/);
+assert.match(floatEffect, /float v0 = u_node_1_value;/);
+assert.match(codegen.buildPreviewShader(exposedFloat.graph), /float v0 = 0\.25;/);
+assert.doesNotMatch(codegen.buildPreviewShader(exposedFloat.graph), /u_node_1_value/);
 if (process.env.HYPER_BUILDER_EFFECT_PATH) {
   const dir = path.dirname(process.env.HYPER_BUILDER_EFFECT_PATH);
+  fs.writeFileSync(path.join(dir, 'generated-float-parameter.effect'), floatEffect);
   fs.writeFileSync(path.join(dir, 'generated-numeric.effect'), codegen.generate(numeric));
   fs.writeFileSync(path.join(dir, 'generated-integer-output.effect'), codegen.generate(integer));
   fs.writeFileSync(path.join(dir, 'generated-empty.effect'), codegen.generate(new ShaderGraph()));

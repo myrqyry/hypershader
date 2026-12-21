@@ -10,13 +10,18 @@
 constexpr unsigned W=64, H=64;
 using Pixel=std::array<unsigned char,4>;
 
-Pixel render(const char *filename) {
+Pixel render(const char *filename, const float *value=nullptr) {
     gs_set_cull_mode(GS_NEITHER);
     Pixel result{};
     char *error=nullptr;
     auto *effect=gs_effect_create_from_file(filename,&error);
     if(error){ std::cerr<<"Compile error "<<filename<<": "<<error<<"\n"; bfree(error); }
     if(!effect)return result;
+    if(value){
+        auto* parameter=gs_effect_get_param_by_name(effect,"u_node_1_value");
+        if(!parameter){ gs_effect_destroy(effect); return result; }
+        gs_effect_set_float(parameter,*value);
+    }
     auto *target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
     auto *stage=gs_stagesurface_create(W,H,GS_RGBA);
     if(target && stage && gs_texrender_begin(target,W,H)) {
@@ -40,7 +45,8 @@ Pixel render(const char *filename) {
 }
 int main(int argc,char**argv){
     const bool numeric=argc==4 && std::string(argv[1])=="--numeric";
-    if(argc!=5 && !numeric)return 2;
+    const bool uniform=argc==3 && std::string(argv[1])=="--float-uniform";
+    if(argc!=5 && !numeric && !uniform)return 2;
     if(!obs_startup("en-US",nullptr,nullptr))return 1;
     obs_video_info info{};
     info.graphics_module="libobs-opengl";
@@ -52,9 +58,28 @@ int main(int argc,char**argv){
     if(obs_reset_video(&info)!=OBS_VIDEO_SUCCESS){obs_shutdown();return 1;}
     std::array<Pixel,4> pixels{};
     obs_enter_graphics();
-    for(int i=0;i<(numeric?2:4);++i) pixels[i]=render(argv[i+(numeric?2:1)]);
+    if(uniform){
+        const float high=0.75f;
+        pixels[0]=render(argv[2]);
+        pixels[1]=render(argv[2],&high);
+    }else{
+        for(int i=0;i<(numeric?2:4);++i) pixels[i]=render(argv[i+(numeric?2:1)]);
+    }
     obs_leave_graphics();
     obs_shutdown();
+    if(uniform){
+        bool ok=true;
+        for(int i=0;i<2;++i){
+            const auto& c=pixels[i];
+            const int expected=i==0?64:191;
+            for(int j=0;j<3;++j) ok &= std::abs(int(c[j])-expected)<=2;
+            ok &= c[3]==255;
+            std::cout<<"BUILDER_FLOAT_PIXEL "<<i<<" "<<int(c[0])<<","
+                     <<int(c[1])<<","<<int(c[2])<<","<<int(c[3])<<"\n";
+        }
+        std::cout<<(ok?"PASS":"FAIL")<<": native Float uniform changes rendered pixels\n";
+        return ok?0:1;
+    }
     if(numeric){
         constexpr int expected[2][4]={{64,128,191,255},{255,255,255,255}};
         bool ok=true;

@@ -37,6 +37,10 @@ drop excess components when narrowed, and add a zero Z component when
 widened from two components. Integer inputs truncate toward zero.
 Vector values accept both coordinate (x/y/z/w) and channel (r/g/b/a) names.
 
+The Float input's editor value is the exported OBS parameter default.
+The native effect reads that parameter; the standalone preview uses the
+editor value directly, without requiring an OBS parameter binding.
+
 ## Traceable node code
 
 The existing visual graph generates both native OBS `.effect` files and an

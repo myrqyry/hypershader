@@ -32,3 +32,5 @@ xvfb-run -a -s '-screen 0 1280x720x24' timeout 25 "$scratch/verify-colormap-pixe
 xvfb-run -a -s '-screen 0 1280x720x24' timeout 25 "$scratch/verify-colormap-pixels" --numeric \
     "$scratch/data/shaders/generated-numeric.effect" \
     "$scratch/data/shaders/generated-integer-output.effect"
+xvfb-run -a -s '-screen 0 1280x720x24' timeout 25 "$scratch/verify-colormap-pixels" --float-uniform \
+    "$scratch/data/shaders/generated-float-parameter.effect"
