@@ -6,7 +6,8 @@ shader dialect. It packages an existing native `.effect`, its **quoted**
 supplied texture/LUT assets, into a deterministic `.hs` ZIP archive.
 
 The manifest records a format version, native entry path, and SHA-256 per file.
-Unpack verifies the declared files and hashes before writing anything. It
+Unpack bounds each member read and the total expanded bytes, including the
+manifest. It verifies the declared files and hashes before publishing anything. It
 rejects absolute/traversal paths, symlinks, duplicate entries, oversized data,
 and pre-existing destinations. It creates a *new* directory, not an installation.
 

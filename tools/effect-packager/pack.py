@@ -20,6 +20,7 @@ FORMAT = "hypershader-native-effect"
 MAX_FILES = 128
 MAX_FILE_SIZE = 16 * 1024 * 1024
 MAX_TOTAL = 64 * 1024 * 1024
+MAX_MANIFEST_SIZE = 256 * 1024
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"\r\n]+)"', re.MULTILINE)
 
 
@@ -128,6 +129,17 @@ def pack(effect, output, root, assets):
             tmp.unlink(missing_ok=True)
 
 
+def read_member(archive, info, limit):
+    # Bound the decoder's output request as well as checking the directory.
+    if info.file_size > limit:
+        fail("expanded archive member exceeds limit")
+    with archive.open(info, "r") as member:
+        blob = member.read(info.file_size + 1)
+    if len(blob) != info.file_size:
+        fail("expanded archive member size mismatch")
+    return blob
+
+
 def unpack(archive_path, destination):
     if destination.exists() or destination.is_symlink():
         fail("destination exists; refusing to overwrite")
@@ -146,9 +158,12 @@ def unpack(archive_path, destination):
                 fail("archive member exceeds limit")
         if sum(i.file_size for i in infos) > MAX_TOTAL:
             fail("expanded archive exceeds limit")
-        if archive.getinfo("manifest.json").file_size > 256 * 1024:
+        manifest_info = archive.getinfo("manifest.json")
+        if manifest_info.file_size > MAX_MANIFEST_SIZE:
             fail("manifest too large")
-        manifest = json.loads(archive.read("manifest.json"))
+        manifest_blob = read_member(archive, manifest_info, min(MAX_MANIFEST_SIZE, MAX_TOTAL))
+        remaining = MAX_TOTAL - len(manifest_blob)
+        manifest = json.loads(manifest_blob)
         if not isinstance(manifest, dict) or manifest.get("format") != FORMAT or manifest.get("version") != 1:
             fail("unknown package format")
         entry = valid_name(manifest.get("entry"))
@@ -160,7 +175,8 @@ def unpack(archive_path, destination):
         blobs = {}
         for name in files:
             valid_name(name)
-            blob = archive.read(name)
+            blob = read_member(archive, archive.getinfo(name), min(MAX_FILE_SIZE, remaining))
+            remaining -= len(blob)
             if sha256(blob) != files[name]:
                 fail("package integrity check failed for " + name)
             blobs[name] = blob

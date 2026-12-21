@@ -4,8 +4,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
+
+import pack as packager
 
 TOOL = Path(__file__).with_name("pack.py")
 
@@ -55,6 +58,32 @@ class NativeEffectPackTests(unittest.TestCase):
         self.assertEqual(
             (self.dest / "stdlib/helper.glsl").read_text(),
             (self.root / "stdlib/helper.glsl").read_text())
+
+    def test_unpack_uses_bounded_member_reads(self):
+        self.assertEqual(self.pack().returncode, 0)
+        limits = []
+        read = zipfile.ZipExtFile.read
+
+        def record(member, length=-1):
+            limits.append((member.name, length))
+            return read(member, length)
+
+        with mock.patch.object(zipfile.ZipExtFile, "read", record):
+            packager.unpack(self.archive, self.dest)
+        with zipfile.ZipFile(self.archive) as z:
+            expected = {info.filename: info.file_size + 1 for info in z.infolist()}
+        self.assertEqual(dict(limits), expected)
+        self.assertEqual((self.dest / "textures/pattern.png").read_bytes(),
+                         (self.root / "textures/pattern.png").read_bytes())
+
+    def test_unpack_total_budget_does_not_publish(self):
+        self.assertEqual(self.pack().returncode, 0)
+        with zipfile.ZipFile(self.archive) as z:
+            expanded = sum(info.file_size for info in z.infolist())
+        with mock.patch.object(packager, "MAX_TOTAL", expanded - 1):
+            with self.assertRaisesRegex(ValueError, "expanded archive exceeds limit"):
+                packager.unpack(self.archive, self.dest)
+        self.assertFalse(self.dest.exists())
 
     def test_deterministic_archive(self):
         self.assertEqual(self.pack().returncode, 0)
