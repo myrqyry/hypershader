@@ -1,0 +1,78 @@
+<!-- hypershader-review-room:v1 -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<title>HyperShader Review Room</title>
+<style>
+[hidden]{display:none!important}:root{color-scheme:dark;font:14px system-ui,sans-serif;color:#e5e7ec;background:#17191d}*{box-sizing:border-box}body{margin:0}main{max-width:1600px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}h1{font-size:22px;margin:0}h2{font-size:15px;margin:0}p{margin:0;color:#bac0ca}small{color:#bac0ca}header,.toolbar,.control{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar,.panel,aside{background:#24272d;border-radius:12px;padding:12px}.toolbar input{flex:1;min-width:180px}input,select,button,textarea{font:inherit;color:#ebedf0;background:#30353d;border:1px solid #515963;border-radius:8px;padding:8px 10px}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #8ee0b2;outline-offset:2px}.panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.panel{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px;min-width:0}.panel select{max-width:100%;min-width:0}.panel .effect{flex:1;min-width:140px}.screen{min-width:0;background:#101216;aspect-ratio:16/9;border-radius:9px;display:grid;place-items:center;overflow:hidden}.screen img{display:block;width:100%;height:100%;object-fit:contain}.state{font-weight:600}.state[data-state=match]{color:#9bdeb1}.state[data-state=changed]{color:#ffc37c}.state[data-state=missing]{color:#ff9d9d}.meta{overflow-wrap:anywhere;display:grid;gap:5px}.notes{padding:8px 10px;background:#30353c;border-radius:8px;line-height:1.4}.notes:empty{display:none}aside{display:grid;gap:8px}textarea{width:100%;resize:vertical;min-height:72px}code{font-size:12px}button[disabled]{opacity:.5;cursor:default}@media(max-width:750px){main{padding:10px}.panels{grid-template-columns:minmax(0,1fr)}.toolbar{gap:8px}.panel .effect{flex:1 1 100%}}
+</style></head><body><main>
+<header><h1>HyperShader review room</h1><p id="counts"></p></header>
+<p>Captured native OBS output, not a live shader preview. Matching effect bytes do not verify shared includes, external inputs or the current module.</p>
+<div class="toolbar">
+<label for="search">Search</label><input id="search" placeholder="Shader, collection, or note">
+<label for="role">Role</label><select id="role"><option value="">All roles</option><option>filter</option><option>source</option><option>transition</option></select>
+<label for="state">Effect bytes</label><select id="state"><option value="">All captures</option><option value="match">Match</option><option value="changed">Changed · recapture</option><option value="missing">Missing source</option></select>
+<button id="swap">Swap A/B</button>
+<span id="filtered" role="status"></span>
+</div>
+<div class="panels"></div>
+<aside><label for="note">Comparison note</label><textarea id="note" placeholder="What should stay, change, or be recaptured?"></textarea><div class="control"><button id="save">Save comparison note</button><small>Downloads only the selected IDs, hashes and your note, not media.</small></div></aside>
+</main><script id="audit-data" type="application/json">__AUDIT_DATA__</script><script>
+'use strict';
+const data=JSON.parse(document.querySelector('#audit-data').textContent);
+const $=id=>document.getElementById(id);
+const create=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+const stateLabel={match:'Effect bytes match',changed:'Effect changed — recapture',missing:'Source missing'};
+const summaries=['match','changed','missing'].map(s=>data.filter(e=>e.state===s).length);
+$('counts').textContent=data.length+' captures · '+summaries[0]+' match · '+summaries[1]+' changed · '+summaries[2]+' missing';
+const panelState=[];
+function panel(name){
+ const p=create('section',undefined,'panel'), title=create('h2','Preview '+name);
+ const controls=create('div',undefined,'control'), select=create('select',undefined,'effect'), media=create('select');
+ select.setAttribute('aria-label','Preview '+name+' shader');media.setAttribute('aria-label','Preview '+name+' media');
+ controls.append(select,media);
+ const screen=create('div',undefined,'screen'), image=create('img'), message=create('p','No capture media');image.alt=name+' native capture';screen.append(image,message);
+ const meta=create('div',undefined,'meta'), state=create('span',undefined,'state'), desc=create('p'), hash=create('code'), details=create('small'), note=create('div',undefined,'notes');
+ meta.append(state,desc,hash,details,note);p.append(title,controls,screen,meta);document.querySelector('.panels').append(p);
+ const view={select,media,image,message,state,desc,hash,details,note};panelState.push(view);
+ select.addEventListener('change',()=>show(view));media.addEventListener('change',()=>showMedia(view));
+ return view;
+}
+function chosen(view){return selectEntry(view.select.value)}
+function selectEntry(value){return value!==''&&Object.hasOwn(data,value)?data[Number(value)]:undefined}
+function showMedia(v){
+ const e=chosen(v), url=e?.media[v.media.value];v.image.hidden=!url;v.message.hidden=!!url;
+ if(url){v.image.src=url;v.image.alt=e.label+' — '+v.media.value;v.image.onerror=()=>{v.image.hidden=true;v.message.hidden=false}}
+ else v.image.removeAttribute('src');
+}
+function show(v){
+ const e=chosen(v);v.media.replaceChildren();if(!e){v.state.textContent='No matching capture';v.state.dataset.state='';v.desc.textContent=v.hash.textContent=v.details.textContent=v.note.textContent='';showMedia(v);return;}
+ Object.keys(e.media).forEach(name=>v.media.add(new Option(name,name)));v.media.value=Object.hasOwn(e.media,'Animated capture')?'Animated capture':Object.keys(e.media)[0]||'';
+ v.state.textContent=stateLabel[e.state];v.state.dataset.state=e.state;
+ v.desc.textContent=e.role+' · '+e.shader+' · '+e.archive;
+ v.hash.textContent='Capture '+e.capturedHash.slice(0,12)+' → current '+(e.currentHash?.slice(0,12)||'missing');
+ v.details.textContent=e.mode+' · '+e.captureStatus+(e.hints.length?' · inputs: '+e.hints.join(', '):'')+' · '+Object.entries(e.metrics).map(([k,x])=>k+': '+x).join(' · ');
+ v.note.textContent=e.notes.join(' — ');showMedia(v);
+}
+const a=panel('A'),b=panel('B');
+function update(){
+ const q=$('search').value.toLowerCase().trim(),role=$('role').value,state=$('state').value;
+ const rows=data.map((e,i)=>({e,i})).filter(({e})=>(!role||e.role===role)&&(!state||e.state===state)&&(!q||[e.label,e.shader,e.archive,...e.notes,...e.hints].join(' ').toLowerCase().includes(q)));
+ panelState.forEach((v,j)=>{
+  const previous=v.select.value;v.select.replaceChildren();
+  rows.forEach(({e,i})=>v.select.add(new Option(e.role+' · '+e.label+' · '+e.archive,String(i))));
+  if(rows.some(r=>String(r.i)===previous))v.select.value=previous;
+  else if(rows.length)v.select.selectedIndex=Math.min(j,rows.length-1);
+  else v.select.value='';
+  show(v);
+ });
+ $('filtered').textContent=rows.length+' results';$('swap').disabled=rows.length<2;$('save').disabled=!rows.length;
+}
+['search','role','state'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',update));
+$('swap').addEventListener('click',()=>{const old=a.select.value;a.select.value=b.select.value;b.select.value=old;show(a);show(b)});
+$('save').addEventListener('click',()=>{
+ const selected=panelState.map(v=>{const e=chosen(v);return e&&{role:e.role,archive:e.archive,shader:e.shader,captureHash:e.capturedHash,currentHash:e.currentHash,media:v.media.value,state:e.state}});
+ const url=URL.createObjectURL(new Blob([JSON.stringify({schema:1,selected,note:$('note').value},null,2)+'\n'],{type:'application/json'}));
+ const link=create('a');link.href=url;link.download='hypershader-comparison.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+update();
+</script></body></html>

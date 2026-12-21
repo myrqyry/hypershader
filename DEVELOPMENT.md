@@ -677,3 +677,30 @@ On the RTX 2070 SUPER the 2026-12-13 medians were:
 
 These are isolated shader timings, not a guarantee of live frame rate
 or a matched marginal-cost comparison (Economy omits band smoothing).
+
+### Offline native-capture review room
+
+Compare existing filter, source and transition audits without launching OBS,
+rerendering effects or copying capture media. Each archive must contain its
+native audit results and provenance JSON; review notes are optional.
+
+    python3 scripts/generate-shader-review-room.py \
+      --audit filter=/path/to/filter-audit \
+      --audit source=/path/to/source-audit \
+      --audit transition=/path/to/transition-audit \
+      --output /path/to/private/review-room.html
+
+Open the generated HTML locally. Keep it and its referenced media private.
+Use `--refresh` to regenerate a previously generated report. The report
+compares captured and current effect-file hashes, not transitive includes,
+module binaries, input settings, or live rendered pixels. Export comparison
+notes as JSON for follow-up; recapture before treating old pixels as current.
+
+    python3 scripts/test-shader-review-room.py
+    PLAYWRIGHT_ENTRY=/path/to/playwright/index.mjs \
+      node scripts/test-shader-review-room-browser.mjs /path/to/private/review-room.html
+
+The browser test uses an existing Chromium installation (override with
+`BROWSER_BIN`) and a generated report containing at least two captures,
+including two animated captures. It checks real media decoding and offline
+interaction, not shader rendering.

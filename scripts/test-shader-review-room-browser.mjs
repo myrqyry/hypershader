@@ -1,0 +1,47 @@
+// Browser-check a generated private report; no live OBS or network.
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {readFile} from 'node:fs/promises';
+const target=process.argv[2];
+if(!target)throw Error('Usage: node scripts/test-shader-review-room-browser.mjs /path/to/generated.html');
+const {chromium}=await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_ENTRY??resolve(import.meta.dirname,'../../neural-field-notes/node_modules/playwright/index.mjs'))).href);
+const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN??'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:1280,height:900},acceptDownloads:true});
+ const errors=[],external=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url())});
+ await page.goto(pathToFileURL(resolve(target)).href);
+ const data=await page.locator('#audit-data').evaluate(e=>JSON.parse(e.textContent));
+ assert.ok(data.length>=2);
+ const selectors=page.locator('select.effect');
+ assert.equal(await selectors.first().locator('option').count(),data.length);
+ const pair=async()=>selectors.evaluateAll(es=>es.map(e=>e.value));
+ assert.notEqual((await pair())[0],(await pair())[1],'A and B independent by default');
+ const before=await pair();await page.locator('#swap').click();assert.deepEqual(await pair(),before.toReversed());
+ const changed=data.filter(e=>e.state==='changed').length;
+ await page.locator('#state').selectOption('changed');
+ assert.equal(await selectors.first().locator('option').count(),changed);
+ await page.locator('#state').selectOption('');
+ const first=data.find(e=>e.media['Animated capture']);
+ assert.ok(first,'real audit clip exists');
+ await page.locator('#search').fill(first.shader);
+ assert.ok(await selectors.first().locator('option').count()>=1);
+ await page.locator('#search').fill('!!!no-possible-shader!!!');
+ assert.equal(await selectors.first().locator('option').count(),0);
+ assert.equal(await page.locator('#save').isDisabled(),true);
+ await page.locator('#search').fill('');
+ await selectors.first().selectOption(String(data.indexOf(first)));
+ await page.locator('.screen img').first().evaluate(img=>img.decode());
+ assert.ok(await page.locator('.screen img').first().evaluate(img=>img.naturalWidth>0));
+ const second=data.findIndex((e,i)=>i!==data.indexOf(first)&&e.media['Animated capture']);
+ await selectors.nth(1).selectOption(String(second));
+ await page.locator('.screen img').nth(1).evaluate(img=>img.decode());
+ if(process.env.REVIEW_SCREENSHOT)await page.screenshot({path:process.env.REVIEW_SCREENSHOT});
+ await page.locator('#note').fill('browser smoke note');
+ const pending=page.waitForEvent('download');await page.locator('#save').click();
+ const download=await pending;const saved=JSON.parse(await readFile(await download.path(),'utf8'));
+ assert.equal(saved.note,'browser smoke note');assert.equal(saved.selected[0].shader,first.shader);assert.equal(saved.selected[1].shader,data[second].shader);
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile horizontal overflow');
+ assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ console.log('PASS: '+data.length+' captures, '+changed+' changed entries, actual decoded images, independent A/B, search, filter, swap, note export, mobile layout; no external requests');
+}finally{await browser.close()}
