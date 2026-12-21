@@ -21,8 +21,10 @@ def stage(root, installed, payload, target, version):
     if target == "windows-x64" and "experimental:c11atomics" not in (installed.parent / "build/hypershader.vcxproj").read_text():
         raise RuntimeError("Generated Visual Studio project lacks C11 atomics")
     binary = driver.prepare_payload(installed, payload, target, version)
+    # The package verifier must use the same target inventory as staging.
+    expected_assets = {name: path.read_bytes() for name, path in driver.package_assets(target).items()}
     verified = verify_payload(payload, MODULE, target, version,
-                              {n: p.read_bytes() for n, p in driver.assets().items()}, (root / "LICENSE").read_bytes())
+                              expected_assets, (root / "LICENSE").read_bytes())
     if verified != binary:
         raise ValueError("Unexpected staged binary")
     return verified

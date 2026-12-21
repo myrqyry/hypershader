@@ -3,6 +3,8 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
+from types import SimpleNamespace
 import shutil
 import subprocess
 import sys
@@ -79,6 +81,31 @@ class PackageTests(unittest.TestCase):
                 (data / "unexpected").write_text("unexpected")
                 with self.assertRaises(RuntimeError):
                     driver.prepare_payload(stage, root / "bad", "linux-x86_64", version)
+
+    def test_native_hook_and_staging_use_same_linux_asset_map(self):
+        # Check the contract at the shared engine boundary without its SDK.
+        def verify(payload, module, target, version, assets, notice):
+            prefix = payload / module
+            root = prefix / "data"
+            self.assertEqual(assets, {name: p.read_bytes() for name, p in driver.files(root).items()})
+            self.assertEqual(notice, (prefix / "LICENSE").read_bytes())
+            return prefix / "bin/64bit/hypershader.so" if version == "32.2.0" else prefix / "hypershader.so"
+
+        spec = importlib.util.spec_from_file_location("ci_native", driver.ROOT / ".github/scripts/ci-native.py")
+        hook = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"native_caller": SimpleNamespace(verify_payload=verify)}):
+            spec.loader.exec_module(hook)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage = root / "install"
+            (stage / "bin/64bit").mkdir(parents=True)
+            (stage / "bin/64bit/hypershader.so").write_bytes(b"module fixture")
+            (stage / "hypershader.so").write_bytes(b"module fixture")
+            stage_data(stage / "data", {"platform", "transitions"})
+            for version in ("32.2.0", "33.0.3"):
+                with self.subTest(version=version):
+                    binary = hook.stage(driver.ROOT, stage, root / version, "linux-x86_64", version)
+                    self.assertTrue(binary.is_file())
 
     def test_source_archive_omits_development_guidance(self):
         import tarfile

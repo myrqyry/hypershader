@@ -192,7 +192,7 @@ static double ncr(double n, double r) {
             return INFINITY;
         result *= m;
     }
-    return result;
+    return (double)result;
 }
 static double npr(double n, double r) {return ncr(n, r) * fac(r);}
 
