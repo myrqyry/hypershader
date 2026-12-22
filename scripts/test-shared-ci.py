@@ -3,7 +3,6 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
 from types import SimpleNamespace
 import shutil
 import subprocess
@@ -93,8 +92,16 @@ class PackageTests(unittest.TestCase):
 
         spec = importlib.util.spec_from_file_location("ci_native", driver.ROOT / ".github/scripts/ci-native.py")
         hook = importlib.util.module_from_spec(spec)
-        with mock.patch.dict(sys.modules, {"native_caller": SimpleNamespace(verify_payload=verify)}):
+        sentinel = object()
+        previous = sys.modules.get("native_caller", sentinel)
+        sys.modules["native_caller"] = SimpleNamespace(verify_payload=verify)
+        try:
             spec.loader.exec_module(hook)
+        finally:
+            if previous is sentinel:
+                sys.modules.pop("native_caller", None)
+            else:
+                sys.modules["native_caller"] = previous
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             stage = root / "install"
