@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 from urllib.parse import quote
 
@@ -19,10 +20,6 @@ HASH = re.compile(r"[0-9a-f]{64}")
 SLUG = re.compile(r"[A-Za-z0-9_.-]{1,160}")
 MARKER = "<!-- hypershader-review-room:v1 -->"
 TEMPLATE = Path(__file__).with_name("shader-review-room.html")
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def contained(root, relative):
@@ -35,6 +32,65 @@ def contained(root, relative):
 def asset(root, relative, output):
     path = contained(root, relative)
     return quote(os.path.relpath(path, output.parent), safe="/") if path.is_file() else None
+
+
+def without_comments(source):
+    """Remove comments while preserving all non-comment bytes and line breaks."""
+    result = bytearray()
+    i = 0
+    quote_byte = None
+    while i < len(source):
+        if quote_byte is not None:
+            result.append(source[i])
+            if source[i] == 92 and i + 1 < len(source):
+                i += 1
+                result.append(source[i])
+            elif source[i] == quote_byte:
+                quote_byte = None
+            i += 1
+        elif source[i] in (34, 39):
+            quote_byte = source[i]
+            result.append(source[i])
+            i += 1
+        elif source[i:i + 2] == b"//":
+            i += 2
+            while i < len(source) and source[i] not in (10, 13):
+                i += 1
+        elif source[i:i + 2] == b"/*":
+            i += 2
+            while i < len(source) and source[i:i + 2] != b"*/":
+                if source[i] in (10, 13):
+                    result.append(source[i])
+                i += 1
+            i += 2 if i < len(source) else 0
+        else:
+            result.append(source[i])
+            i += 1
+    return bytes(result)
+
+
+def captured_source(shader_root, shader, expected_hash):
+    """Recover captured bytes from local git history when the audit omitted them."""
+    try:
+        repo = Path(subprocess.run(
+            ["git", "-C", str(shader_root), "rev-parse", "--show-toplevel"],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ).stdout.decode().strip())
+        relative = (shader_root / shader).resolve().relative_to(repo.resolve()).as_posix()
+        commits = subprocess.run(
+            ["git", "-C", str(repo), "log", "--all", "--format=%H", "--", relative],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ).stdout.decode().splitlines()
+        for commit in commits:
+            result = subprocess.run(
+                ["git", "-C", str(repo), "show", f"{commit}:{relative}"],
+                check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            )
+            if result.returncode == 0 and hashlib.sha256(result.stdout).hexdigest() == expected_hash:
+                return result.stdout
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+        pass
+    return None
 
 
 def load_archive(role, archive, shader_root, output):
@@ -57,8 +113,12 @@ def load_archive(role, archive, shader_root, output):
             raise ValueError("invalid or duplicate audit entry")
         seen.add(slug)
         effect = contained(shader_root, shader)
-        current = digest(effect) if effect.is_file() else None
-        state = "missing" if current is None else "match" if current == old_hash else "changed"
+        current_source = effect.read_bytes() if effect.is_file() else None
+        current = hashlib.sha256(current_source).hexdigest() if current_source is not None else None
+        captured = None if current in (None, old_hash) else captured_source(shader_root, shader, old_hash)
+        state = ("missing" if current is None else "match" if current == old_hash
+                 else "comment" if captured is not None and without_comments(captured) == without_comments(current_source)
+                 else "changed")
         still_suffixes = ("", "-dry", "-peak") if role != "transition" else ("-start", "-early", "-mid", "-late", "-end")
         media = {"Animated capture": asset(archive, f"clips/{slug}.webp", output)}
         labels = {"": "Rendered still", "-dry": "Dry reference", "-peak": "Peak still",
@@ -130,7 +190,7 @@ def main():
     if not entries:
         parser.error("no audit entries")
     write_room(output,entries,args.refresh)
-    counts = {s:sum(e["state"]==s for e in entries) for s in ("match","changed","missing")}
+    counts = {s:sum(e["state"]==s for e in entries) for s in ("match","comment","changed","missing")}
     print(f"Generated {len(entries)} captures: {counts}; {sum(not e['media'] for e in entries)} missing all media")
     print(output)
 

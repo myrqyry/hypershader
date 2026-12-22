@@ -18,7 +18,10 @@ try{
  const pair=async()=>selectors.evaluateAll(es=>es.map(e=>e.value));
  assert.notEqual((await pair())[0],(await pair())[1],'A and B independent by default');
  const before=await pair();await page.locator('#swap').click();assert.deepEqual(await pair(),before.toReversed());
+ const comments=data.filter(e=>e.state==='comment').length;
  const changed=data.filter(e=>e.state==='changed').length;
+ await page.locator('#state').selectOption('comment');
+ assert.equal(await selectors.first().locator('option').count(),comments);
  await page.locator('#state').selectOption('changed');
  assert.equal(await selectors.first().locator('option').count(),changed);
  await page.locator('#state').selectOption('');
@@ -43,5 +46,5 @@ try{
  assert.equal(saved.note,'browser smoke note');assert.equal(saved.selected[0].shader,first.shader);assert.equal(saved.selected[1].shader,data[second].shader);
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile horizontal overflow');
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('PASS: '+data.length+' captures, '+changed+' changed entries, actual decoded images, independent A/B, search, filter, swap, note export, mobile layout; no external requests');
+ console.log('PASS: '+data.length+' captures, '+comments+' comment-only and '+changed+' code-changed entries, actual decoded images, independent A/B, search, filters, swap, note export, mobile layout; no external requests');
 }finally{await browser.close()}

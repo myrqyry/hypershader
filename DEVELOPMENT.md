@@ -692,9 +692,13 @@ native audit results and provenance JSON; review notes are optional.
 
 Open the generated HTML locally. Keep it and its referenced media private.
 Use `--refresh` to regenerate a previously generated report. The report
-compares captured and current effect-file hashes, not transitive includes,
-module binaries, input settings, or live rendered pixels. Export comparison
-notes as JSON for follow-up; recapture before treating old pixels as current.
+compares captured and current effect-file hashes. When captured bytes are
+recoverable from local Git history, it separates comment-only edits from code
+changes; otherwise a byte mismatch remains conservatively code-changed.
+Comment-only applies only to that effect file: it does not verify transitive
+includes, module binaries, input settings, or live rendered pixels. Export
+comparison notes as JSON for follow-up; review code-changed entries against
+their required inputs before recapturing them.
 
     python3 scripts/test-shader-review-room.py
     PLAYWRIGHT_ENTRY=/path/to/playwright/index.mjs \
