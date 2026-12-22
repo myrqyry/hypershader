@@ -4,7 +4,11 @@ uniform float3 hs_resolution;
 uniform float hs_time;
 struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
 VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1.0),ViewProj);return v;}
-float hash21(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float hash21(float2 p){
+ float3 p3=frac(float3(p.xyx)*0.1031);
+ p3+=dot(p3,p3.yzx+33.33);
+ return frac((p3.x+p3.y)*p3.z);
+}
 float noise21(float2 p){
  float2 i=floor(p),f=frac(p);f=f*f*(3.0-2.0*f);
  return lerp(lerp(hash21(i),hash21(i+float2(1,0)),f.x),lerp(hash21(i+float2(0,1)),hash21(i+float2(1,1)),f.x),f.y);

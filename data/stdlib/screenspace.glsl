@@ -18,17 +18,10 @@ float linear01Depth(float rawDepth, float4 zBufferParams) {
 
 // === DEPTH RIM / EDGE DETECTION ===
 
-// Sobel sample points for edge detection
-const int2 sobelPoints[9] = {
-    int2(-1, -1), int2(0, -1), int2(1, -1),
-    int2(-1,  0), int2(0,  0), int2(1,  0),
-    int2(-1,  1), int2(0,  1), int2(1,  1)
-};
-
 // Scale rim width based on depth (consistent appearance at any distance)
 float scaleRimByDepth(float rimWidth, float depth, float2 screenSize) {
-    float scale = 1.0 / depth;
-    return rimWidth * 50.0 / screenSize.y * scale;
+    float scale = 1.0 / max(depth, 0.0001);
+    return rimWidth * 50.0 / max(screenSize.y, 1.0) * scale;
 }
 
 // Depth-based rim/outline detection
@@ -36,16 +29,18 @@ float scaleRimByDepth(float rimWidth, float depth, float2 screenSize) {
 float depthRim(sampler2D depthTex, float2 screenUV, float modelDepth, 
                float rimWidth, float threshold, float sharpness, float2 texelSize) {
     float depthStatus = 0.0;
-    float scaledWidth = scaleRimByDepth(rimWidth, modelDepth, 1.0 / texelSize);
+    float scaledWidth = scaleRimByDepth(rimWidth, modelDepth, 1.0 / max(texelSize, float2(0.0001, 0.0001)));
     
-    for (int i = 0; i < 9; i++) {
-        float2 offset = float2(sobelPoints[i]) * scaledWidth * texelSize;
-        float sampleDepth = linearEyeDepth(texture(depthTex, screenUV + offset).r, _ZBufferParams);
-        depthStatus += step(modelDepth + threshold, sampleDepth);
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            float2 offset = float2(float(x), float(y)) * scaledWidth * texelSize;
+            float sampleDepth = linearEyeDepth(texture(depthTex, screenUV + offset).r, _ZBufferParams);
+            depthStatus += step(modelDepth + threshold, sampleDepth);
+        }
     }
     
     float edgeFactor = depthStatus / 9.0;
-    return pow(edgeFactor, sharpness);
+    return pow(max(edgeFactor, 0.0), sharpness);
 }
 
 // === TOUCH/INTERSECTION REACTIVE ===
@@ -84,13 +79,15 @@ float3 ssrBlurred(sampler2D grabTex, float2 uv, float2 texelSize, float blurAmou
     float3 color = texture(grabTex, uv).rgb;
     float2 blurOffset = texelSize * blurAmount;
     
-    for (int i = 0; i < samples; i++) {
-        float angle = float(i) / float(samples) * TAU;
+    int count = clamp(samples, 1, 64);
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) break;
+        float angle = float(i) / float(count) * TAU;
         float2 offset = float2(cos(angle), sin(angle)) * blurOffset;
         color += texture(grabTex, uv + offset).rgb;
     }
     
-    return color / float(samples + 1);
+    return color / float(count + 1);
 }
 
 // === REFRACTION ===
@@ -126,7 +123,7 @@ float distanceFade(float3 worldPos, float3 cameraPos, float nearStart, float nea
     float fade = 1.0;
     
     if (useNear && nearStart > nearEnd) {
-        fade *= smoothstep(nearEnd, nearStart, dist);
+        fade *= 1.0 - smoothstep(nearEnd, nearStart, dist);
     }
     
     if (useFar && farEnd > farStart) {
@@ -155,12 +152,29 @@ float applyDither(float alpha, float2 screenPos, float amount, float scale) {
 // Screen-door transparency (useful for VR/stereo)
 float screenDoor(float2 screenPos, int level) {
     // Level 0-4 for different transparency amounts
-    int2 pos = int2(screenPos) % 4;
-    int index = pos.y * 4 + pos.x;
+    int x = int(fmod(floor(screenPos.x), 4.0));
+    int y = int(fmod(floor(screenPos.y), 4.0));
+    int index = y * 4 + x;
     
     // Bayer 4x4 thresholds
-    const int bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    return (bayer[index] < level * 4) ? 1.0 : 0.0;
+    int threshold = 0;
+    if (index == 0) threshold = 0;
+    else if (index == 1) threshold = 8;
+    else if (index == 2) threshold = 2;
+    else if (index == 3) threshold = 10;
+    else if (index == 4) threshold = 12;
+    else if (index == 5) threshold = 4;
+    else if (index == 6) threshold = 14;
+    else if (index == 7) threshold = 6;
+    else if (index == 8) threshold = 3;
+    else if (index == 9) threshold = 11;
+    else if (index == 10) threshold = 1;
+    else if (index == 11) threshold = 9;
+    else if (index == 12) threshold = 15;
+    else if (index == 13) threshold = 7;
+    else if (index == 14) threshold = 13;
+    else threshold = 5;
+    return (threshold < level * 4) ? 1.0 : 0.0;
 }
 
 // === SCREEN EFFECTS ===
@@ -169,7 +183,8 @@ float screenDoor(float2 screenPos, int level) {
 float screenVignette(float2 uv, float intensity, float smoothness) {
     float2 centered = uv - 0.5;
     float dist = length(centered);
-    return 1.0 - smoothstep(0.5 - smoothness, 0.5, dist * intensity);
+    float low = max(0.0, 0.5 - max(smoothness, 0.0001));
+    return 1.0 - smoothstep(low, max(low + 0.0001, 0.5), dist * intensity);
 }
 
 // Screen-space scanlines

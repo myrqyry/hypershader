@@ -16,7 +16,9 @@ void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord) {
     float circle = 1.0 - smoothstep(max(0.0, radius - 0.05), max(0.0001, radius), dist);
     
     // Visualize Treble as blue noise
-    float noise = frac(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 p3 = frac(vec3(uv.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    float noise = frac((p3.x + p3.y) * p3.z);
     float blue = step(0.95 - treble_level * 0.2, noise);
     
     vec3 col = vec3(circle, 0.0, blue);

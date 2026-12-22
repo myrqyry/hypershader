@@ -129,7 +129,7 @@ for controls, recipes and qualification limits.
 
 ## Infinite Gallery
 
-Two corridor/interference sources (**Frenet Corridor Raymarcher**, **Counter-Rotating Moiré Field**) and two signal-driven video filters (**Horizon Floor-Reflection & Edge-Halo**, **24fps Kinetic Flux & Moiré Refractor**) inspired by Infinite Gallery. Native single-pass effects without external textures.
+Two corridor/interference sources (**Frenet Corridor Raymarcher**, **Counter-Rotating Moiré Field**) and two signal-driven video filters (**Horizon Floor-Reflection & Edge-Halo**, **24fps Kinetic Flux & Moiré Refractor**) inspired by Infinite Gallery (`IG-2026 / ROLL_MEDIA_GALLERY`). Native single-pass effects without external textures. See [Infinite Gallery](../../docs/infinite-gallery.md).
 
 ## TransitionFX collection
 
@@ -161,12 +161,6 @@ Actual native isolated OBS qualification:
 `scripts/verify-artwork-palette.sh <hypershader.so> <jkps-overlay.so> <jkps-data> <jkps-test-dir>`.
 Requires the local Rhythm Workshop test fixture header; no live provider.
 
-## Infinite Gallery
-
-Two corridor/interference sources and two signal-driven live video filters
-ported from Infinite Gallery (`IG-2026 / ROLL_MEDIA_GALLERY`). See
-[Infinite Gallery](../../docs/infinite-gallery.md).
-
 ## Ripple Pinch
 
 Two horizon-pinch sources and two signal-driven echo/compression filters ported from Ripple Pinch. See [Ripple Pinch](../../docs/ripple-pinch.md).
@@ -189,7 +183,7 @@ Two generative knot/wheel sources and two signal-driven contour-repulsion and sp
 
 ### VCR DNA Generative & Filter Shaders
 
-The shader library includes four native `.effect` implementations under `data/shaders/root/` with generated Windows and macOS variants under `data/shaders/platform/windows/` and `data/shaders/platform/macos/`:
+The shader library includes four native `.effect` implementations under `data/shaders/root/`; `tools/shader_tools/generate_platform_variants.py` generates optional gitignored Windows and macOS variants under `data/shaders/platform/windows/` and `data/shaders/platform/macos/`:
 
 - `gen_bipolar_tracking_horizon.effect` — Dual-band split-horizon tracking lanes with bidirectional comet advection, exponential tail decay, and audio-reactive sweep speed (`level`) and phosphor bloom (`treble`).
 - `gen_seven_channel_carrier.effect` — Seven-channel harmonic carrier ring buffer with periodic RF desync envelopes, horizontal sync-tear warp, and audio-reactive glow (`treble`).

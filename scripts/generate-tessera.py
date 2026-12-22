@@ -98,7 +98,7 @@ add("chromatic_geometry","Chromatic Geometry","Encode screen X/Y and normalized 
 add("depth_fracture","Depth Fracture","Depth-conditioned tiled displacement with deterministic independent fragments and boundary checks.",GUARD+"""uniform float cell_size; // @label "Fragment Size (px)" @min 4 @max 96 @step 1 @default 28 @group "Fracture"
 uniform float amount; // @label "Scatter" @min -1 @max 1 @step 0.01 @default 0.5 @group "Fracture"
 uniform float seed; // @label "Pattern Seed" @min 0 @max 100 @step 1 @default 3 @group "Fracture"
-float hashCell(float2 q){return frac(sin(dot(q,float2(127.1,311.7))+seed*17.7)*43758.5453);}
+float hashCell(float2 q){float2 p=q+float2(seed*17.7,seed*3.1);float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 """+BEGIN+"""    float2 px=pixelSize();
     float size=max(cell_size,4);
     float2 cell=floor(uv/px/size);
@@ -126,7 +126,10 @@ uniform float amount; // @label "Dissolve Progress" @min 0 @max 1 @step 0.01 @de
 uniform float seed; // @label "Pattern Seed" @min 0 @max 100 @step 1 @default 2 @group "Dissolve"
 """+BEGIN+"""    if(amount<=0.0)return src;
     float2 cell=floor(uv/pixelSize()/max(cell_size,4.0));
-    float noise=frac(sin(dot(cell,float2(31.7,97.3))+seed*13.1)*43758.5453);
+    float2 sp=cell+float2(seed*13.1,seed*7.3);
+    float3 sp3=frac(float3(sp.xyx)*0.1031);
+    sp3+=dot(sp3,sp3.yzx+33.33);
+    float noise=frac((sp3.x+sp3.y)*sp3.z);
     float threshold=0.15+0.65*noise+0.15*depthAt(uv);
     float cover=1.0-smoothstep(threshold-0.05,threshold+0.05,saturate(amount));
     return src*lerp(1.0,cover,saturate(effect_mix));

@@ -29,7 +29,9 @@ float3 gimbalField(float3 p,float b,float t){
   float ang=atan2(r.z,r.x+0.000001);
   float signDir=i==2?-1.0:1.0;
   float rd=length(float2(length(r.xz)-(2.15+k*0.36)*(1.0+b*breathe_amp*0.35),r.y*1.65));
-  float ticks=pow(0.5+0.5*cos(ang*(24.0+k*12.0)+t*signDir),4.0);
+  float tBase=0.5+0.5*cos(ang*(24.0+k*12.0)+t*signDir);
+  float t2=tBase*tBase;
+  float ticks=t2*t2;
   float scint=0.6+0.4*sin(t*scint_speed-ang*4.0*signDir+k);
   light+=lerp(astral(k*0.18+palette_shift),float3(1.0,0.83,0.61),ticks*0.35)*scint*(glow(rd,0.022+0.025*b)+0.12*exp(-rd*10.0));
  }

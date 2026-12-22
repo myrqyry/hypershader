@@ -57,7 +57,9 @@ float3 evalOnionLattice(float2 uv, float time) {
 
     float delay = (abs(id.x) + abs(id.y) * 0.5) * stagger_amt;
     float basePhase = time * cycle_speed - delay;
-    float isAccent = step(0.82, frac(sin(dot(id, float2(12.9898, 78.233))) * 43758.5453));
+    float3 ap3 = frac(float3(id.xyx) * 0.1031);
+    ap3 += dot(ap3, ap3.yzx + 33.33);
+    float isAccent = step(0.82, frac((ap3.x + ap3.y) * ap3.z));
 
     for (int k = 4; k >= 0; k--) {
         float fk = float(k);

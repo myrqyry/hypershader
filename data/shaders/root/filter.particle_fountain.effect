@@ -88,7 +88,7 @@ int2 stateCoord(int index){
     int width=max(1,int(hs_pass_particle_state_resolution.x));
     return int2(index%width,index/width);
 }
-float rnd(float n){return frac(sin(n*12.9898+78.233)*43758.5453);}
+float rnd(float n){n=frac(n*0.1031);n*=n+33.33;n*=n+n;return frac(n);}
 float2 birthOffset(int shape,float radius,float key) {
     float a=rnd(key+9.0)*6.2831853;
     float2 u=float2(rnd(key+12.0),rnd(key+19.0))*2.0-1.0;

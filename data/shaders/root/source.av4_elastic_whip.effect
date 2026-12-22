@@ -103,8 +103,10 @@ float3 evalWhipScene(float2 p, float tNorm) {
 
         float ringR = postT * 1.65;
         float distX = abs(p.x);
-        float ring = exp(-pow((distX - ringR) * 18.0, 2.0)) * exp(-postT * 4.5) * step(impactTime, tNorm);
-        float ring2 = exp(-pow((distX - ringR * 0.65) * 24.0, 2.0)) * exp(-postT * 5.5) * step(impactTime, tNorm);
+        float ringArg = (distX - ringR) * 18.0;
+        float ringArg2 = (distX - ringR * 0.65) * 24.0;
+        float ring = exp(-(ringArg * ringArg)) * exp(-postT * 4.5) * step(impactTime, tNorm);
+        float ring2 = exp(-(ringArg2 * ringArg2)) * exp(-postT * 5.5) * step(impactTime, tNorm);
 
         float3 floorCol = colGround * (0.9 + 0.2 * depthFade);
         float3 reflTint = lerp(colVermilion, colCyan, saturate(abs(whipTip) * 3.0));
@@ -130,7 +132,8 @@ float3 evalWhipScene(float2 p, float tNorm) {
     col = lerp(col, whipCol, core);
     col += float3(1.0, 1.0, 1.0) * hotCore * 0.35;
 
-    float popPulse = exp(-pow((tNorm - 0.22) * 14.0, 2.0));
+    float popArg = (tNorm - 0.22) * 14.0;
+    float popPulse = exp(-(popArg * popArg));
     float dTip = length(p - C);
     col += colVermilion * exp(-dTip * 18.0) * popPulse * 1.4 * glow_intensity;
 

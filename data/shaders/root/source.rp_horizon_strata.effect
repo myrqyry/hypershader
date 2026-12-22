@@ -36,31 +36,30 @@ float3 renderStrata(float2 uv, float aspect, float t) {
     float dy = abs(uv.y - 0.5);
     float side = uv.y >= 0.5 ? 1.0 : -1.0;
 
-    float gapMask = smoothstep(gap_half, gap_half - 0.008, dy);
+    float gapMask = 1.0 - smoothstep(max(0.0, gap_half - 0.008), max(gap_half, 0.0001), dy);
     float3 col = BG_SLATE * (0.92 + 0.14 * (1.0 - dy * 1.4));
 
+    float span = max(0.38 - gap_half, 0.0001);
+    float ease = saturate(1.0 - (dy - gap_half) / span);
+    float sway = shear_wave * sin(t * 0.75) * ease * side;
+    float xRel = (uv.x - 0.5) * aspect - sway;
+    float halfW = lerp(0.55 * aspect, line_width * aspect, ease);
+    float edgeDist = abs(xRel) - halfW;
+    float aaX = max(fwidth(edgeDist), 0.002);
+    float depth = pow(max(ease, 0.00001), 1.0 / 1.7);
+    float phase = depth * strata_density - t * strata_speed * 2.2;
+    float stepAA = max(fwidth(phase), 0.02);
+
     if (dy > gap_half) {
-        float span = max(0.38 - gap_half, 0.0001);
-        float ease = saturate(1.0 - (dy - gap_half) / span);
-
-        float sway = shear_wave * sin(t * 0.75) * ease * side;
-        float xRel = (uv.x - 0.5) * aspect - sway;
-
-        float halfW = lerp(0.55 * aspect, line_width * aspect, ease);
-        float edgeDist = abs(xRel) - halfW;
-        float aaX = max(fwidth(edgeDist), 0.002);
         float ribbonMask = 1.0 - smoothstep(-aaX, aaX, edgeDist);
 
         if (ribbonMask > 0.001 && dy < 0.44 + span) {
-            float depth = pow(max(ease, 0.00001), 1.0 / 1.7);
-            float phase = depth * strata_density - t * strata_speed * 2.2;
             float bandIdx = floor(phase);
             float bandFrac = frac(phase);
 
             int cIdx = int(bandIdx - 4.0 * floor(bandIdx * 0.25)) & 3;
             float3 bandCol = getPaletteColor(cIdx);
 
-            float stepAA = max(fwidth(phase), 0.02);
             float seam = smoothstep(0.0, stepAA * 2.5, bandFrac);
             float depthShade = lerp(1.05, 0.62, ease * ease);
             bandCol *= depthShade * (0.88 + 0.12 * seam);

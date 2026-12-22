@@ -16,7 +16,7 @@ float2 unit2(float2 v){return v/max(length(v),.00001);}
 float3 unit3(float3 v){return v/max(length(v),.00001);}
 float2 rot(float2 p,float a){float s=sin(a),c=cos(a);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
 float stroke(float d,float w,float aa){return 1-smoothstep(w,w+max(aa,.00001),abs(d));}
-float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float hash(float2 p){float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 float3 film(float3 c){c=max(c,0);return pow(saturate(c*(2.51*c+.03)/max(c*(2.43*c+.59)+.14,.00001)),float3(.4545,.4545,.4545));}
 float2 canvas(float2 uv){return (uv-.5)*float2(hs_resolution.x/max(hs_resolution.y,1),1);}
 float phase(float rate){return frac(hs_time*rate/6.2831853)*6.2831853;}

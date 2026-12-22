@@ -29,7 +29,7 @@ float4 guardedWarp(float2 uv,float2 dest,float4 src,float weight){
 uniform float cell_size; // @label "Fragment Size (px)" @min 4 @max 96 @step 1 @default 28 @group "Fracture"
 uniform float amount; // @label "Scatter" @min -1 @max 1 @step 0.01 @default 0.5 @group "Fracture"
 uniform float seed; // @label "Pattern Seed" @min 0 @max 100 @step 1 @default 3 @group "Fracture"
-float hashCell(float2 q){return frac(sin(dot(q,float2(127.1,311.7))+seed*17.7)*43758.5453);}
+float hashCell(float2 q){float2 p=q+float2(seed*17.7,seed*3.1);float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 float4 PSAssociated(VertData v){
     float2 uv=v.uv;
     float4 src=image.Sample(linearClamp,uv);

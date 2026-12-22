@@ -15,8 +15,8 @@ sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR_PATH = ROOT / "tools/shader_tools/generate_platform_variants.py"
-CHECKED = ("crt_retro.effect", "ps1_filter.effect",
-           "gravity_melt.effect", "pixelsort_glitch.effect")
+CHECKED = ("audio_demo.effect", "source.av4_sweech_lattice.effect",
+           "source.brass_register.effect", "source.spectral_garden.effect")
 
 
 def main() -> int:

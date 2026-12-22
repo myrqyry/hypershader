@@ -5,7 +5,7 @@
 
 // Inline hash for Film Grain (avoid #include which OBS doesn't support)
 float hash13_filters(float3 p3) {
-    p3  = frac(p3 * .1031);
+    p3  = frac(p3 * 0.1031);
     p3 += dot(p3, p3.zyx + 31.32);
     return frac((p3.x + p3.y) * p3.z);
 }
@@ -19,7 +19,9 @@ uniform float fil_grain_strength;    // @min 0.0 @max 0.2 @default 0.00 @label "
 // darken corners. radius ~ 0.5-1.0, softness ~ 0.2-0.8
 float3 applyVignette(float3 color, float2 uv, float radius, float softness) {
     float dist = distance(uv, float2(0.5, 0.5));
-    float vig = smoothstep(radius, radius - softness, dist);
+    float low = max(0.0, radius - max(softness, 0.0001));
+    float high = max(low + 0.0001, radius);
+    float vig = 1.0 - smoothstep(low, high, dist);
     return color * vig;
 }
 

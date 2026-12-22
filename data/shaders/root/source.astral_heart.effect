@@ -30,18 +30,23 @@ void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){
  float interference=0.0;
  for(int i=0;i<3;i++){
   float k=float(i),phase=t*pulse_rate-k*phase_lag;
-  float pulse=sin(phase);pulse=pow(pulse*pulse,4.0);
+  float pulse=sin(phase);
+  float p2=pulse*pulse;
+  float p4=p2*p2;
+  pulse=p4*p4;
   float scale=(1.0-k*0.35)*(1.0+0.12*pulse);
   float2 q=p/scale;
   float d=heartField(q)*scale;
   float2 n=float2(heartField(q+float2(0.003,0.0))-heartField(q-float2(0.003,0.0)),heartField(q+float2(0.0,0.003))-heartField(q-float2(0.0,0.003)));
   n/=max(length(n),0.0001);
   float travel=frac(phase/3.14159265);
-  float crest=exp(-abs(d-travel*0.55)*30.0)*pow(1.0-travel,2.0);
+  float invTravel=1.0-travel;
+  float crest=exp(-abs(d-travel*0.55)*30.0)*(invTravel*invTravel);
   float rim=exp(-abs(d)*32.0);
   float inside=1.0-smoothstep(-0.12,0.03,d);
   float angle=atan2(q.y,q.x+0.000001);
-  float moire=pow(0.5+0.5*sin(d*48.0+angle*4.0-t*3.2)*sin(d*60.0-angle*5.0-t*4.0),3.0);
+  float mBase=0.5+0.5*sin(d*48.0+angle*4.0-t*3.2)*sin(d*60.0-angle*5.0-t*4.0);
+  float moire=mBase*mBase*mBase;
   float3 tint=lerp(float3(0.92,0.055,0.22),float3(1.0,0.60,0.80),k*0.5);
   col+=tint*(rim*(0.7+pulse*0.5)+inside*0.10+crest*0.55+moire*moire_intensity*(inside*0.35+crest)*exp(-abs(d)*5.0))*(i==2?core_bloom:1.0);
   col+=float3(1.0,0.75,0.88)*rim*max(dot(n,float2(-0.68,0.73)),0.0)*0.36;

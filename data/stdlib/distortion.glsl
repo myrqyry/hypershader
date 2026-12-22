@@ -38,10 +38,10 @@ float2 uvBulgePinch(float2 uv, float2 center, float radius, float magnitude) {
         float distortion;
         if (magnitude > 0.0) {
             // Bulge - smooth outward push
-            distortion = pow(ratio, 1.0 + magnitude);
+            distortion = pow(max(ratio, 0.0), 1.0 + magnitude);
         } else {
             // Pinch - smooth inward pull  
-            distortion = pow(ratio, 1.0 / (1.0 - magnitude));
+            distortion = pow(max(ratio, 0.0), 1.0 / max(1.0 - magnitude, 0.0001));
         }
         
         delta = normalize(delta) * distortion * radius;

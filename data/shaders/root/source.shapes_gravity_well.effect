@@ -76,10 +76,10 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float majorLine = aaGridLine(majorCoord, stroke_width);
     float minorLine = aaGridLine(minorCoord, stroke_width * 0.55);
 
+    float ringPhase = pot * contour_rings;
+    float ringDeriv = max(fwidth(ringPhase), 0.00001);
     float contourMask = 0.0;
     if (contour_rings > 0.01) {
-        float ringPhase = pot * contour_rings;
-        float ringDeriv = max(fwidth(ringPhase), 0.00001);
         float ringDistPx = abs(frac(ringPhase - 0.5) - 0.5) / ringDeriv;
         contourMask = (1.0 - smoothstep(0.35, 1.15, ringDistPx)) * smoothstep(0.12, 0.55, pot);
     }

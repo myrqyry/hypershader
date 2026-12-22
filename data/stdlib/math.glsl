@@ -124,7 +124,8 @@ float softClampSymmetric(float x, float limit) {
 
 // Bias function (attempt to push value toward 0 or 1)
 float bias(float t, float b) {
-    return pow(t, log(b) / log(0.5));
+    float bc = clamp(b, 0.0001, 0.9999);
+    return pow(max(t, 0.0), log(bc) / log(0.5));
 }
 
 // Gain function (attempt to increase/decrease contrast around 0.5)

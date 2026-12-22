@@ -129,11 +129,13 @@ float3 applyDepthOfField(float2 uv, float2 resolution,
     float totalWeight = 0.0;
 
     float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
+    int count = clamp(samples, 2, 64);
 
-    for (int i = 0; i < samples; i++) {
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) break;
         // Golden angle spiral for sample distribution
         float angle = float(i) * 2.39996; // Golden angle in radians
-        float radius = sqrt(float(i) / float(samples - 1)) * centerCoC;
+        float radius = sqrt(float(i) / float(count - 1)) * centerCoC;
 
         float2 offset = float2(cos(angle), sin(angle)) * radius;
         float2 sampleUV = uv + offset * texelSize;
@@ -177,14 +179,16 @@ float3 applyMotionBlur(float2 uv, float2 resolution,
 
     float3 result = texture(HS_POSTPROCESS_COLOR, uv).rgb;
     float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
+    int count = clamp(samples, 2, 64);
 
-    for (int i = 1; i < samples; i++) {
-        float t = float(i) / float(samples - 1);
+    for (int i = 1; i < 64; i++) {
+        if (i >= count) break;
+        float t = float(i) / float(count - 1);
         float2 offset = velocity * t * texelSize;
         result += texture(HS_POSTPROCESS_COLOR, uv - offset).rgb;
     }
 
-    return result / float(samples);
+    return result / float(count);
 }
 
 // Camera motion blur (simulated)
@@ -200,14 +204,16 @@ float3 applyCameraMotionBlur(float2 uv, float2 resolution,
 
     float3 result = texture(HS_POSTPROCESS_COLOR, uv).rgb;
     float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
+    int count = clamp(samples, 2, 64);
 
-    for (int i = 1; i < samples; i++) {
-        float t = float(i) / float(samples - 1);
+    for (int i = 1; i < 64; i++) {
+        if (i >= count) break;
+        float t = float(i) / float(count - 1);
         float2 offset = velocity * t * texelSize;
         result += texture(HS_POSTPROCESS_COLOR, uv - offset).rgb;
     }
 
-    return result / float(samples);
+    return result / float(count);
 }
 
 // === CHROMATIC ABERRATION ===
@@ -252,7 +258,9 @@ float3 applySpectralChromaticAberration(float2 uv, float2 resolution, float inte
 float3 applyVignette(float3 color, float2 uv, float intensity, float smoothness) {
     float2 center = float2(0.5, 0.5);
     float dist = length(uv - center);
-    float vignette = 1.0 - smoothstep(0.5 - smoothness, 0.5 + smoothness, dist);
+    float low = max(0.0, 0.5 - max(smoothness, 0.0001));
+    float high = max(low + 0.0001, 0.5 + max(smoothness, 0.0001));
+    float vignette = 1.0 - smoothstep(low, high, dist);
     return color * lerp(1.0, vignette, intensity);
 }
 
@@ -261,7 +269,9 @@ float3 applyPhotographicVignette(float3 color, float2 uv, float intensity, float
     float2 center = float2(0.5, 0.5);
     float2 dir = (uv - center) * float2(aspect, 1.0);
     float dist = length(dir);
-    float vignette = 1.0 - smoothstep(0.5 - smoothness, 0.5 + smoothness, dist);
+    float low = max(0.0, 0.5 - max(smoothness, 0.0001));
+    float high = max(low + 0.0001, 0.5 + max(smoothness, 0.0001));
+    float vignette = 1.0 - smoothstep(low, high, dist);
     return color * lerp(1.0, vignette, intensity);
 }
 
@@ -294,7 +304,7 @@ float3 applyColoredFilmGrain(float3 color, float2 uv, float intensity, float tim
 
 // Simple color grading (lift, gamma, gain)
 float3 applyColorGrading(float3 color, float3 lift, float3 gamma, float3 gain) {
-    color = pow(color, 1.0 / gamma);
+    color = pow(max(color, 0.0), 1.0 / max(gamma, float3(0.0001)));
     color *= gain;
     color += lift;
     return color;
@@ -343,10 +353,12 @@ float calculateSSAO(float2 uv, float2 resolution, float radius, int samples) {
     float depth = texture(HS_POSTPROCESS_DEPTH, uv).r;
     float occlusion = 0.0;
 
-    float2 texelSize = 1.0 / resolution;
+    float2 texelSize = 1.0 / max(resolution, float2(1.0, 1.0));
+    int count = clamp(samples, 1, 64);
 
-    for (int i = 0; i < samples; i++) {
-        float angle = (float(i) / float(samples)) * 2.0 * PI;
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) break;
+        float angle = (float(i) / float(count)) * 2.0 * PI;
         float2 offset = float2(cos(angle), sin(angle)) * radius * texelSize;
 
         float sampleDepth = texture(HS_POSTPROCESS_DEPTH, uv + offset).r;
@@ -357,7 +369,7 @@ float calculateSSAO(float2 uv, float2 resolution, float radius, int samples) {
         }
     }
 
-    return 1.0 - occlusion / float(samples);
+    return 1.0 - occlusion / float(count);
 }
 
 // === TONEMAPPING ===

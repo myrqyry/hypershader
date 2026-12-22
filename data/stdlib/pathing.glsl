@@ -100,7 +100,9 @@ float circuitPattern(float2 uv, float scale, float lineWidth, float time, float 
     float2 cellID = floor(gridUV);
     
     // Random direction per cell
-    float rnd = frac(sin(dot(cellID, float2(12.9898, 78.233))) * 43758.5453);
+    float3 p3 = frac(float3(cellID.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    float rnd = frac((p3.x + p3.y) * p3.z);
     
     float line = 0.0;
     

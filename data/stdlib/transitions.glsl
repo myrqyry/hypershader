@@ -53,7 +53,8 @@ float4 transitionLinearWipe(float4 colorA, float4 colorB, float2 uv, float t, in
     else if (direction == 2) progress = uv.y;       // Top to bottom
     else progress = 1.0 - uv.y;                     // Bottom to top
     
-    float edge = smoothstep(t - softness, t + softness, progress);
+    float s = max(softness, 0.0001);
+    float edge = smoothstep(t - s, t + s, progress);
     return lerp(colorB, colorA, edge);
 }
 
@@ -62,8 +63,9 @@ float4 transitionRadialWipe(float4 colorA, float4 colorB, float2 uv, float2 cent
     float dist = distance(uv, center);
     float maxDist = 0.707; // sqrt(0.5) - max distance from center to corner
     float normalizedDist = dist / maxDist;
+    float s = max(softness, 0.0001);
     
-    float edge = smoothstep(t - softness, t + softness, normalizedDist);
+    float edge = smoothstep(t - s, t + s, normalizedDist);
     return lerp(colorB, colorA, edge);
 }
 
@@ -72,8 +74,9 @@ float4 transitionClockWipe(float4 colorA, float4 colorB, float2 uv, float2 cente
     float2 delta = uv - center;
     float angle = atan2(delta.y, delta.x);
     float normalizedAngle = (angle + PI) / TAU; // 0-1 range
+    float s = max(softness, 0.0001);
     
-    float edge = smoothstep(t - softness, t + softness, normalizedAngle);
+    float edge = smoothstep(t - s, t + s, normalizedAngle);
     return lerp(colorB, colorA, edge);
 }
 
@@ -178,7 +181,8 @@ float4 transitionDiamond(float4 colorA, float4 colorB, float2 uv, float2 center,
     float maxDist = 1.0;
     float normalizedDist = dist / maxDist;
     
-    float edge = smoothstep(t - softness, t + softness, normalizedDist);
+    float s = max(softness, 0.0001);
+    float edge = smoothstep(t - s, t + s, normalizedDist);
     return lerp(colorB, colorA, edge);
 }
 

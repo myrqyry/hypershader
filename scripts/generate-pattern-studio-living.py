@@ -59,7 +59,7 @@ technique Pass_{slot}chem {{pass{{vertex_shader=VSDefault(v);pixel_shader=PS_{sl
                             f"    if(living){{\n        float2 field=hs_pass_{slot}chem.Sample(wrapSampler,q).rg;\n        float weight=chem_display(field,{slot}_source-5);\n        return lerp({slot}_accent,{slot}_tint,weight);\n    }}\n    if(!live)return procedural({slot}_source,q,{slot}_tint,{slot}_accent);")
     kernel = """
 // The same published reaction equations as Living Field, in material UV space.
-float chem_hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float chem_hash(float2 p){float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 float chem_seed(float2 uv,float aspect,float spacing,float salt){
     float2 grid=uv*float2(aspect,1.0)*clamp(spacing,2.0,14.0);
     float2 key=floor(grid)+float2(salt*13.0,salt*23.0);

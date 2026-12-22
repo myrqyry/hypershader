@@ -19,6 +19,11 @@ Use this guide when authoring hypershader `.effect` files that should run cleanl
 - Avoid dynamic array-heavy logic for OpenGL-style backends.
 - Keep `smoothstep` edges strictly ascending. For a descending mask, use
   `1.0 - smoothstep(low, high, value)` rather than reversing the edges.
+- Avoid sine hashes (`frac(sin(...) * 43758.5453)`); use a float-only hash such
+  as the `0.1031` hash pattern in `data/stdlib/` so results stay consistent
+  across GPUs.
+- Keep `fwidth`/`ddx`/`ddy` outside non-uniform branches and loops.
+- Guard `pow`, `log`, `sqrt`, and normalization against negative or zero inputs.
 - Keep loop bounds constant when possible.
 - For simple `hs_shade_pixel` effects, finish with `HYPERSHADER_PIXEL_WRAPPER`. Full native effects may declare their own techniques/passes.
 
@@ -53,4 +58,4 @@ This creates:
 - `data/shaders/platform/windows/*.effect`
 - `data/shaders/platform/macos/*.effect`
 
-These generated files are ready to ship as platform-specific presets while preserving the original source shaders.
+These generated files are gitignored build/export outputs under `data/shaders/platform/` while preserving the original source shaders.

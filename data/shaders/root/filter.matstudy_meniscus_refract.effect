@@ -89,7 +89,8 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float inDrop = 1.0 - smoothstep(-aa, aa, d);
     float height = saturate(-d / 0.24);
     float dome = sqrt(max(height * (2.0 - height), 0.0001));
-    float rim = exp(-pow((d + 0.014) * 32.0, 2.0)) * inDrop;
+    float rimArg = (d + 0.014) * 32.0;
+    float rim = exp(-(rimArg * rimArg)) * inDrop;
 
     // Spherical-cap surface normal pointing outward near meniscus contact rim
     float2 nXY = grad * (1.0 - dome * 0.65) * 1.25;
@@ -120,14 +121,16 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float3 V = float3(0.0, 0.0, 1.0);
     float3 H = normalize(L + V);
     float spec = pow(max(dot(N, H), 0.0001), 88.0) * specular_gain * 1.35;
-    float rimLight = pow(max(1.0 - saturate(dot(N, V)), 0.0001), 3.0) * 0.35 * specular_gain;
+    float rimBase = max(1.0 - saturate(dot(N, V)), 0.0);
+    float rimLight = (rimBase * rimBase * rimBase) * 0.35 * specular_gain;
     float bottomGlow = saturate(dot(N.xy, float2(0.45, 0.85))) * rim * 0.38;
 
     dropCol *= (1.0 - rim * 0.28);
     dropCol += float3(0.95, 0.98, 1.0) * (spec + rimLight + bottomGlow);
 
     // Subtle dark contact shadow just outside the droplet bottom rim
-    float outerShadow = exp(-pow((d - 0.018) * 26.0, 2.0)) * (1.0 - inDrop) * 0.18;
+    float outerArg = (d - 0.018) * 26.0;
+    float outerShadow = exp(-(outerArg * outerArg)) * (1.0 - inDrop) * 0.18;
     float3 outCol = lerp(glassCol * (1.0 - outerShadow), dropCol, inDrop);
 
     fragColor = float4(lerp(dry, saturate(outCol), saturate(effect_mix)), src.a);

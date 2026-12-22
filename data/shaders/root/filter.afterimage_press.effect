@@ -42,7 +42,10 @@ float4 PSMain(VertData v):TARGET{
     float freshL=luminance(freshRgb);
     float oldL=luminance(priorRgb);
     float shift=sin(hs_time*0.19+uv.y*17.0)*grain*0.15;
-    float field=frac(sin(dot(floor(uv*hs_resolution.xy),float2(91.7,37.9)))*43758.5);
+    float2 fp=floor(uv*hs_resolution.xy);
+    float3 fp3=frac(float3(fp.xyx)*0.1031);
+    fp3+=dot(fp3,fp3.yzx+33.33);
+    float field=frac((fp3.x+fp3.y)*fp3.z);
     float paper=0.87+(field-0.5)*grain*0.18;
     float3 cream=float3(0.93,0.87,0.76)*paper;
     float3 currentInk=lerp(cream,cool_ink,saturate(1.1-freshL)*0.86);

@@ -120,12 +120,15 @@ float3 shade_material(int mode,float3 original,float3 tint,float2 uv,float4 b,fl
     }
     if(mode==3) {
         float brushed=0.5+0.5*sin((local.y*scale*7.0+local.x*0.35)*6.2831853);
-        float reflection=pow(saturate(0.5+0.5*cos((local.x+0.25*local.y-phase*0.25)*6.2831853)),5.0);
+        float refBase=saturate(0.5+0.5*cos((local.x+0.25*local.y-phase*0.25)*6.2831853));
+        float ref2=refBase*refBase;
+        float reflection=ref2*ref2*refBase;
         if(has_depth) {
             float3 L=normalize(float3(cos(phase*0.8),0.35,sin(phase*0.8)*0.25+0.65));
             float3 H=normalize(L+float3(0,0,1));
             float spec=pow(saturate(dot(N,H)),12.0);
-            float fresnel=pow(1.0-saturate(N.z),3.0);
+            float fBase=1.0-saturate(N.z);
+            float fresnel=fBase*fBase*fBase;
             reflection=lerp(reflection,saturate(spec+0.4*fresnel),saturate(depth_mix));
         }
         return saturate(tint*(0.16+0.7*l+0.12*brushed)+reflection*0.55);
@@ -136,7 +139,8 @@ float3 shade_material(int mode,float3 original,float3 tint,float2 uv,float4 b,fl
         float3 H=normalize(L+float3(0,0,1));
         float diffuse=0.3+0.7*saturate(dot(N,L));
         float spec=pow(saturate(dot(N,H)),32.0);
-        float grazing=pow(1.0-saturate(N.z),2.0);
+        float gBase=1.0-saturate(N.z);
+        float grazing=gBase*gBase;
         float2 p=local*scale;
         if(mode==5) {
             float film=(1.0-saturate(N.z))*2.4+0.17*sin(p.x*2.0+p.y*1.7)+0.08*p.y;
@@ -152,7 +156,9 @@ float3 shade_material(int mode,float3 original,float3 tint,float2 uv,float4 b,fl
         if(mode==7) {
             float2 cell=frac(p)-0.5;
             float2 tile=floor(p);
-            float branch=frac(sin(dot(tile,float2(12.9898,78.233)))*43758.5453);
+            float3 p3=frac(float3(tile.xyx)*0.1031);
+            p3+=dot(p3,p3.yzx+33.33);
+            float branch=frac((p3.x+p3.y)*p3.z);
             float rail=min(abs(cell.x),abs(cell.y));
             float trace=1.0-smoothstep(0.025,0.085,rail);
             float pad=1.0-smoothstep(0.09,0.15,length(cell));

@@ -26,8 +26,14 @@
 // === RANDOM UNIFORMS ===
 // obs-shaderfilter provides various random floats
 // We generate pseudo-random using time
-#define rand_f frac(sin(hs_time * 12.9898) * 43758.5453)
-#define rand_activation_f frac(sin(hs_frame_index * 78.233) * 43758.5453)
+float hs_sf_hash11(float p) {
+    p = frac(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return frac(p);
+}
+#define rand_f hs_sf_hash11(hs_time)
+#define rand_activation_f hs_sf_hash11(float(hs_frame_index))
 #define rand_instance_f 0.5
 
 // === TIME-BASED UNIFORMS ===

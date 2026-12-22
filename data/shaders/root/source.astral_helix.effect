@@ -20,7 +20,8 @@ float3 helixField(float3 p,float t){
  float rail=length(float2(abs(q.x)-0.70,q.y));
  float cell=(frac(p.y/rung_period+0.5)-0.5)*rung_period;
  float rung=length(float3(max(abs(q.x)-0.70,0.0),q.y,cell));
- float wave=0.25+0.75*pow(0.5+0.5*cos(6.2831853*p.y/(rung_period*1.25)-t*energy_speed),3.0);
+ float wBase=0.5+0.5*cos(6.2831853*p.y/(rung_period*1.25)-t*energy_speed);
+ float wave=0.25+0.75*(wBase*wBase*wBase);
  return float3(0.12,0.55,1.0)*glow(rail,0.045)*(0.5+0.5*wave)+float3(0.04,1.0,0.43)*glow(rung,0.028)*wave;
 }
 void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){

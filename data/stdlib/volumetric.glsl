@@ -36,7 +36,9 @@ float fbm3D(float3 p, int octaves, float lacunarity, float gain) {
     float amplitude = 1.0;
     float frequency = 1.0;
 
-    for (int i = 0; i < octaves; i++) {
+    int count = clamp(octaves, 1, 16);
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) break;
         value += amplitude * noise3D(p * frequency);
         amplitude *= gain;
         frequency *= lacunarity;
@@ -51,7 +53,9 @@ float turbulence3D(float3 p, int octaves, float lacunarity, float gain) {
     float amplitude = 1.0;
     float frequency = 1.0;
 
-    for (int i = 0; i < octaves; i++) {
+    int count = clamp(octaves, 1, 16);
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) break;
         value += amplitude * abs(noise3D(p * frequency));
         amplitude *= gain;
         frequency *= lacunarity;
@@ -128,7 +132,7 @@ float beerLambert(float density, float absorption) {
 // Henyey-Greenstein phase function (anisotropic scattering)
 float henyeyGreenstein(float cosTheta, float g) {
     float g2 = g * g;
-    return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5));
+    return (1.0 - g2) / max(4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.0001), 1.5), 0.0001);
 }
 
 // Multiple scattering approximation
@@ -149,7 +153,9 @@ float3 volumetricRaymarch(float3 rayOrigin, float3 rayDir, float maxDist,
     float transmittance = 1.0;
     float t = 0.0;
 
-    for (int i = 0; i < steps; i++) {
+    int count = clamp(steps, 1, 128);
+    for (int i = 0; i < 128; i++) {
+        if (i >= count) break;
         float3 pos = rayOrigin + rayDir * t;
 
         // Sample density (implement your density function here)
@@ -192,7 +198,9 @@ float3 volumetricRaymarchMulti(float3 rayOrigin, float3 rayDir, float maxDist,
     float transmittance = 1.0;
     float t = 0.0;
 
-    for (int i = 0; i < steps; i++) {
+    int count = clamp(steps, 1, 128);
+    for (int i = 0; i < 128; i++) {
+        if (i >= count) break;
         float3 pos = rayOrigin + rayDir * t;
 
         float density = cloudDensity(pos, hs_time);
@@ -257,7 +265,9 @@ float volumetricShadow(float3 pos, float3 lightDir, float maxDist, float stepSiz
     float shadow = 1.0;
     float t = 0.0;
 
-    for (int i = 0; i < steps; i++) {
+    int count = clamp(steps, 1, 64);
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) break;
         float3 samplePos = pos + lightDir * t;
         float density = cloudDensity(samplePos, hs_time);
         shadow *= beerLambert(density, 1.0);

@@ -11,7 +11,7 @@ uniform float trace_scale; // @label "Trace Density" @min 3 @max 16 @step 0.25 @
 uniform float trace_width; // @label "Trace Width" @min 0.008 @max 0.08 @step 0.002 @default 0.025 @group "Geometry"
 uniform float packet_glow; // @label "Packet Glow" @min 0 @max 3 @step 0.05 @default 1.25 @group "Appearance"
 uniform float layer_opacity; // @label "Back Layer Visibility" @min 0 @max 1 @step 0.01 @default 0.65 @group "Appearance"
-float hash1(float n){return frac(sin(n*127.1+43.7)*43758.5453);}
+float hash1(float n){n=frac(n*0.1031);n*=n+33.33;n*=n+n;return frac(n);}
 float3 tone(float3 x){x=max(x,0.0);return pow(saturate(x*(2.51*x+0.03)/max(x*(2.43*x+0.59)+0.14,0.00001)),float3(0.454545,0.454545,0.454545));}
 float line(float d,float w,float aa){return 1.0-smoothstep(w,w+aa,abs(d));}
 

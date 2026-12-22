@@ -65,7 +65,9 @@ float3 agatePalette(float s) {
 
     float w1 = 0.5 + 0.5 * sin(s * 6.2831853);
     float w2 = 0.5 + 0.5 * sin(s * 14.3 + 1.4);
-    float w3 = pow(0.5 + 0.5 * cos(s * 29.0 - 0.7), 4.0);
+    float w3b = 0.5 + 0.5 * cos(s * 29.0 - 0.7);
+    float w3_2 = w3b * w3b;
+    float w3 = w3_2 * w3_2;
     float3 col = lerp(c0, c3, smoothstep(0.15, 0.85, w1));
     col = lerp(col, c1, smoothstep(0.45, 0.88, w2) * 0.78);
     col = lerp(col, c4, smoothstep(0.65, 0.95, 0.5 + 0.5 * sin(s * 9.7 + 2.2)) * 0.55);
@@ -157,7 +159,8 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
 
     // Central druzy quartz crystal cavity
     float cavityMask = 1.0 - smoothstep(cavity_size - 0.018, cavity_size + 0.012, d);
-    float cavityRim = exp(-pow((d - cavity_size) * 28.0, 2.0));
+    float rimArg = (d - cavity_size) * 28.0;
+    float cavityRim = exp(-(rimArg * rimArg));
     float4 druzy = druzyFacets(uv);
     float3 nDruzy = druzy.xyz;
     float depthFade = smoothstep(0.0, cavity_size, d);

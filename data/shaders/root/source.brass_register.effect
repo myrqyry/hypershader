@@ -32,7 +32,10 @@ void hs_shade_pixel(out vec4 fragColor,in vec2 fragCoord) {
     float aspect=size.x/size.y;
     float2 p=float2((uv.x-0.5)*aspect,uv.y);
     float aa=1.2/size.y;
-    float grain=frac(sin(dot(floor(fragCoord),float2(41.13,17.37)))*43758.5453);
+    float2 gfc=floor(fragCoord);
+    float3 gp3=frac(float3(gfc.xyx)*0.1031);
+    gp3+=dot(gp3,gp3.yzx+33.33);
+    float grain=frac((gp3.x+gp3.y)*gp3.z);
     float3 bg=paper_color*(0.93+grain*0.09);
     float3 ink=bg;
     // Paired ruled lines and corner registration marks.

@@ -140,15 +140,17 @@ float sminPoly(float a, float b, float k) {
 
 // Exponential smooth minimum
 float sminExp(float a, float b, float k) {
-    float res = exp(-k * a) + exp(-k * b);
-    return -log(res) / k;
+    float kc = max(k, 0.0001);
+    float res = max(exp(-kc * a) + exp(-kc * b), 1e-20);
+    return -log(res) / kc;
 }
 
 // Power smooth minimum
 float sminPower(float a, float b, float k, float n) {
-    a = pow(a, n);
-    b = pow(b, n);
-    return pow((a * b) / (a + b), 1.0 / n);
+    float nc = max(n, 0.0001);
+    float pa = pow(max(a, 0.0), nc);
+    float pb = pow(max(b, 0.0), nc);
+    return pow(max((pa * pb) / max(pa + pb, 1e-20), 0.0), 1.0 / nc);
 }
 
 // Chamfer operations
@@ -268,11 +270,12 @@ float sdBezier(float3 p, float3 a, float3 b, float3 c, float thickness) {
 float3 calcNormal(float3 p) {
     const float eps = 0.001;
     const float2 h = float2(eps, 0.0);
-    return normalize(float3(
+    float3 n = float3(
         mapScene(p + h.xyy) - mapScene(p - h.xyy),
         mapScene(p + h.yxy) - mapScene(p - h.yxy),
         mapScene(p + h.yyx) - mapScene(p - h.yyx)
-    ));
+    );
+    return n / max(length(n), 0.0001);
 }
 
 // Ambient Occlusion approximation

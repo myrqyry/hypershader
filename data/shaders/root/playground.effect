@@ -30,9 +30,7 @@ VertData VSDefault(VertData v) {
     o.uv = v.uv;
     return o;
 }
-float hash21(float2 p) {
-    return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453123);
-}
+float hash21(float2 p){float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 float smoothNoise(float2 p) {
     float2 cell = floor(p), f = frac(p);
     f = f * f * (3.0 - 2.0 * f);

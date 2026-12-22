@@ -50,7 +50,7 @@ float4 packDensity(float value) {
     return float4(floor(scaled)/255.0,frac(scaled),0,1);
 }
 float density(float4 encoded) {return saturate(encoded.r+encoded.g/255.0);}
-float hash21(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float hash21(float2 p){float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 bool inactive() {
     return hs_sight_flow_present<0.5||clear_history||effect_mix<=0.0001||
            (spark_region!=0&&hs_sight_matte_present<0.5)||

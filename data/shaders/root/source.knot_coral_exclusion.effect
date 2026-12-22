@@ -100,17 +100,22 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
         float a2 = a * a;
         float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
         float D = a2 / max(3.14159265 * denom * denom, 0.00001);
-        float F = 0.04 + 0.96 * pow(saturate(1.0 - VdotH), 5.0);
+        float fx = saturate(1.0 - VdotH);
+        float fx2 = fx * fx;
+        float F = 0.04 + 0.96 * (fx2 * fx2 * fx);
         float spec = D * F * 0.35;
 
         float3 ambient = COL_CORAL * (0.38 + 0.22 * (0.5 + 0.5 * N.y)) * lerp(float3(1.0, 1.0, 1.0), COL_AQUA, 0.25);
         float3 diffuse = COL_CORAL * NdotL * 0.85;
-        float3 fresnelRim = lerp(COL_MOCCA, COL_WHITE, 0.5) * pow(saturate(1.0 - NdotV), 4.0) * 0.45;
+        float fr = saturate(1.0 - NdotV);
+        float fr2 = fr * fr;
+        float3 fresnelRim = lerp(COL_MOCCA, COL_WHITE, 0.5) * (fr2 * fr2) * 0.45;
         col = ambient + diffuse + float3(spec, spec, spec) + fresnelRim;
     } else {
         col = COL_AQUA;
         float marginMask = smoothstep(shape_margin * 0.65, shape_margin * 1.15, minApproach);
-        float contourRing = exp(-pow((minApproach - shape_margin * 0.78) * 28.0, 2.0));
+        float ringArg = (minApproach - shape_margin * 0.78) * 28.0;
+        float contourRing = exp(-(ringArg * ringArg));
 
         float sgnY = uv.y >= 0.0 ? 1.0 : -1.0;
         float deflect = (1.0 - marginMask) * repulsion * sgnY;

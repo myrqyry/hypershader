@@ -69,7 +69,9 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
     float a2 = a * a;
     float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
     float D = a2 / max(3.14159265 * denom * denom, 0.00001);
-    float F = 0.04 + 0.96 * pow(saturate(1.0 - VdotH), 5.0);
+    float fx = saturate(1.0 - VdotH);
+    float fx2 = fx * fx;
+    float F = 0.04 + 0.96 * (fx2 * fx2 * fx);
     float spec = D * F * 0.22 * spec_boost;
 
     float3 glaze = lerp(COL_AQUA * 0.75, COL_CORAL, smoothstep(0.18, 0.78, mc));
@@ -77,7 +79,8 @@ void hs_shade_pixel(out float4 fragColor, in float2 fragCoord) {
 
     float3 ambient = albedo * (0.42 + 0.15 * N.y);
     float3 diffuse = albedo * NdotL * 0.78;
-    float3 rim = COL_MOCCA * pow(saturate(1.0 - NdotV), 3.0) * 0.55;
+    float rx = saturate(1.0 - NdotV);
+    float3 rim = COL_MOCCA * (rx * rx * rx) * 0.55;
 
     float3 wet = acesToneMap(ambient + diffuse + float3(spec, spec, spec) + rim);
     fragColor = float4(lerp(dry, wet, saturate(effect_mix)), src.a);

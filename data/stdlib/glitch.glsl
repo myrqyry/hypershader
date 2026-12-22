@@ -21,12 +21,25 @@ float3 rgbShiftAnimated(Texture2D tex, float2 uv, float time, float strength) {
     return rgbShift(tex, uv, rOff, gOff, bOff);
 }
 
+float hs_glitch_hash11(float p) {
+    p = frac(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return frac(p);
+}
+
+float hs_glitch_hash12(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
 // --- Scanline Glitch ---
 // Horizontal displacement on random scanlines
 float2 uvScanlineGlitch(float2 uv, float time, float intensity, float lineHeight) {
     // Generate pseudo-random per-line noise
-    float line = floor(uv.y / lineHeight);
-    float noise = frac(sin(line * 12.9898 + time * 43758.5453) * 43758.5453);
+    float line = floor(uv.y / max(lineHeight, 0.0001));
+    float noise = hs_glitch_hash12(float2(line, floor(time * 30.0)));
     
     // Only glitch some lines (threshold controls frequency)
     if (noise > 0.95) {
@@ -40,14 +53,14 @@ float2 uvScanlineGlitch(float2 uv, float time, float intensity, float lineHeight
 // --- Block Glitch ---
 // Rectangular region displacement
 float2 uvBlockGlitch(float2 uv, float time, float2 blockSize, float intensity, float seed) {
-    float2 block = floor(uv / blockSize);
-    float noise = frac(sin(dot(block, float2(12.9898, 78.233)) + time * 0.5 + seed) * 43758.5453);
+    float2 block = floor(uv / max(blockSize, float2(0.0001, 0.0001)));
+    float noise = hs_glitch_hash12(block + float2(floor(time * 2.0) + seed, seed * 1.37));
     
     if (noise > 0.92) {
         // Random offset for this block
         float2 offset = float2(
-            frac(sin(noise * 127.1) * 43758.5453) - 0.5,
-            frac(sin(noise * 269.5) * 43758.5453) - 0.5
+            hs_glitch_hash11(noise * 127.1 + seed) - 0.5,
+            hs_glitch_hash11(noise * 269.5 + seed) - 0.5
         ) * intensity;
         
         return uv + offset;
@@ -67,7 +80,7 @@ float vhsTracking(float2 uv, float time, float speed, float thickness) {
 // --- Static/Snow Noise ---
 // TV static effect
 float3 staticNoise(float2 uv, float time, float intensity) {
-    float noise = frac(sin(dot(uv * time, float2(12.9898, 78.233))) * 43758.5453);
+    float noise = hs_glitch_hash12(uv * 1000.0 + float2(time * 60.0, time * 37.0));
     return float3(noise) * intensity;
 }
 
@@ -101,8 +114,8 @@ float2 uvInterlace(float2 uv, float2 resolution, float offset, bool evenField) {
 // Random per-frame position shake
 float2 uvJitter(float2 uv, float time, float intensity) {
     float2 jitter = float2(
-        frac(sin(time * 12.9898) * 43758.5453) - 0.5,
-        frac(sin(time * 78.233) * 43758.5453) - 0.5
+        hs_glitch_hash11(time * 12.9898) - 0.5,
+        hs_glitch_hash11(time * 78.233 + 17.3) - 0.5
     ) * intensity;
     
     return uv + jitter;
@@ -119,7 +132,7 @@ float2 uvVHSWarp(float2 uv, float time) {
 // Random missing lines (VHS damage simulation)
 float dropoutMask(float2 uv, float time, float threshold) {
     float line = floor(uv.y * 480.0);
-    float noise = frac(sin(line * 12.9898 + floor(time * 30.0) * 43758.5453) * 43758.5453);
+    float noise = hs_glitch_hash12(float2(line, floor(time * 30.0)));
     return noise > threshold ? 1.0 : 0.0;
 }
 
@@ -128,7 +141,7 @@ float dropoutMask(float2 uv, float time, float threshold) {
 float3 digitalCorrupt(float3 color, float2 uv, float time, float intensity) {
     // Block-based color shift
     float2 block = floor(uv * 16.0);
-    float blockNoise = frac(sin(dot(block + floor(time * 2.0), float2(12.9898, 78.233))) * 43758.5453);
+    float blockNoise = hs_glitch_hash12(block + floor(time * 2.0));
     
     if (blockNoise > 1.0 - intensity) {
         // Shift color values

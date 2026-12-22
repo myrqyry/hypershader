@@ -11,7 +11,7 @@ struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
 VertData VSDefault(VertData v){VertData o;o.pos=mul(float4(v.pos.xyz,1),ViewProj);o.uv=v.uv;return o;}
 float4 A(float2 uv){return hs_input0.Sample(sceneSampler,saturate(uv));}
 float4 B(float2 uv){return hs_input1.Sample(sceneSampler,saturate(uv));}
-float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float hash(float2 p){float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 float noise2(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
 float4 mixMask(float2 uv,float d,float t,float f){float m=smoothstep(d-f,d+f,lerp(-f,1+f,t));return lerp(A(uv),B(uv),m);}
 uniform float strength; // @min 0.25 @max 1.75 @step 0.05 @default 1.0 @label "Effect Strength / Scale" @group "Effect"

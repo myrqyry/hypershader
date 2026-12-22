@@ -47,7 +47,10 @@ float osc_pulse(float t, float width) {
 // Returns [-1, 1] (Requires noise.glsl included before this, or uses simple hash)
 float osc_noise_step(float t) {
     float id = floor(t);
-    return frac(sin(id * 12.9898) * 43758.5453) * 2.0 - 1.0;
+    id = frac(id * 0.1031);
+    id *= id + 33.33;
+    id *= id + id;
+    return frac(id) * 2.0 - 1.0;
 }
 
 #endif

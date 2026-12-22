@@ -36,7 +36,7 @@ void hs_shade_pixel(out float4 fragColor,in float2 fragCoord){
  float dist=length(p)-lum*0.11-edge*0.04,crest=0.0,slope=0.0,t=hs_time;
  for(int i=0;i<3;i++){
   float phase=t*pulse_rate-float(i)*0.8;
-  float s=sin(phase),beat=pow(s*s,4.0),travel=frac(phase/3.14159265);
+  float s=sin(phase),s2=s*s,s4=s2*s2,beat=s4*s4,travel=frac(phase/3.14159265);
   float d=dist-(0.06+travel*0.88);
   float env=exp(-d*d*165.0)*(1.0-travel)*(0.4+0.9*beat);
   crest+=env;slope-=d*22.0*env;

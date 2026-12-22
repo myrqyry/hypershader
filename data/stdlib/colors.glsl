@@ -231,8 +231,8 @@ float3 tonemapFilmic(float3 x) {
     return (X * (6.2 * X + 0.5)) / (X * (6.2 * X + 1.7) + 0.06);
 }
 
-float3 toGamma(float3 color) { return pow(color, float3(1.0/global_gamma)); }
-float3 toLinear(float3 color) { return pow(color, float3(global_gamma)); }
+float3 toGamma(float3 color) { return pow(max(color, 0.0), float3(1.0 / max(global_gamma, 0.0001))); }
+float3 toLinear(float3 color) { return pow(max(color, 0.0), float3(max(global_gamma, 0.0001))); }
 
 // Standard Post-Processing Pipeline: Exposure -> Tonemap -> Gamma
 float3 postProcess(float3 col) {

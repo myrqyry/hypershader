@@ -22,7 +22,10 @@ float4 PSAssociated(VertData v){
     if(hs_sight_depth_present<0.5||effect_mix<=0.0||src.a<=0.0001)return src;
     if(amount<=0.0)return src;
     float2 cell=floor(uv/pixelSize()/max(cell_size,4.0));
-    float noise=frac(sin(dot(cell,float2(31.7,97.3))+seed*13.1)*43758.5453);
+    float2 sp=cell+float2(seed*13.1,seed*7.3);
+    float3 sp3=frac(float3(sp.xyx)*0.1031);
+    sp3+=dot(sp3,sp3.yzx+33.33);
+    float noise=frac((sp3.x+sp3.y)*sp3.z);
     float threshold=0.15+0.65*noise+0.15*depthAt(uv);
     float cover=1.0-smoothstep(threshold-0.05,threshold+0.05,saturate(amount));
     return src*lerp(1.0,cover,saturate(effect_mix));

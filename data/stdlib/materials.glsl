@@ -17,12 +17,12 @@ struct Material {
 
 // Basic Fresnel (Schlick approximation)
 float fresnel(float3 viewDir, float3 normal, float power) {
-    return pow(1.0 - saturate(dot(viewDir, normal)), power);
+    return pow(max(1.0 - saturate(dot(viewDir, normal)), 0.0), power);
 }
 
 // Fresnel with bias and scale control
 float fresnelFull(float3 viewDir, float3 normal, float bias, float scale, float power) {
-    float f = 1.0 - saturate(dot(viewDir, normal));
+    float f = max(1.0 - saturate(dot(viewDir, normal)), 0.0);
     return bias + scale * pow(f, power);
 }
 
@@ -35,9 +35,10 @@ float fresnelFull(float3 viewDir, float3 normal, float bias, float scale, float 
 float3 subsurfaceScattering(float3 lightDir, float3 viewDir, float3 normal, 
                             float3 lightColor, float3 sssColor, 
                             float thickness, float distortion, float power, float strength) {
-    float3 scatterDir = normalize(lightDir + normal * distortion);
+    float3 s = lightDir + normal * distortion;
+    float3 scatterDir = s / max(length(s), 0.0001);
     float scatterDot = saturate(dot(viewDir, -scatterDir));
-    float scatterFalloff = pow(scatterDot, power);
+    float scatterFalloff = pow(max(scatterDot, 0.0), power);
     return lightColor * sssColor * scatterFalloff * strength * thickness;
 }
 
@@ -47,25 +48,28 @@ float3 subsurfaceScattering(float3 lightDir, float3 viewDir, float3 normal,
 float GTR2(float NdotH, float roughness) {
     float a2 = roughness * roughness;
     float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
-    return a2 / (PI * denom * denom);
+    return a2 / max(PI * denom * denom, 0.0001);
 }
 
 // Smith GGX geometry term
 float smithG_GGX(float NdotV, float roughness) {
     float a = roughness * roughness;
     float b = NdotV * NdotV;
-    return 2.0 * NdotV / (NdotV + sqrt(a + b - a * b));
+    return 2.0 * NdotV / max(NdotV + sqrt(max(a + b - a * b, 0.0)), 0.0001);
 }
 
 // Fresnel term
 float3 fresnelSchlick(float cosTheta, float3 F0) {
-    return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+    float x = max(1.0 - saturate(cosTheta), 0.0);
+    float x2 = x * x;
+    return F0 + (1.0 - F0) * (x2 * x2 * x);
 }
 
 // Full clearcoat calculation
 float3 clearcoat(float3 normal, float3 viewDir, float3 lightDir, float3 lightColor,
                  float roughness, float strength, float3 tint) {
-    float3 halfDir = normalize(viewDir + lightDir);
+    float3 h = viewDir + lightDir;
+    float3 halfDir = h / max(length(h), 0.0001);
     float NdotH = saturate(dot(normal, halfDir));
     float NdotL = saturate(dot(normal, lightDir));
     float NdotV = saturate(dot(normal, viewDir));
@@ -84,7 +88,7 @@ float3 clearcoat(float3 normal, float3 viewDir, float3 lightDir, float3 lightCol
 // Basic rim lighting
 float3 rimlight(float3 normal, float3 viewDir, float3 color, float width, float intensity) {
     float rim = 1.0 - saturate(dot(normal, viewDir));
-    rim = pow(rim, width);
+    rim = pow(max(rim, 0.0), width);
     return rim * color * intensity;
 }
 
@@ -92,7 +96,7 @@ float3 rimlight(float3 normal, float3 viewDir, float3 color, float width, float 
 float3 rimlightLitSide(float3 normal, float3 viewDir, float3 lightDir, 
                         float3 color, float width, float intensity) {
     float rim = 1.0 - saturate(dot(normal, viewDir));
-    rim = pow(rim, width);
+    rim = pow(max(rim, 0.0), width);
     float lightMask = saturate(dot(normal, lightDir));
     return rim * lightMask * color * intensity;
 }
@@ -107,17 +111,18 @@ float3 sinebow(float t) {
 // Iridescence effect (like oil slick, soap bubbles)
 float3 iridescence(float3 normal, float3 viewDir, float power, float frequency) {
     float f = 1.0 - saturate(dot(normal, viewDir));
-    float interference = pow(f, power);
+    float interference = pow(max(f, 0.0), power);
     return sinebow(interference * frequency);
 }
 
 // Iridescence with parallax shift (more realistic)
 float3 iridescenceParallax(float3 normal, float3 viewDir, float parallax, float power, float frequency) {
-    float3 shifted = normalize(normal + viewDir * parallax);
+    float3 sv = normal + viewDir * parallax;
+    float3 shifted = sv / max(length(sv), 0.0001);
     float baseF = 1.0 - saturate(dot(normal, viewDir));
     float shiftedF = 1.0 - saturate(dot(shifted, viewDir));
     float interference = abs(shiftedF - baseF);
-    return sinebow(pow(interference, power) * frequency);
+    return sinebow(pow(max(interference, 0.0), power) * frequency);
 }
 
 // === MATCAP ===
@@ -146,13 +151,15 @@ float2 parallaxOcclusionMapping(sampler2D heightMap, float2 uv,
         dot(viewDir, normal)
     );
     
-    float stepSize = 1.0 / float(steps);
+    int count = clamp(steps, 1, 64);
+    float stepSize = 1.0 / float(count);
     float2 stepOffset = -viewDirTS.xy * strength * stepSize;
     
     float currentHeight = 1.0;
     float2 currentOffset = float2(0.0);
     
-    for (int i = 0; i < steps; i++) {
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) break;
         currentHeight -= stepSize;
         currentOffset += stepOffset;
         float surfaceHeight = texture(heightMap, uv + currentOffset).r;
@@ -210,7 +217,7 @@ float4 dissolveGlow(float dissolveValue, float progress, float edgeWidth, float3
     // Edge gradient
     float baseGradient = 1.0 - smoothstep(0.0, halfWidth, dist);
     float hardnessPower = lerp(1.0, 16.0, sharpness);
-    float edgeGlow = pow(baseGradient, hardnessPower) * masterIntensity;
+    float edgeGlow = pow(max(baseGradient, 0.0), hardnessPower) * masterIntensity;
     
     float surfaceAlpha = step(progress, dissolveValue);
     
@@ -227,11 +234,15 @@ float dissolveFade(float dissolveValue, float progress, float softness) {
 
 // Hash functions for procedural glitter
 float hash1D(float2 p) {
-    return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
 }
 
 float2 hash2D(float2 p) {
-    return frac(sin(float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)))) * 43758.5453);
+    float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.xx + p3.yz) * p3.zy);
 }
 
 // Procedural glitter
@@ -257,11 +268,12 @@ float3 glitter(float2 uv, float3 viewDir, float frequency, float threshold,
         }
     }
     
+    // Glitter mask (compute derivative before early-out returns)
+    float minDistFW = max(fwidth(minDist), 0.001);
     float flakeID = hash1D(closestID);
     if (flakeID < threshold) return float3(0.0);
     
-    // Glitter mask
-    float glitterMask = saturate((size - minDist) / max(fwidth(minDist), 0.001));
+    float glitterMask = saturate((size - minDist) / minDistFW);
     if (glitterMask <= 0.0) return float3(0.0);
     
     // Animated sparkle

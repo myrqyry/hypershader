@@ -27,8 +27,12 @@ float4 PSMain(VertData v):TARGET {
     // Generate replacement pixels. Do not resample the underlying glyphs.
     float2 p=floor(v.uv*max(hs_resolution.xy,float2(1,1))/max(block_size,1.0));
     float t=floor(hs_time*max(rate,0.0));
-    float n=frac(sin(dot(p+float2(t*1.13,t*2.37),float2(12.9898,78.233)))*43758.5453);
-    float strip=step(0.72,frac(sin(p.y*39.43+t*18.17)*43758.5453));
+    float3 np3=frac(float3(p.x+t*1.13,p.y+t*2.37,p.x+t*1.13)*0.1031);
+    np3+=dot(np3,np3.yzx+33.33);
+    float n=frac((np3.x+np3.y)*np3.z);
+    float sp=frac((p.y*39.43+t*18.17)*0.1031);
+    sp*=sp+33.33;sp*=sp+sp;
+    float strip=step(0.72,frac(sp));
     float value=0.08+0.92*step(0.55,n)*(0.45+0.55*strip);
     return float4(saturate(noise_color.rgb*value),1);
 }

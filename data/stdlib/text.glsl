@@ -10,17 +10,19 @@
 // sdfValue: sampled value from SDF font texture (0.5 = edge)
 // smoothing: anti-aliasing amount (typically 0.1 / fontSize)
 float sdfText(float sdfValue, float smoothing) {
-    return smoothstep(0.5 - smoothing, 0.5 + smoothing, sdfValue);
+    float s = max(smoothing, 0.0001);
+    return smoothstep(0.5 - s, 0.5 + s, sdfValue);
 }
 
 // SDF text with custom threshold
 float sdfTextThreshold(float sdfValue, float threshold, float smoothing) {
-    return smoothstep(threshold - smoothing, threshold + smoothing, sdfValue);
+    float s = max(smoothing, 0.0001);
+    return smoothstep(threshold - s, threshold + s, sdfValue);
 }
 
 // Automatic smoothing based on screen-space derivatives
 float sdfTextAuto(float sdfValue) {
-    float smoothing = fwidth(sdfValue);
+    float smoothing = max(fwidth(sdfValue), 0.0001);
     return smoothstep(0.5 - smoothing, 0.5 + smoothing, sdfValue);
 }
 
@@ -29,8 +31,9 @@ float sdfTextAuto(float sdfValue) {
 // Outline effect
 // Returns: x = fill alpha, y = outline alpha
 float2 sdfOutline(float sdfValue, float outlineWidth, float smoothing) {
-    float fill = smoothstep(0.5 - smoothing, 0.5 + smoothing, sdfValue);
-    float outline = smoothstep(0.5 - outlineWidth - smoothing, 0.5 - outlineWidth + smoothing, sdfValue);
+    float s = max(smoothing, 0.0001);
+    float fill = smoothstep(0.5 - s, 0.5 + s, sdfValue);
+    float outline = smoothstep(0.5 - outlineWidth - s, 0.5 - outlineWidth + s, sdfValue);
     return float2(fill, outline - fill);
 }
 
@@ -42,22 +45,23 @@ float4 sdfTextWithOutline(float sdfValue, float4 fillColor, float4 outlineColor,
 
 // Drop shadow
 float sdfShadow(sampler2D sdfTex, float2 uv, float2 shadowOffset, float shadowBlur) {
+    float s = max(shadowBlur, 0.0001);
     float shadowSdf = texture(sdfTex, uv - shadowOffset).a;
-    return smoothstep(0.5 - shadowBlur, 0.5 + shadowBlur, shadowSdf);
+    return smoothstep(0.5 - s, 0.5 + s, shadowSdf);
 }
 
 // Glow effect
 float sdfGlow(float sdfValue, float glowSize, float glowFalloff) {
     float dist = 0.5 - sdfValue;
-    float glow = 1.0 - smoothstep(0.0, glowSize, dist);
-    return pow(glow, glowFalloff);
+    float glow = 1.0 - smoothstep(0.0, max(glowSize, 0.0001), dist);
+    return pow(max(glow, 0.0), glowFalloff);
 }
 
 // Inner glow
 float sdfInnerGlow(float sdfValue, float glowSize, float glowFalloff) {
     float dist = sdfValue - 0.5;
-    float glow = 1.0 - smoothstep(0.0, glowSize, dist);
-    return pow(glow, glowFalloff) * step(0.5, sdfValue);
+    float glow = 1.0 - smoothstep(0.0, max(glowSize, 0.0001), dist);
+    return pow(max(glow, 0.0), glowFalloff) * step(0.5, sdfValue);
 }
 
 // Complete SDF text with all effects
@@ -102,52 +106,50 @@ float digitSegment(int digit, int segment) {
 // Returns alpha value
 float sevenSegmentDigit(float2 uv, int digit, float thickness, float smoothing) {
     float result = 0.0;
-    
-    // Segment positions and orientations
-    // Horizontal segments
-    float hSeg = abs(uv.x - 0.5);
-    float vSeg = abs(uv.y - 0.5);
+    float s = max(smoothing, 0.0001);
+    float low = thickness - s;
+    float high = thickness + s;
     
     // Top segment
     if (digitSegment(digit, 0) > 0.0) {
         float d = max(abs(uv.x - 0.5), abs(uv.y - 0.85));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.y - 0.85), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.y - 0.85), 0.1));
     }
     
     // Top-right segment
     if (digitSegment(digit, 1) > 0.0) {
         float d = max(abs(uv.x - 0.8), abs(uv.y - 0.65));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.x - 0.8), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.x - 0.8), 0.1));
     }
     
     // Bottom-right segment
     if (digitSegment(digit, 2) > 0.0) {
         float d = max(abs(uv.x - 0.8), abs(uv.y - 0.35));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.x - 0.8), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.x - 0.8), 0.1));
     }
     
     // Bottom segment
     if (digitSegment(digit, 3) > 0.0) {
         float d = max(abs(uv.x - 0.5), abs(uv.y - 0.15));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.y - 0.15), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.y - 0.15), 0.1));
     }
     
     // Bottom-left segment
     if (digitSegment(digit, 4) > 0.0) {
         float d = max(abs(uv.x - 0.2), abs(uv.y - 0.35));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.x - 0.2), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.x - 0.2), 0.1));
     }
     
     // Top-left segment
     if (digitSegment(digit, 5) > 0.0) {
         float d = max(abs(uv.x - 0.2), abs(uv.y - 0.65));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.x - 0.2), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.x - 0.2), 0.1));
     }
     
     // Middle segment
     if (digitSegment(digit, 6) > 0.0) {
         float d = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
-        result = max(result, smoothstep(thickness + smoothing, thickness - smoothing, d) * step(abs(uv.y - 0.5), 0.1));
+        result = max(result, (1.0 - smoothstep(low, high, d)) * step(abs(uv.y - 0.5), 0.1));
     }
     
     return result;
@@ -158,11 +160,13 @@ float renderNumber(float2 uv, int number, int maxDigits, float spacing, float th
     float result = 0.0;
     int remaining = number;
     
-    for (int i = 0; i < maxDigits; i++) {
+    int count = clamp(maxDigits, 1, 16);
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) break;
         int digit = remaining % 10;
         remaining /= 10;
         
-        float xOffset = float(maxDigits - 1 - i) * spacing;
+        float xOffset = float(count - 1 - i) * spacing;
         float2 digitUV = float2(uv.x - xOffset, uv.y);
         
         if (digitUV.x >= 0.0 && digitUV.x <= 1.0) {
@@ -239,8 +243,11 @@ float2 textShake(float2 uv, float time, float intensity) {
 
 // Glitch text effect
 float2 textGlitch(float2 uv, float time, float intensity, float blockSize) {
-    float block = floor(uv.y / blockSize);
-    float noise = frac(sin(block * 12.9898 + floor(time * 10.0)) * 43758.5453);
+    float block = floor(uv.y / max(blockSize, 0.0001));
+    float2 p = float2(block, floor(time * 10.0));
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    float noise = frac((p3.x + p3.y) * p3.z);
     
     if (noise > 0.95) {
         uv.x += (noise - 0.5) * intensity;

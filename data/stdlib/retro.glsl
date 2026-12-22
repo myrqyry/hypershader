@@ -65,7 +65,7 @@ float3 retro_maskShadow(float3 color, float2 fragCoord, float str) {
 float3 retro_scanlines(float3 color, float2 uv, float count, float opacity, float width) {
     float s = sin(uv.y * count * 3.14159 * 2.0);
     s = s * 0.5 + 0.5;
-    s = pow(s, width);
+    s = pow(max(s, 0.0), width);
     float mod = 1.0 - (1.0 - s) * opacity;
     return color * mod;
 }
@@ -186,9 +186,9 @@ vec3 composite_bleed(texture2d tex, vec2 uv, float2 resolution, float amount) {
 // paletteSize: number of colors in palette width (e.g., 16, 32, 64)
 vec3 palette_lookup(texture2d paletteTex, vec3 color, float paletteSize) {
     // Use average luminance to pick palette color
-    float luma = (color.r + color.g + color.b) / 3.0;
-    luma = floor(luma * paletteSize) / paletteSize;
-    return texture(paletteTex, vec2(luma, 0.5)).rgb;
+    float lum = (color.r + color.g + color.b) / 3.0;
+    lum = floor(lum * paletteSize) / paletteSize;
+    return texture(paletteTex, vec2(lum, 0.5)).rgb;
 }
 
 // Nearest color in palette (better quality, slower)
@@ -196,8 +196,10 @@ vec3 palette_nearest(texture2d paletteTex, vec3 color, int paletteSize) {
     float minDist = 9999.0;
     vec3 nearest = color;
     
-    for (int i = 0; i < paletteSize; i++) {
-        float u = (float(i) + 0.5) / float(paletteSize);
+    int count = clamp(paletteSize, 1, 256);
+    for (int i = 0; i < 256; i++) {
+        if (i >= count) break;
+        float u = (float(i) + 0.5) / float(count);
         vec3 paletteColor = texture(paletteTex, vec2(u, 0.5)).rgb;
         float dist = distance(color, paletteColor);
         if (dist < minDist) {

@@ -29,10 +29,10 @@ float halfLambert(float NdotL) {
 // Nonlinear SH evaluation (from Mochie/Poiyomi)
 // Better quality ambient lighting
 float shNonlinear(float L0, float3 L1, float3 normal) {
-    float R0 = L0;
+    float R0 = max(L0, 0.0001);
     float3 R1 = 0.5 * L1;
     float lenR1 = length(R1);
-    float q = dot(normalize(R1), normal) * 0.5 + 0.5;
+    float q = lenR1 > 0.0001 ? dot(R1 / lenR1, normal) * 0.5 + 0.5 : 0.5;
     q = max(0.0, q);
     float p = 1.0 + 2.0 * lenR1 / R0;
     float a = (1.0 - lenR1 / R0) / (1.0 + lenR1 / R0);
@@ -102,12 +102,16 @@ float G_Smith(float NdotV, float NdotL, float roughness) {
 
 // Fresnel-Schlick
 float3 F_Schlick(float cosTheta, float3 F0) {
-    return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+    float x = max(1.0 - saturate(cosTheta), 0.0);
+    float x2 = x * x;
+    return F0 + (1.0 - F0) * (x2 * x2 * x);
 }
 
 // Fresnel-Schlick with roughness (for IBL)
 float3 F_SchlickRoughness(float cosTheta, float3 F0, float roughness) {
-    return F0 + (max(float3(1.0 - roughness), F0) - F0) * pow(1.0 - cosTheta, 5.0);
+    float x = max(1.0 - saturate(cosTheta), 0.0);
+    float x2 = x * x;
+    return F0 + (max(float3(1.0 - roughness), F0) - F0) * (x2 * x2 * x);
 }
 
 // Complete Cook-Torrance BRDF
@@ -169,12 +173,12 @@ float specularAA(float3 normal, float roughness) {
 
 // Anisotropic GGX
 float D_GGX_Anisotropic(float NdotH, float TdotH, float BdotH, float anisotropy, float roughness) {
-    float aspect = sqrt(1.0 - 0.9 * anisotropy);
-    float ax = roughness / aspect;
-    float ay = roughness * aspect;
+    float aspect = sqrt(max(1.0 - 0.9 * clamp(anisotropy, -1.0, 1.0), 0.0001));
+    float ax = max(roughness / aspect, 0.0001);
+    float ay = max(roughness * aspect, 0.0001);
     
     float d = TdotH * TdotH / (ax * ax) + BdotH * BdotH / (ay * ay) + NdotH * NdotH;
-    return 1.0 / (PI * ax * ay * d * d);
+    return 1.0 / max(PI * ax * ay * d * d, 0.0001);
 }
 
 // === SUBSURFACE APPROXIMATION ===
@@ -182,9 +186,10 @@ float D_GGX_Anisotropic(float NdotH, float TdotH, float BdotH, float anisotropy,
 // Quick subsurface scattering approximation
 float3 subsurfaceApprox(float3 lightDir, float3 viewDir, float3 normal, 
                          float3 subsurfaceColor, float thickness, float distortion, float power) {
-    float3 scatterDir = normalize(lightDir + normal * distortion);
+    float3 s = lightDir + normal * distortion;
+    float3 scatterDir = s / max(length(s), 0.0001);
     float VdotS = saturate(dot(viewDir, -scatterDir));
-    float scatter = pow(VdotS, power) * thickness;
+    float scatter = pow(max(VdotS, 0.0), power) * thickness;
     return subsurfaceColor * scatter;
 }
 
@@ -193,7 +198,8 @@ float3 subsurfaceApprox(float3 lightDir, float3 viewDir, float3 normal,
 // Comprehensive lighting calculation for a single light source
 float3 calculateLighting(float3 p, float3 normal, float3 viewDir, Material mat, Light light) {
     float3 lightDir = light.direction;
-    float3 halfDir = normalize(viewDir + lightDir);
+    float3 h = viewDir + lightDir;
+    float3 halfDir = h / max(length(h), 0.0001);
 
     float NdotL = saturate(dot(normal, lightDir));
     float NdotV = saturate(dot(normal, viewDir));

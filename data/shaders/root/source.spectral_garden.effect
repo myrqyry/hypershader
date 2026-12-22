@@ -32,7 +32,10 @@ void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord)
     float aspect = size.x / size.y;
     float2 p = float2((uv.x-0.5)*aspect,uv.y);
     float aa = 1.35 / size.y;
-    float noise = frac(sin(dot(floor(fragCoord),float2(31.7,91.3)))*43758.27);
+    float2 fp = floor(fragCoord);
+    float3 fp3 = frac(float3(fp.xyx) * 0.1031);
+    fp3 += dot(fp3, fp3.yzx + 33.33);
+    float noise = frac((fp3.x + fp3.y) * fp3.z);
     float3 color = background_color*(0.94 + 0.07*uv.y + 0.035*noise);
     // Ground is a subdued surface, not a second, artificially measured band.
     float ground = smoothstep(0.85,0.91,uv.y);

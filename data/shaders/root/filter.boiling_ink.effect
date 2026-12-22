@@ -36,7 +36,10 @@ float4 PSMain(VertData v):TARGET{
  float edge=smoothstep(.015,.18,length(float2(luma(r.rgb)-luma(l.rgb),luma(b.rgb)-luma(u.rgb)))+abs(r.a-l.a)+abs(b.a-u.a));
  float4 shifted=at(uv+field*px*clamp(wobble,0.0,12.0)*lerp(1.0,edge,saturate(edge_only)));
  float3 displaced=lerp(original.rgb,shifted.rgb,shifted.a);
- float fiber=frac(sin(dot(floor(uv/px),float2(12.9898,78.233)))*43758.5453)-.5;
+ float2 fpx=floor(uv/px);
+ float3 p3=frac(float3(fpx.xyx)*0.1031);
+ p3+=dot(p3,p3.yzx+33.33);
+ float fiber=frac((p3.x+p3.y)*p3.z)-.5;
  float3 paperColor=lerp(float3(1,1,1),float3(.94,.87,.76),saturate(paper));
  float3 ink=saturate(displaced*paperColor*(1.0+fiber*clamp(grain,0.0,.5)));
  return float4(lerp(original.rgb,ink,saturate(effect_mix)),original.a);

@@ -55,14 +55,14 @@ float3 kelvinToRGB(float kelvin) {
     if (temp <= 66.0) {
         rgb.r = 1.0;
     } else {
-        rgb.r = 1.292936 * pow(temp - 60.0, -0.1332047592);
+        rgb.r = 1.292936 * pow(max(temp - 60.0, 0.0001), -0.1332047592);
     }
     
     // Green
     if (temp <= 66.0) {
-        rgb.g = 0.390082 * log(temp) - 0.631841;
+        rgb.g = 0.390082 * log(max(temp, 0.0001)) - 0.631841;
     } else {
-        rgb.g = 1.129891 * pow(temp - 60.0, -0.0755148492);
+        rgb.g = 1.129891 * pow(max(temp - 60.0, 0.0001), -0.0755148492);
     }
     
     // Blue
@@ -71,7 +71,7 @@ float3 kelvinToRGB(float kelvin) {
     } else if (temp <= 19.0) {
         rgb.b = 0.0;
     } else {
-        rgb.b = 0.543207 * log(temp - 10.0) - 1.196254;
+        rgb.b = 0.543207 * log(max(temp - 10.0, 0.0001)) - 1.196254;
     }
     
     return saturate(rgb);
@@ -97,11 +97,11 @@ float3 applyWhiteBalance(float3 color, float temperature, float tint) {
 // Apply different tints to shadows, midtones, highlights
 
 float3 applyTriToneGrade(float3 color, float3 shadowTint, float3 midTint, float3 highTint) {
-    float luma = dot(color, float3(0.299, 0.587, 0.114));
+    float lum = dot(color, float3(0.299, 0.587, 0.114));
     
     // Weight functions for each zone
-    float shadowWeight = 1.0 - smoothstep(0.0, 0.5, luma);
-    float highWeight = smoothstep(0.5, 1.0, luma);
+    float shadowWeight = 1.0 - smoothstep(0.0, 0.5, lum);
+    float highWeight = smoothstep(0.5, 1.0, lum);
     float midWeight = 1.0 - shadowWeight - highWeight;
     
     float3 tint = shadowTint * shadowWeight + midTint * midWeight + highTint * highWeight;
@@ -113,13 +113,13 @@ float3 applyTriToneGrade(float3 color, float3 shadowTint, float3 midTint, float3
 
 // Global saturation adjustment
 float3 adjustSaturation(float3 color, float saturation) {
-    float luma = dot(color, float3(0.299, 0.587, 0.114));
-    return lerp(float3(luma), color, saturation);
+    float lum = dot(color, float3(0.299, 0.587, 0.114));
+    return lerp(float3(lum), color, saturation);
 }
 
 // Vibrance (protects skin tones, affects low-saturation colors more)
 float3 adjustVibrance(float3 color, float vibrance) {
-    float luma = dot(color, float3(0.299, 0.587, 0.114));
+    float lum = dot(color, float3(0.299, 0.587, 0.114));
     float maxC = max(color.r, max(color.g, color.b));
     float minC = min(color.r, min(color.g, color.b));
     float sat = maxC - minC;
@@ -127,7 +127,7 @@ float3 adjustVibrance(float3 color, float vibrance) {
     // Less saturated colors get more boost
     float amount = vibrance * (1.0 - sat);
     
-    return lerp(float3(luma), color, 1.0 + amount);
+    return lerp(float3(lum), color, 1.0 + amount);
 }
 
 // --- Contrast ---
@@ -156,9 +156,9 @@ float3 adjustExposure(float3 color, float exposure) {
 // Remap input range to output range (like Photoshop Levels)
 float3 adjustLevels(float3 color, float inputBlack, float inputWhite, float outputBlack, float outputWhite, float gamma) {
     // Clamp to input range
-    color = saturate((color - inputBlack) / (inputWhite - inputBlack));
+    color = saturate((color - inputBlack) / max(inputWhite - inputBlack, 0.0001));
     // Apply gamma
-    color = pow(color, float3(gamma));
+    color = pow(max(color, 0.0), float3(max(gamma, 0.0001)));
     // Map to output range
     color = color * (outputWhite - outputBlack) + outputBlack;
     return color;
@@ -172,10 +172,10 @@ float3 applyCurve(float3 color, float shadows, float midtones, float highlights)
     // midtones != 1 = gamma
     // highlights < 1 = compress, > 1 = boost
     
-    float3 result = color;
-    result = pow(result, float3(1.0 / shadows));
-    result = pow(result, float3(midtones));
-    result = pow(result, float3(highlights));
+    float3 result = max(color, 0.0);
+    result = pow(result, float3(1.0 / max(shadows, 0.0001)));
+    result = pow(result, float3(max(midtones, 0.0001)));
+    result = pow(result, float3(max(highlights, 0.0001)));
     
     return saturate(result);
 }
@@ -226,11 +226,11 @@ float3 applyChannelMix(float3 color, float3 redOut, float3 greenOut, float3 blue
 
 // Apply different colors to shadows and highlights
 float3 applySplitTone(float3 color, float3 shadowColor, float3 highlightColor, float balance) {
-    float luma = dot(color, float3(0.299, 0.587, 0.114));
+    float lum = dot(color, float3(0.299, 0.587, 0.114));
     
     // Balance shifts the crossover point
-    float shadowMask = 1.0 - smoothstep(balance - 0.2, balance + 0.2, luma);
-    float highlightMask = smoothstep(balance - 0.2, balance + 0.2, luma);
+    float shadowMask = 1.0 - smoothstep(balance - 0.2, balance + 0.2, lum);
+    float highlightMask = smoothstep(balance - 0.2, balance + 0.2, lum);
     
     float3 tinted = color;
     tinted = lerp(tinted, tinted * shadowColor, shadowMask * 0.5);

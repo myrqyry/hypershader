@@ -147,7 +147,7 @@ uniform float c_living_audio; // @label "Audio excitation" @min 0 @max 1 @step 0
 uniform float c_living_seeds; // @label "Seed spacing (on reset)" @min 2 @max 14 @step 1 @default 5 @group "Pattern C Living" @show_if "c_source >= 5"
 
 // The same published reaction equations as Living Field, in material UV space.
-float chem_hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float chem_hash(float2 p){float3 p3=frac(float3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return frac((p3.x+p3.y)*p3.z);}
 float chem_seed(float2 uv,float aspect,float spacing,float salt){
     float2 grid=uv*float2(aspect,1.0)*clamp(spacing,2.0,14.0);
     float2 key=floor(grid)+float2(salt*13.0,salt*23.0);
