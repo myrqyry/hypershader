@@ -403,16 +403,19 @@ not arbitrary floating-point transformations.
 ## Reusable physically based material helpers
 
 The independent modules/pbr.json library extends the original material
-lab without changing its existing helper behavior. It provides twelve
-typed functions for a direct-light isotropic GGX metallic/roughness
-BRDF: perceptual roughness squared to microfacet alpha, stable GGX
-normal distribution, height-correlated Smith visibility, Schlick
+lab without changing its material behavior. It provides typed public
+functions and five small arithmetic helpers for a direct-light isotropic
+GGX metallic/roughness BRDF: perceptual roughness squared to microfacet
+alpha, stable GGX normal distribution, height-correlated Smith visibility, Schlick
 Fresnel, a dielectric F0 of 0.04 blended toward base color for metals,
 and a Lambert diffuse lobe attenuated by metalness and Fresnel.
 Roughness is clamped to 0.12..1 to bound the specular peak; normalized
 cosines and material controls are clamped to 0..1. The visibility
-denominator has a 1e-6 floor. The clearcoat approximation adds a
-fixed-roughness (0.2) dielectric lobe and attenuates the base lobe by
+denominator has a 1e-6 floor. Integer powers in GGX roughness,
+distribution, Fresnel and clearcoat use explicit bounded multiplication
+in pure expression helpers rather than generic `pow` calls. The
+layered rim uses multiplication in its canonical pass body as well.
+The clearcoat approximation adds a fixed-roughness (0.2) dielectric lobe and attenuates the base lobe by
 incident and outgoing coat Fresnel. Coat weight zero reproduces the
 uncoated base. The display helper uses component-wise x/(1+x) for
 nonnegative radiance. No upstream material implementation is copied.

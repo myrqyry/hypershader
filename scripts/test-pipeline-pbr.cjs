@@ -6,6 +6,9 @@ const root=path.join(__dirname,'../tools/shader-builder/examples');
 const source=JSON.parse(fs.readFileSync(path.join(root,'pbr-lab.pipeline.json')));
 const {ir,generated}=prepare(source,root);
 const {functions}=analyze(ir.modules);
+// Integer powers in the optical BRDF must retain the GPU-safe
+// multiplication form even when a caller compiles the JSON directly.
+assert.doesNotMatch(generated.effect,/\bpow\s*\(/,'canonical PBR must not emit pow for integer powers');
 function run(name,args){
  const r=evaluate(functions,name,args);
  assert.ok(r.finite,JSON.stringify(r.events));return r.value;
@@ -45,6 +48,13 @@ for(const m of [0,.4,1])for(const r of [.12,.4,1])for(const l of [.1,.5,1]){
 }
 assert.ok(run('lib_pbr_base',[[0,0,0],1,.3,.5,.5,1,1]).every(x=>x===0));
 assert.ok(run('lib_pbr_coated',[color,0,0,0,0,1,1,1]).every(Number.isFinite));
+// Exact domain endpoints and clamped out-of-range Fresnel inputs.
+for(const q of [-1,0,.25,.5,1,2]){
+ const expected=color.map(c=>c+(1-c)*(1-clamp(q))**5);
+ run('lib_pbr_fresnel',[color,q]).forEach((x,i)=>near(x,expected[i]));
+ near(run('lib_pbr_coat_f',[q]),.04+.96*(1-clamp(q))**5);
+}
+for(const r of [-1,.12,.5,1,2])near(run('lib_pbr_alpha2',[r]),Math.max(.12,clamp(r))**4);
 // White furnace numerical integration for the uncoated base at normal view.
 // Uniform midpoint sampling in cos(theta), azimuth-independent at N=V.
 let maxEnergy=0;

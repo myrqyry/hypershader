@@ -48,7 +48,7 @@ include 49b30323a9c035e8532ee6341b0c41b85a60c3a8 data/shaders/root/filter.face_m
 include 21d70576cf3d43c8c24a226f79d6ce169c840680 data/shaders/root/filter.hdr_scope.effect
 include 504dee90f0cd138566da8204c7fa5a1fe0496da2 data/shaders/root/filter.hue_correct.effect
 include e7ef8ca18c6ca83a0487514150af48aaee52541b data/shaders/root/filter.ink_currents.effect
-include b236b2b98ad595b399a516fbba4e6f5b6f3e2290 data/shaders/root/filter.layered_material_sphere.effect
+include d6afedd192cd91f1d8b89ef5b576e375dcbfa389 data/shaders/root/filter.layered_material_sphere.effect
 include a08d335369344c5c2ecf2e5340aea74b5bde6b3a data/shaders/root/filter.liquid_light.effect
 include a64a24c09cf9e798e58287f7b22ee86f673284af data/shaders/root/filter.living_field.effect
 include 67b855eda807a3c30c19aaba11f9c39855c6e27e data/shaders/root/filter.matte_monitor.effect

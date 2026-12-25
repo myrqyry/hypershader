@@ -3,6 +3,28 @@
   "kind": "module",
   "functions": [
     {
+      "name": "lib_pbr_square",
+      "returns": "float",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "float"
+        }
+      ],
+      "expression": "x*x"
+    },
+    {
+      "name": "lib_pbr_fifth",
+      "returns": "float",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "float"
+        }
+      ],
+      "expression": "lib_pbr_square(lib_pbr_square(x))*x"
+    },
+    {
       "name": "lib_pbr_alpha2",
       "returns": "float",
       "parameters": [
@@ -11,7 +33,37 @@
           "type": "float"
         }
       ],
-      "expression": "pow(clamp(rough,0.12,1.0),4.0)"
+      "expression": "lib_pbr_square(lib_pbr_square(clamp(rough,0.12,1.0)))"
+    },
+    {
+      "name": "lib_pbr_denom",
+      "returns": "float",
+      "parameters": [
+        {
+          "name": "nh",
+          "type": "float"
+        },
+        {
+          "name": "a2",
+          "type": "float"
+        }
+      ],
+      "expression": "(1.0-nh*nh)+nh*nh*a2"
+    },
+    {
+      "name": "lib_pbr_distribution_denom",
+      "returns": "float",
+      "parameters": [
+        {
+          "name": "a2",
+          "type": "float"
+        },
+        {
+          "name": "denom",
+          "type": "float"
+        }
+      ],
+      "expression": "a2/(3.141592653589793*denom*denom)"
     },
     {
       "name": "lib_pbr_distribution",
@@ -26,7 +78,7 @@
           "type": "float"
         }
       ],
-      "expression": "a2/(3.141592653589793*pow((1.0-saturate(nh)*saturate(nh))+saturate(nh)*saturate(nh)*a2,2.0))"
+      "expression": "lib_pbr_distribution_denom(a2,lib_pbr_denom(saturate(nh),a2))"
     },
     {
       "name": "lib_pbr_visibility",
@@ -60,7 +112,7 @@
           "type": "float"
         }
       ],
-      "expression": "f0+(1.0-f0)*pow(1.0-saturate(vh),5.0)"
+      "expression": "f0+(1.0-f0)*lib_pbr_fifth(1.0-saturate(vh))"
     },
     {
       "name": "lib_pbr_f0",
@@ -101,6 +153,41 @@
       "expression": "(1.0-saturate(metal))*(1.0-fresnel)*saturate(color)/3.141592653589793+dv*fresnel"
     },
     {
+      "name": "lib_pbr_base_alpha2",
+      "returns": "float3",
+      "parameters": [
+        {
+          "name": "color",
+          "type": "float3"
+        },
+        {
+          "name": "metal",
+          "type": "float"
+        },
+        {
+          "name": "a2",
+          "type": "float"
+        },
+        {
+          "name": "nl",
+          "type": "float"
+        },
+        {
+          "name": "nv",
+          "type": "float"
+        },
+        {
+          "name": "nh",
+          "type": "float"
+        },
+        {
+          "name": "vh",
+          "type": "float"
+        }
+      ],
+      "expression": "lib_pbr_lobes(color,metal,lib_pbr_fresnel(lib_pbr_f0(color,metal),vh),lib_pbr_distribution(nh,a2)*lib_pbr_visibility(nl,nv,a2))"
+    },
+    {
       "name": "lib_pbr_base",
       "returns": "float3",
       "parameters": [
@@ -133,7 +220,7 @@
           "type": "float"
         }
       ],
-      "expression": "lib_pbr_lobes(color,metal,lib_pbr_fresnel(lib_pbr_f0(color,metal),vh),lib_pbr_distribution(nh,lib_pbr_alpha2(rough))*lib_pbr_visibility(nl,nv,lib_pbr_alpha2(rough)))"
+      "expression": "lib_pbr_base_alpha2(color,metal,lib_pbr_alpha2(rough),nl,nv,nh,vh)"
     },
     {
       "name": "lib_pbr_coat_f",
@@ -144,7 +231,7 @@
           "type": "float"
         }
       ],
-      "expression": "0.04+0.96*pow(1.0-saturate(cosine),5.0)"
+      "expression": "0.04+0.96*lib_pbr_fifth(1.0-saturate(cosine))"
     },
     {
       "name": "lib_pbr_coat_attenuation",

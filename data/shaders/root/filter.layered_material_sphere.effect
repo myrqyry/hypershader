@@ -31,17 +31,29 @@ sampler_state dataSampler { Filter=Point; AddressU=Clamp; AddressV=Clamp; };
 sampler_state textureSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v) { VertData o; o.pos=mul(float4(v.pos.xyz,1.0),ViewProj); o.uv=v.uv; return o; }
+// @pipeline_module modules/pbr.json lib_pbr_square
+float lib_pbr_square(float x) {
+return (x*x);
+}
+// @pipeline_module modules/pbr.json lib_pbr_fifth
+float lib_pbr_fifth(float x) {
+return (lib_pbr_square(lib_pbr_square(x))*x);
+}
 // @pipeline_module modules/pbr.json lib_pbr_alpha2
 float lib_pbr_alpha2(float rough) {
-float r = clamp(rough,0.12,1.0);
-float r2 = r * r;
-return r2 * r2;
+return (lib_pbr_square(lib_pbr_square(clamp(rough,0.12,1.0))));
+}
+// @pipeline_module modules/pbr.json lib_pbr_denom
+float lib_pbr_denom(float nh, float a2) {
+return ((1.0-nh*nh)+nh*nh*a2);
+}
+// @pipeline_module modules/pbr.json lib_pbr_distribution_denom
+float lib_pbr_distribution_denom(float a2, float denom) {
+return (a2/(3.141592653589793*denom*denom));
 }
 // @pipeline_module modules/pbr.json lib_pbr_distribution
 float lib_pbr_distribution(float nh, float a2) {
-float nhc = saturate(nh);
-float denom = (1.0 - nhc * nhc) + nhc * nhc * a2;
-return a2 / (3.141592653589793 * denom * denom);
+return (lib_pbr_distribution_denom(a2,lib_pbr_denom(saturate(nh),a2)));
 }
 // @pipeline_module modules/pbr.json lib_pbr_visibility
 float lib_pbr_visibility(float nl, float nv, float a2) {
@@ -49,9 +61,7 @@ return (0.5/max(saturate(nl)*sqrt(saturate(nv)*saturate(nv)*(1.0-a2)+a2)+saturat
 }
 // @pipeline_module modules/pbr.json lib_pbr_fresnel
 float3 lib_pbr_fresnel(float3 f0, float vh) {
-float x = 1.0 - saturate(vh);
-float x2 = x * x;
-return f0 + (1.0 - f0) * (x2 * x2 * x);
+return (f0+(1.0-f0)*lib_pbr_fifth(1.0-saturate(vh)));
 }
 // @pipeline_module modules/pbr.json lib_pbr_f0
 float3 lib_pbr_f0(float3 color, float metal) {
@@ -61,16 +71,17 @@ return (lerp(float3(0.04,0.04,0.04),saturate(color),saturate(metal)));
 float3 lib_pbr_lobes(float3 color, float metal, float3 fresnel, float dv) {
 return ((1.0-saturate(metal))*(1.0-fresnel)*saturate(color)/3.141592653589793+dv*fresnel);
 }
+// @pipeline_module modules/pbr.json lib_pbr_base_alpha2
+float3 lib_pbr_base_alpha2(float3 color, float metal, float a2, float nl, float nv, float nh, float vh) {
+return (lib_pbr_lobes(color,metal,lib_pbr_fresnel(lib_pbr_f0(color,metal),vh),lib_pbr_distribution(nh,a2)*lib_pbr_visibility(nl,nv,a2)));
+}
 // @pipeline_module modules/pbr.json lib_pbr_base
 float3 lib_pbr_base(float3 color, float metal, float rough, float nl, float nv, float nh, float vh) {
-float a2 = lib_pbr_alpha2(rough);
-return (lib_pbr_lobes(color,metal,lib_pbr_fresnel(lib_pbr_f0(color,metal),vh),lib_pbr_distribution(nh,a2)*lib_pbr_visibility(nl,nv,a2)));
+return (lib_pbr_base_alpha2(color,metal,lib_pbr_alpha2(rough),nl,nv,nh,vh));
 }
 // @pipeline_module modules/pbr.json lib_pbr_coat_f
 float lib_pbr_coat_f(float cosine) {
-float x = 1.0 - saturate(cosine);
-float x2 = x * x;
-return 0.04 + 0.96 * (x2 * x2 * x);
+return (0.04+0.96*lib_pbr_fifth(1.0-saturate(cosine)));
 }
 // @pipeline_module modules/pbr.json lib_pbr_coat_attenuation
 float lib_pbr_coat_attenuation(float nl, float nv, float coat) {
