@@ -487,7 +487,9 @@ float3 microfacet(float3 albedo,float3 n,float3 v,float3 l,float visibility,floa
     float k=(r+1.0)*(r+1.0)/8.0;
     float masking=(nv/(nv*(1.0-k)+k))*(nl/(nl*(1.0-k)+k));
     float3 f0=lerp(float3(0.04,0.04,0.04),albedo,m);
-    float3 fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);
+    float fx=max(1.0-vh,0.0);
+    float fx2=fx*fx;
+    float3 fresnel=f0+(1.0-f0)*(fx2*fx2*fx);
     float3 specular=distribution*masking*fresnel/max(4.0*nv*nl,0.0001);
     float3 diffuse=(1.0-fresnel)*(1.0-m)*albedo/3.14159265;
     return albedo*(0.23+0.09*m)*ao+(diffuse+specular)*nl*visibility*2.2;
