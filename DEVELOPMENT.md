@@ -708,3 +708,13 @@ The browser test uses an existing Chromium installation (override with
 `BROWSER_BIN`) and a generated report containing at least two captures,
 including two animated captures. It checks real media decoding and offline
 interaction, not shader rendering.
+
+## projectM integration qualification
+
+The [Milkdrop integration decision](docs/projectm-integration.md)
+documents upstream licensing and renderer ownership, the future native
+source boundary, and the reproducible Linux proof. The standalone
+`scripts/verify-projectm-bridge.sh` executable qualifies actual projectM
+4.1.8 rendering and real OBS texture draws without changing or installing
+the production plugin. It is a developer qualification, not a selectable
+runtime effect.
