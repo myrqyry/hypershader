@@ -4,7 +4,7 @@ Exact corresponding source archive: libprojectM-4.1.8.tar.gz
 SHA256 f72135e8b8e5fd807f908537255b41ac7ba4830309265e830cb756535487239e
 Build instructions: cmake/projectm.cmake, docs/projectm-integration.md
 Source change: cmake/projectm-texture-boundary.py
-The HyperShader module is GPL version 2. The upstream library is LGPL
+The hypershader module is GPL version 2. The upstream library is LGPL
 2.1 or later. This static build applies
 the documented texture-boundary patch to the exact complete upstream
 source and reproducible build recipe; any external binary publication

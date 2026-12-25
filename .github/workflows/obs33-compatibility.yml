@@ -20,6 +20,7 @@ jobs:
     with:
       module: hypershader
       profile: full
+      targets: linux-x86_64,windows-x64,macos-x86_64
       driver: caller
       engine-revision: d97fd3ff0531454db589c60bdf1d83878304d43c
       retry-safe-engine-artifacts: true
@@ -27,3 +28,18 @@ jobs:
       verify-source-payload: true
       minimum-tests: 37
       source-package: true
+
+
+  # Independent runner scheduling: a queued or cancelled Apple Silicon
+  # engine must not suppress the Linux, Windows and Intel macOS builds.
+  build-arm:
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@d97fd3ff0531454db589c60bdf1d83878304d43c
+    with:
+      module: hypershader
+      profile: full
+      targets: macos-arm64
+      driver: caller
+      engine-revision: d97fd3ff0531454db589c60bdf1d83878304d43c
+      retry-safe-engine-artifacts: true
+      retry-safe-artifacts: true
+      minimum-tests: 37

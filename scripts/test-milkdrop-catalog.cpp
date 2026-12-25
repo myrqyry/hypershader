@@ -29,6 +29,26 @@ int main()
 	assert(preset_bytes(read_regular(directory / (good.sha + ".milk"), max_preset), good));
 	std::filesystem::create_symlink(directory / (good.sha + ".milk"), directory / "link.milk");
 	assert(read_regular(directory / "link.milk", max_preset).empty());
+	// An aliased cache root cannot cross the intended file boundary.
+	const auto alias = directory.string() + "-alias";
+	std::filesystem::create_directory_symlink(directory, alias);
+	assert(read_regular(std::filesystem::path(alias) / (good.sha + ".milk"), max_preset).empty());
+	bool denied = false;
+	try {
+		store_file(alias, "unexpected.milk", body);
+	} catch (...) {
+		denied = true;
+	}
+	assert(denied && !std::filesystem::exists(directory / "unexpected.milk"));
+	std::filesystem::remove(alias);
+	std::atomic<bool> stopping{true};
+	bool cancelled = false;
+	try {
+		installed_entries(directory, {good}, &stopping);
+	} catch (...) {
+		cancelled = true;
+	}
+	assert(cancelled);
 	store_file(directory, std::string("tree-") + tree_revision + ".json", json);
 	{
 		auto cache = std::unique_ptr<hs_milkdrop_catalog, decltype(&hs_milkdrop_catalog_destroy)>(

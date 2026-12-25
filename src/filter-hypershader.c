@@ -2669,7 +2669,7 @@ static void filter_update(void *data, obs_data_t *settings)
 
 	/* Milkdrop remains one native source mode, with the existing PCM routing. */
     const bool milkdrop=s->kind==HYPER_KIND_SOURCE&&obs_data_get_int(settings,"source_renderer")==1;
-    atomic_store_explicit(&s->milkdrop_selected,milkdrop,memory_order_release);
+    atomic_store_explicit(&s->milkdrop_selected,milkdrop?1u:0u,memory_order_release);
     if(s->kind==HYPER_KIND_SOURCE){
         hs_milkdrop_configure(s->milkdrop,milkdrop,obs_data_get_bool(settings,"enable_sound"),
           s->source_width,s->source_height,(int)obs_data_get_int(settings,"milkdrop_fps"),
@@ -3108,7 +3108,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     s->transport_driver = hs_transport_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
-	atomic_init(&s->milkdrop_selected,false);
+	atomic_init(&s->milkdrop_selected,0u);
 	if(kind==HYPER_KIND_SOURCE){
         s->milkdrop=hs_milkdrop_create();
         if(hs_milkdrop_catalog_available()){
@@ -3358,7 +3358,8 @@ static void hs_milkdrop_proc(void *data,calldata_t *args){
     struct hypershader_data *s=data;
     hs_milkdrop_status st={0};hs_milkdrop_status_get(s->milkdrop,&st);
     calldata_set_bool(args,"available",hs_milkdrop_available());
-    calldata_set_bool(args,"selected",atomic_load(&s->milkdrop_selected));
+    const unsigned selected=atomic_load_explicit(&s->milkdrop_selected,memory_order_acquire);
+    calldata_set_bool(args,"selected",selected!=0u);
     calldata_set_int(args,"rendered",st.rendered);calldata_set_int(args,"uploaded",st.uploaded);
     calldata_set_int(args,"audio_frames",st.audio_frames);calldata_set_int(args,"nonzero_frames",st.nonzero_frames);calldata_set_int(args,"active_preset",st.active_preset);
     calldata_set_string(args,"error",st.error);

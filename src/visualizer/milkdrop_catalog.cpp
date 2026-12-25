@@ -125,7 +125,7 @@ std::string get(const std::string &url, size_t limit, std::atomic<bool> &stoppin
 		throw std::runtime_error("Cannot initialize HTTPS downloader");
 	Buffer body{{}, limit};
 	curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-	curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "HyperShader-Milkdrop-Catalog/1");
+	curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "hypershader-Milkdrop-Catalog/1");
 	curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
 	curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT_MS, 4000L);
 	curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, 20000L);
@@ -235,13 +235,21 @@ bool preset_bytes(const std::string &data, const Entry &entry)
 }
 std::string read_regular(const std::filesystem::path &path, size_t limit)
 {
-	int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-	if (fd < 0)
-		return {};
 	struct Close {
 		int fd;
-		~Close() { close(fd); }
-	} guard{fd};
+		~Close()
+		{
+			if (fd >= 0)
+				close(fd);
+		}
+	};
+	Close directory{open(path.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)};
+	if (directory.fd < 0)
+		return {};
+	int fd = openat(directory.fd, path.filename().c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return {};
+	Close guard{fd};
 	struct stat st {};
 	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || uint64_t(st.st_size) > limit)
 		return {};
@@ -266,16 +274,30 @@ std::string read_regular(const std::filesystem::path &path, size_t limit)
 }
 void store_file(const std::filesystem::path &directory, const std::string &filename, const std::string &body)
 {
+	if (filename.empty() || filename == "." || filename == ".." ||
+	    std::filesystem::path(filename).has_parent_path())
+		throw std::runtime_error("Invalid preset cache filename");
 	std::filesystem::create_directories(directory);
-	if (std::filesystem::is_symlink(std::filesystem::symlink_status(directory)))
-		throw std::runtime_error("Preset cache directory is a symlink");
-	auto temp = (directory / ".milkdrop-XXXXXX").string();
-	std::vector<char> name(temp.begin(), temp.end());
-	name.push_back('\0');
-	int fd = mkstemp(name.data());
+	int dirfd = open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (dirfd < 0)
+		throw std::runtime_error("Cannot open local preset cache directory");
+	struct Directory {
+		int fd;
+		~Directory() { close(fd); }
+	} dir{dirfd};
+	// Anchor creation and publication to the exact opened directory. A
+	// simultaneous rename/symlink swap cannot redirect writes elsewhere.
+	static std::atomic<uint64_t> serial{0};
+	std::string name;
+	int fd = -1;
+	for (int attempt = 0; attempt < 32; attempt++) {
+		name = ".milkdrop-" + std::to_string(getpid()) + "-" + std::to_string(serial.fetch_add(1));
+		fd = openat(dirfd, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+		if (fd >= 0 || errno != EEXIST)
+			break;
+	}
 	if (fd < 0)
 		throw std::runtime_error("Cannot create preset cache file");
-	bool ok = false;
 	size_t at = 0;
 	while (at < body.size()) {
 		auto n = write(fd, body.data() + at, body.size() - at);
@@ -285,25 +307,35 @@ void store_file(const std::filesystem::path &directory, const std::string &filen
 			break;
 		at += size_t(n);
 	}
+	const bool persisted = at == body.size() && fsync(fd) == 0;
 	const int closed = close(fd);
-	if (at == body.size() && closed == 0)
-		ok = rename(name.data(), (directory / filename).c_str()) == 0;
-	if (!ok) {
-		unlink(name.data());
+	if (!persisted || closed != 0 || renameat(dirfd, name.c_str(), dirfd, filename.c_str()) != 0) {
+		unlinkat(dirfd, name.c_str(), 0);
 		throw std::runtime_error("Cannot save preset cache file");
 	}
 }
+
 void store(const std::filesystem::path &directory, const Entry &e, const std::string &body)
 {
 	if (!preset_bytes(body, e))
 		throw std::runtime_error("Downloaded preset does not match its catalog identity or .milk format");
 	store_file(directory, e.sha + ".milk", body);
 }
-std::vector<Entry> installed_entries(const std::filesystem::path &directory, const std::vector<Entry> &entries)
+std::vector<Entry> installed_entries(const std::filesystem::path &directory, const std::vector<Entry> &entries,
+				     const std::atomic<bool> *stopping = nullptr)
 {
+	auto check_cancel = [&] {
+		if (stopping && stopping->load())
+			throw std::runtime_error("Catalog scan cancelled");
+	};
+	check_cancel();
 	std::unordered_set<std::string> present;
 	std::error_code ec;
+	if (std::filesystem::is_symlink(std::filesystem::symlink_status(directory, ec)))
+		return {};
+	ec.clear();
 	for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+		check_cancel();
 		auto name = it->path().filename().string();
 		if (name.size() == 45 && name.compare(40, 5, ".milk") == 0 && hex_sha(name.substr(0, 40)))
 			present.insert(name.substr(0, 40));
@@ -311,6 +343,7 @@ std::vector<Entry> installed_entries(const std::filesystem::path &directory, con
 	std::unordered_map<int64_t, std::string> identities;
 	std::unordered_set<int64_t> collisions;
 	for (const auto &e : entries) {
+		check_cancel();
 		const auto id = entry_id(e);
 		auto [it, added] = identities.emplace(id, e.sha);
 		if (!added && it->second != e.sha)
@@ -319,6 +352,7 @@ std::vector<Entry> installed_entries(const std::filesystem::path &directory, con
 	std::vector<Entry> out;
 	std::unordered_set<int64_t> seen;
 	for (const auto &e : entries) {
+		check_cancel();
 		const auto id = entry_id(e);
 		if (!present.count(e.sha) || collisions.count(id) || !seen.insert(id).second)
 			continue;
@@ -406,7 +440,7 @@ struct hs_milkdrop_catalog {
 							store_file(directory, filename, data);
 							observed = library_epoch.fetch_add(1) + 1;
 						}
-						auto downloaded = installed_entries(directory, next);
+						auto downloaded = installed_entries(directory, next, &stopping);
 						std::lock_guard<std::mutex> lock(mutex);
 						entries = std::move(next);
 						installed = std::move(downloaded);
@@ -434,7 +468,7 @@ struct hs_milkdrop_catalog {
 							snapshot = entries;
 						}
 						const auto observed = library_epoch.load();
-						auto downloaded = installed_entries(directory, snapshot);
+						auto downloaded = installed_entries(directory, snapshot, &stopping);
 						{
 							std::lock_guard<std::mutex> lock(mutex);
 							installed = std::move(downloaded);

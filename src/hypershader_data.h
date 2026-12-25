@@ -252,7 +252,8 @@ struct hypershader_data {
 	/* Configurable source dimensions (only used for HYPER_KIND_SOURCE) */
 	int source_width;
 	int source_height;
-	atomic_bool milkdrop_selected;
+	/* Integer flag matches the portable C11/MSVC Sight status contract. */
+	atomic_uint milkdrop_selected;
 	hs_milkdrop *milkdrop;
     hs_milkdrop_catalog *milkdrop_catalog;
     uint64_t milkdrop_catalog_seen; /* render lane only */

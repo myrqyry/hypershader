@@ -735,7 +735,8 @@ A typical development setup needs CMake, Ninja, pkg-config, OBS development head
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  cmake ninja-build pkg-config libobs-dev libcurl4-openssl-dev libx11-dev
+  cmake ninja-build pkg-config python3 libobs-dev libcurl4-openssl-dev libx11-dev \
+  libegl-dev libgl-dev libglx-dev libopengl-dev
 ```
 
 Additional verification tools used by the repository include `jq`, `clang-format`, Node.js/npm, Python, Xvfb and gersemi.

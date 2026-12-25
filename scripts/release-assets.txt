@@ -400,6 +400,6 @@ include 7573617f41d2ab4c14513064c0fde363e5990a5b data/shaders/root/previews/filt
 include ab27262664aeb484ddbbc8e8024df33a60cc8458 data/licenses/README.md
 include 1b55fd7f98ce34a0bdc2cd67c1b55fe2c0c9f3fc data/licenses/projectm/GLM.txt
 include e80ac68d8fa06a87ff1dcbc1da1f9108a7831482 data/licenses/projectm/LGPL-2.1.txt
-include 2bf1e7f7c3a83ebb4a41a5105042867e5c7ae27f data/licenses/projectm/NOTICE.txt
+include d2a8f1aec0e8dbfaf88ceb05f4acd13d278cc1b4 data/licenses/projectm/NOTICE.txt
 include 7439620b25297ed06a2151f6136997972e3f642d data/licenses/projectm/hlslparser-MIT.txt
 include c44aebaa7e4ff16712f6ab32a9d1c0c62b568128 data/licenses/projectm/projectm-eval-MIT.txt

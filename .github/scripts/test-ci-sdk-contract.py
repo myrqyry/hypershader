@@ -2,6 +2,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import json
+import re
 
 root = Path(__file__).resolve().parents[2]
 spec = json.loads((root / "buildspec.json").read_text())
@@ -48,6 +49,11 @@ assert "profile: full" in obs33_workflow
 assert "driver: caller" in obs33_workflow
 assert "minimum-tests: 37" in obs33_workflow
 assert "source-package: true" in obs33_workflow
+assert "targets: linux-x86_64,windows-x64,macos-x86_64" in obs33_workflow
+assert "build-arm:" in obs33_workflow and "targets: macos-arm64" in obs33_workflow
+assert obs33_workflow.count("source-package: true")==1
+assert obs33_workflow.count("verify-source-payload: true")==1
+
 windows_helpers = (root / "cmake/windows/helpers.cmake").read_text()
 assert 'DESTINATION "${target}/bin/64bit"' in windows_helpers
 assert 'DESTINATION "${target}"' in windows_helpers
@@ -82,6 +88,12 @@ for flag in ("sight_preserve_coordinates", "sight_prefer_gpu_maps"):
     assert f"atomic_uint {flag};" in state_header, f"{flag} must use integer atomics"
     assert f"atomic_load(&s->{flag})" not in filter_source, "avoid nested implicit atomic loads on legacy MSVC"
 assert "atomic_load_explicit(flag, memory_order_seq_cst)" in filter_source
+assert "atomic_uint milkdrop_selected;" in state_header
+assert "atomic_bool milkdrop_selected;" not in state_header
+assert 'calldata_set_bool(args,"selected",atomic_load' not in filter_source
+assert re.search(r"const unsigned selected\s*=\s*atomic_load_explicit\(&s->milkdrop_selected,\s*memory_order_acquire\);",filter_source)
+assert 'calldata_set_bool(args,"selected",selected!=0u);' in filter_source
+
 
 
 assert "gs_get_adapter_name" not in filter_source, "do not call a nonexistent OBS graphics API"

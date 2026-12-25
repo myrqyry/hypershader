@@ -179,6 +179,27 @@ int main(int argc, char **argv)
 	obs_register_source(&fixture);
 	obs_module_t *m = nullptr;
 	CHECK(obs_open_module(&m, argv[1], argv[2]) == MODULE_SUCCESS && obs_init_module(m));
+	const bool live_catalog = std::getenv("HS_MILKDROP_CATALOG_LIVE") != nullptr;
+	const std::string chosen = live_catalog ? "Supernova/Radiate/Geiss - 3D - Luz.milk"
+						: "Test/Original - Cache fixture.milk";
+	const std::string sha = live_catalog ? "ce2ab33773db6ccca9520ffd1ae2a0a56cf20332"
+					     : "7ce82611d9982a517805a1a3be70fe7ce02c757e";
+	const std::string fixture_bytes =
+		"[preset00]\nfDecay=0.94\nzoom=1.005\nrot=0.007\nwarp=0\nwave_a=0.7\nwave_r=0.2\nwave_g=0.6\nwave_b=1\nob_size=0.06\nob_r=0.3\nob_g=0.7\nob_b=0.6\nob_a=1\n";
+	const size_t expected_bytes = live_catalog ? 949 : fixture_bytes.size();
+	if (!live_catalog) {
+		char *path = obs_module_get_config_path(m, "milkdrop-presets");
+		CHECK(path);
+		const std::filesystem::path directory(path);
+		bfree(path);
+		std::filesystem::create_directories(directory);
+		std::ofstream(directory / (sha + ".milk"), std::ios::binary) << fixture_bytes;
+		// Original visual fixture and its exact Git object metadata;
+		// no HTTP or third-party preset is needed by CI.
+		std::ofstream(directory / "tree-0180df21f5e0bd39b9060cc5de420ed2f1f9e509.json")
+			<< "{\"tree\":[{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"" << chosen << "\",\"sha\":\""
+			<< sha << "\",\"size\":" << expected_bytes << "}]}";
+	}
 	auto *input = obs_source_create(fixture.id, "Milkdrop numeric input", nullptr, nullptr);
 	CHECK(input);
 	CHECK(hypershader_source_inventory().first);
@@ -325,8 +346,8 @@ int main(int argc, char **argv)
 	auto restored = settle(true, 100);
 	CHECK(status(viz).rendered > hidden && opaque(restored) > W * H * 9 / 10);
 	printf("MILKDROP_VISIBILITY_PASS=1\n");
-	if (std::getenv("HS_MILKDROP_CATALOG_LIVE")) {
-		const std::string chosen = "Supernova/Radiate/Geiss - 3D - Luz.milk";
+	{
+		// The identical picker/restore/cycling test is also mandatory offline.
 		auto *peer_settings = obs_source_get_settings(viz);
 		auto *peer = obs_source_create("hypershader_source", "Peer Milkdrop", peer_settings, nullptr);
 		obs_data_release(peer_settings);
@@ -365,13 +386,17 @@ int main(int argc, char **argv)
 				break;
 		}
 		printf("MILKDROP_CATALOG_STATUS %s\n", catalog_text.c_str());
-		CHECK(catalog_text.find("9795 presets indexed") != std::string::npos);
+		CHECK(catalog_text.find(live_catalog ? "9795 presets indexed" : "1 presets indexed") !=
+		      std::string::npos);
 		drain_ui();
 		CHECK(catalog_updates.load() > 0);
 		signal_handler_disconnect(signals, "update_properties", catalog_notify, &catalog_updates);
 		obs_source_inc_showing(viz);
 		obs_set_output_source(0, viz);
-		edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_catalog_search", "Geiss - 3D - Luz"); });
+		edit([&](obs_data_t *s) {
+			obs_data_set_string(s, "milkdrop_catalog_search",
+					    live_catalog ? "Geiss - 3D - Luz" : "Original - Cache fixture");
+		});
 		auto *props = obs_source_properties(viz);
 		auto *list = obs_properties_get(props, "milkdrop_catalog_entry");
 		bool found = false;
@@ -380,17 +405,21 @@ int main(int argc, char **argv)
 		obs_properties_destroy(props);
 		CHECK(found);
 		edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_catalog_entry", chosen.c_str()); });
-		CHECK(!button("milkdrop_catalog_use"));
-		CHECK(button("milkdrop_catalog_download"));
-		for (int i = 0; i < 220; i++) {
-			std::this_thread::sleep_for(100ms);
-			drain_ui();
-			catalog_text = catalog_status();
-			if (catalog_text.find("Downloaded:") != std::string::npos)
-				break;
+		if (live_catalog) {
+			CHECK(!button("milkdrop_catalog_use"));
+			CHECK(button("milkdrop_catalog_download"));
+			for (int i = 0; i < 220; i++) {
+				std::this_thread::sleep_for(100ms);
+				drain_ui();
+				catalog_text = catalog_status();
+				if (catalog_text.find("Downloaded:") != std::string::npos)
+					break;
+			}
+			printf("MILKDROP_CATALOG_DOWNLOAD %s\n", catalog_text.c_str());
+			CHECK(catalog_text.find("Downloaded:") == 0);
+		} else {
+			printf("MILKDROP_CATALOG_OFFLINE_FIXTURE_PASS=1\n");
 		}
-		printf("MILKDROP_CATALOG_DOWNLOAD %s\n", catalog_text.c_str());
-		CHECK(catalog_text.find("Downloaded:") == 0);
 		props = obs_source_properties(viz);
 		auto *picker = obs_properties_get(props, "milkdrop_preset");
 		long long downloaded_id = -1;
@@ -446,9 +475,11 @@ int main(int argc, char **argv)
 		auto *saved_remote = obs_source_get_settings(viz);
 		obs_data_set_int(saved_remote, "milkdrop_preset", downloaded_id);
 		obs_data_set_int(saved_remote, "milkdrop_auto", 0);
-		auto *restored_source =
-			obs_source_create("hypershader_source", "Cached Milkdrop", saved_remote, nullptr);
+		auto *serialized = obs_data_create_from_json(obs_data_get_json(saved_remote));
+		CHECK(serialized && obs_data_get_int(serialized, "milkdrop_preset") == downloaded_id);
 		obs_data_release(saved_remote);
+		auto *restored_source = obs_source_create("hypershader_source", "Cached Milkdrop", serialized, nullptr);
+		obs_data_release(serialized);
 		CHECK(restored_source);
 		obs_source_inc_showing(restored_source);
 		bool restored_cache = false;
@@ -466,12 +497,11 @@ int main(int argc, char **argv)
 		printf("MILKDROP_DOWNLOADED_RESTORE_PASS=1 id=%lld\n", downloaded_id);
 		// Mutate the isolated cached file to prove the real worker does not
 		// render a corrupt download. The next timer falls through to builtin.
-		char *cache_file =
-			obs_module_get_config_path(m, "milkdrop-presets/ce2ab33773db6ccca9520ffd1ae2a0a56cf20332.milk");
+		char *cache_file = obs_module_get_config_path(m, ("milkdrop-presets/" + sha + ".milk").c_str());
 		CHECK(cache_file && std::filesystem::is_regular_file(cache_file));
 		{
 			std::ofstream corrupt(cache_file, std::ios::binary | std::ios::trunc);
-			corrupt << std::string(949, 'x');
+			corrupt << std::string(expected_bytes, 'x');
 		}
 		bfree(cache_file);
 		// The dropdown stores the configured starting preset, not the

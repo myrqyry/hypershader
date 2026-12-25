@@ -12,13 +12,29 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 texture = root / "src/libprojectM/Renderer/TextureManager.cpp"
-marker = "// HyperShader: texture-free projectM boundary"
-if marker in texture.read_text():
-    # ExternalProject can rerun a patch step after reconfiguration.
+marker = "// hypershader: texture-free projectM boundary"
+def validate_boundary():
+    body = texture.read_text()
     for path in ("vendor/CMakeLists.txt", "src/libprojectM/CMakeLists.txt",
                  "src/libprojectM/Renderer/CMakeLists.txt"):
         if "SOIL2" in (root / path).read_text():
             raise SystemExit("Partially applied projectM texture boundary")
+    if any(token in body for token in ("SOIL2", "SOIL_", "IdleTextures.hpp")):
+        raise SystemExit("Texture decoder/artwork still referenced")
+    expected = (
+        'throw std::runtime_error("External Milkdrop texture is not supported: " + name);',
+        'throw std::runtime_error("External Milkdrop texture loading is disabled");',
+        'throw std::runtime_error("External random Milkdrop textures are not supported");',
+        'm_textures["idlem"] = m_placeholderTexture;',
+        'm_textures["idleheadphones"] = m_placeholderTexture;',
+    )
+    if any(body.count(token) != 1 for token in expected):
+        raise SystemExit("Incomplete projectM texture admission boundary")
+
+if "External Milkdrop texture loading is disabled" in texture.read_text():
+    # ExternalProject can rerun a patch step after reconfiguration.
+    # Validate the actual semantic boundary independently of comments.
+    validate_boundary()
     sys.exit(0)
 
 def replace_once(text, old, new):
@@ -50,7 +66,7 @@ s = texture.read_text()
 s = replace_once(s, '#include "IdleTextures.hpp"\n', "")
 s = replace_once(s, '#include <SOIL2/SOIL2.h>\n', '#include <stdexcept>\n' + marker + "\n")
 s = replace_section(s, "    int width{};\n    int height{};\n\n    unsigned int tex = SOIL_load_OGL_texture_from_memory(",
-                    "    // Noise textures", """    // The upstream idle artwork is not part of the HyperShader payload.
+                    "    // Noise textures", """    // The upstream idle artwork is not part of the hypershader payload.
     const unsigned char black[4] = {0, 0, 0, 0};
     glBindTexture(GL_TEXTURE_2D, m_placeholderTexture->TextureID());
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, black);
@@ -79,3 +95,5 @@ auto TextureManager::GetRandomTexture(const std::string&) -> TextureSamplerDescr
 files[texture] = s
 for file, content in files.items():
     file.write_text(content)
+
+validate_boundary()

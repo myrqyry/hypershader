@@ -1,4 +1,4 @@
-# Milkdrop preset playback in HyperShader
+# Milkdrop preset playback in hypershader
 
 ## Source mode
 
@@ -45,7 +45,8 @@ click **Download selected preset**. The downloaded title appears in the normal M
 
 The HTTPS worker accepts only the named upstream repository paths,
 bounds catalog and preset sizes, checks the Git blob identity, rejects
-symlinks and writes individual cached files atomically. It does not
+symlinked cache roots and preset files, and publishes durable files through an
+opened directory handle. Cache scans stop promptly during source teardown. It does not
 touch the render thread. The actual user-selected preset is passed to
 the same local import renderer with the same texture restrictions.
 Public availability is not a grant of redistribution rights: the
@@ -100,7 +101,7 @@ platform/API ownership and synchronization are tested. Do not describe a
 GPU-only path, alpha compositing, HDR output or arbitrary preset support
 as qualified without the corresponding evidence.
 
-The local `.milk` import, searchable public catalog, downloaded preset picker and timed/beat-driven cycling share normal source properties with fade duration, resolution and update-rate cap. The cycling pool includes only cached downloads and built-ins; missing or corrupt downloads are excluded, while incompatible engine presets retain the prior valid preset and the cycle advances. Manual next/previous, random and hotkeys are not part of the current contract. Reuse HyperShader's
+The local `.milk` import, searchable public catalog, downloaded preset picker and timed/beat-driven cycling share normal source properties with fade duration, resolution and update-rate cap. The cycling pool includes only cached downloads and built-ins; missing or corrupt downloads are excluded, while incompatible engine presets retain the prior valid preset and the cycle advances. Manual next/previous, random and hotkeys are not part of the current contract. Reuse hypershader's
 existing beat/bar telemetry for host selection policy instead of duplicating
 a separate user-visible audio setup. The PCM input needed by projectM is
 not the same as the existing eight-band or waveform texture.
@@ -188,7 +189,13 @@ The live catalog integration test is explicitly network-dependent:
 command. It exercises the real OBS properties, indexes 9,795 entries,
 fetches one preset, verifies its 949-byte cache file by Git blob hash,
 selects it from the normal dropdown, checks sharing between sources and saved-ID restoration, reaches it through timed cycling, rejects a corrupted cache file during switching, and reads an opaque frame.
-The deterministic offline backend test is `scripts/test-milkdrop-catalog.sh`.
+The default native test exercises the same picker, stable JSON ID,
+timed switch, offline source restoration and corrupted-cache fallback
+using an independently authored visual fixture with its exact Git blob
+identity. A dead proxy makes accidental HTTP dependencies fail. The
+shared Linux matrix always runs this path. The deterministic backend
+test is `scripts/test-milkdrop-catalog.sh`, including cancellation,
+symlink rejection, incomplete payloads and hash verification.
 
 Remaining work: manual next/previous, shuffle and hotkeys,
 verified beat-onset-specific cuts, dual-presets and `.milk2` import,
