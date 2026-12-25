@@ -8,8 +8,7 @@ Choose Aurora Orbit, Ember Lines, Violet Drift, or **Custom .milk file**.
 Enable Sound uses the existing named OBS source; None listens to the
 selected OBS mix. Turn audio off for a silent visualizer. Set source
 dimensions, render FPS (15–60), Hold / Timed / Beat-timed cycling,
-preset dwell and fade. Cycling applies to the three built-in presets;
-a single custom file remains selected and has a Reload preset button.
+preset dwell and fade. Cycling includes the three built-in presets and verified downloaded presets. A manually selected custom file remains selected and has a Reload preset button.
 Switching back to Native Shader preserves the shader path and controls.
 
 The Linux build includes the pinned library automatically; no app,
@@ -42,10 +41,7 @@ Choose **Load public preset catalog** under the renderer controls. The
 collection is indexed from the pinned GitHub tree at
 `0180df21f5e0bd39b9060cc5de420ed2f1f9e509`. Search matches titles,
 authors and category paths (up to 200 visible results); select a preset,
-click **Download selected preset**, then **Use downloaded preset**.
-Downloaded presets remain local; saved preset paths continue to work
-offline. The pinned index is cached for offline browsing and loaded
-only when requested. No network call is made when OBS opens a source.
+click **Download selected preset**. The downloaded title appears in the normal Milkdrop preset dropdown and the cycling pool. **Use downloaded preset** selects it directly. Downloaded presets are identified by a stable exact integer derived from the Git blob identity, deduplicated by content, and restored from the verified cache when a source opens. The pinned index is cached for offline browsing; no network call is made when OBS opens a source. Downloads from one source refresh the shared local library for other sources.
 
 The HTTPS worker accepts only the named upstream repository paths,
 bounds catalog and preset sizes, checks the Git blob identity, rejects
@@ -104,7 +100,7 @@ platform/API ownership and synchronization are tested. Do not describe a
 GPU-only path, alpha compositing, HDR output or arbitrary preset support
 as qualified without the corresponding evidence.
 
-The local `.milk` import, searchable public catalog, explicit download/use, timed/beat-driven built-in changes, fade duration, resolution and update-rate cap share normal source properties. Collection next/previous, random and hotkeys are not part of the current contract. Reuse HyperShader's
+The local `.milk` import, searchable public catalog, downloaded preset picker and timed/beat-driven cycling share normal source properties with fade duration, resolution and update-rate cap. The cycling pool includes only cached downloads and built-ins; missing or corrupt downloads are excluded, while incompatible engine presets retain the prior valid preset and the cycle advances. Manual next/previous, random and hotkeys are not part of the current contract. Reuse HyperShader's
 existing beat/bar telemetry for host selection policy instead of duplicating
 a separate user-visible audio setup. The PCM input needed by projectM is
 not the same as the existing eight-band or waveform texture.
@@ -191,10 +187,10 @@ The live catalog integration test is explicitly network-dependent:
 `HS_MILKDROP_CATALOG_LIVE=1 HS_MILKDROP_TEST_TIMEOUT=120` with the same
 command. It exercises the real OBS properties, indexes 9,795 entries,
 fetches one preset, verifies its 949-byte cache file by Git blob hash,
-loads it through the normal custom preset path and reads an opaque frame.
+selects it from the normal dropdown, checks sharing between sources and saved-ID restoration, reaches it through timed cycling, rejects a corrupted cache file during switching, and reads an opaque frame.
 The deterministic offline backend test is `scripts/test-milkdrop-catalog.sh`.
 
-Remaining work: collection-wide cycling and manual next/previous,
+Remaining work: manual next/previous, shuffle and hotkeys,
 verified beat-onset-specific cuts, dual-presets and `.milk2` import,
 safe local texture support, independently qualified Windows/macOS
 context backends and publication review. This mode does not claim those

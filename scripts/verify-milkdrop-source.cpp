@@ -65,7 +65,7 @@ static obs_source_info fixture = {.id = "hs_milkdrop_pcm_fixture",
 				  .destroy = destroy};
 struct Status {
 	long long rendered, uploaded, audio, nonzero;
-	int preset;
+	long long preset;
 	bool selected;
 	std::string error;
 };
@@ -79,7 +79,7 @@ static Status status(obs_source_t *s)
 		  calldata_int(&args, "uploaded"),
 		  calldata_int(&args, "audio_frames"),
 		  calldata_int(&args, "nonzero_frames"),
-		  int(calldata_int(&args, "active_preset")),
+		  calldata_int(&args, "active_preset"),
 		  calldata_bool(&args, "selected"),
 		  calldata_string(&args, "error") ? calldata_string(&args, "error") : ""};
 	calldata_free(&args);
@@ -220,7 +220,7 @@ int main(int argc, char **argv)
 	};
 	auto dark = settle(false, 170);
 	auto before = status(viz);
-	fprintf(stdout, "MILKDROP_START rendered=%lld uploaded=%lld audio=%lld preset=%d error=%s alpha=%zu\n",
+	fprintf(stdout, "MILKDROP_START rendered=%lld uploaded=%lld audio=%lld preset=%lld error=%s alpha=%zu\n",
 		before.rendered, before.uploaded, before.audio, before.preset, before.error.c_str(), opaque(dark));
 	CHECK(before.selected && before.preset == 3 && before.error.empty() && before.uploaded > 0 &&
 	      opaque(dark) > W * H * 9 / 10);
@@ -252,7 +252,7 @@ int main(int argc, char **argv)
 	edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_file", "/not-found-test.milk"); });
 	auto rejected = settle(false, 65);
 	auto invalid = status(viz);
-	printf("MILKDROP_REJECT active=%d changed=%zu error=%s\n", invalid.preset, changed(prior, rejected),
+	printf("MILKDROP_REJECT active=%lld changed=%zu error=%s\n", invalid.preset, changed(prior, rejected),
 	       invalid.error.c_str());
 	auto green = [](const Frame &frame) {
 		size_t count = 0;
@@ -299,7 +299,7 @@ int main(int argc, char **argv)
 	});
 	settle(false, 310);
 	auto cycled = status(viz);
-	printf("MILKDROP_CYCLE preset=%d\n", cycled.preset);
+	printf("MILKDROP_CYCLE preset=%lld\n", cycled.preset);
 	CHECK(cycled.preset != 2 && cycled.error.empty());
 	// No selected input uses the same default OBS mix, not a second recorder.
 	edit([&](obs_data_t *s) {
@@ -325,67 +325,190 @@ int main(int argc, char **argv)
 	auto restored = settle(true, 100);
 	CHECK(status(viz).rendered > hidden && opaque(restored) > W * H * 9 / 10);
 	printf("MILKDROP_VISIBILITY_PASS=1\n");
-    if(std::getenv("HS_MILKDROP_CATALOG_LIVE")){
-        const std::string chosen="Supernova/Radiate/Geiss - 3D - Luz.milk";
-        auto button=[&](const char *key){
-            auto *props=obs_source_properties(viz);
-            auto *p=props?obs_properties_get(props,key):nullptr;
-            bool result=p&&obs_property_visible(p)&&obs_property_button_clicked(p,viz);
-            if(props)obs_properties_destroy(props);
-            return result;
-        };
-        auto catalog_status=[&](){
-            auto *props=obs_source_properties(viz);
-            auto *p=props?obs_properties_get(props,"milkdrop_catalog_status"):nullptr;
-            std::string status=p?obs_property_description(p):"missing";
-            if(props)obs_properties_destroy(props);return status;
-        };
-        obs_set_output_source(0,nullptr);
-        obs_source_dec_showing(viz);
-        std::atomic<int> catalog_updates{0};
-        auto *signals=obs_source_get_signal_handler(viz);
-        auto catalog_notify=+[](void*data,calldata_t*){static_cast<std::atomic<int>*>(data)->fetch_add(1);};
-        signal_handler_connect(signals,"update_properties",catalog_notify,&catalog_updates);
-        CHECK(button("milkdrop_catalog_refresh"));
-        std::string catalog_text;
-        for(int i=0;i<220;i++){
-            std::this_thread::sleep_for(100ms);drain_ui();
-            catalog_text=catalog_status();
-            if(catalog_text.find("presets indexed")!=std::string::npos)break;
-        }
-        printf("MILKDROP_CATALOG_STATUS %s\n",catalog_text.c_str());
-        CHECK(catalog_text.find("9795 presets indexed")!=std::string::npos);
-        drain_ui();
-        CHECK(catalog_updates.load()>0);
-        signal_handler_disconnect(signals,"update_properties",catalog_notify,&catalog_updates);
-        obs_source_inc_showing(viz);
-        obs_set_output_source(0,viz);
-        edit([&](obs_data_t*s){obs_data_set_string(s,"milkdrop_catalog_search","Geiss - 3D - Luz");});
-        auto *props=obs_source_properties(viz);
-        auto *list=obs_properties_get(props,"milkdrop_catalog_entry");
-        bool found=false;
-        for(size_t i=0;i<obs_property_list_item_count(list);i++)
-            found|=chosen==obs_property_list_item_string(list,i);
-        obs_properties_destroy(props);CHECK(found);
-        edit([&](obs_data_t*s){obs_data_set_string(s,"milkdrop_catalog_entry",chosen.c_str());});
-        CHECK(!button("milkdrop_catalog_use"));
-        CHECK(button("milkdrop_catalog_download"));
-        for(int i=0;i<220;i++){
-            std::this_thread::sleep_for(100ms);drain_ui();catalog_text=catalog_status();
-            if(catalog_text.find("Downloaded:")!=std::string::npos)break;
-        }
-        printf("MILKDROP_CATALOG_DOWNLOAD %s\n",catalog_text.c_str());
-        CHECK(catalog_text.find("Downloaded:")==0);
-        CHECK(button("milkdrop_catalog_use"));
-        auto *remote_settings=obs_source_get_settings(viz);
-        std::string file=obs_data_get_string(remote_settings,"milkdrop_file");
-        CHECK(obs_data_get_int(remote_settings,"milkdrop_preset")==3);
-        obs_data_release(remote_settings);
-        CHECK(std::filesystem::path(file).filename()=="ce2ab33773db6ccca9520ffd1ae2a0a56cf20332.milk"&&std::filesystem::file_size(file)==949);
-        auto remote_frame=settle(true,150);
-        CHECK(status(viz).preset==3&&status(viz).error.empty()&&opaque(remote_frame)>W*H*9/10);
-        printf("MILKDROP_CATALOG_RENDER_PASS=1 bytes=949 alpha=%zu\n",opaque(remote_frame));
-    }
+	if (std::getenv("HS_MILKDROP_CATALOG_LIVE")) {
+		const std::string chosen = "Supernova/Radiate/Geiss - 3D - Luz.milk";
+		auto *peer_settings = obs_source_get_settings(viz);
+		auto *peer = obs_source_create("hypershader_source", "Peer Milkdrop", peer_settings, nullptr);
+		obs_data_release(peer_settings);
+		CHECK(peer);
+		auto button = [&](const char *key) {
+			auto *props = obs_source_properties(viz);
+			auto *p = props ? obs_properties_get(props, key) : nullptr;
+			bool result = p && obs_property_visible(p) && obs_property_button_clicked(p, viz);
+			if (props)
+				obs_properties_destroy(props);
+			return result;
+		};
+		auto catalog_status = [&]() {
+			auto *props = obs_source_properties(viz);
+			auto *p = props ? obs_properties_get(props, "milkdrop_catalog_status") : nullptr;
+			std::string status = p ? obs_property_description(p) : "missing";
+			if (props)
+				obs_properties_destroy(props);
+			return status;
+		};
+		obs_set_output_source(0, nullptr);
+		obs_source_dec_showing(viz);
+		std::atomic<int> catalog_updates{0};
+		auto *signals = obs_source_get_signal_handler(viz);
+		auto catalog_notify = +[](void *data, calldata_t *) {
+			static_cast<std::atomic<int> *>(data)->fetch_add(1);
+		};
+		signal_handler_connect(signals, "update_properties", catalog_notify, &catalog_updates);
+		CHECK(button("milkdrop_catalog_refresh"));
+		std::string catalog_text;
+		for (int i = 0; i < 220; i++) {
+			std::this_thread::sleep_for(100ms);
+			drain_ui();
+			catalog_text = catalog_status();
+			if (catalog_text.find("presets indexed") != std::string::npos)
+				break;
+		}
+		printf("MILKDROP_CATALOG_STATUS %s\n", catalog_text.c_str());
+		CHECK(catalog_text.find("9795 presets indexed") != std::string::npos);
+		drain_ui();
+		CHECK(catalog_updates.load() > 0);
+		signal_handler_disconnect(signals, "update_properties", catalog_notify, &catalog_updates);
+		obs_source_inc_showing(viz);
+		obs_set_output_source(0, viz);
+		edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_catalog_search", "Geiss - 3D - Luz"); });
+		auto *props = obs_source_properties(viz);
+		auto *list = obs_properties_get(props, "milkdrop_catalog_entry");
+		bool found = false;
+		for (size_t i = 0; i < obs_property_list_item_count(list); i++)
+			found |= chosen == obs_property_list_item_string(list, i);
+		obs_properties_destroy(props);
+		CHECK(found);
+		edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_catalog_entry", chosen.c_str()); });
+		CHECK(!button("milkdrop_catalog_use"));
+		CHECK(button("milkdrop_catalog_download"));
+		for (int i = 0; i < 220; i++) {
+			std::this_thread::sleep_for(100ms);
+			drain_ui();
+			catalog_text = catalog_status();
+			if (catalog_text.find("Downloaded:") != std::string::npos)
+				break;
+		}
+		printf("MILKDROP_CATALOG_DOWNLOAD %s\n", catalog_text.c_str());
+		CHECK(catalog_text.find("Downloaded:") == 0);
+		props = obs_source_properties(viz);
+		auto *picker = obs_properties_get(props, "milkdrop_preset");
+		long long downloaded_id = -1;
+		for (size_t i = 0; i < obs_property_list_item_count(picker); i++) {
+			if (std::string(obs_property_list_item_name(picker, i)) == "Downloaded: " + chosen)
+				downloaded_id = obs_property_list_item_int(picker, i);
+		}
+		obs_properties_destroy(props);
+		CHECK(downloaded_id >= 4);
+		bool peer_found = false;
+		for (int i = 0; i < 60 && !peer_found; i++) {
+			auto *peer_props = obs_source_properties(peer);
+			auto *peer_picker = obs_properties_get(peer_props, "milkdrop_preset");
+			for (size_t j = 0; j < obs_property_list_item_count(peer_picker); j++)
+				if (obs_property_list_item_int(peer_picker, j) == downloaded_id)
+					peer_found = true;
+			obs_properties_destroy(peer_props);
+			std::this_thread::sleep_for(100ms);
+			drain_ui();
+		}
+		CHECK(peer_found);
+		obs_source_remove(peer);
+		obs_source_release(peer);
+		drain_ui();
+		obs_wait_for_destroy_queue();
+		drain_ui();
+		printf("MILKDROP_SHARED_DOWNLOAD_PASS=1\n");
+		CHECK(button("milkdrop_catalog_use"));
+		auto *remote_settings = obs_source_get_settings(viz);
+		CHECK(obs_data_get_int(remote_settings, "milkdrop_preset") == downloaded_id);
+		obs_data_release(remote_settings);
+		auto remote_frame = settle(true, 150);
+		CHECK(status(viz).preset == downloaded_id && status(viz).error.empty() &&
+		      opaque(remote_frame) > W * H * 9 / 10);
+		printf("MILKDROP_CATALOG_DROPDOWN_PASS=1 id=%lld alpha=%zu\n", downloaded_id, opaque(remote_frame));
+		// From the last built-in, timed cycling enters the downloaded pool.
+		edit([&](obs_data_t *s) {
+			obs_data_set_int(s, "milkdrop_preset", 2);
+			obs_data_set_int(s, "milkdrop_auto", 1);
+			obs_data_set_double(s, "milkdrop_duration", 2);
+		});
+		bool reached = false;
+		for (int i = 0; i < 37; i++) {
+			settle(true, 10);
+			if (status(viz).preset == downloaded_id) {
+				reached = true;
+				break;
+			}
+		}
+		CHECK(reached && status(viz).error.empty());
+		printf("MILKDROP_DOWNLOADED_CYCLE_PASS=1 id=%lld\n", downloaded_id);
+		// A newly created source with only the saved ID restores the cache offline.
+		auto *saved_remote = obs_source_get_settings(viz);
+		obs_data_set_int(saved_remote, "milkdrop_preset", downloaded_id);
+		obs_data_set_int(saved_remote, "milkdrop_auto", 0);
+		auto *restored_source =
+			obs_source_create("hypershader_source", "Cached Milkdrop", saved_remote, nullptr);
+		obs_data_release(saved_remote);
+		CHECK(restored_source);
+		obs_source_inc_showing(restored_source);
+		bool restored_cache = false;
+		for (int i = 0; i < 60; i++) {
+			std::this_thread::sleep_for(100ms);
+			drain_ui();
+			render(restored_source);
+			auto st = status(restored_source);
+			if (st.preset == downloaded_id && st.uploaded > 0 && st.error.empty()) {
+				restored_cache = true;
+				break;
+			}
+		}
+		CHECK(restored_cache);
+		printf("MILKDROP_DOWNLOADED_RESTORE_PASS=1 id=%lld\n", downloaded_id);
+		// Mutate the isolated cached file to prove the real worker does not
+		// render a corrupt download. The next timer falls through to builtin.
+		char *cache_file =
+			obs_module_get_config_path(m, "milkdrop-presets/ce2ab33773db6ccca9520ffd1ae2a0a56cf20332.milk");
+		CHECK(cache_file && std::filesystem::is_regular_file(cache_file));
+		{
+			std::ofstream corrupt(cache_file, std::ios::binary | std::ios::trunc);
+			corrupt << std::string(949, 'x');
+		}
+		bfree(cache_file);
+		// The dropdown stores the configured starting preset, not the
+		// currently cycling ID. Select a distinct starting preset first.
+		edit([&](obs_data_t *s) {
+			obs_data_set_int(s, "milkdrop_preset", 0);
+			obs_data_set_int(s, "milkdrop_auto", 0);
+		});
+		settle(false, 50);
+		CHECK(status(viz).preset == 0);
+		edit([&](obs_data_t *s) { obs_data_set_int(s, "milkdrop_preset", 2); });
+		settle(false, 50);
+		CHECK(status(viz).preset == 2);
+		edit([&](obs_data_t *s) {
+			obs_data_set_int(s, "milkdrop_preset", 2);
+			obs_data_set_int(s, "milkdrop_auto", 2);
+			obs_data_set_double(s, "milkdrop_duration", 2);
+		});
+		bool skipped = false;
+		for (int i = 0; i < 42; i++) {
+			settle(false, 10);
+			auto st = status(viz);
+			CHECK(st.preset != downloaded_id);
+			if (st.preset == 0 && st.error.empty()) {
+				skipped = true;
+				break;
+			}
+		}
+		CHECK(skipped);
+		printf("MILKDROP_CORRUPT_CYCLE_SKIPPED=1\n");
+		obs_source_dec_showing(restored_source);
+		obs_source_remove(restored_source);
+		obs_source_release(restored_source);
+		drain_ui();
+		obs_wait_for_destroy_queue();
+		drain_ui();
+	}
 	printf("MILKDROP_SOURCE_PASS=1 pcm=%lld rendered=%lld uploaded=%lld\n", status(viz).audio, status(viz).rendered,
 	       status(viz).uploaded);
 	// Release the capturing source while the input is still valid. Drain

@@ -1,4 +1,5 @@
 #include "milkdrop.h"
+#include "milkdrop_catalog.h"
 #include <obs.h>
 #include <graphics/graphics.h>
 #include <atomic>
@@ -102,7 +103,8 @@ per_frame_1=wave_r=0.4+0.3*sin(time*0.8);zoom=1.004+min(mid*0.008,0.02);
 
 struct Config {
 	bool run = false, audio = true;
-	int w = 640, h = 360, fps = 60, preset = 0, automatic = 0;
+	int w = 640, h = 360, fps = 60, automatic = 0;
+	int64_t preset = 0;
 	double duration = 20, fade = 1;
 	std::string path;
 	uint64_t revision = 0, reload = 0;
@@ -238,15 +240,23 @@ public:
 		projectm_set_soft_cut_duration(pm, c.fade);
 		projectm_set_hard_cut_duration(pm, 2.0);
 		projectm_set_hard_cut_enabled(pm, c.automatic == 2);
-		projectm_set_preset_locked(pm, c.automatic != 2 || c.preset >= builtin_count);
+		projectm_set_preset_locked(pm, c.automatic != 2 || c.preset == builtin_count);
 	}
-	bool load(int id, const std::string &path, bool smooth)
+	bool load(int64_t id, const std::string &path, bool smooth, hs_milkdrop_catalog *catalog)
 	{
 		failed = false;
 		error.clear();
 		if (id < builtin_count) {
 			projectm_load_preset_data(pm, builtins[id], smooth);
 			return !failed;
+		}
+		if (id > builtin_count) {
+			std::unique_ptr<char, decltype(&bfree)> bytes(hs_milkdrop_catalog_data(catalog, id), bfree);
+			if (!bytes) {
+				error = "Downloaded preset missing or failed integrity verification";
+				return false;
+			}
+			return load_data(bytes.get(), smooth);
 		}
 		// Read only the selected local file. No preset-dependent texture paths.
 		auto p = std::filesystem::u8path(path);
@@ -290,6 +300,10 @@ public:
 			error = "Invalid or changing Milkdrop preset";
 			return false;
 		}
+		return load_data(data, smooth);
+	}
+	bool load_data(const std::string &data, bool smooth)
+	{
 		// The pinned dependency excludes its unreviewed image decoder.
 		// Catch file-backed shape textures before loading (the engine
 		// otherwise resolves them lazily during rendering).
@@ -346,11 +360,13 @@ struct hs_milkdrop {
 	Frame published, front;
 	std::thread worker;
 	gs_texture_t *texture = nullptr;
-	int tex_w = 0, tex_h = 0, active_preset = -1;
+	int tex_w = 0, tex_h = 0;
+	int64_t active_preset = -1;
+	hs_milkdrop_catalog *catalog = nullptr;
 	uint64_t tex_generation = 0;
 	std::string error;
 
-	void status(std::string message, int preset)
+	void status(std::string message, int64_t preset)
 	{
 		std::lock_guard<std::mutex> lock(status_mutex);
 		const bool changed = message != error || preset != active_preset;
@@ -366,7 +382,9 @@ struct hs_milkdrop {
 		std::unique_ptr<Context> ctx;
 		Config applied;
 		uint64_t seen = 0, failed_revision = 0, seen_generation = 0;
-		int current = -1;
+		int64_t current = -1, cycle_cursor = -1;
+		uint64_t seen_catalog = 0;
+		bool pending_selection = false;
 		auto next_switch = Clock::time_point::max();
 		Frame back;
 		std::array<float, pcm_capacity * 2> samples{};
@@ -379,6 +397,8 @@ struct hs_milkdrop {
 					ctx.reset();
 					lock.lock();
 					current = -1;
+					cycle_cursor = -1;
+					pending_selection = false;
 					seen = 0;
 					cv.wait_for(lock, std::chrono::milliseconds(100), [&] {
 						return quit.load() || (config.run && visible.load() &&
@@ -397,20 +417,35 @@ struct hs_milkdrop {
 					ctx.reset();
 					ctx = std::make_unique<Context>(c.w, c.h);
 					current = -1;
+					cycle_cursor = -1;
+					pending_selection = false;
 					seen = 0;
 					seen_generation = gen;
 					back.pixels.resize(size_t(c.w) * c.h * 4);
 				}
-				if (seen != c.revision) {
+				hs_milkdrop_catalog_check(catalog);
+				const auto catalog_revision = hs_milkdrop_catalog_revision(catalog);
+				const bool retry_catalog = pending_selection && seen_catalog != catalog_revision;
+				seen_catalog = catalog_revision;
+				if (seen != c.revision || retry_catalog) {
 					ctx->parameters(c);
 					if (current < 0 || c.preset != applied.preset || c.path != applied.path ||
-					    c.reload != applied.reload) {
-						if (ctx->load(c.preset, c.path, current >= 0 && c.fade > 0)) {
+					    c.reload != applied.reload || retry_catalog) {
+						pending_selection = false;
+						if (ctx->load(c.preset, c.path, current >= 0 && c.fade > 0, catalog)) {
 							current = c.preset;
+							cycle_cursor = current;
 							status("", current);
 						} else {
-							status(ctx->error, current);
-							// No valid prior preset: show a clear failure, not idle logo.
+							const auto error = ctx->error;
+							pending_selection = c.preset > builtin_count;
+							if (current < 0 && pending_selection &&
+							    ctx->load(0, "", false, catalog)) {
+								current = 0;
+								cycle_cursor = 0;
+							}
+							status(error, current);
+							// No valid prior custom preset: show a clear failure, not idle logo.
 							if (current < 0) {
 								failed_revision = c.revision;
 								continue;
@@ -424,16 +459,30 @@ struct hs_milkdrop {
 					seen = c.revision;
 					applied = c;
 				}
-				if (c.automatic && c.preset < builtin_count &&
+				if (c.automatic && c.preset != builtin_count &&
 				    ((ctx->switch_requested && ctx->hard_cut && c.automatic == 2) ||
 				     start >= next_switch)) {
-					const int next = (current + 1) % builtin_count;
 					const bool smooth = !ctx->hard_cut && c.fade > 0;
 					ctx->switch_requested = false;
+					ctx->hard_cut = false;
 					next_switch = start + std::chrono::milliseconds(int64_t(c.duration * 1000));
-					if (ctx->load(next, "", smooth)) {
+					// Integrity-invalid entries are pruned by the catalog. Advance
+					// the cursor even if projectM rejects an unsupported preset.
+					const auto next = hs_milkdrop_catalog_next(catalog, cycle_cursor);
+					cycle_cursor = next;
+					if (ctx->load(next, "", smooth, catalog)) {
 						current = next;
 						status("", current);
+					} else if (next >= 4 &&
+						   ctx->error ==
+							   "Downloaded preset missing or failed integrity verification") {
+						const auto fallback = hs_milkdrop_catalog_next(catalog, next);
+						cycle_cursor = fallback;
+						if (ctx->load(fallback, "", smooth, catalog)) {
+							current = fallback;
+							status("", current);
+						} else
+							status(ctx->error, current);
 					} else
 						status(ctx->error, current);
 				}
@@ -508,7 +557,12 @@ extern "C" hs_milkdrop *hs_milkdrop_create()
 		return nullptr;
 	}
 }
-extern "C" void hs_milkdrop_configure(hs_milkdrop *m, bool active, bool audio, int w, int h, int fps, int preset,
+extern "C" void hs_milkdrop_set_catalog(hs_milkdrop *m, hs_milkdrop_catalog *c)
+{
+	if (m)
+		m->catalog = c;
+}
+extern "C" void hs_milkdrop_configure(hs_milkdrop *m, bool active, bool audio, int w, int h, int fps, int64_t preset,
 				      const char *path, int automatic, double duration, double fade)
 {
 	if (!m)
@@ -523,7 +577,7 @@ extern "C" void hs_milkdrop_configure(hs_milkdrop *m, bool active, bool audio, i
 		next.w = std::max(64, int(w * scale));
 		next.h = std::max(64, int(h * scale));
 		next.fps = std::clamp(fps, 15, 60);
-		next.preset = std::clamp(preset, 0, builtin_count);
+		next.preset = std::max<int64_t>(preset, 0);
 		next.path = path ? path : "";
 		next.automatic = std::clamp(automatic, 0, 2);
 		next.duration = std::isfinite(duration) ? std::clamp(duration, 2., 180.) : 20.;
@@ -681,9 +735,11 @@ extern "C" hs_milkdrop *hs_milkdrop_create()
 {
 	return nullptr;
 }
-extern "C" void hs_milkdrop_configure(hs_milkdrop *, bool, bool, int, int, int, int, const char *, int, double, double)
+extern "C" void hs_milkdrop_configure(hs_milkdrop *, bool, bool, int, int, int, int64_t, const char *, int, double,
+				      double)
 {
 }
+extern "C" void hs_milkdrop_set_catalog(hs_milkdrop *, hs_milkdrop_catalog *) {}
 extern "C" void hs_milkdrop_visible(hs_milkdrop *, bool) {}
 extern "C" void hs_milkdrop_reload(hs_milkdrop *) {}
 extern "C" void hs_milkdrop_audio_epoch(hs_milkdrop *) {}

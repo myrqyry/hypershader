@@ -10,6 +10,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 #if defined(HS_HAVE_PROJECTM) && defined(HAVE_LIBCURL)
@@ -26,6 +28,7 @@ constexpr const char *tree_revision = "0180df21f5e0bd39b9060cc5de420ed2f1f9e509"
 constexpr const char *repository = "projectM-visualizer/presets-cream-of-the-crop";
 constexpr size_t max_index = 8 * 1024 * 1024, max_preset = 256 * 1024;
 constexpr size_t max_results = 200;
+std::atomic<uint64_t> library_epoch{1};
 struct Entry {
 	std::string path, sha;
 	size_t size;
@@ -142,6 +145,15 @@ std::string get(const std::string &url, size_t limit, std::atomic<bool> &stoppin
 	if (code != 200)
 		throw std::runtime_error("GitHub returned HTTP " + std::to_string(code));
 	return std::move(body.data);
+}
+int64_t entry_id(const Entry &e)
+{
+	uint64_t id = 0;
+	for (size_t j = 0; j < 13; j++) {
+		const char c = e.sha[j];
+		id = (id << 4) | uint64_t(c <= '9' ? c - '0' : c - 'a' + 10);
+	}
+	return int64_t(id + 4);
 }
 std::string encoded(const std::string &path)
 {
@@ -287,15 +299,43 @@ void store(const std::filesystem::path &directory, const Entry &e, const std::st
 		throw std::runtime_error("Downloaded preset does not match its catalog identity or .milk format");
 	store_file(directory, e.sha + ".milk", body);
 }
+std::vector<Entry> installed_entries(const std::filesystem::path &directory, const std::vector<Entry> &entries)
+{
+	std::unordered_set<std::string> present;
+	std::error_code ec;
+	for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+		auto name = it->path().filename().string();
+		if (name.size() == 45 && name.compare(40, 5, ".milk") == 0 && hex_sha(name.substr(0, 40)))
+			present.insert(name.substr(0, 40));
+	}
+	std::unordered_map<int64_t, std::string> identities;
+	std::unordered_set<int64_t> collisions;
+	for (const auto &e : entries) {
+		const auto id = entry_id(e);
+		auto [it, added] = identities.emplace(id, e.sha);
+		if (!added && it->second != e.sha)
+			collisions.insert(id);
+	}
+	std::vector<Entry> out;
+	std::unordered_set<int64_t> seen;
+	for (const auto &e : entries) {
+		const auto id = entry_id(e);
+		if (!present.count(e.sha) || collisions.count(id) || !seen.insert(id).second)
+			continue;
+		if (preset_bytes(read_regular(directory / (e.sha + ".milk"), max_preset), e))
+			out.push_back(e);
+	}
+	return out;
+}
 } // namespace hs_catalog_detail
 using namespace hs_catalog_detail;
 
 struct hs_milkdrop_catalog {
 	std::string directory;
 	std::mutex mutex;
-	std::vector<Entry> entries;
+	std::vector<Entry> entries, installed;
 	std::string status = "Load the projectM public catalog (no preset files are bundled).";
-	std::atomic<uint64_t> revision{0};
+	std::atomic<uint64_t> revision{0}, library_seen{0};
 	std::atomic<bool> stopping{false}, busy{false};
 	std::thread worker;
 	obs_weak_source_t *owner = nullptr;
@@ -335,17 +375,19 @@ struct hs_milkdrop_catalog {
 		status = std::move(value);
 		revision.fetch_add(1);
 	}
-	bool launch(bool refresh, Entry e = {})
+	bool launch(bool refresh, Entry e = {}, bool offline_only = false)
 	{
 		if (busy.exchange(true))
 			return false;
 		if (worker.joinable())
 			worker.join();
-		message(refresh ? "Loading public catalog..." : "Downloading selected preset...");
+		message(refresh ? (offline_only ? "Checking local preset library..." : "Loading public catalog...")
+				: "Downloading selected preset...");
 		try {
-			worker = std::thread([this, refresh, e = std::move(e)] {
+			worker = std::thread([this, refresh, e = std::move(e), offline_only] {
 				try {
 					if (refresh) {
+						auto observed = library_epoch.load();
 						const auto filename = std::string("tree-") + tree_revision + ".json";
 						auto data = read_regular(std::filesystem::path(directory) / filename,
 									 max_index);
@@ -355,18 +397,27 @@ struct hs_milkdrop_catalog {
 								next = parse(data);
 							} catch (const std::exception &) {
 							}
-						if (next.empty()) {
+						if (next.empty() && !offline_only) {
 							data = get(std::string("https://api.github.com/repos/") +
 									   repository + "/git/trees/" + tree_revision +
 									   "?recursive=1",
 								   max_index, stopping);
 							next = parse(data);
 							store_file(directory, filename, data);
+							observed = library_epoch.fetch_add(1) + 1;
 						}
+						auto downloaded = installed_entries(directory, next);
 						std::lock_guard<std::mutex> lock(mutex);
 						entries = std::move(next);
-						status = std::to_string(entries.size()) +
-							 " presets indexed. Search by author, category or title.";
+						installed = std::move(downloaded);
+						library_seen.store(observed);
+						status =
+							entries.empty()
+								? "Load the projectM public catalog (no preset files are bundled)."
+								: std::to_string(entries.size()) +
+									  " presets indexed. Search by author, category or title. " +
+									  std::to_string(installed.size()) +
+									  " downloaded.";
 						revision.fetch_add(1);
 					} else {
 						auto body = get(std::string("https://raw.githubusercontent.com/") +
@@ -376,8 +427,22 @@ struct hs_milkdrop_catalog {
 						if (stopping.load())
 							throw std::runtime_error("Download cancelled");
 						store(directory, e, body);
-						message("Downloaded: " + e.path +
-							" — select Use downloaded preset to load.");
+						library_epoch.fetch_add(1);
+						std::vector<Entry> snapshot;
+						{
+							std::lock_guard<std::mutex> lock(mutex);
+							snapshot = entries;
+						}
+						const auto observed = library_epoch.load();
+						auto downloaded = installed_entries(directory, snapshot);
+						{
+							std::lock_guard<std::mutex> lock(mutex);
+							installed = std::move(downloaded);
+							library_seen.store(observed);
+							status = "Downloaded: " + e.path +
+								 " — available in Milkdrop preset dropdown.";
+							revision.fetch_add(1);
+						}
 					}
 				} catch (const std::exception &err) {
 					message(err.what());
@@ -405,7 +470,11 @@ extern "C" hs_milkdrop_catalog *hs_milkdrop_catalog_create(const char *path, obs
 	if (!path || !*path)
 		return nullptr;
 	try {
-		return new hs_milkdrop_catalog(path, source);
+		auto *catalog = new hs_milkdrop_catalog(path, source);
+		// Source startup reads only local cache metadata; no network call.
+		if (source)
+			catalog->launch(true, {}, true);
+		return catalog;
 	} catch (...) {
 		return nullptr;
 	}
@@ -519,6 +588,98 @@ extern "C" bool hs_milkdrop_catalog_cached(hs_milkdrop_catalog *c, const char *p
 		return false;
 	}
 }
+extern "C" void hs_milkdrop_catalog_check(hs_milkdrop_catalog *c)
+{
+	if (c && c->library_seen.load() != library_epoch.load() && !c->busy.load() && !c->stopping.load())
+		c->launch(true, {}, true);
+}
+extern "C" void hs_milkdrop_catalog_add_downloaded(hs_milkdrop_catalog *c, obs_property_t *p, int64_t selected)
+{
+	if (!c || !p)
+		return;
+	hs_milkdrop_catalog_check(c);
+	std::lock_guard<std::mutex> lock(c->mutex);
+	bool found = false;
+	for (const auto &e : c->installed) {
+		auto id = entry_id(e);
+		obs_property_list_add_int(p, ("Downloaded: " + e.path).c_str(), id);
+		found |= id == selected;
+	}
+	if (selected >= 4 && !found)
+		obs_property_list_add_int(p, "Downloaded preset unavailable", selected);
+}
+extern "C" int64_t hs_milkdrop_catalog_downloaded_id(hs_milkdrop_catalog *c, const char *path)
+{
+	if (!c || !path)
+		return -1;
+	std::lock_guard<std::mutex> lock(c->mutex);
+	auto it = std::find_if(c->entries.begin(), c->entries.end(), [&](const Entry &e) { return e.path == path; });
+	if (it == c->entries.end())
+		return -1;
+	auto id = entry_id(*it);
+	return std::any_of(c->installed.begin(), c->installed.end(), [&](const Entry &e) { return e.sha == it->sha; })
+		       ? id
+		       : -1;
+}
+extern "C" int64_t hs_milkdrop_catalog_next(hs_milkdrop_catalog *c, int64_t current)
+{
+	if (current < 2)
+		return current < 0 ? 0 : current + 1;
+	if (!c)
+		return 0;
+	std::lock_guard<std::mutex> lock(c->mutex);
+	if (c->installed.empty())
+		return 0;
+	if (current == 2)
+		return entry_id(c->installed.front());
+	auto it = std::find_if(c->installed.begin(), c->installed.end(),
+			       [&](const Entry &e) { return entry_id(e) == current; });
+	if (it == c->installed.end() || ++it == c->installed.end())
+		return 0;
+	return entry_id(*it);
+}
+extern "C" bool hs_milkdrop_catalog_name(hs_milkdrop_catalog *c, int64_t id, char *out, size_t size)
+{
+	if (!c || !out || !size)
+		return false;
+	std::lock_guard<std::mutex> lock(c->mutex);
+	auto it = std::find_if(c->installed.begin(), c->installed.end(),
+			       [&](const Entry &e) { return entry_id(e) == id; });
+	if (it == c->installed.end())
+		return false;
+	snprintf(out, size, "%s", it->path.c_str());
+	return true;
+}
+extern "C" char *hs_milkdrop_catalog_data(hs_milkdrop_catalog *c, int64_t id)
+{
+	if (!c || id < 4)
+		return nullptr;
+	try {
+		Entry entry;
+		{
+			std::lock_guard<std::mutex> lock(c->mutex);
+			auto it = std::find_if(c->installed.begin(), c->installed.end(),
+					       [&](const Entry &e) { return entry_id(e) == id; });
+			if (it == c->installed.end())
+				return nullptr;
+			entry = *it;
+		}
+		auto bytes = read_regular(std::filesystem::path(c->directory) / (entry.sha + ".milk"), max_preset);
+		if (!preset_bytes(bytes, entry)) {
+			std::lock_guard<std::mutex> lock(c->mutex);
+			c->installed.erase(std::remove_if(c->installed.begin(), c->installed.end(),
+							  [&](const Entry &e) { return e.sha == entry.sha; }),
+					   c->installed.end());
+			c->revision.fetch_add(1);
+			library_epoch.fetch_add(1);
+			return nullptr;
+		}
+		return bstrdup(bytes.c_str());
+	} catch (...) {
+		return nullptr;
+	}
+}
+
 #else
 struct hs_milkdrop_catalog {};
 extern "C" bool hs_milkdrop_catalog_available()
@@ -552,4 +713,23 @@ extern "C" bool hs_milkdrop_catalog_cached(hs_milkdrop_catalog *, const char *, 
 {
 	return false;
 }
+extern "C" void hs_milkdrop_catalog_check(hs_milkdrop_catalog *) {}
+extern "C" void hs_milkdrop_catalog_add_downloaded(hs_milkdrop_catalog *, obs_property_t *, int64_t) {}
+extern "C" int64_t hs_milkdrop_catalog_downloaded_id(hs_milkdrop_catalog *, const char *)
+{
+	return -1;
+}
+extern "C" int64_t hs_milkdrop_catalog_next(hs_milkdrop_catalog *, int64_t current)
+{
+	return current >= 0 && current < 2 ? current + 1 : 0;
+}
+extern "C" bool hs_milkdrop_catalog_name(hs_milkdrop_catalog *, int64_t, char *, size_t)
+{
+	return false;
+}
+extern "C" char *hs_milkdrop_catalog_data(hs_milkdrop_catalog *, int64_t)
+{
+	return nullptr;
+}
+
 #endif

@@ -35,11 +35,21 @@ int main()
 			hs_milkdrop_catalog_create(directory.c_str(), nullptr), hs_milkdrop_catalog_destroy);
 		assert(cache && hs_milkdrop_catalog_refresh(cache.get()));
 		cache->worker.join();
+		const auto id = entry_id(good);
+		assert(id >= 4 && hs_milkdrop_catalog_downloaded_id(cache.get(), good.path.c_str()) == id);
+		assert(hs_milkdrop_catalog_next(cache.get(), 0) == 1 && hs_milkdrop_catalog_next(cache.get(), 1) == 2);
+		assert(hs_milkdrop_catalog_next(cache.get(), 2) == id &&
+		       hs_milkdrop_catalog_next(cache.get(), id) == 0);
+		auto *bytes = hs_milkdrop_catalog_data(cache.get(), id);
+		assert(bytes && body == bytes);
+		bfree(bytes);
 		char path[4096];
 		assert(hs_milkdrop_catalog_cached(cache.get(), good.path.c_str(), path, sizeof(path)));
 		assert(std::filesystem::path(path) == directory / (good.sha + ".milk"));
 		store_file(directory, good.sha + ".milk", std::string(body.size(), 'x'));
 		assert(!hs_milkdrop_catalog_cached(cache.get(), good.path.c_str(), path, sizeof(path)));
+		assert(!hs_milkdrop_catalog_data(cache.get(), id));
+		assert(hs_milkdrop_catalog_next(cache.get(), 2) == 0);
 		assert(!hs_milkdrop_catalog_download(cache.get(), "https://example.com/x.milk"));
 	}
 	std::filesystem::remove_all(directory);

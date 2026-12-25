@@ -1871,8 +1871,9 @@ static bool milkdrop_catalog_use_clicked(obs_properties_t *props,obs_property_t 
     obs_data_t*settings=obs_source_get_settings(s->context);
     char path[4096];
     const bool found=hs_milkdrop_catalog_cached(s->milkdrop_catalog,obs_data_get_string(settings,"milkdrop_catalog_entry"),path,sizeof(path));
-    if(found){obs_data_set_int(settings,"milkdrop_preset",3);obs_data_set_string(settings,"milkdrop_file",path);obs_source_update(s->context,settings);}
-    obs_data_release(settings);return found;
+    int64_t id=found?hs_milkdrop_catalog_downloaded_id(s->milkdrop_catalog,obs_data_get_string(settings,"milkdrop_catalog_entry")):-1;
+    if(id>=4){obs_data_set_int(settings,"milkdrop_preset",id);obs_source_update(s->context,settings);}
+    obs_data_release(settings);return id>=4;
 }
 static bool milkdrop_mode_changed(void *priv,obs_properties_t*props,obs_property_t*p,obs_data_t*settings){
     UNUSED_PARAMETER(p);
@@ -3402,6 +3403,9 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
         obs_property_t *preset=obs_properties_add_list(props,"milkdrop_preset","Milkdrop preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
         obs_property_list_add_int(preset,"Aurora Orbit",0);obs_property_list_add_int(preset,"Ember Lines",1);obs_property_list_add_int(preset,"Violet Drift",2);obs_property_list_add_int(preset,"Custom .milk file",3);
         obs_property_set_modified_callback2(preset,milkdrop_mode_changed,data);
+        obs_data_t *preset_settings=s&&s->context?obs_source_get_settings(s->context):NULL;
+        hs_milkdrop_catalog_add_downloaded(s?s->milkdrop_catalog:NULL,preset,preset_settings?obs_data_get_int(preset_settings,"milkdrop_preset"):0);
+        if(preset_settings)obs_data_release(preset_settings);
         obs_property_t *milkfile=obs_properties_add_path(props,"milkdrop_file","Milkdrop preset file",OBS_PATH_FILE,"Milkdrop (*.milk)",NULL);
         obs_property_set_long_description(milkfile,"Trusted local texture-free .milk presets only. External textures and .milk2 double presets are not supported.");
         obs_properties_add_button2(props,"milkdrop_reload","Reload preset",milkdrop_reload_clicked,data);
@@ -3431,6 +3435,10 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
         char status[320];
         if(s&&st.error[0])snprintf(status,sizeof(status),"%s",st.error);
         else if(s&&st.active_preset>=0&&st.active_preset<4)snprintf(status,sizeof(status),"Active preset: %s",labels[st.active_preset]);
+        else if(s&&st.active_preset>=4){
+            char name[280]={0};
+            snprintf(status,sizeof(status),"Active preset: %s",hs_milkdrop_catalog_name(s->milkdrop_catalog,st.active_preset,name,sizeof(name))?name:"Downloaded preset");
+        }
         else snprintf(status,sizeof(status),"%s",hs_milkdrop_available()?"Milkdrop presets remain local. Use trusted texture-free presets.":"Milkdrop renderer unavailable on this platform");
         obs_properties_add_text(props,"milkdrop_status",status,OBS_TEXT_INFO);
         obs_property_set_visible(obs_properties_get(props,"milkdrop_preset"),false);

@@ -1625,9 +1625,9 @@ static void filter_destroy(void *data)
 		stop_obs_audio_connection(s);
 	}
 	stop_source_audio_connection(s);
+	hs_milkdrop_stop(s->milkdrop);
 	hs_milkdrop_catalog_destroy(s->milkdrop_catalog);
     s->milkdrop_catalog=NULL;
-	hs_milkdrop_stop(s->milkdrop);
 
 	log_debug_direct("filter_destroy: Cleanup FFT");
 	/* hyper_audio_destroy handles all audio resource cleanup (including pthread primitives) */
@@ -2673,7 +2673,7 @@ static void filter_update(void *data, obs_data_t *settings)
     if(s->kind==HYPER_KIND_SOURCE){
         hs_milkdrop_configure(s->milkdrop,milkdrop,obs_data_get_bool(settings,"enable_sound"),
           s->source_width,s->source_height,(int)obs_data_get_int(settings,"milkdrop_fps"),
-          (int)obs_data_get_int(settings,"milkdrop_preset"),obs_data_get_string(settings,"milkdrop_file"),
+          obs_data_get_int(settings,"milkdrop_preset"),obs_data_get_string(settings,"milkdrop_file"),
           (int)obs_data_get_int(settings,"milkdrop_auto"),obs_data_get_double(settings,"milkdrop_duration"),
           obs_data_get_double(settings,"milkdrop_fade"));
         hs_milkdrop_visible(s->milkdrop,obs_source_showing(s->context));
@@ -3114,6 +3114,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
         if(hs_milkdrop_catalog_available()){
             char *dir=obs_module_config_path("milkdrop-presets");
             s->milkdrop_catalog=hs_milkdrop_catalog_create(dir,context);
+            hs_milkdrop_set_catalog(s->milkdrop,s->milkdrop_catalog);
             bfree(dir);
         }
     }

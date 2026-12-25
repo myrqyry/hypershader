@@ -6,16 +6,18 @@
 extern "C" {
 #endif
 typedef struct hs_milkdrop hs_milkdrop;
+typedef struct hs_milkdrop_catalog hs_milkdrop_catalog;
 typedef struct hs_milkdrop_status {
 	uint64_t rendered, uploaded, audio_frames, nonzero_frames;
-	int active_preset;
+	int64_t active_preset;
 	char error[256];
 } hs_milkdrop_status;
 bool hs_milkdrop_available(void);
 hs_milkdrop *hs_milkdrop_create(void);
 /* Control lane only. The worker is owned by the source. */
-void hs_milkdrop_configure(hs_milkdrop *, bool active, bool audio, int width, int height, int fps, int preset,
+void hs_milkdrop_configure(hs_milkdrop *, bool active, bool audio, int width, int height, int fps, int64_t preset,
 			   const char *path, int automatic, double duration, double fade);
+void hs_milkdrop_set_catalog(hs_milkdrop *, hs_milkdrop_catalog *);
 void hs_milkdrop_visible(hs_milkdrop *, bool visible);
 void hs_milkdrop_reload(hs_milkdrop *);
 void hs_milkdrop_audio_epoch(hs_milkdrop *);
