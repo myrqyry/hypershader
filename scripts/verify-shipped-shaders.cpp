@@ -18,6 +18,7 @@
 #include <mutex>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include "shader/shader_display_name.h"
 namespace fs=std::filesystem;
 using namespace std::chrono_literals;
@@ -49,6 +50,28 @@ static void* create(obs_data_t*settings,obs_source_t*){
  Frame frame(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
  auto i=(y*W+x)*4;frame[i]=uint8_t(x*255/(W-1));frame[i+1]=uint8_t(y*255/(H-1));frame[i+2]=((x/13+y/11)%2)*200+20;frame[i+3]=255;}
+ // Synthetic optical fixture, used only for shader-library stills.
+ if(obs_data_get_bool(settings,"optical_preview_fixture")){
+  const float lights[][6]={{.14f,.33f,3.6f,1.f,.77f,.43f},{.28f,.65f,5.f,.97f,.93f,.82f},
+   {.42f,.24f,2.1f,.75f,.9f,1.f},{.54f,.48f,6.5f,1.f,.95f,.72f},
+   {.70f,.70f,2.7f,1.f,.75f,.5f},{.82f,.34f,4.5f,.75f,.94f,1.f},
+   {.91f,.62f,2.2f,1.f,.88f,.68f}};
+  const float scale=float(H)/192.f;
+  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
+   const float u=float(x)/W,v=float(y)/H;
+   const float shade=std::max(0.f,1.f-2.f*((u-.52f)*(u-.52f)+(v-.54f)*(v-.54f)));
+   float rgb[3]={4.f+12.f*shade,7.f+9.f*shade,13.f+14.f*shade};
+   for(const auto& l:lights){
+    const float dx=float(x)-l[0]*W,dy=float(y)-l[1]*H;
+    const float distance=std::sqrt(dx*dx+dy*dy);
+    const float core=std::clamp((l[2]*scale-distance)/std::max(scale,.5f)+.5f,0.f,1.f);
+    for(int c=0;c<3;c++)rgb[c]+=core*250.f*l[c+3];
+   }
+   const auto i=4*(y*W+x);
+   for(int c=0;c<3;c++)frame[i+c]=uint8_t(std::clamp(rgb[c],0.f,255.f));
+   frame[i+3]=255;
+  }
+ }
  if(obs_data_get_bool(settings,"alpha_fixture")){
   for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){auto i=(y*W+x)*4;frame[i]=frame[i+1]=frame[i+2]=0;frame[i+3]=x<W/3?0:x<2*W/3?128:255;}
  }
@@ -524,13 +547,28 @@ int main(int argc,char**argv){
    }else{
      auto update=[&](double mix){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",mix);obs_source_update(effect,d);obs_data_release(d);};
      behavior&=changed>W*H/20;
-     update(0);behavior&=wait(base)==reference;
+     if(file.filename()=="filter.xmas_hearth_halation.effect"){
+       // A stationary lens and stationary input must not stochastically
+       // flicker as the host time advances.
+       auto stableA=wait(base),stableB=wait(base);
+       const bool stable=stableA.size()==W*H*4&&stableB==stableA;
+       behavior&=stable;
+       std::cout<<"SHIPPED_HALATION_STATIONARY stable="<<stable<<" PASS="<<stable<<std::endl;
+     }
+     update(0);const bool dry_match=wait(base)==reference;behavior&=dry_match;
+     if(isXmas)std::cout<<"SHIPPED_XMAS_DRY "<<file.filename().string()<<" PASS="<<dry_match<<std::endl;
      auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);
      auto*alpha=obs_source_create("hs_audit_input",isCloud?"Cloud alpha":"Shapes alpha",d,nullptr);obs_data_release(d);obs_source_inc_showing(alpha);
      auto dry=capture(alpha);obs_source_filter_remove(base,effect);obs_source_filter_add(alpha,effect);obs_set_output_source(0,alpha);
      auto bypass=wait(alpha);update(1);auto wet=wait(alpha);
-     behavior&=dry.size()==W*H*4&&bypass.size()==dry.size()&&wet.size()==dry.size();
-     if(behavior)for(size_t i=0;i<dry.size();i+=4){for(int c=0;c<4;c++)behavior&=abs(int(bypass[i+c])-int(dry[i+c]))<=1;behavior&=wet[i+3]==dry[i+3];}
+     const bool valid= dry.size()==W*H*4&&bypass.size()==dry.size()&&wet.size()==dry.size();
+     size_t alpha_dry_bad=0,alpha_wet_bad=0;
+     if(valid)for(size_t i=0;i<dry.size();i+=4){
+       for(int c=0;c<4;c++)alpha_dry_bad+=abs(int(bypass[i+c])-int(dry[i+c]))>1;
+       alpha_wet_bad+=wet[i+3]!=dry[i+3];
+     }
+     behavior&=valid&&alpha_dry_bad==0&&alpha_wet_bad==0;
+     if(isXmas)std::cout<<"SHIPPED_XMAS_ALPHA "<<file.filename().string()<<" dry_bad="<<alpha_dry_bad<<" wet_bad="<<alpha_wet_bad<<" valid="<<valid<<std::endl;
      obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
    }
    std::cout<<(isCloud?"SHIPPED_CLOUD ":(isMat?"SHIPPED_MATSTUDY ":(isBx3d?"SHIPPED_BX3D ":(isBxVid?"SHIPPED_BXVID ":(isXmas?"SHIPPED_XMAS ":"SHIPPED_SHAPES ")))))<<file.filename().string()<<" controls="<<found<<"/"<<expected<<" animated="<<animated<<" PASS="<<behavior<<std::endl;
@@ -1482,6 +1520,10 @@ int main(int argc,char**argv){
      ++expected;if(find(find,props,"param_"+m[1].str()))++found;
    }}
    behavior&=expected>=(file.filename().string().find(".foundry_")!=std::string::npos?4:5)&&found==expected&&max>min&&opaque==W*H;
+   if(file.filename()=="source.lookdev_splat_bokeh.effect"){
+     auto* shape=find(find,props,"param_aperture_shape");
+     behavior&=shape&&obs_property_visible(shape)&&obs_property_get_type(shape)==OBS_PROPERTY_LIST;
+   }
    if(!source){
      if(file.filename()!="filter.lookdev_kinetic_bloom.effect"&&file.filename()!="filter.cel_residual.effect")behavior&=changed>W*H/20;
      auto updateMix=[&](double value){auto*d=obs_source_get_settings(effect);obs_data_set_double(d,"param_effect_mix",value);obs_source_update(effect,d);obs_data_release(d);};
@@ -1575,6 +1617,48 @@ int main(int argc,char**argv){
   obs_source_filter_remove(alpha,effect);obs_set_output_source(0,base);obs_source_dec_showing(alpha);obs_source_remove(alpha);obs_source_release(alpha);obs_source_filter_add(base,effect);
   behavior&=bypass&&transparent;
   std::cout<<"ANIME4K_BYPASS dry="<<bypass<<" translucent="<<transparent<<" PASS="<<behavior<<std::endl;
+ }
+ // Capture verified native output for the three optical catalog entries.
+ // The optional stills never substitute for the regular contract checks.
+ if(const char* directory=std::getenv("HS_OPTICAL_PREVIEW_DIR");
+    directory&&state=="succeeded"&&argc==4&&
+    (file.filename()=="optical_halation.effect"||file.filename()=="source.lookdev_splat_bokeh.effect"||
+     file.filename()=="filter.xmas_hearth_halation.effect")){
+  Frame preview=frame;
+  if(!source){
+   auto*d=obs_data_create();obs_data_set_bool(d,"optical_preview_fixture",true);
+   auto*lights=obs_source_create("hs_audit_input","Optical preview fixture",d,nullptr);
+   obs_data_release(d);
+   preview.clear();
+   if(lights){
+    obs_source_inc_showing(lights);obs_source_filter_remove(base,effect);
+    obs_source_filter_add(lights,effect);obs_set_output_source(0,lights);
+    auto*params=obs_source_get_settings(effect);
+    if(file.filename()=="optical_halation.effect"){
+     obs_data_set_double(params,"param_diffraction_strength",1.2);
+     obs_data_set_double(params,"param_diffraction_length",20.);
+     obs_data_set_double(params,"param_bloom_intensity",1.4);
+    }else{
+     obs_data_set_double(params,"param_effect_mix",1.);
+     obs_data_set_double(params,"param_bloom_strength",1.3);
+    }
+    obs_source_update(effect,params);obs_data_release(params);
+    for(int i=0;i<12;i++){drainUI();preview=capture(lights);std::this_thread::sleep_for(20ms);}
+    obs_source_filter_remove(lights,effect);obs_set_output_source(0,base);
+    obs_source_dec_showing(lights);obs_source_remove(lights);obs_source_release(lights);
+    obs_source_filter_add(base,effect);
+   }
+  }
+  bool saved=preview.size()==W*H*4;
+  if(saved){
+   // Encoding/output stays outside the graphics lock.
+   std::ofstream out(fs::path(directory)/(file.stem().string()+".ppm"),std::ios::binary);
+   out<<"P6\n"<<W<<" "<<H<<"\n255\n";
+   for(size_t i=0;i<preview.size();i+=4)out.write(reinterpret_cast<const char*>(preview.data()+i),3);
+   out.close();saved=bool(out);
+  }
+  behavior&=saved;
+  std::cout<<"SHIPPED_OPTICAL_PREVIEW "<<file.filename().string()<<" PASS="<<saved<<std::endl;
  }
  bool ok=state=="succeeded"&&frame.size()==W*H*4&&inputs&&fallback&&defaults&&behavior;
  std::replace(detail.begin(),detail.end(),'\n',' ');

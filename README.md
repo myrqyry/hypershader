@@ -127,6 +127,19 @@ live-video filters (**Incandescent Bauble Halation**,
 as native single-pass effects with no external plugins or texture inputs; see
 [Christmas Simulator 3D controls and recipes](docs/christmas-simulator-3d.md).
 
+### Optical lens controls
+
+Choose **Optical Halation** for highlight-conditioned warm diffusion
+and 4-, 6- or 8-ray diffraction with adjustable length and rotation.
+The **Lookdev - Exponential Splat Bokeh Field** source provides
+circular or faceted apertures, exponential focus falloff, glass
+catchlights and deterministic time-sampled optical splats. Incandescent
+Bauble Halation uses a stationary aperture sampling pattern to avoid
+flicker on stationary input. The effects are native, require no textures
+or external plugins, and expose their optics in shader-generated controls.
+See [Optical Halation](data/shaders/OPTICAL_HALATION.md) and
+[Lookdev](docs/lookdev.md) for setup and validation.
+
 ### Beauty Studio
 
 The **Beauty Studio** collection contains ten native webcam filters:

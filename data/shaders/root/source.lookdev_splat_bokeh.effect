@@ -1,5 +1,5 @@
 // @label "Lookdev - Exponential Splat Bokeh Field"
-// @description "Six layered architectural splat fields with exponential focus falloff."
+// @description "Six layered architectural splat fields with exponential focus falloff, aperture profiles and glass catchlights."
 // Original native effect inspired by the supplied image-blaster design brief.
 uniform float4x4 ViewProj;
 uniform float3 hs_resolution;
@@ -11,6 +11,10 @@ uniform float sharp_range; // @label "Sharp Range" @min 0 @max 2 @step 0.05 @def
 uniform float falloff_rate; // @label "Falloff Rate" @min 0.05 @max 1.6 @step 0.05 @default 0.68 @group "Lens"
 uniform float aperture; // @label "Aperture" @min 0 @max 0.25 @step 0.005 @default 0.095 @group "Lens"
 uniform float falloff; // @label "Disk to Gaussian" @min 0 @max 1 @step 0.01 @default 0.22 @group "Lens"
+uniform int aperture_shape; // @label "Aperture Shape" @list "Circular,4 blades,6 blades,8 blades" @default 2 @group "Lens"
+uniform float aperture_rotation; // @label "Aperture Rotation (deg)" @min 0 @max 180 @step 1 @default 15 @group "Lens"
+uniform float glass_reflections; // @label "Glass Catchlights" @min 0 @max 1 @step 0.01 @default 0.45 @group "Appearance"
+uniform float splat_diffraction; // @label "Splat Diffraction" @min 0 @max 1 @step 0.01 @default 0.25 @group "Appearance"
 uniform float drift_speed; // @label "Drift Speed" @min 0 @max 1.5 @step 0.01 @default 0.36 @group "Motion"
 uniform float rack_focus; // @label "Rack Focus" @min 0 @max 2.5 @step 0.05 @default 1.35 @group "Motion"
 uniform float anisotropy; // @label "Anisotropy" @min 0 @max 1 @step 0.01 @default 0.78 @group "Appearance"
@@ -58,10 +62,38 @@ float4 PSMain(VertData v):TARGET{
    float2 delta=rot(world-center,-a);
    float rx=.25+anisotropy*.30,ry=.25-anisotropy*.10;
    float2 axes=min(sqrt(float2(rx*rx,ry*ry)+blur*blur),float2(.78,.78));
-   float r2=dot(delta/axes,delta/axes);
+   float2 local=rot(delta/axes,-aperture_rotation*.01745329252);
+   float r2=dot(local,local);
+   float phi=(aperture_shape>0 || splat_diffraction>0)?atan2(local.y,local.x+.00001):0;
+   float blades=aperture_shape<=0?0:(aperture_shape==1?4:(aperture_shape==2?6:8));
+   if(blades>0){
+    float sector=6.2831853/blades;
+    float localAngle=(frac(phi/sector+.5)-.5)*sector;
+    float radial=cos(sector*.5)/max(cos(localAngle),.0001);
+    r2/=radial*radial;
+   }
    float kernel=lerp(1-smoothstep(.68,1,r2),exp(-3*r2)*(1-smoothstep(.75,1,r2)),falloff);
    float w=kernel*rx*ry/max(axes.x*axes.y,.00001)*saturate(archDensity*.85)*fade*.92;
-   sum+=material(h)*w*(.85+.65*k);opacity+=w;
+   float3 pigment=material(h)*(.85+.65*k);
+   // A small, anchored upper-window reflection, warm floor bounce and
+   // grazing rim are shaded within the same covered aperture footprint.
+   // They cannot leak additively through nearer, composited depth strata.
+   if(glass_reflections>0){
+    float shed=exp(-dot((local-float2(-.30,-.38))*float2(2.3,5.2),
+                       (local-float2(-.30,-.38))*float2(2.3,5.2)));
+    float rim=pow(saturate(r2),3)*(.3+.7*saturate(-local.y*.5+.5));
+    float bounce=exp(-dot((local-float2(.12,.55))*float2(2,4),
+                          (local-float2(.12,.55))*float2(2,4)));
+    pigment+=glass_reflections*(float3(1.0,.93,.77)*shed*.95+
+                 float3(.65,.82,1.0)*rim*.45+float3(.78,.34,.12)*bounce*.42);
+   }
+   if(splat_diffraction>0){
+    float lobe=abs(cos(phi*max(blades,4)*.5));
+    lobe*=lobe;lobe*=lobe;lobe*=lobe;lobe*=lobe;
+    float flare=lobe*exp(-2.0*r2)*smoothstep(.08,.38,r2);
+    pigment+=float3(1.0,.88,.65)*splat_diffraction*flare*.9;
+   }
+   sum+=pigment*w;opacity+=w;
   }
   float a=saturate(opacity);col+=transmit*a*sum/max(opacity,.0001);transmit*=1-a;
  }

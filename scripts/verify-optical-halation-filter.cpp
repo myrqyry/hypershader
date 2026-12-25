@@ -118,6 +118,10 @@ int main(int argc,char** argv) {
  obs_data_set_double(data,"param_bloom_radius",5.);
  obs_data_set_double(data,"param_halation_warmth",.80);
  obs_data_set_double(data,"param_halo_spread",3.);
+ obs_data_set_double(data,"param_diffraction_strength",.8);
+ obs_data_set_int(data,"param_diffraction_rays",1);
+ obs_data_set_double(data,"param_diffraction_length",14.);
+ obs_data_set_double(data,"param_diffraction_rotation",20.);
  auto* effect=obs_source_create("hypershader_filter","Optical Halation",data,nullptr);
  obs_data_release(data);
  if(!source||!effect){std::cerr<<"Create failure\n";obs_shutdown();return 1;}
@@ -134,9 +138,22 @@ int main(int argc,char** argv) {
   size_t d=diff(pixels,now);
   if(i==20) {
    auto* props=obs_source_properties(effect);
-   auto* intensity=props?obs_properties_get(props,"param_bloom_intensity"):nullptr;
-   auto* spread=props?obs_properties_get(props,"param_halo_spread"):nullptr;
-   controls=intensity&&spread;
+   auto find=[](auto&& self,obs_properties_t* root,const char* key)->obs_property_t*{
+    if(!root)return nullptr;
+    for(auto* prop=obs_properties_first(root);prop;obs_property_next(&prop)){
+     if(std::strcmp(key,obs_property_name(prop))==0)return prop;
+     if(obs_property_get_type(prop)==OBS_PROPERTY_GROUP)
+      if(auto* child=self(self,obs_property_group_content(prop),key))return child;
+    }
+    return nullptr;
+   };
+   controls=true;
+   for(const auto* key:{"param_bloom_intensity","param_halo_spread",
+       "param_diffraction_strength","param_diffraction_rays","param_diffraction_length","param_diffraction_rotation"}){
+    auto* prop=find(find,props,key);
+    controls&=prop&&obs_property_visible(prop);
+    if(std::strcmp(key,"param_diffraction_rays")==0)controls&=prop&&obs_property_get_type(prop)==OBS_PROPERTY_LIST;
+   }
    std::cout<<"HALATION_CONTROLS="<<controls<<"\n";
    if(props)obs_properties_destroy(props);
   }

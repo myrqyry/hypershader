@@ -1,6 +1,6 @@
 // Optical Halation — Soft Highlight Bloom
 // Native single-pass OBS filter. Diffuses actual bright scene pixels into
-// soft, warm halos; no procedural glare sprites, noise or artificial lens ghosts.
+// soft, warm halos and controllable aperture rays; no artificial glare sprites.
 // A true bloom pyramid would require multiple host-controlled render passes.
 #include "../../stdlib/feedback.glsl"
 uniform float4x4 ViewProj;
@@ -19,6 +19,14 @@ uniform float bloom_radius;
 uniform float halation_warmth;
 // @min 1.0 @max 5.0 @step 0.25 @default 2.5 @label "Halo Spread" @group "Optics"
 uniform float halo_spread;
+// @min 0.0 @max 2.0 @step 0.05 @default 0.3 @label "Diffraction Strength" @group "Aperture"
+uniform float diffraction_strength;
+// @list "4 rays,6 rays,8 rays" @default 1 @label "Diffraction Rays" @group "Aperture"
+uniform int diffraction_rays;
+// @min 2.0 @max 24.0 @step 0.5 @default 12.0 @label "Ray Length (px)" @group "Aperture"
+uniform float diffraction_length;
+// @min 0.0 @max 180.0 @step 1.0 @default 0.0 @label "Ray Rotation (deg)" @group "Aperture"
+uniform float diffraction_rotation;
 
 sampler_state textureSampler {
     Filter = Linear;
@@ -42,8 +50,13 @@ float3 bright_part(float3 c) {
     float coverage = saturate((luma - bloom_threshold + knee) / (2.0 * knee));
     return c * coverage;
 }
+// Threshold straight color, then weight light by the captured coverage.
+float3 highlight(float2 uv) {
+    float4 tap = image.Sample(textureSampler, uv);
+    return bright_part(hs_feedback_straight(tap)) * saturate(tap.a);
+}
 float4 bloom_tap(float2 uv, float spatial_weight) {
-    float3 bright = bright_part(image.Sample(textureSampler, uv).rgb);
+    float3 bright = highlight(uv);
     float y = dot(bright, float3(0.2126, 0.7152, 0.0722));
     float w = spatial_weight / (1.0 + y);
     return float4(bright * w, w);
@@ -64,6 +77,32 @@ float3 gather13(float2 uv, float2 delta) {
     sum += bloom_tap(uv + float2( 1.0, 1.0) * delta, 0.125);
     return sum.rgb / max(sum.a, 0.0001);
 }
+// Convolve real highlights along symmetric aperture axes. Adapt tap
+// count to span to avoid repeated light copies, with weight toward the
+// core and a fixed upper bound; no history or random taps.
+float3 aperture_glints(float2 uv, float2 resolution) {
+    float3 light = float3(0.0,0.0,0.0);
+    int axes = diffraction_rays <= 0 ? 2 : (diffraction_rays == 1 ? 3 : 4);
+    float rotation = diffraction_rotation * 0.01745329252;
+    float span = clamp(diffraction_length, 2.0, 24.0);
+    int pairs = int(clamp(ceil(span * 0.75), 2.0, 16.0));
+    float total = 0.0;
+    for (int axis = 0; axis < 4; ++axis) {
+        if (axis >= axes) break;
+        float angle = rotation + 3.141592654 * float(axis) / float(axes);
+        float2 direction = float2(cos(angle), sin(angle)) / resolution;
+        for (int i = 1; i <= 16; ++i) {
+            if (i > pairs) break;
+            float t = float(i) / float(pairs);
+            float distance_px = span * t;
+            float weight = 1.0 - 0.75 * t;
+            float2 offset = direction * distance_px;
+            light += (highlight(uv + offset) + highlight(uv - offset)) * weight;
+            total += 2.0 * weight;
+        }
+    }
+    return light / max(total, 0.0001);
+}
 float4 PSMain(VertData v) : TARGET {
     float4 source = image.Sample(textureSampler, v.uv);
     float3 base = hs_feedback_straight(source);
@@ -77,6 +116,8 @@ float4 PSMain(VertData v) : TARGET {
     float3 red_orange = far_glow * float3(1.0, 0.39, 0.18);
     float3 light = lerp(neutral, neutral * 0.65 + red_orange * 0.35,
                         saturate(halation_warmth));
+    if (diffraction_strength > 0.0001)
+        light += aperture_glints(v.uv, resolution) * clamp(diffraction_strength, 0.0, 2.0);
     // Keep the source image and alpha; do not crush shadows or synthesize grain.
     return float4(saturate(base + light * bloom_intensity), source.a);
 }

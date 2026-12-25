@@ -42,12 +42,13 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.vidicon_afterglow.effect`
 - `filter.voronoi_assembly.effect` — finite radial 3D mosaic, baked full-float geometry, compact poses, separate spatial masks, live source materials and optional four-sample antialiasing; see [Voronoi Assembly](../../docs/voronoi-assembly.md)
 - `ink_reaction_buffers.effect`
-- `optical_halation.effect`
+- `optical_halation.effect` — source-highlight diffusion and controllable 4/6/8-ray aperture diffraction; [controls and verification](OPTICAL_HALATION.md)
 - `pframe_drift.effect`
 - `playground.effect`
 - `shaderfilter_demo.effect`
 - `source.audio_spectrum_orbit.effect`
 - `source.brass_register.effect`
+- `source.lookdev_splat_bokeh.effect` — layered optical splats with shaped apertures, depth-of-field, glass catchlights and deterministic sampling; [Lookdev](../../docs/lookdev.md)
 - `source.noise_atelier.effect` — 3D/4D fractal, ridged and cellular fields with domain warping, seed offset, editable palette and optional baked texture input
 - `source.paper_tide.effect`
 - `source.phosphor_scope.effect`

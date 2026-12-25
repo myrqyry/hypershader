@@ -8,7 +8,7 @@ Search **Lookdev -** in the shader picker.
 
 | Effect | Role | Controls |
 | --- | --- | --- |
-| Exponential Splat Bokeh Field | Source | Focal distance, sharp range, falloff rate, aperture, disk/Gaussian profile, drift speed, rack focus, anisotropy |
+| Exponential Splat Bokeh Field | Source | Focal distance, sharp range, falloff rate, aperture, disk/Gaussian profile, circular/4/6/8-blade aperture and rotation, glass catchlights, splat diffraction, drift speed, rack focus, anisotropy |
 | Clean-Plate Cleave and Clay Collider | Source | Cleave position/speed, lift amount, wire density/thickness, shadow opacity, orbit speed, axis guides |
 | Harmonic Boids Tether Lattice | Source | Agent count, neighbor/separation radii, flutter frequency, shell opacity, tether glow |
 | Anisotropic Splat Re-Projection and Exponential DoF | Filter | Mix, density, anisotropy, focal plane, sharp range, rate, aperture, kernel profile, relief |
@@ -21,7 +21,9 @@ Defaults represent the signature look; the following values are starting
 points for manual adjustment, not separate saved presets.
 
 - Splat field: focal distance 4.2, sharp range 0.55, aperture 0.095;
-  reduce aperture and rack focus for a calmer architectural field.
+  reduce aperture and rack focus for a calmer architectural field. Use a
+  circular aperture for soft disks, or six blades with glass catchlights
+  0.45 and splat diffraction 0.25 for faceted optical texture.
 - Cleave: default animated sweep and lift; set cleave speed to zero
   for manual inspection, or lift amount to zero for grounded objects.
 - Tether lattice: 16 agents, shell opacity 0.55, tether glow 0.85;
@@ -41,7 +43,14 @@ The field composites six depth strata, each with a bounded 3x3
 ellipsoid gather, exponential dead-zone defocus and area-scaled
 kernel weights. This is a procedural projected field, not a loaded
 3DGS scene; within-layer overlap is aggregated before transmittance
-compositing. The clay diorama uses bounded signed-distance tracing,
+compositing. Polygonal coverage follows the distance to the aperture
+boundary in the rotated local ellipse. Glass catchlights combine a
+narrow upper-window reflection, a grazing rim and warm floor bounce;
+particles retain stable cell and stratum identities. The directional
+scintillation is analytic and stays inside each aperture footprint,
+so it does not bleed additively through nearer strata. Explicit time
+sampling, not accumulated velocity or a frame-dependent hash, drives
+the whole field. The clay diorama uses bounded signed-distance tracing,
 recessed sockets, three lifted primitive objects, approximate shadow
 marching, triplanar wire patterns and depth-tested axis marks.
 The fluttering agents use closed-form orbits, analytic sphere shells,
@@ -69,15 +78,18 @@ No HDR or real-world photometric fidelity claim is made.
     scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data --lookdev
 
 The isolated 160x96 native libobs regression checks all six roles and
-compile/render contracts, 46 native scalar controls, three filter
+compile/render contracts, 49 native scalar controls, a native aperture-shape menu, three filter
 alpha and dry-bypass paths, and the kinetic gate on smooth and hard-edge
 fixtures. It requires zero changes away from the hard edge, not a
 minimum whole-frame change for the intentionally selective effect.
 
-All six targeted native tests passed on Mesa software OpenGL and NVIDIA
-RTX 2070 SUPER OpenGL. On both drivers the kinetic fixture changed 192
-edge pixels, zero distant pixels, and preserved the exact dry output.
-The existing six Foundry effects also passed on NVIDIA with the updated
-test harness. Local source-export, shared CI contract and README link
-checks passed. Full catalog, hosted CI and high-resolution performance
-remain unqualified.
+The suite requires native OpenGL, which may be a physical GPU or software
+renderer. The kinetic gate checks changed edge pixels, zero distant
+pixels and exact dry output. Shipped-surface tests do not establish
+universal performance or platform equivalence.
+
+
+The optical sample test `scripts/verify-optical-halation-gpu.sh` draws
+the bokeh field directly with a fixed clock and verifies differences
+for circular/polygonal aperture, angular rotation, glass and diffraction,
+as well as exact reconstruction upon seeking back to a sampled time.

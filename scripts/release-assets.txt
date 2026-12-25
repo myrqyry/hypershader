@@ -21,7 +21,7 @@ include 4c9eef2d6ec6bfe975a051b2dcd41f9874db0331 data/materials/classic_red_bric
 include b589be9bfad3b87c52cb7427e289ab561284968b data/materials/classic_red_brick/orm.png
 include abe3a7183158755d7ac0437efb27c7408058c507 data/materials/classic_red_brick/preview.png
 include 82795e7dd50444b3d74b853eb44ea58e0a047fa7 data/shaders/OBS_SHADER_SYNTAX.md
-include 2bc661310fa1093cf85d7f72aa82cd02c8ffc004 data/shaders/OPTICAL_HALATION.md
+include 69e3f8d7ee6ed28514752071be8e9121d51599e7 data/shaders/OPTICAL_HALATION.md
 include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
 include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
 include 533686cf2a467b1338f9755eaf6f081aed3caccd data/shaders/root/audio_demo.effect
@@ -80,7 +80,7 @@ include 56fc1cbd8f29657e8e14ef5d157f623614af4240 data/shaders/root/filter.topogr
 include 24fb7a9432c8ae2d66eb6f66206f7d95f9e85b61 data/shaders/root/filter.vidicon_afterglow.effect
 include 81abf92a5c641963e6dc49efed7a005cdea526f4 data/shaders/root/filter.voronoi_assembly.effect
 include 3bdc15cb288624b28630864ff72739ac375579ef data/shaders/root/ink_reaction_buffers.effect
-include dcfa1b24abeb3b8db71f8285a758a8ca629125e3 data/shaders/root/optical_halation.effect
+include a2ac50ce6c7e5ee7c3e8e20e95aa20ed2a15dfdf data/shaders/root/optical_halation.effect
 include 1b40fc91cc0be07db35e195c7192084ad8dc406a data/shaders/root/pframe_drift.effect
 include 387c39924122f45657800647dee3829289a4652b data/shaders/root/playground.effect
 include 090e1190a32c1176266510f9093024e7380e5b40 data/shaders/root/previews/filter.afterimage_press-f330550012982865.png
@@ -268,7 +268,7 @@ include 07e5f3b664d8792d95587bdf26e5e89b2b7a17b2 data/shaders/root/filter.lookde
 include b2a41dabedb28d2b77f9baa036c8173ff0f27788 data/shaders/root/filter.lookdev_splat_reprojection.effect
 include 5357287c740b17018238cbf7c15a9c3632a88fc1 data/shaders/root/source.lookdev_boids.effect
 include 6ecffcb09810d08b481992be3cc432f9f33f4174 data/shaders/root/source.lookdev_cleave.effect
-include 24fc53529b1f7c7228f554a8214c654bfa058e2d data/shaders/root/source.lookdev_splat_bokeh.effect
+include ad3d6f04cbe299d62bd998665cbd66b7800e2a4e data/shaders/root/source.lookdev_splat_bokeh.effect
 include 98ab9db2d910be3ebe0ad67bbc9ce02d1a3ec755 data/effects/type_studio.effect
 include 7d6ca5749f2940c13b8c81ea7ffcf36214f3fbd3 data/shaders/root/filter.type_video_fill.effect
 include 63ba199caa3ade563e6f79ac7c06d2d3c3ae6e08 data/shaders/root/filter.stratos_altimeter.effect
@@ -317,7 +317,7 @@ include 2f28ca4a938d64efde263f90a004ba725ec5dc04 data/shaders/root/filter.astral
 include 776aa1dd25daf5a6a88f329c15269b14a05a75cf data/shaders/root/source.astral_gimbal.effect
 include 0df41a7bca6b8ef04d0b18493f233c4acb4cb96e data/shaders/root/source.astral_heart.effect
 include cbdc9f0018be07cb40611e4c40f3dd20c40d9ad8 data/shaders/root/source.astral_helix.effect
-include f55721c00539601f3afb96be0041c70b83339ca8 data/shaders/README.md
+include 027b68acc17381e76228625fcc37fcd082efe9b3 data/shaders/README.md
 include 7ec10b471907cb27b8049b0db89a4935fa7661dd data/shaders/root/previews/source.astral_gimbal-222ce75a54e4b12f.png
 include de329f1f9fca47d3ad69f6a9dfc974346088da88 data/shaders/root/previews/source.astral_heart-b1573cb4ee8bfe19.png
 include 8a1aed77cb631ea3b68ad8417cf6cf8f06f36446 data/shaders/root/previews/source.astral_helix-1010e741e36606b9.png
@@ -357,7 +357,7 @@ include bdcd2dda05ef397506f1719f56efa09b82173d78 data/shaders/root/filter.bxvid_
 include 2a99d0879524a0192e4bf5428bd3807c16b11ec2 data/shaders/root/source.xmas_trackside_loop.effect
 include 3902252fa2ab67aea2802f8cf87d0db7bb0876bc data/shaders/root/source.xmas_bauble_diorama.effect
 include 2968f1583d3263c8a33a17901cf1495d4c6a9186 data/shaders/root/source.xmas_snowglobe_biomes.effect
-include e457478f9f0ab560f7b7200a0af81be306141fe3 data/shaders/root/filter.xmas_hearth_halation.effect
+include 4dad220cf0de3c21bf4f57e9ce5458d4df1e7923 data/shaders/root/filter.xmas_hearth_halation.effect
 include fad0c7a18dd57e580be01baa9f57c026a3e3d5dc data/shaders/root/filter.xmas_diorama_tiltshift.effect
 include 1baa1ea6d580b03cd044c7f6b7815c03a4e0ff79 data/shaders/root/filter.xmas_frost_melt.effect
 include e4e99d25f16043545c9b1857324d9401c7afd792 data/shaders/root/source.ig_frenet_corridor.effect
@@ -395,3 +395,6 @@ include cbf5316c9329ba300e142bf7f90cbbc4c99ae553 data/shaders/root/filter.magnet
 include 254722dbf8fb9045519ae9ec84ea541648dbf207 data/shaders/root/filter.tri_phase_carrier_demodulator.effect
 include a476b08154bf9da826d00a4009f7e9e1d1c0d522 data/shaders/root/gen_bipolar_tracking_horizon.effect
 include 8d1b5e68bdcd8c18499016ecc5c1f19dcba0549d data/shaders/root/gen_seven_channel_carrier.effect
+include 5adb6a4d79119a7d61ef3bbcea02bc3be70a1dd9 data/shaders/root/previews/optical_halation-f8557a817cb27d14.png
+include fdb74988e29bc29230efb38f1a0426fef05792b8 data/shaders/root/previews/source.lookdev_splat_bokeh-fc7c2182fff0e5aa.png
+include 7573617f41d2ab4c14513064c0fde363e5990a5b data/shaders/root/previews/filter.xmas_hearth_halation-deec1d585a872ddd.png

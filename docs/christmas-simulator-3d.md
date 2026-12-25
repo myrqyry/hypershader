@@ -16,13 +16,16 @@ picker.
 | Source | Trackside Telemetry & Orbital Loop | `source.xmas_trackside_loop.effect` | Elliptical polar rail SDF, sleeper repetition, periodic throttle/brake kinematics, emerald station zones and Doppler headlamp/brake bloom | Analytical (0 taps) |
 | Source | Catadioptric Bauble Diorama | `source.xmas_bauble_diorama.effect` | Analytic sphere ray-intersection, Schlick Fresnel, IOR refraction and morphing warm-hearth / alpine-night bokeh environment | Analytical (0 taps) |
 | Source | Six-Biome Parallax Snowglobe | `source.xmas_snowglobe_biomes.effect` | Vertical camera-elevation glide across city windows, alpine ridges, pine silhouettes, hearth glow, snowfall layers and glass rim | Analytical (0 taps) |
-| Filter | Incandescent Bauble Halation | `filter.xmas_hearth_halation.effect` | 16-tap golden-angle Vogel-disk soft-knee highlight halation with alpine-indigo shadow to tungsten-highlight split-toning | 17 input samples |
+| Filter | Incandescent Bauble Halation | `filter.xmas_hearth_halation.effect` | 16-tap pixel-stable golden-angle Vogel-disk soft-knee highlight halation with alpine-indigo shadow to tungsten-highlight split-toning | 17 input samples |
 | Filter | Diorama Tilt-Shift & Cab Drag | `filter.xmas_diorama_tiltshift.effect` | Focal-band micro-contrast unsharp mask outside the band, 12-tap Vogel-disk tilt-shift bokeh and radial cab-velocity drag | 5–13 input samples |
 | Filter | Frosted Windowpane Thermal Melt | `filter.xmas_frost_melt.effect` | Luminance-driven thermal melt mask over a 3x3 Voronoi frost-crystal normal field with refracted sampling and rim catchlights | 3 input samples |
 
 Filters sample associated input via `hs_feedback_straight`, produce straight
 Draw output, preserve center alpha, and short-circuit to straight source color
-at Mix zero. Sources wrap time modulo 600 seconds to prevent long-session
+at Mix zero. Incandescent Halation thresholds straight highlight
+color, weights scattered light by source coverage, and uses a fixed
+per-pixel sampling rotation; a fixed input does not change as host
+time advances. Sources wrap time modulo 600 seconds to prevent long-session
 precision drift.
 
 ## Curated setting recipes
@@ -54,5 +57,5 @@ The focused suite checks all six entries for native compilation, visible
 control registration, actual pixel readback, visible animation on the three
 generators, correct source/filter classification, no unrequested
 audio/Sight/texture inputs, exact filter bypass at Mix zero, and translucent
-alpha preservation. This is not a 4K frame-rate benchmark, cross-platform
+alpha preservation and exact stationary-input halation repeatability. This is not a 4K frame-rate benchmark, cross-platform
 qualification, or a live broadcast test.
