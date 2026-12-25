@@ -1,5 +1,40 @@
 # Milkdrop preset playback in HyperShader
 
+## Source mode
+
+On Linux with an X11/XWayland OpenGL display, add the ordinary
+**hypershader Source** and select **Renderer → Milkdrop / projectM**.
+Choose Aurora Orbit, Ember Lines, Violet Drift, or **Custom .milk file**.
+Enable Sound uses the existing named OBS source; None listens to the
+selected OBS mix. Turn audio off for a silent visualizer. Set source
+dimensions, render FPS (15–60), Hold / Timed / Beat-timed cycling,
+preset dwell and fade. Cycling applies to the three built-in presets;
+a single custom file remains selected and has a Reload preset button.
+Switching back to Native Shader preserves the shader path and controls.
+
+The Linux build includes the pinned library automatically; no app,
+daemon, separate plugin, user-installed projectM library or network
+connection is needed at runtime. The independent context belongs to an
+asynchronous worker that pauses and retires graphics when hidden.
+The internal render is bounded to 1920 × 1080, scaled to the requested
+source dimensions. Output is opaque SDR. The status procedure
+`hypershader_milkdrop_status_v1` reports availability, selected mode,
+active preset, render/upload counters, captured and nonzero PCM frames
+and errors. Invalid preset selections retain the preceding valid preset;
+the renderer logs a specific error, visible in a reopened Properties
+dialog. No upstream preset pack or embedded artwork is included.
+
+Custom import is limited to trusted local, texture-free regular
+`.milk` files up to 256 KiB. Procedural noise and feedback textures work;
+external image dependencies and `.milk2` files are outside this contract.
+The build applies the explicit texture-boundary patch to exclude SOIL2,
+its Apache ETC1/PVRTC components and embedded artwork; external texture
+requests fail rather than silently reading files. The pinned source
+and patch are part of the corresponding-source record. Windows and
+macOS retain Native Shader; Milkdrop is not yet qualified there.
+Do not treat local qualification as a public binary-release rights
+clearance or arbitrary untrusted preset sandbox.
+
 ## Architecture decision
 
 Use the existing **hypershader Source** experience, with an integrated
@@ -27,7 +62,7 @@ the compositor's graphics ownership. Its OpenGL API also cannot be
 assumed to work against Windows OBS's D3D11 device.
 
 Use one owned rendering context on a bounded worker, independently of
-OBS's current graphics context. Production admission requires a bounded
+OBS's current graphics context. The implementation uses a bounded
 PCM SPSC handoff (real selected source or mix, stereo samples with the
 correct sample count and rate), a latest-frame mailbox with explicit
 ownership, generation IDs for resized or replaced surfaces, and OBS
@@ -70,9 +105,7 @@ sound playback, proves that a static visual responds to the signal
 while the silent baseline is stable, switches between original inline
 visual presets, observes missing-preset rejection and the retained
 output, then draws the six frames through OBS's native base effect and
-reads them back byte-for-byte. No projectM or MilkDrop source/assets are
-vendored, installed, or distributed with this test; no production source
-registration or existing OBS state is changed.
+reads them back byte-for-byte. The standalone proof does not install a module or modify OBS. The integrated Linux source below uses the same renderer boundary.
 
 For a reproducible Linux test, download only the 4.1.8 source release
 `libprojectM-4.1.8.tar.gz` from the link above and verify SHA-256
@@ -115,6 +148,26 @@ The final static audio witness changed 74,661 of 2,073,600 pixels at
 1080p versus 13 changed between silent frames and 1,246 after failed
 preset selection. This is not a real-time scheduling guarantee, a whole
 preset-collection benchmark, audio capture integration, or Windows/macOS
-qualification. The actual source, packaged library/notice delivery,
-arbitrary preset safety and multi-platform contexts are the next
-implementation boundary.
+qualification. The separate proof does not qualify arbitrary preset safety or multi-platform contexts. The integrated Linux source has its own runtime qualification below.
+
+
+## Integrated runtime qualification
+
+`scripts/verify-milkdrop-source.sh` loads the built module in an isolated
+libobs session. It drives the normal source selector with bounded numeric
+PCM, checks real RGBA output, verifies mute (accepted samples, zero
+nonzero samples), rejects a missing preset and an external shape texture,
+cycles built-in presets, changes to the OBS mix, switches back to Native
+Shader without losing its saved path, hides/shows and destroys the active
+source before the capture input. NVIDIA and Mesa both pass.
+
+```sh
+HYPERSHADER_MODULE=/path/to/hypershader.so \
+HYPERSHADER_DATA=/path/to/data scripts/verify-milkdrop-source.sh
+```
+
+Remaining work: collection folder browsing and manual next/previous,
+verified beat-onset-specific cuts, dual-presets and `.milk2` import,
+safe local texture support, independently qualified Windows/macOS
+context backends and publication review. This mode does not claim those
+capabilities.

@@ -1699,8 +1699,29 @@ static void set_property_visible_if_present(obs_properties_t *props, const char 
 static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *props, obs_data_t *settings)
 {
 	if (!settings || !props)
-		return;
-	bool audio_required = false;
+        return;
+    bool milkdrop=obs_properties_get(props,"source_renderer")&&obs_data_get_int(settings,"source_renderer")==1;
+    if(milkdrop){
+        obs_property_t *p=obs_properties_first(props);
+        while(p){
+            const char*n=obs_property_name(p);
+            bool keep=n&&(!strcmp(n,"source_renderer")||!strcmp(n,"source_width")||!strcmp(n,"source_height")||
+                !strcmp(n,"enable_sound")||!strcmp(n,"audio_source")||!strncmp(n,"milkdrop_",9));
+            obs_property_set_visible(p,keep);
+            obs_property_next(&p);
+        }
+        set_property_visible_if_present(props,"milkdrop_file",obs_data_get_int(settings,"milkdrop_preset")==3);
+        return;
+    }
+    set_property_visible_if_present(props,"milkdrop_preset",false);
+    set_property_visible_if_present(props,"milkdrop_file",false);
+    set_property_visible_if_present(props,"milkdrop_fps",false);
+    set_property_visible_if_present(props,"milkdrop_auto",false);
+    set_property_visible_if_present(props,"milkdrop_duration",false);
+    set_property_visible_if_present(props,"milkdrop_fade",false);
+    set_property_visible_if_present(props,"milkdrop_status",false);
+    set_property_visible_if_present(props,"milkdrop_reload",false);
+    bool audio_required = false;
 	bool sight_required = false;
 	bool channels[CHANNEL_COUNT] = {0};
 	bool mediapipe_enabled = false;
@@ -1820,6 +1841,19 @@ static void sync_ui_visibility(struct hypershader_data *s, obs_properties_t *pro
 	sync_input_visibility(s, props, settings);
 }
 
+static bool milkdrop_reload_clicked(obs_properties_t *props,obs_property_t *p,void *data){
+    UNUSED_PARAMETER(props);UNUSED_PARAMETER(p);
+    struct hypershader_data*s=data;if(s)hs_milkdrop_reload(s->milkdrop);return false;
+}
+static bool milkdrop_mode_changed(void *priv,obs_properties_t*props,obs_property_t*p,obs_data_t*settings){
+    UNUSED_PARAMETER(p);
+    if(obs_data_get_int(settings,"source_renderer")==0){
+        obs_property_t *item=obs_properties_first(props);
+        while(item){obs_property_set_visible(item,true);obs_property_next(&item);}
+    }
+    sync_ui_visibility(priv,props,settings);
+    return true;
+}
 static const char *get_name(void *unused)
 {
 	UNUSED_PARAMETER(unused);
@@ -3210,6 +3244,13 @@ void hyper_ui_get_source_defaults(obs_data_t *settings)
 {
     hyper_ui_get_defaults(settings);
     obs_data_set_default_string(settings, "shader_category", "source");
+    obs_data_set_default_int(settings,"source_renderer",0);
+    obs_data_set_default_int(settings,"milkdrop_preset",0);
+    obs_data_set_default_string(settings,"milkdrop_file","");
+    obs_data_set_default_int(settings,"milkdrop_fps",60);
+    obs_data_set_default_int(settings,"milkdrop_auto",0);
+    obs_data_set_default_double(settings,"milkdrop_duration",20.0);
+    obs_data_set_default_double(settings,"milkdrop_fade",1.0);
 }
 
 void hyper_ui_get_transition_defaults(obs_data_t *settings)
@@ -3240,6 +3281,12 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 	}
 
 	obs_properties_t *props = obs_properties_create();
+    if(effective_kind==HYPER_KIND_SOURCE){
+        obs_property_t *mode=obs_properties_add_list(props,"source_renderer","Renderer",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+        obs_property_list_add_int(mode,"Native Shader",0);
+        obs_property_list_add_int(mode,hs_milkdrop_available()?"Milkdrop / projectM":"Milkdrop (unavailable on this platform)",1);
+        obs_property_set_modified_callback2(mode,milkdrop_mode_changed,data);
+    }
 
 	blog(LOG_INFO, "[hypershader] filter_properties START (data=%p)", data);
 
@@ -3319,8 +3366,34 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 	/* Global playback/compositing is separate from shader-local parameters. */
     properties_add_global_overrides(props, s);
 
-	/* Source dimensions (only for standalone source instances) */
-	if (s && s->kind == HYPER_KIND_SOURCE) {
+	/* Source renderer and dimensions are available at type-level Add UI too. */
+    if (effective_kind == HYPER_KIND_SOURCE) {
+        obs_property_t *preset=obs_properties_add_list(props,"milkdrop_preset","Milkdrop preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+        obs_property_list_add_int(preset,"Aurora Orbit",0);obs_property_list_add_int(preset,"Ember Lines",1);obs_property_list_add_int(preset,"Violet Drift",2);obs_property_list_add_int(preset,"Custom .milk file",3);
+        obs_property_set_modified_callback2(preset,milkdrop_mode_changed,data);
+        obs_property_t *milkfile=obs_properties_add_path(props,"milkdrop_file","Milkdrop preset file",OBS_PATH_FILE,"Milkdrop (*.milk)",NULL);
+        obs_property_set_long_description(milkfile,"Trusted local texture-free .milk presets only. External textures and .milk2 double presets are not supported.");
+        obs_properties_add_button2(props,"milkdrop_reload","Reload preset",milkdrop_reload_clicked,data);
+        obs_properties_add_int_slider(props,"milkdrop_fps","Render FPS",15,60,1);
+        obs_property_t *cycle=obs_properties_add_list(props,"milkdrop_auto","Preset cycling",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+        obs_property_list_add_int(cycle,"Hold",0);obs_property_list_add_int(cycle,"Timed",1);obs_property_list_add_int(cycle,"Beat / timed",2);
+        obs_properties_add_float_slider(props,"milkdrop_duration","Preset dwell (seconds)",2,180,1);
+        obs_properties_add_float_slider(props,"milkdrop_fade","Crossfade (seconds)",0,10,0.1);
+        hs_milkdrop_status st={0};hs_milkdrop_status_get(s?s->milkdrop:NULL,&st);
+        const char *labels[]={"Aurora Orbit","Ember Lines","Violet Drift","Custom .milk"};
+        char status[320];
+        if(s&&st.error[0])snprintf(status,sizeof(status),"%s",st.error);
+        else if(s&&st.active_preset>=0&&st.active_preset<4)snprintf(status,sizeof(status),"Active preset: %s",labels[st.active_preset]);
+        else snprintf(status,sizeof(status),"%s",hs_milkdrop_available()?"Milkdrop presets remain local. Use trusted texture-free presets.":"Milkdrop renderer unavailable on this platform");
+        obs_properties_add_text(props,"milkdrop_status",status,OBS_TEXT_INFO);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_preset"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_file"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_fps"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_auto"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_duration"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_fade"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_status"),false);
+        obs_property_set_visible(obs_properties_get(props,"milkdrop_reload"),false);
 		obs_property_t *sw = obs_properties_add_int(props, "source_width", obs_module_text("SourceWidth"),
 							    HYPER_SOURCE_WIDTH_MIN, HYPER_SOURCE_WIDTH_MAX, 64);
 		obs_property_set_long_description(sw, "Canvas width for standalone source mode (64-7680).\n"

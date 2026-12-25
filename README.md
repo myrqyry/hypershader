@@ -230,6 +230,20 @@ hypershader is not implemented by this checkpoint.
 - **Typed controls** for scalar, boolean, vector, and enumerated shader parameters.
 - **Readable shader names and categories** while preserving stored paths and scene compatibility.
 
+### Milkdrop visualization (Linux)
+
+Choose **Renderer → Milkdrop / projectM** on a hypershader Source.
+Use three original audio-reactive presets or a trusted local texture-free
+`.milk` file, the existing audio source / OBS mix selector, render rate,
+timed/beat cycling and transitions. The renderer owns an independent
+bounded OpenGL worker; OBS draws its latest completed frame, with no
+separately started service. Switch back to Native Shader without losing
+the saved shader. The renderer is opaque SDR, up to 1080p internal
+resolution; external image dependencies and `.milk2` are not supported.
+The X11/XWayland Linux backend is qualified; Windows/macOS remain native
+shader only. See [Milkdrop integration](docs/projectm-integration.md)
+for operation, validation and platform details.
+
 ### Live audio and FFT
 
 The existing native OBS audio engine drives eight measured bands, live PCM

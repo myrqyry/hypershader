@@ -12,6 +12,7 @@
 #include <graphics/graphics.h>
 #include "channel_image_compat.h"
 #include "channel_image_worker.h"
+#include "visualizer/milkdrop.h"
 #include <pthread.h>
 #include <util/darray.h>
 #include <string.h>
@@ -250,6 +251,9 @@ struct hypershader_data {
 	/* Configurable source dimensions (only used for HYPER_KIND_SOURCE) */
 	int source_width;
 	int source_height;
+	atomic_bool milkdrop_selected;
+	hs_milkdrop *milkdrop;
+    uint64_t milkdrop_status_seen; /* render lane only */
 
 	/* Internal */
 	obs_source_t *context;

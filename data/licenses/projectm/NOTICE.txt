@@ -1,0 +1,19 @@
+projectM 4.1.8 (projectM Team)
+https://github.com/projectM-visualizer/projectm/releases/tag/v4.1.8
+Exact corresponding source archive: libprojectM-4.1.8.tar.gz
+SHA256 f72135e8b8e5fd807f908537255b41ac7ba4830309265e830cb756535487239e
+Build instructions: cmake/projectm.cmake, docs/projectm-integration.md
+Source change: cmake/projectm-texture-boundary.py
+The HyperShader module is GPL version 2. The upstream library is LGPL
+2.1 or later. This static build applies
+the documented texture-boundary patch to the exact complete upstream
+source and reproducible build recipe; any external binary publication
+must include corresponding sources and fulfill the applicable notices
+and license conditions.
+The exact source archive contains the upstream source and third-party
+notices including projectM-eval (MIT), hlslparser (MIT), GLM (see GLM.txt) and
+SOIL2/stb image code (public-domain attribution in source). The patch
+excludes SOIL2 entirely (including Apache-2.0 ETC1 and PVRTC code) and
+the upstream embedded artwork from the linked module. This local
+qualification does not clear external redistribution.
+No upstream preset packs, textures, music, or MilkDrop3 code are included.

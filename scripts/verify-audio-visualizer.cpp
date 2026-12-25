@@ -1,6 +1,7 @@
 // Native OBS integration: an ordinary hypershader source must load
 // its preset, preserve alpha, and respond to PCM from a selected OBS source.
 #include <obs.h>
+#include "hypershader-source-inventory.hpp"
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <util/platform.h>
@@ -78,10 +79,7 @@ int main(int argc,char**argv) {
    obs_shutdown();return 6;
  }
  auto* input=obs_source_create("hyper_visualizer_pcm_fixture","Visualizer Test Tone",nullptr,nullptr);
- const char* typeId=nullptr;
- int hyperTypes=0;
- for(size_t i=0;obs_enum_source_types(i,&typeId);++i)
-   if(typeId&&strncmp(typeId,"hypershader_",12)==0)++hyperTypes;
+ const auto [inventory,hyperTypes]=hypershader_source_inventory();
  auto* initial=obs_data_create();
  obs_data_set_string(initial,"shader_file","shaders/root/source.audio_spectrum_orbit.effect");
  auto* viz=obs_source_create("hypershader_source","Audio Preset",initial,nullptr);
@@ -94,11 +92,11 @@ int main(int argc,char**argv) {
  }
  auto* settings=obs_source_get_settings(viz);
  const char* preset=obs_data_get_string(settings,"shader_file");
- bool defaults=hyperTypes==3 && std::string(preset)=="shaders/root/source.audio_spectrum_orbit.effect" &&
+ bool defaults=inventory && std::string(preset)=="shaders/root/source.audio_spectrum_orbit.effect" &&
     obs_data_get_int(settings,"input_mode")==2 &&
     obs_data_get_int(settings,"channel0_type")==0 &&
     obs_data_get_bool(settings,"enable_sound");
- printf("AUDIO_PRESET defaults=%d registered_types=%d\n",defaults,hyperTypes);
+ printf("AUDIO_PRESET defaults=%d registered_types=%zu\n",defaults,hyperTypes);
  obs_data_set_int(settings,"source_width",W);
  obs_data_set_int(settings,"source_height",H);
  obs_data_set_string(settings,"audio_source","Visualizer Test Tone");

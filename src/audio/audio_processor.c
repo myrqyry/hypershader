@@ -398,6 +398,7 @@ static void receive_audio_samples(struct hypershader_data *s, const struct audio
 	if (data->data[1])
 		pl1 = (float *)data->data[1];
 	uint32_t frames = data->frames;
+	hs_milkdrop_pcm(s->milkdrop,pl0,pl1,frames,muted);
 
 	/* Lock-free ring buffer (always initialized after successful init) */
 	if (!s->audio_lockfree_ring.data) {

@@ -73,6 +73,7 @@ set(
   src/shader/shader_metadata.c
   src/jsmn.c
   src/hyper_ui.c
+  src/visualizer/milkdrop.cpp
   src/audio/audio_processor.c
     src/audio/music_timing.c
   src/hyper_audio.c
@@ -86,6 +87,7 @@ set(
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c ${PLUGIN_SOURCES})
+include(cmake/projectm.cmake)
 
 if(HYPERSHADER_USE_RUST)
   find_program(CARGO_EXECUTABLE cargo REQUIRED)

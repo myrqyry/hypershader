@@ -1,0 +1,345 @@
+// Actual plugin mode and selected OBS PCM path; only numerical test data,
+// no media file or audio playback.
+#include <obs.h>
+#include "hypershader-source-inventory.hpp"
+#include <obs-module.h>
+#include <util/platform.h>
+#include <graphics/graphics.h>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+#include <algorithm>
+#include <mutex>
+#include <utility>
+using namespace std::chrono_literals;
+constexpr int W = 384, H = 256;
+using Frame = std::vector<uint8_t>;
+static std::mutex ui_mutex;
+static std::vector<std::pair<obs_task_t, void *>> ui_tasks;
+static void queue_ui(obs_task_t task, void *arg, bool wait)
+{
+	if (wait)
+		std::abort();
+	std::lock_guard<std::mutex> lock(ui_mutex);
+	ui_tasks.emplace_back(task, arg);
+}
+static void drain_ui()
+{
+	std::vector<std::pair<obs_task_t, void *>> tasks;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex);
+		tasks.swap(ui_tasks);
+	}
+	for (auto &t : tasks)
+		t.first(t.second);
+}
+
+#define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %s line %d\n",#x,__LINE__);return 1;}}while(0)
+static const char *name(void *)
+{
+	return "Milkdrop numeric PCM fixture";
+}
+static void *create(obs_data_t *, obs_source_t *)
+{
+	return new int(1);
+}
+static void destroy(void *p)
+{
+	delete static_cast<int *>(p);
+}
+static obs_source_info fixture = {.id = "hs_milkdrop_pcm_fixture",
+				  .type = OBS_SOURCE_TYPE_INPUT,
+				  .output_flags = OBS_SOURCE_AUDIO,
+				  .get_name = name,
+				  .create = create,
+				  .destroy = destroy};
+struct Status {
+	long long rendered, uploaded, audio, nonzero;
+	int preset;
+	bool selected;
+	std::string error;
+};
+static Status status(obs_source_t *s)
+{
+	calldata_t args;
+	calldata_init(&args);
+	if (!proc_handler_call(obs_source_get_proc_handler(s), "hypershader_milkdrop_status_v1", &args))
+		throw std::runtime_error("missing status procedure");
+	Status st{calldata_int(&args, "rendered"),
+		  calldata_int(&args, "uploaded"),
+		  calldata_int(&args, "audio_frames"),
+		  calldata_int(&args, "nonzero_frames"),
+		  int(calldata_int(&args, "active_preset")),
+		  calldata_bool(&args, "selected"),
+		  calldata_string(&args, "error") ? calldata_string(&args, "error") : ""};
+	calldata_free(&args);
+	return st;
+}
+static Frame render(obs_source_t *source)
+{
+	Frame frame(W * H * 4);
+	obs_enter_graphics();
+	auto *target = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	auto *stage = gs_stagesurface_create(W, H, GS_RGBA);
+	if (target && stage && gs_texrender_begin(target, W, H)) {
+		gs_projection_push();
+		gs_matrix_push();
+		gs_matrix_identity();
+		gs_ortho(0, float(W), 0, float(H), -100, 100);
+		struct vec4 clear = {0, 0, 0, 0};
+		gs_clear(GS_CLEAR_COLOR, &clear, 0, 0);
+		obs_source_video_render(source);
+		gs_matrix_pop();
+		gs_projection_pop();
+		gs_texrender_end(target);
+		gs_stage_texture(stage, gs_texrender_get_texture(target));
+		uint8_t *p = nullptr;
+		uint32_t pitch = 0;
+		if (gs_stagesurface_map(stage, &p, &pitch)) {
+			for (int y = 0; y < H; y++)
+				std::memcpy(frame.data() + size_t(y) * W * 4, p + size_t(y) * pitch, W * 4);
+			gs_stagesurface_unmap(stage);
+		}
+	}
+	if (stage)
+		gs_stagesurface_destroy(stage);
+	if (target)
+		gs_texrender_destroy(target);
+	obs_leave_graphics();
+	return frame;
+}
+static size_t changed(const Frame &a, const Frame &b)
+{
+	size_t n = 0;
+	for (size_t i = 0; i < a.size(); i += 4) {
+		if (std::abs(int(a[i]) - int(b[i])) > 6 || std::abs(int(a[i + 1]) - int(b[i + 1])) > 6 ||
+		    std::abs(int(a[i + 2]) - int(b[i + 2])) > 6)
+			n++;
+	}
+	return n;
+}
+static size_t opaque(const Frame &f)
+{
+	size_t n = 0;
+	for (size_t i = 3; i < f.size(); i += 4)
+		n += f[i] == 255;
+	return n;
+}
+static void feed(obs_source_t *s, bool signal, uint64_t timestamp)
+{
+	std::array<float, 480> l{}, r{};
+	for (size_t i = 0; i < l.size(); i++) {
+		l[i] = signal ? 0.8f * std::sin(float(i) * 0.018f) : 0.f;
+		r[i] = l[i];
+	}
+	obs_source_audio a = {};
+	a.data[0] = reinterpret_cast<uint8_t *>(l.data());
+	a.data[1] = reinterpret_cast<uint8_t *>(r.data());
+	a.frames = l.size();
+	a.speakers = SPEAKERS_STEREO;
+	a.samples_per_sec = 48000;
+	a.format = AUDIO_FORMAT_FLOAT_PLANAR;
+	a.timestamp = timestamp;
+	obs_source_output_audio(s, &a);
+}
+int main(int argc, char **argv)
+{
+	setvbuf(stdout, nullptr, _IOLBF, 0);
+	CHECK(argc == 4);
+	const std::string custom = std::string(argv[3]) + "/stable.milk";
+	std::ofstream(custom)
+		<< "[preset00]\nfDecay=0\nzoom=1\nrot=0\nwarp=0\nwave_a=0\nob_size=0.04\nob_r=0.1\nob_g=0.5\nob_b=0.8\nob_a=1\nib_size=0.08\nib_a=1\nper_frame_1=ib_r=0.1+min(1,bass*0.5);ib_g=0.12;ib_b=0.3;\n";
+	CHECK(obs_startup("en-US", nullptr, nullptr));
+	obs_set_ui_task_handler(queue_ui);
+	obs_audio_info audio{};
+	audio.samples_per_sec = 48000;
+	audio.speakers = SPEAKERS_STEREO;
+	CHECK(obs_reset_audio(&audio));
+	obs_video_info v{};
+	v.graphics_module = "libobs-opengl";
+	v.fps_num = 60;
+	v.fps_den = 1;
+	v.base_width = W;
+	v.base_height = H;
+	v.output_width = W;
+	v.output_height = H;
+	v.output_format = VIDEO_FORMAT_RGBA;
+	v.scale_type = OBS_SCALE_DISABLE;
+	CHECK(obs_reset_video(&v) == OBS_VIDEO_SUCCESS);
+	obs_register_source(&fixture);
+	obs_module_t *m = nullptr;
+	CHECK(obs_open_module(&m, argv[1], argv[2]) == MODULE_SUCCESS && obs_init_module(m));
+	auto *input = obs_source_create(fixture.id, "Milkdrop numeric input", nullptr, nullptr);
+	CHECK(input);
+	CHECK(hypershader_source_inventory().first);
+	auto *settings = obs_data_create();
+	obs_data_set_string(settings, "shader_file", "shaders/root/source.phosphor_scope.effect");
+	obs_data_set_int(settings, "source_width", W);
+	obs_data_set_int(settings, "source_height", H);
+	obs_data_set_int(settings, "source_renderer", 1);
+	obs_data_set_int(settings, "milkdrop_preset", 3);
+	obs_data_set_string(settings, "milkdrop_file", custom.c_str());
+	obs_data_set_double(settings, "milkdrop_fade", 0);
+	obs_data_set_bool(settings, "enable_sound", true);
+	obs_data_set_string(settings, "audio_source", "Milkdrop numeric input");
+	auto *viz = obs_source_create("hypershader_source", "Milkdrop Mode", settings, nullptr);
+	CHECK(viz);
+	obs_data_release(settings);
+	obs_source_inc_showing(input);
+	obs_source_inc_showing(viz);
+	obs_set_output_source(0, viz);
+	obs_set_output_source(1, input);
+	auto test_properties = [&]() {
+		auto *props = obs_source_properties(viz);
+		bool good = props && obs_properties_get(props, "source_renderer") &&
+			    obs_property_visible(obs_properties_get(props, "milkdrop_file")) &&
+			    obs_property_visible(obs_properties_get(props, "audio_source")) &&
+			    !obs_property_visible(obs_properties_get(props, "preset"));
+		if (props)
+			obs_properties_destroy(props);
+		return good;
+	};
+	CHECK(test_properties());
+	auto settle = [&](bool signal, int n) {
+		for (int i = 0; i < n; i++) {
+			feed(input, signal, os_gettime_ns());
+			std::this_thread::sleep_for(10ms);
+		}
+		drain_ui();
+		return render(viz);
+	};
+	auto dark = settle(false, 170);
+	auto before = status(viz);
+	fprintf(stdout, "MILKDROP_START rendered=%lld uploaded=%lld audio=%lld preset=%d error=%s alpha=%zu\n",
+		before.rendered, before.uploaded, before.audio, before.preset, before.error.c_str(), opaque(dark));
+	CHECK(before.selected && before.preset == 3 && before.error.empty() && before.uploaded > 0 &&
+	      opaque(dark) > W * H * 9 / 10);
+	auto bright = settle(true, 130);
+	auto after = status(viz);
+	printf("MILKDROP_PCM changed=%zu frames=%lld\n", changed(dark, bright), after.audio - before.audio);
+	CHECK(after.audio > before.audio && changed(dark, bright) > W * H / 100);
+	obs_source_set_muted(input, true);
+	auto muted = settle(true, 75);
+	(void)muted;
+	auto muted_start = status(viz);
+	settle(true, 100);
+	auto muted_end = status(viz);
+	printf("MILKDROP_MUTE accepted=%lld nonzero=%lld\n", muted_end.audio - muted_start.audio,
+	       muted_end.nonzero - muted_start.nonzero);
+	CHECK(muted_end.audio > muted_start.audio && muted_end.nonzero == muted_start.nonzero);
+	obs_source_set_muted(input, false);
+	auto edit = [&](auto fn) {
+		auto *s = obs_source_get_settings(viz);
+		fn(s);
+		obs_source_update(viz, s);
+		obs_data_release(s);
+	};
+	const std::string constant = std::string(argv[3]) + "/constant.milk";
+	std::ofstream(constant)
+		<< "[preset00]\nfDecay=0\nzoom=1\nrot=0\nwarp=0\nwave_a=0\nob_size=0.08\nob_r=0.2\nob_g=0.7\nob_b=0.5\nob_a=1\n";
+	edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_file", constant.c_str()); });
+	auto prior = settle(false, 80);
+	edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_file", "/not-found-test.milk"); });
+	auto rejected = settle(false, 65);
+	auto invalid = status(viz);
+	printf("MILKDROP_REJECT active=%d changed=%zu error=%s\n", invalid.preset, changed(prior, rejected),
+	       invalid.error.c_str());
+	auto green = [](const Frame &frame) {
+		size_t count = 0;
+		for (size_t i = 0; i < frame.size(); i += 4)
+			count += frame[i + 1] > 75 && frame[i + 1] > frame[i] + 25 && frame[i + 1] > frame[i + 2] + 12;
+		return count;
+	};
+	printf("MILKDROP_RETAIN green=%zu/%zu opaque=%zu/%zu\n", green(prior), green(rejected), opaque(prior),
+	       opaque(rejected));
+	CHECK(!invalid.error.empty() && invalid.preset == 3 && green(prior) > W * H / 50 &&
+	      green(rejected) > W * H / 50 && opaque(rejected) > W * H * 9 / 10);
+	const std::string textured = std::string(argv[3]) + "/external.milk";
+	std::ofstream(textured)
+		<< "[preset00]\nshapecode_0_enabled=1\nshapecode_0_textured=1\nshapecode_0_image=not-allowed\n";
+	edit([&](obs_data_t *s) { obs_data_set_string(s, "milkdrop_file", textured.c_str()); });
+	auto rejected_texture = settle(false, 55);
+	auto ts = status(viz);
+	CHECK(ts.preset == 3 && ts.error.find("External Milkdrop shape textures") != std::string::npos &&
+	      opaque(rejected_texture) > W * H * 9 / 10);
+	printf("MILKDROP_EXTERNAL_TEXTURE_REJECTED=1\n");
+	edit([&](obs_data_t *s) { obs_data_set_int(s, "milkdrop_preset", 1); });
+	auto next = settle(false, 100);
+	CHECK(status(viz).preset == 1 && status(viz).error.empty() && changed(prior, next) > W * H / 100);
+	edit([&](obs_data_t *s) { obs_data_set_int(s, "source_renderer", 0); });
+	auto stopped = settle(false, 60);
+	(void)stopped;
+	auto native = status(viz);
+	CHECK(!native.selected);
+	auto *saved = obs_source_get_settings(viz);
+	CHECK(std::string(obs_data_get_string(saved, "shader_file")) == "shaders/root/source.phosphor_scope.effect");
+	obs_data_release(saved);
+	auto at = native.rendered;
+	std::this_thread::sleep_for(150ms);
+	CHECK(status(viz).rendered == at);
+	edit([&](obs_data_t *s) {
+		obs_data_set_int(s, "source_renderer", 1);
+		obs_data_set_int(s, "milkdrop_preset", 2);
+	});
+	auto again = settle(false, 100);
+	CHECK(status(viz).selected && status(viz).preset == 2 && opaque(again) > W * H * 9 / 10);
+	edit([&](obs_data_t *s) {
+		obs_data_set_int(s, "milkdrop_auto", 1);
+		obs_data_set_double(s, "milkdrop_duration", 2.0);
+	});
+	settle(false, 310);
+	auto cycled = status(viz);
+	printf("MILKDROP_CYCLE preset=%d\n", cycled.preset);
+	CHECK(cycled.preset != 2 && cycled.error.empty());
+	// No selected input uses the same default OBS mix, not a second recorder.
+	edit([&](obs_data_t *s) {
+		obs_data_set_string(s, "audio_source", "");
+		obs_data_set_int(s, "milkdrop_auto", 0);
+	});
+	auto mix_before = status(viz);
+	settle(true, 120);
+	auto mix_after = status(viz);
+	printf("MILKDROP_MIX accepted=%lld nonzero=%lld\n", mix_after.audio - mix_before.audio,
+	       mix_after.nonzero - mix_before.nonzero);
+	CHECK(mix_after.audio > mix_before.audio && mix_after.nonzero > mix_before.nonzero);
+	// Hiding the last showing reference retires its context; native mode and
+	// source state remain available when it is shown again.
+	obs_set_output_source(0, nullptr);
+	obs_source_dec_showing(viz);
+	std::this_thread::sleep_for(250ms);
+	auto hidden = status(viz).rendered;
+	std::this_thread::sleep_for(200ms);
+	CHECK(status(viz).rendered == hidden);
+	obs_source_inc_showing(viz);
+	obs_set_output_source(0, viz);
+	auto restored = settle(true, 100);
+	CHECK(status(viz).rendered > hidden && opaque(restored) > W * H * 9 / 10);
+	printf("MILKDROP_VISIBILITY_PASS=1\n");
+	printf("MILKDROP_SOURCE_PASS=1 pcm=%lld rendered=%lld uploaded=%lld\n", status(viz).audio, status(viz).rendered,
+	       status(viz).uploaded);
+	// Release the capturing source while the input is still valid. Drain
+	// source-owned deferred UI tasks and observe actual worker destruction.
+	obs_set_output_source(0, nullptr);
+	obs_source_dec_showing(viz);
+	obs_source_remove(viz);
+	obs_source_release(viz);
+	drain_ui();
+	obs_wait_for_destroy_queue();
+	drain_ui();
+	obs_set_output_source(1, nullptr);
+	obs_source_dec_showing(input);
+	obs_source_remove(input);
+	obs_source_release(input);
+	obs_wait_for_destroy_queue();
+	drain_ui();
+	obs_shutdown();
+	printf("MILKDROP_TEARDOWN_PASS=1\n");
+	return 0;
+}

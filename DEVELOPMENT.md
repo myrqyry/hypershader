@@ -712,9 +712,8 @@ interaction, not shader rendering.
 ## projectM integration qualification
 
 The [Milkdrop integration decision](docs/projectm-integration.md)
-documents upstream licensing and renderer ownership, the future native
+documents upstream licensing and renderer ownership, the integrated Linux
 source boundary, and the reproducible Linux proof. The standalone
 `scripts/verify-projectm-bridge.sh` executable qualifies actual projectM
 4.1.8 rendering and real OBS texture draws without changing or installing
-the production plugin. It is a developer qualification, not a selectable
-runtime effect.
+the production plugin. The standalone proof does not modify the production module. The integrated mode has its own isolated libobs test, `scripts/verify-milkdrop-source.sh`. CMake automatically builds the pinned and texture-bounded projectM source on Linux.

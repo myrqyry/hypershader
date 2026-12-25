@@ -5,7 +5,6 @@ include af70600c6d1ba1a6ed8ea72b521c6450af462548 data/licenses/FastNoise2.txt
 include 46a7412f68fe302ab3bd1aaf948fc48cf51669ad data/licenses/FastSIMD.txt
 include 1b8a5cdd20283d6673d4fcc0c0cbbce7eb919d8d data/licenses/GPL-2.0.txt
 include acb5a9a1ed3719af63a06d1c0e8017803caf562b data/licenses/QtNodes.txt
-include 996f8a5f837c07342cc3e2dd12adb342d5c84fa4 data/licenses/README.md
 include 5d5aa43b31fb66518928371bf2dec7d6adf1fd86 data/licenses/TinyExpr.txt
 include d159169d1050894d3ea3b98e1c965c4058208fe1 data/licenses/Shadertastic.txt
 include e8ed948694fbfff14b1a7ebdea9da16b5917aad0 data/licenses/TransitionFX.txt
@@ -398,3 +397,9 @@ include 8d1b5e68bdcd8c18499016ecc5c1f19dcba0549d data/shaders/root/gen_seven_cha
 include 5adb6a4d79119a7d61ef3bbcea02bc3be70a1dd9 data/shaders/root/previews/optical_halation-f8557a817cb27d14.png
 include fdb74988e29bc29230efb38f1a0426fef05792b8 data/shaders/root/previews/source.lookdev_splat_bokeh-fc7c2182fff0e5aa.png
 include 7573617f41d2ab4c14513064c0fde363e5990a5b data/shaders/root/previews/filter.xmas_hearth_halation-deec1d585a872ddd.png
+include ab27262664aeb484ddbbc8e8024df33a60cc8458 data/licenses/README.md
+include 1b55fd7f98ce34a0bdc2cd67c1b55fe2c0c9f3fc data/licenses/projectm/GLM.txt
+include e80ac68d8fa06a87ff1dcbc1da1f9108a7831482 data/licenses/projectm/LGPL-2.1.txt
+include 2bf1e7f7c3a83ebb4a41a5105042867e5c7ae27f data/licenses/projectm/NOTICE.txt
+include 7439620b25297ed06a2151f6136997972e3f642d data/licenses/projectm/hlslparser-MIT.txt
+include c44aebaa7e4ff16712f6ab32a9d1c0c62b568128 data/licenses/projectm/projectm-eval-MIT.txt

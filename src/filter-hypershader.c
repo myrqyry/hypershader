@@ -1625,6 +1625,7 @@ static void filter_destroy(void *data)
 		stop_obs_audio_connection(s);
 	}
 	stop_source_audio_connection(s);
+	hs_milkdrop_stop(s->milkdrop);
 
 	log_debug_direct("filter_destroy: Cleanup FFT");
 	/* hyper_audio_destroy handles all audio resource cleanup (including pthread primitives) */
@@ -1633,6 +1634,7 @@ static void filter_destroy(void *data)
 	log_debug_direct("filter_destroy: Cleanup Graphics");
 	/* 4. Graphics resources (enter/leave graphics context) */
 	obs_enter_graphics();
+	hs_milkdrop_destroy(s->milkdrop);s->milkdrop=NULL;
 
 	if (s->mp_runner) {
 		log_debug_direct("filter_destroy: mp_destroy start");
@@ -2429,7 +2431,7 @@ static void hs_source_audio_defaults(struct hypershader_data *s, obs_data_t *set
     bool texture = path &&
         (strcmp(path, "shaders/root/source.phosphor_scope.effect") == 0 ||
          strcmp(path, "shaders/root/source.spectral_strata.effect") == 0);
-    bool audio = texture || (path &&
+    bool audio = obs_data_get_int(settings,"source_renderer")==1 || texture || (path &&
         strcmp(path, "shaders/root/source.audio_spectrum_orbit.effect") == 0);
     obs_data_set_default_bool(settings, "enable_sound", audio);
     obs_data_set_default_int(settings, "input_mode",
@@ -2663,13 +2665,26 @@ static void filter_update(void *data, obs_data_t *settings)
 		s->source_height = h;
 	}
 
-	/* Read input mode and optional audio source */
-	s->input_mode = (int)obs_data_get_int(settings, "input_mode");
+	/* Milkdrop remains one native source mode, with the existing PCM routing. */
+    const bool milkdrop=s->kind==HYPER_KIND_SOURCE&&obs_data_get_int(settings,"source_renderer")==1;
+    atomic_store_explicit(&s->milkdrop_selected,milkdrop,memory_order_release);
+    if(s->kind==HYPER_KIND_SOURCE){
+        hs_milkdrop_configure(s->milkdrop,milkdrop,obs_data_get_bool(settings,"enable_sound"),
+          s->source_width,s->source_height,(int)obs_data_get_int(settings,"milkdrop_fps"),
+          (int)obs_data_get_int(settings,"milkdrop_preset"),obs_data_get_string(settings,"milkdrop_file"),
+          (int)obs_data_get_int(settings,"milkdrop_auto"),obs_data_get_double(settings,"milkdrop_duration"),
+          obs_data_get_double(settings,"milkdrop_fade"));
+        hs_milkdrop_visible(s->milkdrop,obs_source_showing(s->context));
+    }
+    /* Read input mode and optional audio source */
+    s->input_mode = (int)obs_data_get_int(settings, "input_mode");
 	const char *audio_src = obs_data_get_string(settings, "audio_source");
 	bool audio_source_changed = (s->audio_source == NULL) != (audio_src == NULL || !audio_src[0]) ||
 		(s->audio_source && audio_src && strcmp(s->audio_source, audio_src) != 0);
-	if (audio_source_changed)
+	if (audio_source_changed) {
 		stop_source_audio_connection(s);
+		hs_milkdrop_audio_epoch(s->milkdrop);
+	}
 	bfree(s->audio_source);
 	s->audio_source = audio_src && audio_src[0] ? bstrdup(audio_src) : NULL;
 
@@ -2697,23 +2712,23 @@ static void filter_update(void *data, obs_data_t *settings)
 	/* A normal video filter can be audio-reactive when its explicit
 	 * Enable Sound setting is on. Do not require switching the filter to
 	 * the unrelated Audio input mode (which breaks video usage). */
-	const bool wants_audio = s->input_mode == INPUT_MODE_AUDIO ||
+	const bool wants_audio = (!milkdrop && s->input_mode == INPUT_MODE_AUDIO) || (milkdrop && s->sound_enabled) ||
 		(s->sound_enabled && s->audio_source);
 	const bool wants_source_audio = s->sound_enabled && s->audio_source;
-	const bool wants_mix_audio = !wants_source_audio && s->input_mode == INPUT_MODE_AUDIO;
+	const bool wants_mix_audio = !wants_source_audio && (milkdrop ? s->sound_enabled : s->input_mode == INPUT_MODE_AUDIO);
 
 	/* Disconnect the previous mix before changing the mix index: the
 	 * callback must be removed from exactly the mix it subscribed to. */
-	if (s->audio_connected && s->audio_mix_idx != (size_t)mix)
+	if (s->audio_connected && s->audio_mix_idx != (size_t)mix) {
 		stop_obs_audio_connection(s);
+		hs_milkdrop_audio_epoch(s->milkdrop);
+	}
 	s->audio_mix_idx = (size_t)mix;
 
 	/* Enable Sound routes the selected source, not the entire OBS mix.
 	 * Audio input mode retains its separately selected mix behavior. */
-	if (!wants_mix_audio && s->audio_connected)
-		stop_obs_audio_connection(s);
-	if (!wants_source_audio && s->source_audio_connected)
-		stop_source_audio_connection(s);
+	if (!wants_mix_audio && s->audio_connected) {stop_obs_audio_connection(s);hs_milkdrop_audio_epoch(s->milkdrop);}
+	if (!wants_source_audio && s->source_audio_connected) {stop_source_audio_connection(s);hs_milkdrop_audio_epoch(s->milkdrop);}
 	if (wants_source_audio && !s->source_audio_connected)
 		start_source_audio_connection(s);
 	if (wants_mix_audio && !s->audio_connected)
@@ -3091,6 +3106,8 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
     s->transport_driver = hs_transport_driver_create();
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
+	atomic_init(&s->milkdrop_selected,false);
+	if(kind==HYPER_KIND_SOURCE)s->milkdrop=hs_milkdrop_create();
 	s->scene = NULL;
 
 	/* Configurable source dimensions (only meaningful for HYPER_KIND_SOURCE) */
@@ -3327,10 +3344,24 @@ static void *filter_create_wrapper(obs_data_t *settings, obs_source_t *context)
 	return s;
 }
 
+static void hs_milkdrop_proc(void *data,calldata_t *args){
+    struct hypershader_data *s=data;
+    hs_milkdrop_status st={0};hs_milkdrop_status_get(s->milkdrop,&st);
+    calldata_set_bool(args,"available",hs_milkdrop_available());
+    calldata_set_bool(args,"selected",atomic_load(&s->milkdrop_selected));
+    calldata_set_int(args,"rendered",st.rendered);calldata_set_int(args,"uploaded",st.uploaded);
+    calldata_set_int(args,"audio_frames",st.audio_frames);calldata_set_int(args,"nonzero_frames",st.nonzero_frames);calldata_set_int(args,"active_preset",st.active_preset);
+    calldata_set_string(args,"error",st.error);
+}
 static void *source_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
-	return hypershader_create(settings, context, HYPER_KIND_SOURCE);
+    struct hypershader_data *s=hypershader_create(settings,context,HYPER_KIND_SOURCE);
+    if(s)proc_handler_add(obs_source_get_proc_handler(context),
+      "void hypershader_milkdrop_status_v1(out bool available, out bool selected, out int rendered, out int uploaded, out int audio_frames, out int nonzero_frames, out int active_preset, out string error)",hs_milkdrop_proc,s);
+    return s;
 }
+static void source_show(void *data){struct hypershader_data*s=data;if(s)hs_milkdrop_visible(s->milkdrop,true);}
+static void source_hide(void *data){struct hypershader_data*s=data;if(s)hs_milkdrop_visible(s->milkdrop,false);}
 
 static void *transition_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
@@ -7021,7 +7052,8 @@ static enum gs_color_space source_get_color_space(void *data, size_t count, cons
 	/* Source has no filter target, so use the preferred pipeline space
 	   or default to sRGB for maximum compatibility. HDR-aware shaders
 	   can return GS_CS_SRGB_16F here if they handle extended range. */
-	UNUSED_PARAMETER(data);
+	struct hypershader_data*s=data;
+	if(s&&atomic_load(&s->milkdrop_selected))return GS_CS_SRGB;
 	if (count > 0 && preferred)
 		return preferred[0];
 	return GS_CS_SRGB;
@@ -7066,8 +7098,14 @@ static void source_video_render(void *data, gs_effect_t *effect)
 
 	uint32_t width = obs_source_get_width(s->context);
 	uint32_t height = obs_source_get_height(s->context);
-
-	/* Single mutex scope for shader state access */
+    if(atomic_load_explicit(&s->milkdrop_selected,memory_order_acquire)){
+        const uint64_t revision=hs_milkdrop_status_revision(s->milkdrop);
+        if(revision!=s->milkdrop_status_seen){s->milkdrop_status_seen=revision;schedule_property_refresh(s);}
+        hs_milkdrop_draw(s->milkdrop,width,height);
+        update_performance_stats(s,(double)(os_gettime_ns()-start_time)/1000000.0);
+        return;
+    }
+    /* Single mutex scope for shader state access */
 	/* pthread_mutex_lock(&s->mutex); - REMOVED (High Contention) */
 
 	update_shader_uniforms(s, width, height);
@@ -7189,6 +7227,7 @@ struct obs_source_info hypershader_source_info = {
 	.update = filter_update,
 	.video_tick = filter_tick,
 	.video_render = source_video_render,
+    .show=source_show,.hide=source_hide,
 	.get_width = source_get_width,
 	.get_height = source_get_height,
 	.get_properties = hyper_ui_get_source_properties,
