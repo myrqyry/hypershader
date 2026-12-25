@@ -717,3 +717,5 @@ source boundary, and the reproducible Linux proof. The standalone
 `scripts/verify-projectm-bridge.sh` executable qualifies actual projectM
 4.1.8 rendering and real OBS texture draws without changing or installing
 the production plugin. The standalone proof does not modify the production module. The integrated mode has its own isolated libobs test, `scripts/verify-milkdrop-source.sh`. CMake automatically builds the pinned and texture-bounded projectM source on Linux.
+
+The public preset catalog uses the existing libcurl transport. Run `scripts/test-milkdrop-catalog.sh` for deterministic path, index, blob, cache and offline tests, and the live catalog integration workflow described in the Milkdrop integration document for the actual upstream/OBS path.

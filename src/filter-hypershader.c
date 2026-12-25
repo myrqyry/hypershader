@@ -1625,6 +1625,8 @@ static void filter_destroy(void *data)
 		stop_obs_audio_connection(s);
 	}
 	stop_source_audio_connection(s);
+	hs_milkdrop_catalog_destroy(s->milkdrop_catalog);
+    s->milkdrop_catalog=NULL;
 	hs_milkdrop_stop(s->milkdrop);
 
 	log_debug_direct("filter_destroy: Cleanup FFT");
@@ -3107,7 +3109,14 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	s->effect_hotkeys = OBS_INVALID_HOTKEY_PAIR_ID;
 	s->kind = kind;
 	atomic_init(&s->milkdrop_selected,false);
-	if(kind==HYPER_KIND_SOURCE)s->milkdrop=hs_milkdrop_create();
+	if(kind==HYPER_KIND_SOURCE){
+        s->milkdrop=hs_milkdrop_create();
+        if(hs_milkdrop_catalog_available()){
+            char *dir=obs_module_config_path("milkdrop-presets");
+            s->milkdrop_catalog=hs_milkdrop_catalog_create(dir,context);
+            bfree(dir);
+        }
+    }
 	s->scene = NULL;
 
 	/* Configurable source dimensions (only meaningful for HYPER_KIND_SOURCE) */
@@ -7101,6 +7110,8 @@ static void source_video_render(void *data, gs_effect_t *effect)
     if(atomic_load_explicit(&s->milkdrop_selected,memory_order_acquire)){
         const uint64_t revision=hs_milkdrop_status_revision(s->milkdrop);
         if(revision!=s->milkdrop_status_seen){s->milkdrop_status_seen=revision;schedule_property_refresh(s);}
+        const uint64_t catalog_revision=hs_milkdrop_catalog_revision(s->milkdrop_catalog);
+        if(catalog_revision!=s->milkdrop_catalog_seen){s->milkdrop_catalog_seen=catalog_revision;schedule_property_refresh(s);}
         hs_milkdrop_draw(s->milkdrop,width,height);
         update_performance_stats(s,(double)(os_gettime_ns()-start_time)/1000000.0);
         return;

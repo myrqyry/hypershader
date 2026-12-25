@@ -13,6 +13,7 @@
 #include "channel_image_compat.h"
 #include "channel_image_worker.h"
 #include "visualizer/milkdrop.h"
+#include "visualizer/milkdrop_catalog.h"
 #include <pthread.h>
 #include <util/darray.h>
 #include <string.h>
@@ -253,6 +254,8 @@ struct hypershader_data {
 	int source_height;
 	atomic_bool milkdrop_selected;
 	hs_milkdrop *milkdrop;
+    hs_milkdrop_catalog *milkdrop_catalog;
+    uint64_t milkdrop_catalog_seen; /* render lane only */
     uint64_t milkdrop_status_seen; /* render lane only */
 
 	/* Internal */

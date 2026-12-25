@@ -35,6 +35,29 @@ macOS retain Native Shader; Milkdrop is not yet qualified there.
 Do not treat local qualification as a public binary-release rights
 clearance or arbitrary untrusted preset sandbox.
 
+## Public preset catalog
+
+Choose **Load public preset catalog** under the renderer controls. The
+[projectM Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop)
+collection is indexed from the pinned GitHub tree at
+`0180df21f5e0bd39b9060cc5de420ed2f1f9e509`. Search matches titles,
+authors and category paths (up to 200 visible results); select a preset,
+click **Download selected preset**, then **Use downloaded preset**.
+Downloaded presets remain local; saved preset paths continue to work
+offline. The pinned index is cached for offline browsing and loaded
+only when requested. No network call is made when OBS opens a source.
+
+The HTTPS worker accepts only the named upstream repository paths,
+bounds catalog and preset sizes, checks the Git blob identity, rejects
+symlinks and writes individual cached files atomically. It does not
+touch the render thread. The actual user-selected preset is passed to
+the same local import renderer with the same texture restrictions.
+Public availability is not a grant of redistribution rights: the
+collection's [license note](https://github.com/projectM-visualizer/presets-cream-of-the-crop/blob/master/LICENSE.md)
+describes the incomplete original author records. The plugin neither
+bundles nor republishes preset files. Download and use only presets
+you trust; the renderer is not an arbitrary untrusted-shader sandbox.
+
 ## Architecture decision
 
 Use the existing **hypershader Source** experience, with an integrated
@@ -81,9 +104,7 @@ platform/API ownership and synchronization are tested. Do not describe a
 GPU-only path, alpha compositing, HDR output or arbitrary preset support
 as qualified without the corresponding evidence.
 
-Expose local `.milk` import, a searchable collection, next/previous,
-random and timed/beat-driven changes, fade duration, resolution and
-update-rate cap, plus an ordinary OBS hotkey surface. Reuse HyperShader's
+The local `.milk` import, searchable public catalog, explicit download/use, timed/beat-driven built-in changes, fade duration, resolution and update-rate cap share normal source properties. Collection next/previous, random and hotkeys are not part of the current contract. Reuse HyperShader's
 existing beat/bar telemetry for host selection policy instead of duplicating
 a separate user-visible audio setup. The PCM input needed by projectM is
 not the same as the existing eight-band or waveform texture.
@@ -166,7 +187,14 @@ HYPERSHADER_MODULE=/path/to/hypershader.so \
 HYPERSHADER_DATA=/path/to/data scripts/verify-milkdrop-source.sh
 ```
 
-Remaining work: collection folder browsing and manual next/previous,
+The live catalog integration test is explicitly network-dependent:
+`HS_MILKDROP_CATALOG_LIVE=1 HS_MILKDROP_TEST_TIMEOUT=120` with the same
+command. It exercises the real OBS properties, indexes 9,795 entries,
+fetches one preset, verifies its 949-byte cache file by Git blob hash,
+loads it through the normal custom preset path and reads an opaque frame.
+The deterministic offline backend test is `scripts/test-milkdrop-catalog.sh`.
+
+Remaining work: collection-wide cycling and manual next/previous,
 verified beat-onset-specific cuts, dual-presets and `.milk2` import,
 safe local texture support, independently qualified Windows/macOS
 context backends and publication review. This mode does not claim those

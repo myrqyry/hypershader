@@ -1721,6 +1721,8 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     set_property_visible_if_present(props,"milkdrop_fade",false);
     set_property_visible_if_present(props,"milkdrop_status",false);
     set_property_visible_if_present(props,"milkdrop_reload",false);
+    const char *catalog_props[]={"milkdrop_catalog_info","milkdrop_catalog_refresh","milkdrop_catalog_search","milkdrop_catalog_entry","milkdrop_catalog_download","milkdrop_catalog_use","milkdrop_catalog_status"};
+    for(size_t i=0;i<sizeof(catalog_props)/sizeof(*catalog_props);i++)set_property_visible_if_present(props,catalog_props[i],false);
     bool audio_required = false;
 	bool sight_required = false;
 	bool channels[CHANNEL_COUNT] = {0};
@@ -1844,6 +1846,33 @@ static void sync_ui_visibility(struct hypershader_data *s, obs_properties_t *pro
 static bool milkdrop_reload_clicked(obs_properties_t *props,obs_property_t *p,void *data){
     UNUSED_PARAMETER(props);UNUSED_PARAMETER(p);
     struct hypershader_data*s=data;if(s)hs_milkdrop_reload(s->milkdrop);return false;
+}
+static bool milkdrop_catalog_refresh_clicked(obs_properties_t *props,obs_property_t *p,void *data){
+    UNUSED_PARAMETER(props);UNUSED_PARAMETER(p);
+    struct hypershader_data*s=data;
+    return s&&hs_milkdrop_catalog_refresh(s->milkdrop_catalog);
+}
+static bool milkdrop_catalog_search_changed(void *priv,obs_properties_t *props,obs_property_t *p,obs_data_t *settings){
+    UNUSED_PARAMETER(p);struct hypershader_data*s=priv;
+    if(s)hs_milkdrop_catalog_populate(s->milkdrop_catalog,obs_properties_get(props,"milkdrop_catalog_entry"),
+        obs_data_get_string(settings,"milkdrop_catalog_search"),obs_data_get_string(settings,"milkdrop_catalog_entry"));
+    return true;
+}
+static bool milkdrop_catalog_download_clicked(obs_properties_t *props,obs_property_t *p,void *data){
+    UNUSED_PARAMETER(props);UNUSED_PARAMETER(p);
+    struct hypershader_data*s=data;if(!s)return false;
+    obs_data_t*settings=obs_source_get_settings(s->context);
+    bool started=hs_milkdrop_catalog_download(s->milkdrop_catalog,obs_data_get_string(settings,"milkdrop_catalog_entry"));
+    obs_data_release(settings);return started;
+}
+static bool milkdrop_catalog_use_clicked(obs_properties_t *props,obs_property_t *p,void *data){
+    UNUSED_PARAMETER(props);UNUSED_PARAMETER(p);
+    struct hypershader_data*s=data;if(!s)return false;
+    obs_data_t*settings=obs_source_get_settings(s->context);
+    char path[4096];
+    const bool found=hs_milkdrop_catalog_cached(s->milkdrop_catalog,obs_data_get_string(settings,"milkdrop_catalog_entry"),path,sizeof(path));
+    if(found){obs_data_set_int(settings,"milkdrop_preset",3);obs_data_set_string(settings,"milkdrop_file",path);obs_source_update(s->context,settings);}
+    obs_data_release(settings);return found;
 }
 static bool milkdrop_mode_changed(void *priv,obs_properties_t*props,obs_property_t*p,obs_data_t*settings){
     UNUSED_PARAMETER(p);
@@ -3247,6 +3276,8 @@ void hyper_ui_get_source_defaults(obs_data_t *settings)
     obs_data_set_default_int(settings,"source_renderer",0);
     obs_data_set_default_int(settings,"milkdrop_preset",0);
     obs_data_set_default_string(settings,"milkdrop_file","");
+    obs_data_set_default_string(settings,"milkdrop_catalog_search","");
+    obs_data_set_default_string(settings,"milkdrop_catalog_entry","");
     obs_data_set_default_int(settings,"milkdrop_fps",60);
     obs_data_set_default_int(settings,"milkdrop_auto",0);
     obs_data_set_default_double(settings,"milkdrop_duration",20.0);
@@ -3374,6 +3405,22 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
         obs_property_t *milkfile=obs_properties_add_path(props,"milkdrop_file","Milkdrop preset file",OBS_PATH_FILE,"Milkdrop (*.milk)",NULL);
         obs_property_set_long_description(milkfile,"Trusted local texture-free .milk presets only. External textures and .milk2 double presets are not supported.");
         obs_properties_add_button2(props,"milkdrop_reload","Reload preset",milkdrop_reload_clicked,data);
+        if(hs_milkdrop_catalog_available()){
+            obs_properties_add_text(props,"milkdrop_catalog_info","Public catalog: projectM Cream of the Crop. Presets are downloaded individually from upstream; author licenses vary. Only load presets you trust. External textures are unsupported.",OBS_TEXT_INFO);
+            obs_properties_add_button2(props,"milkdrop_catalog_refresh","Load public preset catalog",milkdrop_catalog_refresh_clicked,data);
+            obs_property_t *search=obs_properties_add_text(props,"milkdrop_catalog_search","Search catalog (first 200 results)",OBS_TEXT_DEFAULT);
+            obs_property_set_modified_callback2(search,milkdrop_catalog_search_changed,data);
+            obs_property_t *entries=obs_properties_add_list(props,"milkdrop_catalog_entry","Public preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+            obs_data_t *catalog_settings=s&&s->context?obs_source_get_settings(s->context):NULL;
+            hs_milkdrop_catalog_populate(s?s->milkdrop_catalog:NULL,entries,
+                catalog_settings?obs_data_get_string(catalog_settings,"milkdrop_catalog_search"):"",
+                catalog_settings?obs_data_get_string(catalog_settings,"milkdrop_catalog_entry"):"");
+            if(catalog_settings)obs_data_release(catalog_settings);
+            obs_properties_add_button2(props,"milkdrop_catalog_download","Download selected preset",milkdrop_catalog_download_clicked,data);
+            obs_properties_add_button2(props,"milkdrop_catalog_use","Use downloaded preset",milkdrop_catalog_use_clicked,data);
+            char catalog_status[1200];hs_milkdrop_catalog_status(s?s->milkdrop_catalog:NULL,catalog_status,sizeof(catalog_status));
+            obs_properties_add_text(props,"milkdrop_catalog_status",catalog_status,OBS_TEXT_INFO);
+        }
         obs_properties_add_int_slider(props,"milkdrop_fps","Render FPS",15,60,1);
         obs_property_t *cycle=obs_properties_add_list(props,"milkdrop_auto","Preset cycling",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
         obs_property_list_add_int(cycle,"Hold",0);obs_property_list_add_int(cycle,"Timed",1);obs_property_list_add_int(cycle,"Beat / timed",2);

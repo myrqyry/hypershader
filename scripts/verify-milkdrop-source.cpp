@@ -6,10 +6,13 @@
 #include <util/platform.h>
 #include <graphics/graphics.h>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -322,6 +325,67 @@ int main(int argc, char **argv)
 	auto restored = settle(true, 100);
 	CHECK(status(viz).rendered > hidden && opaque(restored) > W * H * 9 / 10);
 	printf("MILKDROP_VISIBILITY_PASS=1\n");
+    if(std::getenv("HS_MILKDROP_CATALOG_LIVE")){
+        const std::string chosen="Supernova/Radiate/Geiss - 3D - Luz.milk";
+        auto button=[&](const char *key){
+            auto *props=obs_source_properties(viz);
+            auto *p=props?obs_properties_get(props,key):nullptr;
+            bool result=p&&obs_property_visible(p)&&obs_property_button_clicked(p,viz);
+            if(props)obs_properties_destroy(props);
+            return result;
+        };
+        auto catalog_status=[&](){
+            auto *props=obs_source_properties(viz);
+            auto *p=props?obs_properties_get(props,"milkdrop_catalog_status"):nullptr;
+            std::string status=p?obs_property_description(p):"missing";
+            if(props)obs_properties_destroy(props);return status;
+        };
+        obs_set_output_source(0,nullptr);
+        obs_source_dec_showing(viz);
+        std::atomic<int> catalog_updates{0};
+        auto *signals=obs_source_get_signal_handler(viz);
+        auto catalog_notify=+[](void*data,calldata_t*){static_cast<std::atomic<int>*>(data)->fetch_add(1);};
+        signal_handler_connect(signals,"update_properties",catalog_notify,&catalog_updates);
+        CHECK(button("milkdrop_catalog_refresh"));
+        std::string catalog_text;
+        for(int i=0;i<220;i++){
+            std::this_thread::sleep_for(100ms);drain_ui();
+            catalog_text=catalog_status();
+            if(catalog_text.find("presets indexed")!=std::string::npos)break;
+        }
+        printf("MILKDROP_CATALOG_STATUS %s\n",catalog_text.c_str());
+        CHECK(catalog_text.find("9795 presets indexed")!=std::string::npos);
+        drain_ui();
+        CHECK(catalog_updates.load()>0);
+        signal_handler_disconnect(signals,"update_properties",catalog_notify,&catalog_updates);
+        obs_source_inc_showing(viz);
+        obs_set_output_source(0,viz);
+        edit([&](obs_data_t*s){obs_data_set_string(s,"milkdrop_catalog_search","Geiss - 3D - Luz");});
+        auto *props=obs_source_properties(viz);
+        auto *list=obs_properties_get(props,"milkdrop_catalog_entry");
+        bool found=false;
+        for(size_t i=0;i<obs_property_list_item_count(list);i++)
+            found|=chosen==obs_property_list_item_string(list,i);
+        obs_properties_destroy(props);CHECK(found);
+        edit([&](obs_data_t*s){obs_data_set_string(s,"milkdrop_catalog_entry",chosen.c_str());});
+        CHECK(!button("milkdrop_catalog_use"));
+        CHECK(button("milkdrop_catalog_download"));
+        for(int i=0;i<220;i++){
+            std::this_thread::sleep_for(100ms);drain_ui();catalog_text=catalog_status();
+            if(catalog_text.find("Downloaded:")!=std::string::npos)break;
+        }
+        printf("MILKDROP_CATALOG_DOWNLOAD %s\n",catalog_text.c_str());
+        CHECK(catalog_text.find("Downloaded:")==0);
+        CHECK(button("milkdrop_catalog_use"));
+        auto *remote_settings=obs_source_get_settings(viz);
+        std::string file=obs_data_get_string(remote_settings,"milkdrop_file");
+        CHECK(obs_data_get_int(remote_settings,"milkdrop_preset")==3);
+        obs_data_release(remote_settings);
+        CHECK(std::filesystem::path(file).filename()=="ce2ab33773db6ccca9520ffd1ae2a0a56cf20332.milk"&&std::filesystem::file_size(file)==949);
+        auto remote_frame=settle(true,150);
+        CHECK(status(viz).preset==3&&status(viz).error.empty()&&opaque(remote_frame)>W*H*9/10);
+        printf("MILKDROP_CATALOG_RENDER_PASS=1 bytes=949 alpha=%zu\n",opaque(remote_frame));
+    }
 	printf("MILKDROP_SOURCE_PASS=1 pcm=%lld rendered=%lld uploaded=%lld\n", status(viz).audio, status(viz).rendered,
 	       status(viz).uploaded);
 	// Release the capturing source while the input is still valid. Drain

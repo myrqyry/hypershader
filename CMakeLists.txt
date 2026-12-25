@@ -74,6 +74,7 @@ set(
   src/jsmn.c
   src/hyper_ui.c
   src/visualizer/milkdrop.cpp
+  src/visualizer/milkdrop_catalog.cpp
   src/audio/audio_processor.c
     src/audio/music_timing.c
   src/hyper_audio.c
@@ -192,7 +193,12 @@ if(OS_LINUX)
   endif()
 endif()
 
-find_package(CURL QUIET)
+if(OS_LINUX)
+  # The Linux Milkdrop catalog is an ordinary source feature, not an opt-in.
+  find_package(CURL REQUIRED)
+else()
+  find_package(CURL QUIET)
+endif()
 if(CURL_FOUND)
   message(STATUS "libcurl found — enabling URL import")
   target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CURL_INCLUDE_DIRS})

@@ -151,6 +151,9 @@ def verify_catalog(binary, data, prefix, work, env, minimum):
     print(f"Verified {len(rows)} shipped effect render contracts")
     run("bash", ROOT / "scripts/verify-beauty-gpu.sh", env=env)
     run("bash", ROOT / "scripts/verify-optical-halation-gpu.sh", data, env=env)
+    run("bash", ROOT / "scripts/test-milkdrop-catalog.sh", env=env)
+    run("bash", ROOT / "scripts/verify-milkdrop-source.sh",
+        env={**env, "HYPERSHADER_MODULE": str(binary), "HYPERSHADER_DATA": str(data)})
     run("bash", ROOT / "scripts/verify-palette-vote.sh", data / "shaders/root/filter.palette_vote.effect", env=env)
     run("bash", ROOT / "scripts/verify-stream-restoration.sh", binary, data, env=env)
     env["HS_FINISH_LOG"] = str(work / "reference-finish.log")
