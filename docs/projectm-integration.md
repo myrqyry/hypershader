@@ -7,7 +7,7 @@ On Linux with an X11/XWayland OpenGL display, add the ordinary
 Choose Aurora Orbit, Ember Lines, Violet Drift, or **Custom .milk file**.
 Enable Sound uses the existing named OBS source; None listens to the
 selected OBS mix. Turn audio off for a silent visualizer. Set source
-dimensions, render FPS (15–60), Hold / Timed / Beat-timed cycling,
+dimensions, render FPS (15–60), internal render scale (25–100%), Hold / Timed / Beat-timed cycling,
 preset dwell and fade. Cycling includes the three built-in presets and verified downloaded presets. A manually selected custom file remains selected and has a Reload preset button.
 Switching back to Native Shader preserves the shader path and controls.
 
@@ -16,10 +16,15 @@ daemon, separate plugin, user-installed projectM library or network
 connection is needed at runtime. The independent context belongs to an
 asynchronous worker that pauses and retires graphics when hidden.
 The internal render is bounded to 1920 × 1080, scaled to the requested
-source dimensions. Output is opaque SDR. The status procedure
-`hypershader_milkdrop_status_v1` reports availability, selected mode,
-active preset, render/upload counters, captured and nonzero PCM frames
-and errors. Invalid preset selections retain the preceding valid preset;
+source dimensions. Internal render scale reduces that fitted size, down to
+64 pixels per axis, before the unchanged source canvas draws the texture.
+At 50%, a 1920 × 1080 internal frame becomes 960 × 540: one quarter of
+RGBA readback/upload bytes, with softer fine detail. This setting defaults
+to 100% and does not change the source dimensions or render FPS. Output is
+opaque SDR. The status procedure `hypershader_milkdrop_status_v1` reports
+availability, selected mode, active preset, render/upload counters, the
+last uploaded texture dimensions, captured and nonzero PCM frames and errors.
+This transfer-size reduction is not a measured OBS frame-time gain. Invalid preset selections retain the preceding valid preset;
 the renderer logs a specific error, visible in a reopened Properties
 dialog. No upstream preset pack or embedded artwork is included.
 

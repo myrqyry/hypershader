@@ -66,6 +66,7 @@ static obs_source_info fixture = {.id = "hs_milkdrop_pcm_fixture",
 struct Status {
 	long long rendered, uploaded, audio, nonzero;
 	long long preset;
+	long long uploaded_width, uploaded_height;
 	bool selected;
 	std::string error;
 };
@@ -80,6 +81,8 @@ static Status status(obs_source_t *s)
 		  calldata_int(&args, "audio_frames"),
 		  calldata_int(&args, "nonzero_frames"),
 		  calldata_int(&args, "active_preset"),
+		  calldata_int(&args, "uploaded_width"),
+		  calldata_int(&args, "uploaded_height"),
 		  calldata_bool(&args, "selected"),
 		  calldata_string(&args, "error") ? calldata_string(&args, "error") : ""};
 	calldata_free(&args);
@@ -223,6 +226,7 @@ int main(int argc, char **argv)
 	auto test_properties = [&]() {
 		auto *props = obs_source_properties(viz);
 		bool good = props && obs_properties_get(props, "source_renderer") &&
+			    obs_property_visible(obs_properties_get(props, "milkdrop_render_scale")) &&
 			    obs_property_visible(obs_properties_get(props, "milkdrop_file")) &&
 			    obs_property_visible(obs_properties_get(props, "audio_source")) &&
 			    !obs_property_visible(obs_properties_get(props, "preset"));
@@ -244,7 +248,7 @@ int main(int argc, char **argv)
 	fprintf(stdout, "MILKDROP_START rendered=%lld uploaded=%lld audio=%lld preset=%lld error=%s alpha=%zu\n",
 		before.rendered, before.uploaded, before.audio, before.preset, before.error.c_str(), opaque(dark));
 	CHECK(before.selected && before.preset == 3 && before.error.empty() && before.uploaded > 0 &&
-	      opaque(dark) > W * H * 9 / 10);
+	      before.uploaded_width == W && before.uploaded_height == H && opaque(dark) > W * H * 9 / 10);
 	auto bright = settle(true, 130);
 	auto after = status(viz);
 	printf("MILKDROP_PCM changed=%zu frames=%lld\n", changed(dark, bright), after.audio - before.audio);
@@ -265,6 +269,20 @@ int main(int argc, char **argv)
 		obs_source_update(viz, s);
 		obs_data_release(s);
 	};
+	const auto before_scale = status(viz).uploaded;
+	edit([&](obs_data_t *s) { obs_data_set_int(s, "milkdrop_render_scale", 50); });
+	auto scaled_frame = settle(false, 90);
+	auto scaled = status(viz);
+	CHECK(scaled.uploaded > before_scale && scaled.uploaded_width == W / 2 &&
+	      scaled.uploaded_height == H / 2 && obs_source_get_width(viz) == W &&
+	      obs_source_get_height(viz) == H && opaque(scaled_frame) > W * H * 9 / 10);
+	printf("MILKDROP_SCALE internal=%lldx%lld canvas=%dx%d\n", scaled.uploaded_width,
+	       scaled.uploaded_height, W, H);
+	edit([&](obs_data_t *s) { obs_data_set_int(s, "milkdrop_render_scale", 100); });
+	auto restored_scale_frame = settle(false, 90);
+	auto restored_scale = status(viz);
+	CHECK(restored_scale.uploaded > scaled.uploaded && restored_scale.uploaded_width == W &&
+	      restored_scale.uploaded_height == H && opaque(restored_scale_frame) > W * H * 9 / 10);
 	const std::string constant = std::string(argv[3]) + "/constant.milk";
 	std::ofstream(constant)
 		<< "[preset00]\nfDecay=0\nzoom=1\nrot=0\nwarp=0\nwave_a=0\nob_size=0.08\nob_r=0.2\nob_g=0.7\nob_b=0.5\nob_a=1\n";

@@ -2673,7 +2673,7 @@ static void filter_update(void *data, obs_data_t *settings)
     if(s->kind==HYPER_KIND_SOURCE){
         hs_milkdrop_configure(s->milkdrop,milkdrop,obs_data_get_bool(settings,"enable_sound"),
           s->source_width,s->source_height,(int)obs_data_get_int(settings,"milkdrop_fps"),
-          obs_data_get_int(settings,"milkdrop_preset"),obs_data_get_string(settings,"milkdrop_file"),
+          (int)obs_data_get_int(settings,"milkdrop_render_scale"),obs_data_get_int(settings,"milkdrop_preset"),obs_data_get_string(settings,"milkdrop_file"),
           (int)obs_data_get_int(settings,"milkdrop_auto"),obs_data_get_double(settings,"milkdrop_duration"),
           obs_data_get_double(settings,"milkdrop_fade"));
         hs_milkdrop_visible(s->milkdrop,obs_source_showing(s->context));
@@ -3361,6 +3361,7 @@ static void hs_milkdrop_proc(void *data,calldata_t *args){
     const unsigned selected=atomic_load_explicit(&s->milkdrop_selected,memory_order_acquire);
     calldata_set_bool(args,"selected",selected!=0u);
     calldata_set_int(args,"rendered",st.rendered);calldata_set_int(args,"uploaded",st.uploaded);
+    calldata_set_int(args,"uploaded_width",st.uploaded_width);calldata_set_int(args,"uploaded_height",st.uploaded_height);
     calldata_set_int(args,"audio_frames",st.audio_frames);calldata_set_int(args,"nonzero_frames",st.nonzero_frames);calldata_set_int(args,"active_preset",st.active_preset);
     calldata_set_string(args,"error",st.error);
 }
@@ -3368,7 +3369,7 @@ static void *source_create_wrapper(obs_data_t *settings, obs_source_t *context)
 {
     struct hypershader_data *s=hypershader_create(settings,context,HYPER_KIND_SOURCE);
     if(s)proc_handler_add(obs_source_get_proc_handler(context),
-      "void hypershader_milkdrop_status_v1(out bool available, out bool selected, out int rendered, out int uploaded, out int audio_frames, out int nonzero_frames, out int active_preset, out string error)",hs_milkdrop_proc,s);
+      "void hypershader_milkdrop_status_v1(out bool available, out bool selected, out int rendered, out int uploaded, out int uploaded_width, out int uploaded_height, out int audio_frames, out int nonzero_frames, out int active_preset, out string error)",hs_milkdrop_proc,s);
     return s;
 }
 static void source_show(void *data){struct hypershader_data*s=data;if(s)hs_milkdrop_visible(s->milkdrop,true);}

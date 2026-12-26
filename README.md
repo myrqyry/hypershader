@@ -235,7 +235,7 @@ hypershader is not implemented by this checkpoint.
 Choose **Renderer → Milkdrop / projectM** on a hypershader Source.
 Use three original audio-reactive presets or a trusted local texture-free
 `.milk` file, the existing audio source / OBS mix selector, render rate,
-timed/beat cycling and transitions. The renderer owns an independent
+internal render scale, timed/beat cycling and transitions. The renderer owns an independent
 bounded OpenGL worker; OBS draws its latest completed frame, with no
 separately started service. Load the public [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop) catalog, search by title, author or category, download individual presets into the normal dropdown by title and author. Downloaded presets participate in timed/beat cycling alongside the built-ins; custom local files remain a single selection. No preset pack is bundled. Switch back to Native Shader without losing
 the saved shader. The renderer is opaque SDR, up to 1080p internal

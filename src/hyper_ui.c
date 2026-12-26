@@ -1716,6 +1716,7 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
     set_property_visible_if_present(props,"milkdrop_preset",false);
     set_property_visible_if_present(props,"milkdrop_file",false);
     set_property_visible_if_present(props,"milkdrop_fps",false);
+    set_property_visible_if_present(props,"milkdrop_render_scale",false);
     set_property_visible_if_present(props,"milkdrop_auto",false);
     set_property_visible_if_present(props,"milkdrop_duration",false);
     set_property_visible_if_present(props,"milkdrop_fade",false);
@@ -3283,6 +3284,7 @@ void hyper_ui_get_source_defaults(obs_data_t *settings)
     obs_data_set_default_string(settings,"milkdrop_catalog_search","");
     obs_data_set_default_string(settings,"milkdrop_catalog_entry","");
     obs_data_set_default_int(settings,"milkdrop_fps",60);
+    obs_data_set_default_int(settings,"milkdrop_render_scale",100);
     obs_data_set_default_int(settings,"milkdrop_auto",0);
     obs_data_set_default_double(settings,"milkdrop_duration",20.0);
     obs_data_set_default_double(settings,"milkdrop_fade",1.0);
@@ -3432,6 +3434,8 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
             obs_properties_add_text(props,"milkdrop_catalog_status",catalog_status,OBS_TEXT_INFO);
         }
         obs_properties_add_int_slider(props,"milkdrop_fps","Render FPS",15,60,1);
+        obs_property_t *render_scale=obs_properties_add_int_slider(props,"milkdrop_render_scale","Internal render scale (%)",25,100,5);
+        obs_property_set_long_description(render_scale,"Reduce projectM readback and texture upload size while keeping the OBS source canvas unchanged. Lower values soften fine detail. 100% preserves the original render size.");
         obs_property_t *cycle=obs_properties_add_list(props,"milkdrop_auto","Preset cycling",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
         obs_property_list_add_int(cycle,"Hold",0);obs_property_list_add_int(cycle,"Timed",1);obs_property_list_add_int(cycle,"Beat / timed",2);
         obs_properties_add_float_slider(props,"milkdrop_duration","Preset dwell (seconds)",2,180,1);
@@ -3450,6 +3454,7 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
         obs_property_set_visible(obs_properties_get(props,"milkdrop_preset"),false);
         obs_property_set_visible(obs_properties_get(props,"milkdrop_file"),false);
         obs_property_set_visible(obs_properties_get(props,"milkdrop_fps"),false);
+        obs_property_set_visible(render_scale,false);
         obs_property_set_visible(obs_properties_get(props,"milkdrop_auto"),false);
         obs_property_set_visible(obs_properties_get(props,"milkdrop_duration"),false);
         obs_property_set_visible(obs_properties_get(props,"milkdrop_fade"),false);

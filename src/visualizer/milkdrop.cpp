@@ -350,7 +350,7 @@ public:
 
 struct hs_milkdrop {
 	std::atomic<bool> active{false}, audio{false}, visible{false}, quit{false};
-	std::atomic<uint64_t> epoch{1}, generation{1}, rendered{0}, uploaded{0}, audio_frames{0}, nonzero_frames{0},
+	std::atomic<uint64_t> epoch{1}, generation{1}, rendered{0}, uploaded{0}, uploaded_extent{0}, audio_frames{0}, nonzero_frames{0},
 		status_revision{0};
 	std::array<Sample, pcm_capacity> pcm{};
 	std::atomic<size_t> head{0}, tail{0};
@@ -562,7 +562,7 @@ extern "C" void hs_milkdrop_set_catalog(hs_milkdrop *m, hs_milkdrop_catalog *c)
 	if (m)
 		m->catalog = c;
 }
-extern "C" void hs_milkdrop_configure(hs_milkdrop *m, bool active, bool audio, int w, int h, int fps, int64_t preset,
+extern "C" void hs_milkdrop_configure(hs_milkdrop *m, bool active, bool audio, int w, int h, int fps, int render_scale, int64_t preset,
 				      const char *path, int automatic, double duration, double fade)
 {
 	if (!m)
@@ -573,7 +573,8 @@ extern "C" void hs_milkdrop_configure(hs_milkdrop *m, bool active, bool audio, i
 		Config next;
 		next.run = active;
 		next.audio = audio;
-		const double scale = std::min({1., 1920. / std::max(w, 1), 1080. / std::max(h, 1)});
+		const double fit = std::min({1., 1920. / std::max(w, 1), 1080. / std::max(h, 1)});
+		const double scale = fit * std::clamp(render_scale, 25, 100) / 100.;
 		next.w = std::max(64, int(w * scale));
 		next.h = std::max(64, int(h * scale));
 		next.fps = std::clamp(fps, 15, 60);
@@ -663,6 +664,9 @@ extern "C" void hs_milkdrop_status_get(hs_milkdrop *m, hs_milkdrop_status *out)
 	}
 	out->rendered = m->rendered.load();
 	out->uploaded = m->uploaded.load();
+	const uint64_t extent = m->uploaded_extent.load(std::memory_order_acquire);
+	out->uploaded_width = uint32_t(extent >> 32);
+	out->uploaded_height = uint32_t(extent);
 	out->audio_frames = m->audio_frames.load();
 	out->nonzero_frames = m->nonzero_frames.load();
 	std::lock_guard<std::mutex> lock(m->status_mutex);
@@ -694,6 +698,8 @@ extern "C" void hs_milkdrop_draw(hs_milkdrop *m, uint32_t w, uint32_t h)
 		if (m->texture && m->tex_w == m->front.w && m->tex_h == m->front.h) {
 			gs_texture_set_image(m->texture, m->front.pixels.data(), m->front.w * 4, false);
 			m->tex_generation = gen;
+			m->uploaded_extent.store((uint64_t(uint32_t(m->front.w)) << 32) | uint32_t(m->front.h),
+						 std::memory_order_release);
 			m->uploaded.store(m->front.sequence);
 		}
 	}
@@ -735,7 +741,7 @@ extern "C" hs_milkdrop *hs_milkdrop_create()
 {
 	return nullptr;
 }
-extern "C" void hs_milkdrop_configure(hs_milkdrop *, bool, bool, int, int, int, int64_t, const char *, int, double,
+extern "C" void hs_milkdrop_configure(hs_milkdrop *, bool, bool, int, int, int, int, int64_t, const char *, int, double,
 				      double)
 {
 }
