@@ -41,11 +41,17 @@ static void drainUI(){
 static const char* pcmName(void*){return "Spatial PCM";}
 static void* pcmCreate(obs_data_t*,obs_source_t*){return new int(1);}
 static void pcmDestroy(void*p){delete static_cast<int*>(p);}
-struct Fixture{gs_texture_t* texture=nullptr;};
+struct Fixture{gs_texture_t* texture=nullptr;unsigned w=W,h=H;};
 static const char* fixtureName(void*){return "Audit video";}
-static unsigned width(void*){return W;}static unsigned height(void*){return H;}
+static unsigned width(void*p){return static_cast<Fixture*>(p)->w;}
+static unsigned height(void*p){return static_cast<Fixture*>(p)->h;}
 static void* create(obs_data_t*settings,obs_source_t*){
  auto*f=new Fixture;
+ if(obs_data_has_user_value(settings,"fixture_width")){
+  f->w=unsigned(obs_data_get_int(settings,"fixture_width"));
+  f->h=unsigned(obs_data_get_int(settings,"fixture_height"));
+  return f; // Boundary-only source: no huge GPU allocation or render.
+ }
  Frame frame(W*H*4);
  for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++){
  auto i=(y*W+x)*4;frame[i]=uint8_t(x*255/(W-1));frame[i+1]=uint8_t(y*255/(H-1));frame[i+2]=((x/13+y/11)%2)*200+20;frame[i+3]=255;}
@@ -84,8 +90,8 @@ static void* create(obs_data_t*settings,obs_source_t*){
  if(obs_data_get_bool(settings,"premul_fixture")){for(size_t i=0;i<frame.size();i+=4){frame[i]=115;frame[i+1]=10;frame[i+2]=45;frame[i+3]=128;}}
  const uint8_t*p=frame.data();obs_enter_graphics();f->texture=gs_texture_create(W,H,GS_RGBA,1,&p,0);obs_leave_graphics();return f;
 }
-static void destroy(void*p){auto*f=static_cast<Fixture*>(p);obs_enter_graphics();gs_texture_destroy(f->texture);obs_leave_graphics();delete f;}
-static void render(void*p,gs_effect_t*){obs_source_draw(static_cast<Fixture*>(p)->texture,0,0,W,H,false);}
+static void destroy(void*p){auto*f=static_cast<Fixture*>(p);if(f->texture){obs_enter_graphics();gs_texture_destroy(f->texture);obs_leave_graphics();}delete f;}
+static void render(void*p,gs_effect_t*){auto*f=static_cast<Fixture*>(p);if(f->texture)obs_source_draw(f->texture,0,0,f->w,f->h,false);}
 static Frame capture(obs_source_t*source,unsigned w=W,unsigned h=H){
  Frame out;obs_enter_graphics();
  auto*target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
@@ -159,8 +165,21 @@ int main(int argc,char**argv){
  auto*d=obs_data_create();obs_data_set_bool(d,"premul_fixture",true);auto*alpha=obs_source_create("hs_audit_input","Anime4K alpha",d,nullptr);obs_data_release(d);
  obs_source_inc_showing(alpha);obs_source_filter_remove(base,filter);obs_source_filter_add(alpha,filter);obs_set_output_source(0,alpha);
  auto dry=pump(alpha);setMix(1);auto translucent=pump(alpha);bool preserve=dry==translucent&&!dry.empty();
- obs_source_filter_remove(alpha,filter);obs_set_output_source(0,nullptr);obs_source_dec_showing(alpha);obs_source_release(alpha);obs_source_dec_showing(base);obs_source_release(base);obs_source_release(filter);
+ obs_source_filter_remove(alpha,filter);obs_set_output_source(0,nullptr);obs_source_dec_showing(alpha);obs_source_release(alpha);
+ auto boundary=[&](unsigned w,unsigned h,bool allowed){
+  auto*settings=obs_data_create();obs_data_set_int(settings,"fixture_width",w);obs_data_set_int(settings,"fixture_height",h);
+  auto*source=obs_source_create("hs_audit_input","Anime4K boundary",settings,nullptr);obs_data_release(settings);
+  obs_source_inc_showing(source);obs_source_filter_add(source,filter);
+  auto got_w=obs_source_get_width(source),got_h=obs_source_get_height(source);
+  bool ok=got_w==w*(allowed?2u:1u)&&got_h==h*(allowed?2u:1u);
+  std::cout<<"ANIME4K_X2 boundary="<<w<<"x"<<h<<" got="<<got_w<<"x"<<got_h<<" expected="<<(allowed?"2x":"bypass")<<" ok="<<ok<<std::endl;
+  obs_source_filter_remove(source,filter);obs_source_dec_showing(source);obs_source_release(source);return ok;
+ };
+ bool limits=boundary(1920,1080,true)&&boundary(1080,1920,true)&&boundary(1440,1440,true)&&
+             boundary(1920,1081,false)&&boundary(1921,1000,false);
+ std::cout<<"ANIME4K_X2 limits="<<limits<<" portrait=1080x1920 square=1440x1440"<<std::endl;
+ obs_source_dec_showing(base);obs_source_release(base);obs_source_release(filter);
  drainUI();obs_wait_for_destroy_queue();obs_shutdown();
- std::cout<<"ANIME4K_X2 dims="<<dims<<" reference="<<actual<<" bypass="<<bypass<<" alpha="<<preserve<<" PASS="<<(dims&&actual&&bypass&&preserve)<<std::endl;
- return dims&&actual&&bypass&&preserve?0:1;
+ std::cout<<"ANIME4K_X2 dims="<<dims<<" reference="<<actual<<" bypass="<<bypass<<" alpha="<<preserve<<" limits="<<limits<<" PASS="<<(dims&&actual&&bypass&&preserve&&limits)<<std::endl;
+ return dims&&actual&&bypass&&preserve&&limits?0:1;
 }

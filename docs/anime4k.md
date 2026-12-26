@@ -16,8 +16,11 @@ ONNX runtime, Rust/wgpu sidecar, CPU readback or CPU inference is needed.
   640×360 to 1280×720. Its mix zero retains the doubled dimensions
   and uses bilinear scaling, not a same-size bypass.
 
-The dedicated scaler accepts SDR inputs up to 1920×1080 and bypasses
-oversized or unsupported color-space inputs at original dimensions.
+The dedicated scaler accepts SDR inputs up to 2,073,600 pixels, with
+neither axis above 1920 pixels. This includes 1920×1080 landscape,
+1080×1920 portrait and 1440×1440 square inputs; 2× output dimensions
+follow the source orientation. Larger or unsupported color-space inputs
+bypass at original dimensions.
 The mix slider controls the learned reconstruction, not output size.
 Put the scaler on a low-resolution source before unnecessary scene
 scaling. No claim of improved photographic detail, 4K frame rate,
@@ -74,9 +77,11 @@ The first two tests use native graph execution and compare the
 8-bit readback to a scalar convolution reference on the same captured
 fixture. The third checks output dimensions, depth-to-space numerical
 agreement, bilinear mix-zero and translucent passthrough. The test
-uses 160×96 input, 320×192 upscaled output. The generator and upscale
-probe are wired into the native pinned-SDK catalog CI path; hosted
-execution is pending. Large-frame latency, allocation-failure stress
+uses 160×96 and 96×160 inputs, each doubled in both axes. The generator
+and upscale probe are wired into the native pinned-SDK catalog CI path; hosted
+execution is pending. The upscale probe exercises actual landscape and
+portrait frames, plus landscape, portrait, square and out-of-budget
+dimension boundaries. Large-frame latency, allocation-failure stress
 and full catalog are not yet qualified.
 
 This is not the full Anime4K-wgpu library. Other CNN sizes, auxiliary

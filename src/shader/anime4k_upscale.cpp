@@ -12,6 +12,8 @@
 
 namespace {
 constexpr uint64_t Budget = 256ull*1024*1024;
+constexpr uint32_t MaxInputDimension = 1920;
+constexpr uint64_t MaxInputPixels = 1920ull*1080;
 std::atomic<uint64_t> reserved{0};
 struct Filter {
     obs_source_t* context;
@@ -30,7 +32,8 @@ Extent extent(Filter* f){
     if(!target)return {0,0,false};
     auto w=obs_source_get_base_width(target),h=obs_source_get_base_height(target);
     const enum gs_color_space preferred=GS_CS_SRGB;
-    return {w,h,w&&h&&w<=1920&&h<=1080&&obs_source_get_color_space(target,1,&preferred)==GS_CS_SRGB};
+    return {w,h,w&&h&&w<=MaxInputDimension&&h<=MaxInputDimension&&
+                uint64_t(w)*h<=MaxInputPixels&&obs_source_get_color_space(target,1,&preferred)==GS_CS_SRGB};
 }
 uint32_t getWidth(void* data){auto e=extent(static_cast<Filter*>(data));return e.w*(e.allowed?2:1);}
 uint32_t getHeight(void* data){auto e=extent(static_cast<Filter*>(data));return e.h*(e.allowed?2:1);}
@@ -65,7 +68,7 @@ void update(void* data,obs_data_t*d){
 obs_properties_t* props(void*){
     auto*p=obs_properties_create();
     obs_properties_add_float_slider(p,"mix","Neural reconstruction mix",0,1,.01);
-    obs_properties_add_text(p,"info","Doubles SDR source dimensions (up to 1920 x 1080 input). Zero mix uses ordinary bilinear scaling. Oversize or non-SDR inputs bypass.",OBS_TEXT_INFO);
+    obs_properties_add_text(p,"info","Doubles SDR source dimensions (up to 2.07 MP input, maximum 1920 pixels per axis). Zero mix uses ordinary bilinear scaling. Oversize or non-SDR inputs bypass.",OBS_TEXT_INFO);
     return p;
 }
 void destroy(void* data){
