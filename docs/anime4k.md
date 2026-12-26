@@ -22,6 +22,9 @@ neither axis above 1920 pixels. This includes 1920×1080 landscape,
 follow the source orientation. Larger or unsupported color-space inputs
 bypass at original dimensions.
 The mix slider controls the learned reconstruction, not output size.
+The filter's Properties show the current source dimensions, expected
+output size, or the reason it will bypass. Reopen Properties if the
+source's dimensions or color space change while the dialog is open.
 Put the scaler on a low-resolution source before unnecessary scene
 scaling. No claim of improved photographic detail, 4K frame rate,
 HDR fidelity or Windows/macOS runtime qualification.

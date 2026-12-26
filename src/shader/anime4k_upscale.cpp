@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
 namespace {
 constexpr uint64_t Budget = 256ull*1024*1024;
@@ -26,17 +27,22 @@ struct Filter {
     uint32_t width=0,height=0;
     bool warned=false;
 };
-struct Extent {uint32_t w,h;bool allowed;};
+enum class Eligibility {NoTarget, NoSize, TooLarge, NonSdr, Ready};
+struct Extent {uint32_t w,h;Eligibility reason;bool allowed()const{return reason==Eligibility::Ready;}};
 Extent extent(Filter* f){
     auto*target=obs_filter_get_target(f->context);
-    if(!target)return {0,0,false};
+    if(!target)return {0,0,Eligibility::NoTarget};
     auto w=obs_source_get_base_width(target),h=obs_source_get_base_height(target);
+    if(!w||!h)return {w,h,Eligibility::NoSize};
+    if(w>MaxInputDimension||h>MaxInputDimension||uint64_t(w)*h>MaxInputPixels)
+        return {w,h,Eligibility::TooLarge};
     const enum gs_color_space preferred=GS_CS_SRGB;
-    return {w,h,w&&h&&w<=MaxInputDimension&&h<=MaxInputDimension&&
-                uint64_t(w)*h<=MaxInputPixels&&obs_source_get_color_space(target,1,&preferred)==GS_CS_SRGB};
+    if(obs_source_get_color_space(target,1,&preferred)!=GS_CS_SRGB)
+        return {w,h,Eligibility::NonSdr};
+    return {w,h,Eligibility::Ready};
 }
-uint32_t getWidth(void* data){auto e=extent(static_cast<Filter*>(data));return e.w*(e.allowed?2:1);}
-uint32_t getHeight(void* data){auto e=extent(static_cast<Filter*>(data));return e.h*(e.allowed?2:1);}
+uint32_t getWidth(void* data){auto e=extent(static_cast<Filter*>(data));return e.w*(e.allowed()?2:1);}
+uint32_t getHeight(void* data){auto e=extent(static_cast<Filter*>(data));return e.h*(e.allowed()?2:1);}
 enum gs_color_space colorSpace(void* data,size_t n,const enum gs_color_space* preferred){
     auto*target=obs_filter_get_target(static_cast<Filter*>(data)->context);
     return target?obs_source_get_color_space(target,n,preferred):GS_CS_SRGB;
@@ -65,10 +71,24 @@ void update(void* data,obs_data_t*d){
     double value=obs_data_get_double(d,"mix");
     static_cast<Filter*>(data)->mix.store(std::isfinite(value)?float(std::clamp(value,0.,1.)):1.f);
 }
-obs_properties_t* props(void*){
+obs_properties_t* props(void*data){
     auto*p=obs_properties_create();
     obs_properties_add_float_slider(p,"mix","Neural reconstruction mix",0,1,.01);
-    obs_properties_add_text(p,"info","Doubles SDR source dimensions (up to 2.07 MP input, maximum 1920 pixels per axis). Zero mix uses ordinary bilinear scaling. Oversize or non-SDR inputs bypass.",OBS_TEXT_INFO);
+    char info[256];
+    auto e=data?extent(static_cast<Filter*>(data)):Extent{0,0,Eligibility::NoTarget};
+    switch(e.reason){
+    case Eligibility::Ready:
+        std::snprintf(info,sizeof(info),"Ready: %ux%u SDR sRGB input produces %ux%u output. Mix 0 uses bilinear scaling.",e.w,e.h,e.w*2,e.h*2);break;
+    case Eligibility::TooLarge:
+        std::snprintf(info,sizeof(info),"Bypassed: %ux%u exceeds the 2.07 MP or 1920-pixel-per-axis limit. Reduce source dimensions.",e.w,e.h);break;
+    case Eligibility::NonSdr:
+        std::snprintf(info,sizeof(info),"Bypassed: %ux%u requires SDR sRGB input; this source reports a different color space.",e.w,e.h);break;
+    case Eligibility::NoSize:
+        std::snprintf(info,sizeof(info),"Waiting for source dimensions (%ux%u). Reopen Properties after the source starts.",e.w,e.h);break;
+    case Eligibility::NoTarget:
+        std::snprintf(info,sizeof(info),"Attach this filter to a source, then reopen Properties to see its eligibility.");break;
+    }
+    obs_properties_add_text(p,"info",info,OBS_TEXT_INFO);
     return p;
 }
 void destroy(void* data){
@@ -108,7 +128,7 @@ void scaledFallback(Filter*f,uint32_t w,uint32_t h){
 void render(void* data,gs_effect_t*){
     auto*f=static_cast<Filter*>(data);auto e=extent(f);
     auto*target=obs_filter_get_target(f->context);
-    if(!target||!e.allowed){releaseTargets(f);obs_source_skip_video_filter(f->context);return;}
+    if(!target||!e.allowed()){releaseTargets(f);obs_source_skip_video_filter(f->context);return;}
     float mix=f->mix.load();
     if(!prepare(f,e.w,e.h,mix>0)){
         mix=0;

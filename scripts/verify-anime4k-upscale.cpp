@@ -41,12 +41,15 @@ static void drainUI(){
 static const char* pcmName(void*){return "Spatial PCM";}
 static void* pcmCreate(obs_data_t*,obs_source_t*){return new int(1);}
 static void pcmDestroy(void*p){delete static_cast<int*>(p);}
-struct Fixture{gs_texture_t* texture=nullptr;unsigned w=W,h=H;};
+struct Fixture{gs_texture_t* texture=nullptr;unsigned w=W,h=H;bool hdr=false;};
 static const char* fixtureName(void*){return "Audit video";}
 static unsigned width(void*p){return static_cast<Fixture*>(p)->w;}
 static unsigned height(void*p){return static_cast<Fixture*>(p)->h;}
+static enum gs_color_space fixtureColor(void*p,size_t,const enum gs_color_space*){
+ return static_cast<Fixture*>(p)->hdr?GS_CS_709_EXTENDED:GS_CS_SRGB;
+}
 static void* create(obs_data_t*settings,obs_source_t*){
- auto*f=new Fixture;
+ auto*f=new Fixture;f->hdr=obs_data_get_bool(settings,"fixture_hdr");
  if(obs_data_has_user_value(settings,"fixture_width")){
   f->w=unsigned(obs_data_get_int(settings,"fixture_width"));
   f->h=unsigned(obs_data_get_int(settings,"fixture_height"));
@@ -151,7 +154,7 @@ int main(int argc,char**argv){
  obs_video_info v{};v.graphics_module="libobs-opengl";v.fps_num=30;v.fps_den=1;v.base_width=v.output_width=W*2;v.base_height=v.output_height=H*2;v.output_format=VIDEO_FORMAT_RGBA;v.scale_type=OBS_SCALE_DISABLE;
  if(obs_reset_video(&v)!=OBS_VIDEO_SUCCESS)return 3;
  obs_source_info fixture{};fixture.id="hs_audit_input";fixture.type=OBS_SOURCE_TYPE_INPUT;fixture.output_flags=OBS_SOURCE_VIDEO;
- fixture.get_name=fixtureName;fixture.create=create;fixture.destroy=destroy;fixture.video_render=render;fixture.get_width=width;fixture.get_height=height;obs_register_source(&fixture);
+ fixture.get_name=fixtureName;fixture.create=create;fixture.destroy=destroy;fixture.video_render=render;fixture.get_width=width;fixture.get_height=height;fixture.video_get_color_space=fixtureColor;obs_register_source(&fixture);
  obs_module_t*mod=nullptr;if(obs_open_module(&mod,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(mod))return 4;
  auto*base=obs_source_create("hs_audit_input","Anime4K source",nullptr,nullptr);obs_source_inc_showing(base);
  auto src=capture(base);
@@ -166,17 +169,23 @@ int main(int argc,char**argv){
  obs_source_inc_showing(alpha);obs_source_filter_remove(base,filter);obs_source_filter_add(alpha,filter);obs_set_output_source(0,alpha);
  auto dry=pump(alpha);setMix(1);auto translucent=pump(alpha);bool preserve=dry==translucent&&!dry.empty();
  obs_source_filter_remove(alpha,filter);obs_set_output_source(0,nullptr);obs_source_dec_showing(alpha);obs_source_release(alpha);
- auto boundary=[&](unsigned w,unsigned h,bool allowed){
+ auto boundary=[&](unsigned w,unsigned h,bool allowed,const char* reason,bool hdr){
   auto*settings=obs_data_create();obs_data_set_int(settings,"fixture_width",w);obs_data_set_int(settings,"fixture_height",h);
+  obs_data_set_bool(settings,"fixture_hdr",hdr);
   auto*source=obs_source_create("hs_audit_input","Anime4K boundary",settings,nullptr);obs_data_release(settings);
   obs_source_inc_showing(source);obs_source_filter_add(source,filter);
   auto got_w=obs_source_get_width(source),got_h=obs_source_get_height(source);
   bool ok=got_w==w*(allowed?2u:1u)&&got_h==h*(allowed?2u:1u);
-  std::cout<<"ANIME4K_X2 boundary="<<w<<"x"<<h<<" got="<<got_w<<"x"<<got_h<<" expected="<<(allowed?"2x":"bypass")<<" ok="<<ok<<std::endl;
-  obs_source_filter_remove(source,filter);obs_source_dec_showing(source);obs_source_release(source);return ok;
+  auto*properties=obs_source_properties(filter);auto*info=properties?obs_properties_get(properties,"info"):nullptr;
+  std::string label=info?obs_property_description(info):"";
+  bool explained=label.find(reason)!=std::string::npos&&label.find(std::to_string(w)+"x"+std::to_string(h))!=std::string::npos;
+  if(properties)obs_properties_destroy(properties);
+  std::cout<<"ANIME4K_X2 boundary="<<w<<"x"<<h<<" got="<<got_w<<"x"<<got_h<<" expected="<<(allowed?"2x":"bypass")<<" explained="<<explained<<" ok="<<ok<<std::endl;
+  obs_source_filter_remove(source,filter);obs_source_dec_showing(source);obs_source_release(source);return ok&&explained;
  };
- bool limits=boundary(1920,1080,true)&&boundary(1080,1920,true)&&boundary(1440,1440,true)&&
-             boundary(1920,1081,false)&&boundary(1921,1000,false);
+ bool limits=boundary(1920,1080,true,"Ready",false)&&boundary(1080,1920,true,"Ready",false)&&
+             boundary(1440,1440,true,"Ready",false)&&boundary(1920,1081,false,"exceeds",false)&&
+             boundary(1921,1000,false,"exceeds",false)&&boundary(640,360,false,"SDR sRGB",true);
  std::cout<<"ANIME4K_X2 limits="<<limits<<" portrait=1080x1920 square=1440x1440"<<std::endl;
  obs_source_dec_showing(base);obs_source_release(base);obs_source_release(filter);
  drainUI();obs_wait_for_destroy_queue();obs_shutdown();
