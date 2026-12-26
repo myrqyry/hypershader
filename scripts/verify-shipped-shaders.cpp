@@ -479,7 +479,12 @@ int main(int argc,char**argv){
  auto it=std::find_if(std::begin(contracts),std::end(contracts),[&](const Contract& c){return file.filename()==c.file;});
  std::string slots;
  for(int i=0;i<4;i++)slots+=visible(("channel"+std::to_string(i)+"_group").c_str())?'1':'0';
- bool inputs=it!=std::end(contracts)&&source==it->source&&visible("audio_source")==it->audio&&
+ // Filters expose optional audio routing even for shaders that do not
+ // require it; the timeline clock still indicates required audio input.
+ const bool audioVisible=it!=std::end(contracts)&&(!source||it->audio);
+ bool inputs=it!=std::end(contracts)&&source==it->source&&
+     visible("audio_source")==audioVisible&&visible("enable_sound")==audioVisible&&
+     visible("timeline_music_clock")==it->audio&&
      visible("sight_tracking_channel")==it->sight&&slots==it->slots;
  bool fallback=it!=std::end(contracts)&&(!it->absentPass||frame==reference)&&(!it->absentTransparent||opaque==0);
  bool defaults=true;
