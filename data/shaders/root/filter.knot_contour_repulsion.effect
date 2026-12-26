@@ -1,4 +1,4 @@
-// @label "Editorial Contour Repulsion"
+// @label "Sobel Contour Ribbon Repulsion"
 // @description "Extracts live video silhouettes with Sobel gradients to wrap deflected white text ribbons over aquamarine with coral duotone."
 // Native implementation inspired by the shape-outside editorial experiment.
 #include "../../stdlib/hypershader_standard.glsl"

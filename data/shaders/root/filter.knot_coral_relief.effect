@@ -1,4 +1,4 @@
-// @label "Glossy Coral Specular Relief"
+// @label "Coral Enamel Fresnel Relief"
 // @description "3x3 Scharr normal reconstruction with GGX coral enamel specular highlights and moccasin Fresnel rims over live video."
 // Native implementation inspired by the Three.js TorusKnot + shape-outside editorial experiment.
 #include "../../stdlib/hypershader_standard.glsl"

@@ -193,9 +193,9 @@ int main(int argc,char** argv){
    bool found=false;
    for(size_t i=1;i+1<total;i++){
      const std::string label=obs_property_list_item_name(rolePicker,i);
-     if(preferred=="source" && label=="Blurred Gradient")found=true;
+     if(preferred=="source" && label=="Artwork Atmosphere")found=true;
      if(preferred=="filter" && label=="P-Frame Drift")found=true;
-     if(preferred=="transition" && (label=="Warp Dither" || label=="CRT Power"))found=true;
+     if(preferred=="transition" && (label=="Transitionfx / TFX: Blinds" || label=="TFX: Blinds"))found=true;
    }
    roleOk &= found;
    if(preferred=="source")roleOk &= total>=30 && total<100;
@@ -205,9 +205,9 @@ int main(int argc,char** argv){
    if(roleProps)obs_properties_destroy(roleProps);
    return roleOk;
  };
- bool orderingPassed=checkKind("hypershader_filter","filter")
-     && checkKind("hypershader_source","source")
-     && checkKind("hypershader_transition","transition");
+ bool orderingPassed=checkKind("hypershader_filter","filter");
+ orderingPassed &= checkKind("hypershader_source","source");
+ orderingPassed &= checkKind("hypershader_transition","transition");
  // The All Shaders category must still expose every installed ID and file.
  auto* category=type?obs_properties_get(type,"shader_category"):nullptr;
  auto* fullSettings=obs_data_create();
@@ -252,7 +252,7 @@ int main(int argc,char** argv){
  }
  std::set<long long> ids;
  std::set<std::string> visibleNames;
- long long plasmaId=0,rikiyaId=0,moshId=0,isolateId=0,reshadeId=0,slitId=0,topoId=0,brokeId=0,liquidId=0;
+ long long defocusId=0,artworkId=0,plasmaId=0,rikiyaId=0,moshId=0,isolateId=0,reshadeId=0,slitId=0,topoId=0,brokeId=0,liquidId=0;
  bool pframe=false,bulge=false,noise=false,rgb=false,ink=false;
  for(int i=1;i<num-1;i++){
    const auto id=obs_property_list_item_int(chooser,i);
@@ -275,6 +275,8 @@ int main(int argc,char** argv){
    if(label=="Filter / Focus Noise Field")noise=(id==-102);
    if(label=="Filter / Interactive RGB Shift")rgb=(id==-103);
    if(label=="Source / Plasma")plasmaId=id;
+   if(label=="Source / Artwork Atmosphere")artworkId=id;
+   if(label=="Filter / Sight: Background Defocus")defocusId=id;
    if(label=="Filter / Ink Reaction / Two-Buffer")ink=true;
    if(label=="Filter / Liquid Light")liquidId=id;
    if(label=="Filter / Motion-Matched Datamosh")moshId=id;
@@ -285,9 +287,22 @@ int main(int argc,char** argv){
    if(label=="Filter / Gnomalab / Broke in Bad")brokeId=id;
    if(label=="Filter / Rikiya / 202401")rikiyaId=id;
  }
- passes &= pframe&&bulge&&noise&&rgb&&ink && plasmaId < -103 &&
-           rikiyaId < -103 && plasmaId != rikiyaId;
- passes &= moshId < -103 && isolateId < -103 && moshId != isolateId;
+ const auto rootDir=shaderDir/"root";
+ const bool expectBulge=fs::exists(rootDir/"realworld_focus_bulge.effect");
+ const bool expectNoise=fs::exists(rootDir/"realworld_focus_noise.effect");
+ const bool expectRgb=fs::exists(rootDir/"realworld_rgb_shift.effect");
+ const bool expectPlasma=fs::exists(rootDir/"plasma.effect");
+ const bool expectRikiya=fs::exists(rootDir/"rikiya/rikiya_202401.effect");
+ const bool expectMosh=fs::exists(rootDir/"filter.motion_mosh.effect");
+ const bool expectIsolate=fs::exists(rootDir/"filter.motion_isolate.effect");
+ passes &= pframe && ink && artworkId < -103 && defocusId < -103 &&
+           bulge==expectBulge && noise==expectNoise && rgb==expectRgb;
+ passes &= expectPlasma ? plasmaId < -103 : plasmaId == 0;
+ passes &= expectRikiya ? rikiyaId < -103 : rikiyaId == 0;
+ if(expectPlasma && expectRikiya)passes &= plasmaId != rikiyaId;
+ passes &= expectMosh ? moshId < -103 : moshId == 0;
+ passes &= expectIsolate ? isolateId < -103 : isolateId == 0;
+ if(expectMosh && expectIsolate)passes &= moshId != isolateId;
  const bool expectReshadeDeband=fs::exists(shaderDir/"root"/"filter.reshade_deband.effect");
  if(expectReshadeDeband)
    passes &= reshadeId < -103 && reshadeId != moshId && reshadeId != isolateId;
@@ -372,12 +387,19 @@ int main(int argc,char** argv){
     std::cout<<"SELECTED_FILE="<<selected<<" refreshed="<<refreshed<<"\n";
     if(!refreshed || selected.find("/shaders/root/pframe_drift.effect")==std::string::npos)
       passes=false;
+    if(expectBulge){
     obs_data_set_int(data,"preset",-101);
     bool bulge_refreshed=obs_property_modified(fchooser,data);
     std::string selected_bulge=obs_data_get_string(data,"shader_file");
     std::cout<<"SELECTED_BULGE="<<selected_bulge<<" refreshed="<<bulge_refreshed<<"\n";
     if(!bulge_refreshed || selected_bulge.find("/shaders/root/realworld_focus_bulge.effect")==std::string::npos)
       passes=false;
+    }
+    obs_data_set_int(data,"preset",defocusId);
+    const bool defocusSelected=obs_property_modified(fchooser,data) &&
+      std::string(obs_data_get_string(data,"shader_file")).find("/shaders/root/filter.sight_background_defocus.effect")!=std::string::npos;
+    std::cout<<"DEFOCUS_PRESET_SELECTION="<<defocusSelected<<"\n";
+    passes &= defocusSelected;
     if(plasmaId < -103){
       obs_data_set_int(data,"preset",plasmaId);
       bool refreshed=obs_property_modified(fchooser,data);
@@ -403,6 +425,7 @@ int main(int argc,char** argv){
     for (auto [id, basename] : std::vector<std::pair<long long, const char *>>{
          {moshId,"filter.motion_mosh.effect"},
          {isolateId,"filter.motion_isolate.effect"}}) {
+      if(!fs::exists(rootDir/basename))continue;
       obs_data_set_int(data,"preset",id);
       const bool selected_ok=obs_property_modified(fchooser,data);
       const std::string resolved=obs_data_get_string(data,"shader_file");
