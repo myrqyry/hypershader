@@ -3454,7 +3454,7 @@ static void sight_update_tracking(struct hypershader_data *s,
 		hs_sight_upload_rgba32f(&s->sight_transform_tex,0,0,NULL);
 	}
 	if (ok && snapshot->kind==SIGHT_SNAPSHOT_FACE && snapshot->point_count>=468 &&
-	    (s->ep_face_surface || s->ep_face_triangles)) {
+	    (s->ep_face_surface || s->ep_face_triangles || s->ep_face_uv)) {
 		if (!s->sight_face_surface) {
 			char *path=obs_module_file("effects/face_surface.effect");
 			if (path) {s->sight_face_surface=hs_face_surface_create(path);bfree(path);}
@@ -4049,7 +4049,7 @@ static void mp_update_textures_task(void *param)
 
 	/* Optional GPU face topology, only created for effects requesting it.
 	 * No extra GPU drawing is performed for ordinary landmark-only shaders. */
-	if (s->ep_face_surface || s->ep_face_triangles) {
+	if (s->ep_face_surface || s->ep_face_triangles || s->ep_face_uv) {
 		if (!s->mp_face_surface && task->landmark_data) {
 			char *effect_path = obs_module_file("effects/face_surface.effect");
 			if (effect_path) {
@@ -4373,6 +4373,8 @@ static void shader_load_complete_task(void *param)
 		s->ep_reference_landmarks = gs_effect_get_param_by_name(s->effect, "hs_reference_landmarks");
 		s->ep_face_surface = gs_effect_get_param_by_name(s->effect, "hs_face_surface");
 		s->ep_face_triangles = gs_effect_get_param_by_name(s->effect, "hs_face_triangles");
+		s->ep_face_uv = gs_effect_get_param_by_name(s->effect, "hs_face_uv");
+		s->ep_face_uv_ready = gs_effect_get_param_by_name(s->effect, "hs_face_uv_ready");
 		s->ep_sight_points = gs_effect_get_param_by_name(s->effect, "hs_sight_points");
 		s->ep_sight_hands = gs_effect_get_param_by_name(s->effect, "hs_sight_hands");
         hs_touch_reset(&s->sight_touch);
@@ -5364,6 +5366,17 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 						     hs_face_surface_triangles(s->mp_face_surface));
 		}
 	}
+
+
+    if (s->ep_face_uv || s->ep_face_uv_ready) {
+        hs_face_surface *face = sight_selected ? (sight_face ? s->sight_face_surface : NULL) :
+            (s->mp_enabled && s->mp_landmarks_tex ? s->mp_face_surface : NULL);
+        gs_texture_t *uv = hs_face_surface_uv(face);
+        if (s->ep_face_uv)
+            gs_effect_set_texture(s->ep_face_uv, uv ? uv : s->dummy_texture);
+        if (s->ep_face_uv_ready)
+            gs_effect_set_float(s->ep_face_uv_ready, uv ? 1.f : 0.f);
+    }
 
     /* OBS's effect compiler flattens float4 uniform arrays in OpenGL.
      * Use a typed RGBA32F texture, exactly matching scene_get_entities'

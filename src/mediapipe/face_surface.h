@@ -35,6 +35,9 @@ gs_texture_t *hs_face_surface_texture(const hs_face_surface *surface);
 /* Static per-triangle lookup: (landmark_id_0, _1, _2, 0). */
 gs_texture_t *hs_face_surface_triangles(const hs_face_surface *surface);
 
+/* Original stable face-art UV lookup (468 x 1 RGBA32F), allocated on demand. */
+gs_texture_t *hs_face_surface_uv(hs_face_surface *surface);
+
 #ifdef __cplusplus
 }
 #endif

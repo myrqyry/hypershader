@@ -1,5 +1,8 @@
 # Development Checks
 
+For mesh-deforming face materials, see [Face Art](docs/face-art.md) for
+the atlas generator, isolated pixel tests, and actual Sight integration.
+
 For the new native OBS audio visualizer and its actual audio-to-GPU
 integration test, see [Audio Visualizer](docs/audio-visualizer.md).
 

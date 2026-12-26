@@ -280,6 +280,10 @@ or \`hs_face_triangles\`, the native hypershader GPU topology uses the first 468
 points from Sight's 478-point face output. Sight body and hand channels do
 not generate a face surface.
 
+Face Art also exposes `hs_face_uv` (468×1 RGBA32F stable atlas coordinates in RG)
+and `hs_face_uv_ready`. Gate sampling on both readiness and face presence.
+Use the [Face Art guide](../../docs/face-art.md) for the UV template and material workflow.
+
 A concrete hand example is
 \`data/shaders/root/filter.sight_hand_highlights.effect\`. It draws thumb and
 index markers for up to two hands, while leaving the original image in place

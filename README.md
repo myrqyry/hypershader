@@ -147,6 +147,12 @@ The **Beauty Studio** collection contains ten native webcam filters:
 All except Soft Focus use the existing face geometry.
 All provide an adjustable strength and a zero-strength bypass.
 
+### Face Art
+
+[Face Paint](docs/face-art.md) maps procedural designs and custom PNG textures
+onto the deforming tracked face mesh, with a reusable UV authoring guide.
+Use the existing Face Mesh or Sight face channel; no additional model is needed.
+
 ### Native MediaPipe face surface
 
 When the ONNX **Face Mesh** graph is enabled for a filter, hypershader

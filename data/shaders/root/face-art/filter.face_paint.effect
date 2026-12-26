@@ -1,0 +1,61 @@
+// @label "Face Paint"
+// @description "Mesh-deforming face paint with a custom UV texture or built-in geometric makeup. Single tracked face; background stays untouched."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_face_surface;
+uniform texture2d hs_face_triangles;
+uniform texture2d hs_face_uv;
+uniform float hs_face_uv_ready;
+uniform float hs_face_present;
+uniform texture2d decal; // @input 0 @label "Face Art Texture"
+uniform float4 decal_resolution;
+uniform int style; // @label "Design" @list "Custom Texture,Electric Chevrons,Constellation,Warpaint" @default 1 @group "Face Art"
+uniform float strength; // @label "Strength" @min 0 @max 1 @step 0.01 @default 0.8 @group "Face Art"
+uniform float4 paint_color; // @label "Paint Color" @default "0.15,0.85,1.0,1.0" @group "Face Art"
+uniform float lighting; // @label "Preserve Facial Shading" @min 0 @max 1 @step 0.01 @default 0.7 @group "Face Art"
+sampler_state ArtSampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1.0),ViewProj);return v;}
+float dotMask(float2 p,float2 c,float r){return 1.0-smoothstep(r*0.7,r,length(p-c));}
+float design(float2 uv,int kind){
+    float2 p=float2(abs(uv.x-0.5),uv.y);
+    if(kind==1){
+        float line=abs(p.y-(0.54+0.55*(p.x-0.14)));
+        float stripes=(1.0-smoothstep(0.008,0.018,line))+
+            0.65*(1.0-smoothstep(0.005,0.012,abs(line-0.033)));
+        return saturate(stripes)*smoothstep(0.08,0.13,p.x)*(1.0-smoothstep(0.30,0.36,p.x));
+    }
+    if(kind==2){
+        return max(max(dotMask(p,float2(0.15,0.55),0.018),dotMask(p,float2(0.22,0.60),0.012)),
+                   max(dotMask(p,float2(0.29,0.54),0.016),dotMask(p,float2(0.25,0.51),0.008)));
+    }
+    return (1.0-smoothstep(0.025,0.04,abs(p.y-(0.44+0.3*p.x))))*
+        smoothstep(0.10,0.14,p.x)*(1.0-smoothstep(0.32,0.37,p.x));
+}
+float4 PSMain(VertData v):TARGET {
+    float4 original=image.Sample(ArtSampler,v.uv);
+    // OBS captures associated RGB and blends straight shader output.
+    float3 base=original.rgb/max(original.a,0.00001);
+    float4 dry=float4(base,original.a);
+    if(hs_face_present<0.5||hs_face_uv_ready<0.5||strength<=0.0||original.a<=0.00001)return dry;
+    if(style==0&&(decal_resolution.x<1.0||decal_resolution.y<1.0))return dry;
+    // Discrete triangle IDs and their weights must never be bilinearly mixed.
+    float4 face=hs_face_surface.Load(int3(clamp(int2(v.uv*256.0),int2(0,0),int2(255,255)),0));
+    if(face.a<0.5)return dry;
+    int triangle=int(floor(face.r*898.0));
+    if(triangle<0||triangle>=898)return dry;
+    float3 ids=hs_face_triangles.Load(int3(triangle,0,0)).rgb;
+    if(min(min(ids.x,ids.y),ids.z)<0.0||max(max(ids.x,ids.y),ids.z)>467.0)return dry;
+    float3 weights=max(float3(face.g,face.b,1.0-face.g-face.b),0.0);
+    weights/=max(dot(weights,float3(1,1,1)),0.00001);
+    float2 uv=hs_face_uv.Load(int3(int(ids.x),0,0)).rg*weights.x+
+              hs_face_uv.Load(int3(int(ids.y),0,0)).rg*weights.y+
+              hs_face_uv.Load(int3(int(ids.z),0,0)).rg*weights.z;
+    float4 art=float4(paint_color.rgb,design(uv,style)*paint_color.a);
+    if(style==0)art=decal.Sample(ArtSampler,uv);
+    float shade=saturate(dot(base,float3(0.2126,0.7152,0.0722))*1.35);
+    float3 paint=saturate(art.rgb)*lerp(1.0,shade,saturate(lighting));
+    return float4(lerp(base,paint,saturate(art.a*strength)),original.a);
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

@@ -1,5 +1,6 @@
 #include "face_surface.h"
 #include "face_surface_triangles.h"
+#include "face_atlas_uv.h"
 
 #include <obs-module.h>
 #include <graphics/vec3.h>
@@ -12,6 +13,7 @@
 struct hs_face_surface {
 	gs_texrender_t *render;
 	gs_texture_t *triangles;
+	gs_texture_t *uv;
 	gs_vertbuffer_t *vertices;
 	gs_effect_t *effect;
 	/* The only raster inputs are valid normalized X/Y coordinates. */
@@ -91,6 +93,8 @@ void hs_face_surface_destroy(hs_face_surface *surface)
 		gs_vertexbuffer_destroy(surface->vertices);
 	if (surface->triangles)
 		gs_texture_destroy(surface->triangles);
+	if (surface->uv)
+		gs_texture_destroy(surface->uv);
 	if (surface->render)
 		gs_texrender_destroy(surface->render);
 	bfree(surface);
@@ -193,4 +197,22 @@ gs_texture_t *hs_face_surface_texture(const hs_face_surface *surface)
 gs_texture_t *hs_face_surface_triangles(const hs_face_surface *surface)
 {
 	return surface ? surface->triangles : NULL;
+}
+
+gs_texture_t *hs_face_surface_uv(hs_face_surface *surface)
+{
+    if (!surface || !surface->ready)
+        return NULL;
+    if (!surface->uv) {
+        float uv[468][4];
+        for (size_t i=0;i<468;++i) {
+            uv[i][0]=hs_face_atlas_uv[i][0];
+            uv[i][1]=hs_face_atlas_uv[i][1];
+            uv[i][2]=0.f;
+            uv[i][3]=1.f;
+        }
+        const uint8_t *data=(const uint8_t *)uv;
+        surface->uv=gs_texture_create(468,1,GS_RGBA32F,1,&data,0);
+    }
+    return surface->uv;
 }

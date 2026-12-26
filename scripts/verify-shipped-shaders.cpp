@@ -248,6 +248,7 @@ static const Contract contracts[] = {
  {"filter.pattern_studio_living.effect",0,1,0,"1110",0,0},
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
+ {"filter.face_paint.effect",0,0,1,"1000",1,0},
  {"filter.porcelain.effect",0,0,1,"0000",1,0},
  {"filter.complexion.effect",0,0,1,"0000",1,0},
  {"filter.rosewater.effect",0,0,1,"0000",1,0},
@@ -419,6 +420,8 @@ int main(int argc,char**argv){
  for(auto&e:fs::directory_iterator(root))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  if(fs::is_directory(root/"beauty-studio"))
   for(auto&e:fs::directory_iterator(root/"beauty-studio"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
+ if(fs::is_directory(root/"face-art"))
+  for(auto&e:fs::directory_iterator(root/"face-art"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  if(fs::is_directory(root/"aurelia"))
   for(auto&e:fs::directory_iterator(root/"aurelia"))if(e.is_regular_file()&&e.path().extension()==".effect")files.push_back(e.path());
  if(fs::is_directory(root/"tessera"))

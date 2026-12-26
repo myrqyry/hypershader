@@ -667,6 +667,7 @@ struct hypershader_data {
 	gs_eparam_t *ep_face_present;        /* Shader uniform: valid current face detection */
 	gs_eparam_t *ep_reference_landmarks; /* Shader uniform: sampler2D hs_reference_landmarks */
 	gs_eparam_t *ep_face_surface;       /* Shader uniform: RGBA32F barycentric coverage */
+	gs_eparam_t *ep_face_uv, *ep_face_uv_ready;
 	gs_eparam_t *ep_face_triangles;     /* Shader uniform: triangle-to-landmark lookup */
 	/* Optional Sight Tracking Signal Bus consumer. Sight owns inference; this
 	 * instance reads snapshots from a private receiver source via libobs. */
@@ -785,6 +786,7 @@ static inline bool hs_shared_analysis_uniform(const char *name)
 {
 	return name && (strcmp(name, "hs_face_present") == 0 ||
 		strcmp(name, "hs_face_surface") == 0 || strcmp(name, "hs_face_triangles") == 0 ||
+		strcmp(name, "hs_face_uv") == 0 || strcmp(name, "hs_face_uv_ready") == 0 ||
 		strcmp(name, "hs_landmarks") == 0 || strcmp(name, "hs_reference_landmarks") == 0 ||
 		strcmp(name, "hs_segmentation") == 0);
 }

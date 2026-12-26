@@ -218,3 +218,6 @@ __pycache__/
 !/data/shaders/root/previews/filter.astral_swarm-039ecd34e96cd54f.png
 !/data/shaders/root/previews/filter.astral_glass-985d155fc5f7b83a.png
 !/data/shaders/root/previews/filter.astral_orbit-a7a8e903798ae4de.png
+
+!/data/shaders/root/face-art/
+!/data/shaders/root/face-art/filter.face_paint.effect
