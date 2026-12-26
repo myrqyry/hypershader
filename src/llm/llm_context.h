@@ -26,7 +26,8 @@
     "hs_time, hs_delta_time, hs_frame_index, hs_frame_rate, hs_resolution, hs_pointer, hs_date, hs_sample_rate\n" \
     "hs_input0, hs_input1, hs_input2, hs_input3\n" \
     "audio_level, audio_peak, audio_band0 through audio_band7\n" \
-    "hs_history may be declared for feedback/persistence effects.\n\n" \
+    "hs_history may be declared for feedback/persistence effects.\n" \
+    "- Face Art: declare texture2d hs_face_surface, hs_face_triangles, hs_face_uv and float hs_face_present, hs_face_uv_ready; include face_atlas.glsl and use hs_face_art_uv(screen_uv), RG=stable atlas UV, B=coverage. Gate on coverage; no face is passthrough. This uses existing Sight or Face Mesh tracking, not a new model.\n\n" \
     "### hypershader runtime UI metadata:\n" \
     "- Every user-tunable non-built-in uniform should have metadata so the OBS filter exposes only useful controls.\n" \
     "- Example:\n" \

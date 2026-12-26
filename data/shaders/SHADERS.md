@@ -282,7 +282,8 @@ not generate a face surface.
 
 Face Art also exposes `hs_face_uv` (468×1 RGBA32F stable atlas coordinates in RG)
 and `hs_face_uv_ready`. Gate sampling on both readiness and face presence.
-Use the [Face Art guide](../../docs/face-art.md) for the UV template and material workflow.
+Use `face_atlas.glsl` for the shared `hs_face_art_uv(screen_uv)` lookup (RG UV, B coverage).
+The [Face Art guide](../../docs/face-art.md) explains the UV template and material workflow.
 
 A concrete hand example is
 \`data/shaders/root/filter.sight_hand_highlights.effect\`. It draws thumb and

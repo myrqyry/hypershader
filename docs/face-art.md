@@ -59,3 +59,43 @@ and a transparent PNG. It checks real model observations, actual rendered
 pixels, input controls and provider loss; there are no face images or weights
 in the repository. The independent GPU fixture covers deformation, three
 built-in designs, missing texture, transparent decal and alpha composition.
+
+## Face Accessories
+
+Choose **Face Art / Face Accessories** on the same tracked source. Select Round
+Glasses, Horns, Halo, Orbit Sparks, Top Hat or Custom Sticker. Adjust scale,
+horizontal/vertical offsets, opacity and color. Set Activation to Mouth Open
+and adjust the opening threshold for an expressive reveal, including animated
+orbit sparks.
+
+The procedural shapes are rendered as bounded 3D fields with surface normals
+and lighting, using a local orthographic head frame derived from the tracked
+eye corners and forehead/chin landmarks. Yaw and roll affect their projection.
+A custom transparent PNG is projected onto an oriented head plane, not a
+static screen rectangle. Select it through Custom Accessory Texture. The
+texture aspect ratio is preserved and missing textures bypass. Use separate
+HyperShader filters for simultaneous paint/accessory designs. Save each
+filter's settings in the OBS scene; the existing shader builder can open and
+edit the native effects. The built-in designs are selectable reusable presets
+within the two Face Art shaders; they do not create distinct plugin types.
+
+The renderer does not infer metric camera calibration, occlusion, or track
+multiple faces. The procedural accessories are 3D; custom stickers are planar.
+Arbitrary imported GLB/VRM head attachments remain a separate native-model
+integration, not a feature of this shader.
+
+For new custom shaders, include `face_atlas.glsl` after declaring the five face
+uniforms above. `hs_face_art_uv(screen_uv)` returns atlas UV in RG and valid
+coverage in B. The local shader-authoring context describes this API as well.
+
+```sh
+scripts/verify-face-accessories-obs.sh
+scripts/verify-shipped-shaders.sh /path/to/hypershader.so /path/to/data filter.face_accessories.effect
+```
+
+The synthetic GPU fixture checks five distinct procedural shapes, yaw/roll,
+mouth-open activation and loss, animated motion, custom-plane projection,
+missing texture and associated-alpha bounds. The real Sight test accepts
+either Face Art effect; for accessories use a portrait with headroom to allow
+the hat and halo to appear. Live-camera quality, HD/4K physical-GPU cost and
+non-Linux drivers require separate qualification.

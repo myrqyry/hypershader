@@ -221,3 +221,4 @@ __pycache__/
 
 !/data/shaders/root/face-art/
 !/data/shaders/root/face-art/filter.face_paint.effect
+!/data/shaders/root/face-art/filter.face_accessories.effect

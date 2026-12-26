@@ -249,6 +249,7 @@ static const Contract contracts[] = {
  {"filter.contour_glyphs.effect",0,0,0,"0000",0,0},
  {"filter.face_mesh_wireframe.effect",0,0,1,"0000",1,0},
  {"filter.face_paint.effect",0,0,1,"1000",1,0},
+ {"filter.face_accessories.effect",0,0,1,"1000",1,0},
  {"filter.porcelain.effect",0,0,1,"0000",1,0},
  {"filter.complexion.effect",0,0,1,"0000",1,0},
  {"filter.rosewater.effect",0,0,1,"0000",1,0},

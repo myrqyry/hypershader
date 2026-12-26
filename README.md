@@ -151,7 +151,9 @@ All provide an adjustable strength and a zero-strength bypass.
 
 [Face Paint](docs/face-art.md) maps procedural designs and custom PNG textures
 onto the deforming tracked face mesh, with a reusable UV authoring guide.
-Use the existing Face Mesh or Sight face channel; no additional model is needed.
+[Face Accessories](docs/face-art.md#face-accessories) adds procedural 3D glasses,
+horns, halo, hat and animated sparks, projected PNG stickers and mouth-open
+activation. Use the existing Face Mesh or Sight face channel; no additional model is needed.
 
 ### Native MediaPipe face surface
 

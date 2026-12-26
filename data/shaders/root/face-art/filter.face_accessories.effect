@@ -1,0 +1,147 @@
+// @label "Face Accessories"
+// @description "Head-tracked procedural 3D glasses, horns, halo, top hat and animated orbit sparks with optional mouth-open activation. Orthographic landmark pose approximation; no occlusion model."
+// @mediapipe @mediapipe_modes
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_landmarks;
+uniform float hs_face_present;
+uniform float3 hs_resolution;
+uniform float hs_time;
+uniform texture2d accessory_texture; // @input 0 @label "Custom Accessory Texture"
+uniform float4 accessory_texture_resolution;
+uniform int style; // @label "Accessory" @list "Round Glasses,Horns,Halo,Orbit Sparks,Top Hat,Custom Sticker" @default 0 @group "Accessory"
+uniform float strength; // @label "Opacity" @min 0 @max 1 @step 0.01 @default 1 @group "Accessory"
+uniform float size; // @label "Size" @min 0.5 @max 1.5 @step 0.01 @default 1 @group "Placement"
+uniform float offset_x; // @label "Horizontal Offset" @min -0.6 @max 0.6 @step 0.01 @default 0 @group "Placement"
+uniform float offset_y; // @label "Vertical Offset" @min -0.6 @max 0.6 @step 0.01 @default 0 @group "Placement"
+uniform float4 accessory_color; // @label "Color" @default "0.72,0.43,1.0,1.0" @group "Accessory"
+uniform int trigger; // @label "Activation" @list "Always,Mouth Open" @default 0 @group "Expression"
+uniform float expression_threshold; // @label "Mouth Opening Threshold" @min 0.05 @max 0.6 @step 0.01 @default 0.20 @show_if "trigger == 1" @group "Expression"
+sampler_state accessorySampler {Filter=Linear;AddressU=Clamp;AddressV=Clamp;};
+struct VertData {float4 pos:POSITION;float2 uv:TEXCOORD0;};
+VertData VSDefault(VertData v){v.pos=mul(float4(v.pos.xyz,1.0),ViewProj);return v;}
+float4 pointAt(int i){return hs_landmarks.Load(int3(i,0,0));}
+bool validPoint(float4 p){
+    return p.w>0.0&&p.x>=0.0&&p.x<=1.0&&p.y>=0.0&&p.y<=1.0&&abs(p.z)<=2.0;
+}
+float3 cameraPoint(float4 p,float2 res){return float3(p.xy*res,p.z*res.x);}
+float gate(float2 res){
+    if(trigger==0)return 1.0;
+    float4 l=pointAt(61),r=pointAt(291),t=pointAt(13),b=pointAt(14);
+    if(!validPoint(l)||!validPoint(r)||!validPoint(t)||!validPoint(b))return 0.0;
+    float w=length((r.xy-l.xy)*res);
+    if(w<3.0)return 0.0;
+    float ratio=length((b.xy-t.xy)*res)/w;
+    return smoothstep(expression_threshold,expression_threshold+0.07,ratio);
+}
+float capsule(float3 p,float3 a,float3 b,float ra,float rb){
+    float3 d=b-a;
+    float t=saturate(dot(p-a,d)/max(dot(d,d),0.00001));
+    return length(p-a-d*t)-lerp(ra,rb,t);
+}
+float torusXY(float3 p,float r,float tube){return length(float2(length(p.xy)-r,p.z))-tube;}
+float cylinderY(float3 p,float r,float h){
+    float2 q=float2(length(p.xz)-r,abs(p.y)-h);
+    return length(max(q,0.0))+min(max(q.x,q.y),0.0);
+}
+float geometry(float3 p){
+    if(style==0){
+        float3 e=float3(abs(p.x)-0.30,p.y,p.z+0.13);
+        float rims=torusXY(e,0.208,0.026);
+        float bridge=capsule(p,float3(-0.11,-0.025,-0.13),float3(0.11,-0.025,-0.13),0.022,0.022);
+        float arm=capsule(float3(abs(p.x),p.y,p.z),float3(0.50,-0.04,-0.13),float3(0.65,0.0,0.18),0.021,0.012);
+        return min(rims,min(bridge,arm));
+    }
+    if(style==1){
+        float3 q=float3(abs(p.x),p.y,p.z);
+        float a=capsule(q,float3(0.49,-0.48,0.02),float3(0.62,-0.74,-0.04),0.125,0.081);
+        float b=capsule(q,float3(0.62,-0.74,-0.04),float3(0.51,-1.04,-0.15),0.081,0.004);
+        return min(a,b);
+    }
+    if(style==2){
+        float3 q=p-float3(0,-0.79,0.0);
+        float3 tilted=float3(q.x,0.8*q.z+0.6*q.y,0.8*q.y-0.6*q.z);
+        return torusXY(tilted,0.59,0.035);
+    }
+    if(style==4){
+        float brim=cylinderY(p-float3(0,-0.61,0.03),0.62,0.035);
+        float crown=cylinderY(p-float3(0,-0.86,0.03),0.39,0.24);
+        return min(brim,crown);
+    }
+    // Four animated three-dimensional spark beads. The phase is deterministic.
+    float distance=10.0;
+    for(int i=0;i<4;i++){
+        float phase=hs_time*1.9+float(i)*1.5707963;
+        float3 pos=float3(0.74*cos(phase),-0.43+0.28*sin(phase*2.0+float(i)),0.31*sin(phase));
+        float radius=0.058+0.014*sin(phase*3.0);
+        distance=min(distance,length(p-pos)-radius);
+    }
+    return distance;
+}
+float3 toLocal(float3 p,float3 x,float3 y,float3 z){return float3(dot(p,x),dot(p,y),dot(p,z));}
+float4 composite(float4 original,float3 material,float opacity){
+    float alpha=opacity+original.a*(1.0-opacity);
+    float3 premul=material*opacity+original.rgb*(1.0-opacity);
+    return float4(premul/max(alpha,0.00001),alpha);
+}
+float4 PSMain(VertData v):TARGET {
+    float4 original=image.Sample(accessorySampler,v.uv);
+    float4 dry=float4(original.rgb/max(original.a,0.00001),original.a);
+    if(hs_face_present<0.5||strength<=0.0||accessory_color.a<=0.0)return dry;
+    float2 res=max(hs_resolution.xy,float2(1,1));
+    float activation=gate(res);
+    if(activation<=0.0)return dry;
+    float4 left=pointAt(33),right=pointAt(263),top=pointAt(10),bottom=pointAt(152);
+    if(!validPoint(left)||!validPoint(right)||!validPoint(top)||!validPoint(bottom))return dry;
+    float3 a=cameraPoint(left,res),b=cameraPoint(right,res),vertical=cameraPoint(bottom,res)-cameraPoint(top,res);
+    float span=length(b-a);
+    if(span<5.0||length(vertical)<5.0)return dry;
+    float3 x=(b-a)/span;
+    float3 down=vertical-x*dot(vertical,x);
+    if(length(down)<5.0)return dry;
+    float3 y=normalize(down),z=cross(x,y);
+    float scale=max(span*clamp(size,0.5,1.5),1.0);
+    float3 center=(a+b)*0.5+scale*(x*offset_x+y*offset_y);
+    float2 pixel=(v.uv*res-center.xy)/scale;
+    // A conservative projected sphere rejects all off-head fragments before tracing.
+    float radius=1.42;
+    float r2=dot(pixel,pixel);
+    if(r2>=radius*radius)return dry;
+    float extent=sqrt(radius*radius-r2);
+    float3 ro=toLocal(float3(pixel,-extent),x,y,z);
+    float3 rd=toLocal(float3(0,0,1),x,y,z);
+    if(style==5){
+        // Custom RGBA image on a genuine oriented plane, not a screen-aligned sticker.
+        if(accessory_texture_resolution.x<1.0||accessory_texture_resolution.y<1.0||abs(rd.z)<0.12)return dry;
+        float t=(-0.14-ro.z)/rd.z;
+        if(t<0.0||t>2.0*extent)return dry;
+        float2 q=(ro+rd*t).xy;
+        float aspect=clamp(accessory_texture_resolution.x/accessory_texture_resolution.y,0.05,20.0);
+        float2 dimensions=aspect>=1.0?float2(1.25,1.25/aspect):float2(1.25*aspect,1.25);
+        float2 uv=q/dimensions+0.5;
+        if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0)return dry;
+        float4 art=accessory_texture.Sample(accessorySampler,uv);
+        if(art.a<=0.0)return dry;
+        return composite(original,saturate(art.rgb),saturate(strength*activation*art.a*accessory_color.a));
+    }
+    float travel=0.0;float d=10.0;float3 p=ro;
+    for(int i=0;i<64;i++){
+        p=ro+rd*travel;d=geometry(p);
+        if(d<0.0025||travel>2.0*extent)break;
+        travel+=max(0.0025,d*0.75);
+    }
+    if(d>=0.0025||travel>2.0*extent)return dry;
+    float e=0.002;
+    float3 n=normalize(float3(geometry(p+float3(e,0,0))-geometry(p-float3(e,0,0)),
+                              geometry(p+float3(0,e,0))-geometry(p-float3(0,e,0)),
+                              geometry(p+float3(0,0,e))-geometry(p-float3(0,0,e))));
+    float3 light=normalize(toLocal(float3(-0.4,-0.6,-0.8),x,y,z));
+    float diffuse=0.32+0.68*saturate(dot(n,light));
+    float spec=pow(saturate(dot(n,normalize(light-rd))),22.0)*0.5;
+    float3 material=saturate(accessory_color.rgb*diffuse+spec);
+    if(style==4&&p.y<-0.65&&p.y>-0.73)material=saturate(float3(0.87,0.58,0.20)*diffuse+spec);
+    if(style==3)material=saturate(accessory_color.rgb*(0.75+diffuse)+spec);
+    // Straight shader output, using premultiplied source-over internally.
+    return composite(original,material,saturate(strength*accessory_color.a*activation));
+}
+technique Draw {pass {vertex_shader=VSDefault(v);pixel_shader=PSMain(v);}}

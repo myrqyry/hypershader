@@ -6,10 +6,12 @@
 #include "interop/sight_client.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <thread>
+#include <string>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -61,6 +63,7 @@ static void set(obs_source_t*f,int style,double strength,const char*texture=null
 }
 int main(int argc,char**argv){
     if(argc!=10)return 2;
+    bool accessories=std::string(argv[7]).find("face_accessories")!=std::string::npos;
     Frame photo(W*H*4);std::ifstream in(argv[8],std::ios::binary);
     if(!in.read((char*)photo.data(),photo.size())||!obs_startup("en-US",nullptr,nullptr))return 3;
     obs_set_ui_task_handler(queueUI);
@@ -88,8 +91,14 @@ int main(int argc,char**argv){
     obs_source_filter_add(source,filter);
     const auto dry=settle(source);
     set(filter,1,1);const auto wet=settle(source,25);
-    set(filter,0,1,argv[9]);const auto custom=settle(source,25);
-    set(filter,0,1,"");const auto missing=settle(source,15);
+    set(filter,0,1,accessories?nullptr:argv[9]);const auto custom=settle(source,25);
+    set(filter,accessories?2:0,1,accessories?nullptr:"");const auto missing=settle(source,15);
+    Frame orbit,hat,sticker,stickerMissing;
+    if(accessories){
+        set(filter,3,1);orbit=settle(source,15);set(filter,4,1);hat=settle(source,15);
+        set(filter,5,1,argv[9]);sticker=settle(source,20);
+        set(filter,5,1,"");stickerMissing=settle(source,15);
+    }
     set(filter,1,1);settle(source,5);
     auto*props=obs_source_properties(filter);
     bool ui=props&&obs_properties_get(props,"sight_tracking_channel")&&obs_property_visible(obs_properties_get(props,"sight_tracking_channel"))&&
@@ -100,9 +109,20 @@ int main(int argc,char**argv){
     auto lost=settle(source,50);sight_snapshot_v1 empty{};
     bool expired=!hs_sight_reader_read(reader,"face-art/test",750,&empty);
     bool local=wet.size()==base.size()&&wet.size()==W*H*4;
-    if(local)for(unsigned y=0;y<8;++y)for(unsigned x=0;x<W;++x)for(unsigned c=0;c<4;++c)local&=std::abs(int(wet[(y*W+x)*4+c])-int(base[(y*W+x)*4+c]))<=2;
-    bool pass=tracking&&ui&&expired&&local&&base.size()==W*H*4&&dry.size()==base.size()&&diff(base,dry)==0&&diff(base,wet)>100&&diff(base,custom)>100&&diff(wet,custom)>100&&diff(base,missing)==0&&diff(base,lost)==0;
-    printf("FACE_ART_SIGHT points=%u dry_delta=%zu built_in_delta=%zu custom_delta=%zu missing_delta=%zu loss_delta=%zu ui=%d local=%d expired=%d PASS=%d\n",snap.point_count,diff(base,dry),diff(base,wet),diff(base,custom),diff(base,missing),diff(base,lost),ui,local,expired,pass);
+    if(local&&accessories){
+        const auto a=snap.points[33],b=snap.points[263];
+        const double cx=(a.x+b.x)*W*0.5,cy=(a.y+b.y)*H*0.5;
+        const double span=std::hypot(std::hypot((b.x-a.x)*W,(b.y-a.y)*H),(b.z-a.z)*W);
+        size_t outside=0;
+        for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x)if(std::hypot(x+.5-cx,y+.5-cy)>1.6*span){
+            outside++;
+            for(unsigned c=0;c<4;++c)local&=std::abs(int(wet[(y*W+x)*4+c])-int(base[(y*W+x)*4+c]))<=2;
+        }
+        local&=outside>100;
+    }else if(local)for(unsigned y=0;y<8;++y)for(unsigned x=0;x<W;++x)for(unsigned c=0;c<4;++c)local&=std::abs(int(wet[(y*W+x)*4+c])-int(base[(y*W+x)*4+c]))<=2;
+    bool stylePass=accessories?(diff(base,missing)>100&&diff(base,orbit)>20&&diff(missing,orbit)>100&&diff(base,hat)>100&&diff(hat,orbit)>100&&diff(base,sticker)>100&&diff(base,stickerMissing)==0):diff(base,missing)==0;
+    bool pass=tracking&&ui&&expired&&local&&base.size()==W*H*4&&dry.size()==base.size()&&diff(base,dry)==0&&diff(base,wet)>100&&diff(base,custom)>100&&diff(wet,custom)>100&&stylePass&&diff(base,lost)==0;
+    printf("FACE_ART_SIGHT accessories=%d points=%u dry_delta=%zu built_in_delta=%zu custom_delta=%zu missing_delta=%zu loss_delta=%zu orbit_delta=%zu hat_delta=%zu sticker_delta=%zu sticker_missing=%zu ui=%d local=%d expired=%d PASS=%d\n",accessories,snap.point_count,diff(base,dry),diff(base,wet),diff(base,custom),diff(base,missing),diff(base,lost),diff(base,orbit),diff(base,hat),diff(base,sticker),diff(base,stickerMissing),ui,local,expired,pass);
     obs_set_output_source(0,nullptr);obs_source_dec_showing(source);
     obs_source_filter_remove(source,filter);obs_source_remove(filter);obs_source_release(filter);drainUI();obs_wait_for_destroy_queue();
     obs_source_filter_remove(source,tracker);obs_source_remove(tracker);obs_source_release(tracker);drainUI();obs_wait_for_destroy_queue();
