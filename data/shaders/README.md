@@ -16,6 +16,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `filter.ink_currents.effect`
 - `filter.layered_material_sphere.effect` — PBR source-albedo sphere with independently adjustable gradient, grain and Fresnel rim; [material layers](../../docs/PIPELINE-AUTHORING.md#ordered-sdr-material-layers)
 - `filter.liquid_light.effect`
+- `filter.sight_background_defocus.effect` — matte-guided background blur that preserves foreground detail and source alpha.
 - `filter.living_field.effect` — five persistent organic materials with optional source, audio and Sight excitation; see [Living Field](../../docs/living-field.md)
 - `filter.matte_monitor.effect` — grayscale RGB/alpha/luminance channel inspection; optional opaque diagnostic mode
 - `filter.pattern_studio.effect` — three soft color-keyed procedural/live materials, shading, alpha preservation and animated tiling; see [Pattern Studio](../../docs/pattern-studio.md)

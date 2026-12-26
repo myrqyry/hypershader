@@ -342,6 +342,10 @@ fixtures). Real two-plugin pixel and preset checks:
 `live-latent-lab-sight/tests/run_shared_matte_obs.sh`, against both updated
 builds and a foreground portrait.
 
+### Sight background defocus
+
+Choose **Sight: Background Defocus** downstream of Sight Subject Cutout and enable shared Sight snapshots. **Blur Radius (px)** controls the disk gather; foreground and different-alpha surfaces are excluded. A missing matte or zero radius leaves the source unchanged.
+
 ### Source-local Sight motion
 
 | Uniform | Type | Meaning |

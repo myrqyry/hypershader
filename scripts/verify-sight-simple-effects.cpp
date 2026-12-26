@@ -39,7 +39,7 @@ int main(int argc,char**argv){
   if(a.size()!=W*H*4||b.size()!=a.size())return false;
   auto i=(y*W+x)*4;for(int k=0;k<4;k++)if(std::abs(int(a[i+k])-int(b[i+k]))>1)return false;return true;
  };
- for(auto name:{"filter.sight_flow_warp.effect","filter.sight_motion_pulse.effect","filter.sight_subject_frame.effect","filter.sight_text_scramble.effect","filter.face_mesh_wireframe.effect"}){
+ for(auto name:{"filter.sight_flow_warp.effect","filter.sight_motion_pulse.effect","filter.sight_background_defocus.effect","filter.sight_subject_frame.effect","filter.sight_text_scramble.effect","filter.face_mesh_wireframe.effect"}){
   char*err=nullptr;auto*effect=gs_effect_create_from_file((std::string(argv[1])+"/"+name).c_str(),&err);
   if(err){fprintf(stderr,"%s: %s\n",name,err);bfree(err);}
   if(!effect){all=false;continue;}
@@ -57,7 +57,7 @@ int main(int argc,char**argv){
    t("hs_sight_flow",motion);t("hs_face_surface",surface);
    struct vec3 size;vec3_set(&size,W,H,float(W)/H);if(auto*a=p("hs_resolution"))gs_effect_set_vec3(a,&size);
    f("hs_sight_flow_present",present);f("hs_sight_flow_interval",.033f);f("hs_sight_flow_coverage",1);
-   f("warp_strength",strength);b("debug_flow",debug);
+   f("blur_radius",strength*18);f("warp_strength",strength);b("debug_flow",debug);
    f("hs_sight_motion_present",present);f("hs_sight_matte_present",present);
    f("hs_sight_motion_energy",.1f);f("sensitivity",8);f("pulse_mix",strength);
    f("audio_mix",0);f("audio_beat",0);v4("pulse_color",.15f,.85f,1,1);b("show_motion",debug);
@@ -82,6 +82,10 @@ int main(int argc,char**argv){
    auto noise=draw(true,1,false,0);ok&=noise!=active&&equalPixel(noise,src,W/4,H/2);
   }else{
    ok&=draw(true,0,false,1)==src;
+   if(n.find("background_defocus")!=std::string::npos){
+     ok&=equalPixel(active,src,56,12)&&!equalPixel(active,src,0,12);
+     for(size_t j=3;j<src.size()&&j<active.size();j+=4)ok&=active[j]==src[j];
+   }
    if(n.find("motion_pulse")!=std::string::npos)ok&=equalPixel(active,src,8,12)&&!equalPixel(active,src,56,12);
    if(n.find("subject_frame")!=std::string::npos)ok&=equalPixel(active,src,1,1)&&!equalPixel(active,src,32,24);
    if(n.find("face_mesh")!=std::string::npos)ok&=!equalPixel(active,src,8,12)&&equalPixel(active,src,56,12);

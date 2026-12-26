@@ -1,0 +1,49 @@
+// @label "Sight: Background Defocus"
+// @description "Soften the background using the shared Sight Subject Cutout matte."
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d hs_segmentation;
+uniform float hs_sight_matte_present;
+uniform float3 hs_resolution;
+uniform float blur_radius; // @label "Blur Radius (px)" @group "Defocus" @min 0 @max 24 @step 0.5 @default 10
+
+sampler_state linearClamp { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
+struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
+
+VertData VSDefault(VertData v) {
+    VertData o;
+    o.pos=mul(float4(v.pos.xyz,1),ViewProj);
+    o.uv=v.uv;
+    return o;
+}
+
+float backgroundAt(float2 uv) {
+    return 1.0-smoothstep(0.08,0.65,hs_segmentation.Sample(linearClamp,uv).r);
+}
+
+float4 PSMain(VertData v):TARGET {
+    float4 original=image.Sample(linearClamp,v.uv);
+    if (hs_sight_matte_present<0.5 || blur_radius<=0.0 || original.a<=0.0001)
+        return original;
+
+    float background=backgroundAt(v.uv);
+    if (background<=0.0) return original;
+    float2 stepUV=clamp(blur_radius,0.0,24.0)/max(hs_resolution.xy,float2(1,1));
+
+    // Two interleaved rings of a disk gather. Reject foreground and samples
+    // from a different alpha surface before normalizing the surviving taps.
+    float4 sum=original;
+    for (int i=0;i<16;i++) {
+        float a=float(i)*0.39269908;
+        float ring=(i%2==0)?0.44:1.0;
+        float2 uv=v.uv+float2(cos(a),sin(a))*ring*stepUV;
+        float weight=backgroundAt(uv)*(1.0-0.45*ring);
+        float4 tap=image.Sample(linearClamp,uv);
+        weight*=1.0-smoothstep(0.01,0.06,abs(tap.a-original.a));
+        sum+=tap*weight;
+    }
+    float3 blurred=sum.rgb*(original.a/max(sum.a,0.0001));
+    return float4(lerp(original.rgb,blurred,background),original.a);
+}
+
+technique Draw { pass { vertex_shader=VSDefault(v); pixel_shader=PSMain(v); } }

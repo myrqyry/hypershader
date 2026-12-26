@@ -22,7 +22,7 @@ include abe3a7183158755d7ac0437efb27c7408058c507 data/materials/classic_red_bric
 include 82795e7dd50444b3d74b853eb44ea58e0a047fa7 data/shaders/OBS_SHADER_SYNTAX.md
 include 69e3f8d7ee6ed28514752071be8e9121d51599e7 data/shaders/OPTICAL_HALATION.md
 include dfc018d94a9d607e6e15076b2379c5a448fc9fb7 data/shaders/PFRAME_DRIFT.md
-include 4234b8441bb93c90ae3ca8aeed7bd15a3bdf5fb7 data/shaders/SHADERS.md
+include 3c6181ae71de2748d0b53fc80ecca28c42dd2f11 data/shaders/SHADERS.md
 include 533686cf2a467b1338f9755eaf6f081aed3caccd data/shaders/root/audio_demo.effect
 include c79046f6acd635743621c5b822403312b0665709 data/shaders/root/beauty-studio/filter.lip_glaze.effect
 include 0d94bfdf0bc7bf72474e5ca66cf680cd7386d596 data/shaders/root/beauty-studio/filter.lashline.effect
@@ -70,6 +70,7 @@ include ea5129db3c4e0fa2daecc7ae9eb53916e8bcce0b data/shaders/root/filter.sight_
 include 65cfeb3bba0315dac7c7f32a2e821fa3f17dee5b data/shaders/root/filter.sight_relight.effect
 include 798f05d666210ee648171954d6e4bff45a32e6a7 data/shaders/root/filter.sight_semantic_materials.effect
 include cf227d45ff7877fb0c63a491cea5df05a8e4c764 data/shaders/root/filter.sight_semantic_prism.effect
+include c18b64c1893954ca9936d0060d39209c11c4b1a7 data/shaders/root/filter.sight_background_defocus.effect
 include aff6d4c856afc08c54cb9e61b921d17ede10043d data/shaders/root/filter.sight_subject_frame.effect
 include 302ec61eaa148a663df3fd8706acd8baca32b58d data/shaders/root/filter.sight_temporal_reflections.effect
 include 65ba2f4264334e9dc5bbf1a27dbde6c7b9b3fc90 data/shaders/root/filter.sight_text_scramble.effect
@@ -316,7 +317,7 @@ include 2f28ca4a938d64efde263f90a004ba725ec5dc04 data/shaders/root/filter.astral
 include 776aa1dd25daf5a6a88f329c15269b14a05a75cf data/shaders/root/source.astral_gimbal.effect
 include 0df41a7bca6b8ef04d0b18493f233c4acb4cb96e data/shaders/root/source.astral_heart.effect
 include cbdc9f0018be07cb40611e4c40f3dd20c40d9ad8 data/shaders/root/source.astral_helix.effect
-include 027b68acc17381e76228625fcc37fcd082efe9b3 data/shaders/README.md
+include 2d5f30799283cef07d90a4888b5bded411c79e0a data/shaders/README.md
 include 7ec10b471907cb27b8049b0db89a4935fa7661dd data/shaders/root/previews/source.astral_gimbal-222ce75a54e4b12f.png
 include de329f1f9fca47d3ad69f6a9dfc974346088da88 data/shaders/root/previews/source.astral_heart-b1573cb4ee8bfe19.png
 include 8a1aed77cb631ea3b68ad8417cf6cf8f06f36446 data/shaders/root/previews/source.astral_helix-1010e741e36606b9.png

@@ -1784,9 +1784,12 @@ static void sync_input_visibility(struct hypershader_data *s, obs_properties_t *
         pthread_mutex_unlock(&s->mutex);
     }
     set_property_visible_if_present(props,"artwork_palette_source",artwork_required||*obs_data_get_string(settings,"artwork_palette_source"));
-	set_property_visible_if_present(props, "enable_sound", audio_required);
+	const enum hypershader_instance_kind *type_kind = obs_properties_get_param(props);
+	const bool show_audio_input = audio_required ||
+		(s ? s->kind == HYPER_KIND_FILTER : type_kind && *type_kind == HYPER_KIND_FILTER);
+	set_property_visible_if_present(props, "enable_sound", show_audio_input);
 	set_property_visible_if_present(props, "output_test_group", audio_required && obs_data_get_bool(settings, "enable_sound"));
-	set_property_visible_if_present(props, "audio_source", audio_required);
+	set_property_visible_if_present(props, "audio_source", show_audio_input);
     set_property_visible_if_present(props, "timeline_music_clock", audio_required);
 	set_property_visible_if_present(props, "sight_use_tracking", sight_required);
 	set_property_visible_if_present(props, "sight_tracking_channel", sight_required);
@@ -3313,6 +3316,9 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 	}
 
 	obs_properties_t *props = obs_properties_create();
+    enum hypershader_instance_kind *property_kind = bmalloc(sizeof(*property_kind));
+    *property_kind = effective_kind;
+    obs_properties_set_param(props, property_kind, bfree);
     if(effective_kind==HYPER_KIND_SOURCE){
         obs_property_t *mode=obs_properties_add_list(props,"source_renderer","Renderer",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
         obs_property_list_add_int(mode,"Native Shader",0);
@@ -3478,8 +3484,8 @@ static obs_properties_t *hyper_ui_get_properties_for_kind(
 	} else {
 		set_property_visible_if_present(props, "shader_file", false);
         set_property_visible_if_present(props, "global_overrides_group", false);
-		set_property_visible_if_present(props, "enable_sound", false);
-		set_property_visible_if_present(props, "audio_source", false);
+		set_property_visible_if_present(props, "enable_sound", effective_kind == HYPER_KIND_FILTER);
+		set_property_visible_if_present(props, "audio_source", effective_kind == HYPER_KIND_FILTER);
         set_property_visible_if_present(props, "timeline_music_clock", false);
 		set_property_visible_if_present(props, "sight_use_tracking", false);
 		set_property_visible_if_present(props, "sight_tracking_channel", false);

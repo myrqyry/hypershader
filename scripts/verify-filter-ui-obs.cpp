@@ -116,6 +116,38 @@ int main(int argc,char** argv){
  if(leaf)obs_source_release(leaf);
  if(shared)obs_source_release(shared);
  if(loose)obs_source_release(loose);
+ if(std::getenv("HS_TEST_FILTER_AUDIO_ONLY")){
+   auto visible=[](obs_properties_t* props,bool want){
+     auto* input=props?obs_properties_get(props,"audio_source"):nullptr;
+     auto* enabled=props?obs_properties_get(props,"enable_sound"):nullptr;
+     return input && enabled && obs_property_visible(input)==want &&
+       obs_property_visible(enabled)==want;
+   };
+   bool ok=sourcePickerPassed;
+   for(auto id: {"hypershader_filter","hypershader_source","hypershader_transition"}){
+     auto* props=obs_get_source_properties(id);
+     const bool want=std::string(id)=="hypershader_filter";
+     bool match=visible(props,want);
+     auto* category=props?obs_properties_get(props,"shader_category"):nullptr;
+     auto* settings=obs_data_create();
+     obs_data_set_string(settings,"shader_category","all");
+     match &= category && obs_property_modified(category,settings) && visible(props,want);
+     obs_data_release(settings);
+     if(props)obs_properties_destroy(props);
+     std::cout<<"AUDIO_TYPE "<<id<<" PASS="<<match<<"\n";
+     ok &= match;
+   }
+   auto* instance=obs_source_create("hypershader_filter","Audio controls probe",nullptr,nullptr);
+   auto* props=instance?obs_source_properties(instance):nullptr;
+   auto* settings=instance?obs_source_get_settings(instance):nullptr;
+   bool initial=visible(props,true) && settings && !obs_data_get_bool(settings,"enable_sound");
+   std::cout<<"AUDIO_INSTANCE_DEFAULT_OFF PASS="<<initial<<"\n";
+   ok &= initial;
+   if(settings)obs_data_release(settings);
+   if(props)obs_properties_destroy(props);
+   if(instance)obs_source_release(instance);
+   obs_shutdown();return ok?0:1;
+ }
  obs_properties_t* type=obs_get_source_properties("hypershader_filter");
  // OBS's native property labels are drawn with its Qt theme text font.
  // They must never depend on a color emoji font fallback.
@@ -278,7 +310,7 @@ int main(int argc,char** argv){
  std::cout<<"INSTALLED_EFFECTS="<<installed<<" PICKER_ITEMS="<<num
           <<" PLASMA_ID="<<plasmaId<<" RIKIYA_ID="<<rikiyaId<<"\n";
  if(path)passes &= !obs_property_visible(path);
- if(audio)passes &= !obs_property_visible(audio);
+ passes &= audio && obs_property_visible(audio);
  if(graph)passes &= !obs_property_visible(graph);
  if(type)obs_properties_destroy(type);
  auto* filter=obs_source_create("hypershader_filter","UI probe",nullptr,nullptr);
@@ -325,7 +357,8 @@ int main(int argc,char** argv){
        !obs_properties_get(instance,"notes_credits_group")
        && fchooser && fpath && faudio && fgraph &&
        ch0 && !obs_property_visible(fpath) &&
-       !obs_property_visible(faudio) &&
+       obs_property_visible(faudio) &&
+       obs_properties_get(instance,"enable_sound") && obs_property_visible(obs_properties_get(instance,"enable_sound")) &&
        !obs_property_visible(fgraph) &&
        !obs_property_visible(ch0) &&
        obs_data_get_int(data,"preset")==-1 &&
