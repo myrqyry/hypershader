@@ -703,6 +703,15 @@ installation, activation, or model transfer is performed.
 
 At `744b27b`, the [shared CI run](https://github.com/myrqyry/hypershader/actions/runs/48789305255) passed all eight OBS 32.2.0/33.0.3 platform build/package jobs; the [baseline CI](https://github.com/myrqyry/hypershader/actions/runs/48789304445) also passed. These results apply to that commit, not subsequent local changes or interactive Qt/ML qualification. The aggregate collection job was skipped; these are not published releases.
 
+At `2e28230` (December 25), [shared CI](https://github.com/myrqyry/hypershader/actions/runs/51961733365)
+passed both Windows x64 and Intel macOS caller targets for OBS 32.2.0 and
+33.0.3. Both Linux caller package verification jobs failed and both
+Apple Silicon caller jobs were cancelled. The [separate baseline CI](https://github.com/myrqyry/hypershader/actions/runs/51961732899)
+passed Windows, macOS and the optional curve authoring tools, but the
+Linux OBS31 project identity check failed. The newer revision is therefore
+not a completed green cross-platform matrix. Face Art has independent
+[native effect qualification](docs/face-art.md).
+
 Generated platform variants are currently local-only pending review. Their previously documented direct-load include limitations remain unresolved.
 
 ## Render target lifetime reuse
