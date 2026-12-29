@@ -2451,12 +2451,14 @@ static void hs_source_audio_defaults(struct hypershader_data *s, obs_data_t *set
     obs_data_set_default_int(settings, "channel0_type", texture ? 3 : 0);
 }
 
+static void hs_controls_bump(struct hypershader_data *s);
 static void filter_update(void *data, obs_data_t *settings)
 {
 	struct hypershader_data *s = data;
 	if (!s)
 		return;
 
+	hs_controls_bump(s);
 	hyper_ui_migrate_legacy_preset(settings);
     const hs_mod_matrix matrix=hs_mod_read(settings);
     hs_formula_bank formulas={0};
@@ -2480,7 +2482,7 @@ static void filter_update(void *data, obs_data_t *settings)
 	const char *channel = obs_data_get_string(settings, "sight_tracking_channel");
 	if (!channel || !*channel) channel = "face";
 	pthread_mutex_lock(&s->mutex);
-	s->sight_use_tracking = sight_requested;
+	atomic_store_explicit(&s->sight_use_tracking,sight_requested?1u:0u,memory_order_release);
 	snprintf(s->sight_channel, sizeof(s->sight_channel), "%s", channel);
 	pthread_mutex_unlock(&s->mutex);
 	/* A Sight-only instance does not even initialize native models.
@@ -2495,171 +2497,43 @@ static void filter_update(void *data, obs_data_t *settings)
 		bool graph_ready = mp_get_current_graph(s->mp_runner) == (mp_graph_type_t)graph;
 		if (!graph_ready)
 			graph_ready = mp_start_graph(s->mp_runner, (mp_graph_type_t)graph);
-		s->mp_enabled = s->mp_thread_run && graph_ready && graph != MP_GRAPH_NONE;
+		atomic_store_explicit(&s->mp_enabled,(s->mp_thread_run && graph_ready && graph != MP_GRAPH_NONE)?1u:0u,memory_order_release);
 		if (!graph_ready)
 			blog(LOG_WARNING, "[hypershader] MediaPipe mode %d unavailable; processing disabled", graph);
 	} else {
-		s->mp_enabled = false;
+		atomic_store_explicit(&s->mp_enabled,0u,memory_order_release);
 	}
 
-	/* Apply dynamic parameters (custom uniforms) from settings */
-	/* Protect access to s->effect with graphics context lock */
-	obs_enter_graphics();
+	/* Scalar/vec uniforms bind per frame in graph_bind_controls from the
+	 * generation-gated snapshot; only @text textures need a graphics-lane
+	 * refresh here, and only when the shader declares one. */
 	if (s->effect && s->metadata_rc) {
-		size_t count = gs_effect_get_num_params(s->effect);
-		for (size_t i = 0; i < count; i++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(s->effect, i);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-
-			if (hs_runtime_uniform(s, info.name))
-				continue;
-
-			/* If this is a mapped audio uniform, skip it too (controlled by audio logic) */
-			bool is_mapped = false;
-			pthread_mutex_lock(&s->mutex);
-			for (int m = 0; m < AUDIO_MAP_SLOTS; m++) {
-				if (s->audio_map_name[m] && strcmp(s->audio_map_name[m], info.name) == 0) {
-					is_mapped = true;
-					break;
-				}
+		bool has_text=false;
+		for (size_t mi=0;mi<s->metadata_rc->meta.num;mi++)
+			if (s->metadata_rc->meta.array[mi].is_text) has_text=true;
+		if (has_text) {
+			obs_enter_graphics();
+			for (size_t mi=0;mi<s->metadata_rc->meta.num;mi++) {
+				struct shader_param_meta *meta=&s->metadata_rc->meta.array[mi];
+				if (!meta->is_text || !meta->name) continue;
+				char prop_name[144];
+				snprintf(prop_name,sizeof(prop_name),"param_%s",meta->name);
+				update_text_texture(meta,obs_data_get_string(settings,prop_name));
+				if (meta->text_texture && meta->cached_param)
+					gs_effect_set_texture(meta->cached_param,meta->text_texture);
 			}
-			pthread_mutex_unlock(&s->mutex);
-			if (is_mapped)
-				continue;
-
-			char prop_name[128];
-			snprintf(prop_name, sizeof(prop_name), "param_%s", info.name);
-
-			switch (info.type) {
-			case GS_SHADER_PARAM_FLOAT: {
-				float val = (float)obs_data_get_double(settings, prop_name);
-				gs_effect_set_float(param, val);
-				break;
-			}
-			case GS_SHADER_PARAM_INT: {
-				int val = (int)obs_data_get_int(settings, prop_name);
-				gs_effect_set_int(param, val);
-				break;
-			}
-			case GS_SHADER_PARAM_BOOL: {
-				bool val = obs_data_get_bool(settings, prop_name);
-				gs_effect_set_bool(param, val);
-				break;
-			}
-			case GS_SHADER_PARAM_VEC4: {
-				bool value_set = false;
-				if (obs_data_has_user_value(settings, prop_name)) {
-					uint32_t cval = (uint32_t)obs_data_get_int(settings, prop_name);
-					struct vec4 v;
-					vec4_from_rgba(&v, cval);
-					gs_effect_set_vec4(param, &v);
-					value_set = true;
-				} else {
-					/* Fallback: use metadata default if available */
-					for (size_t mi = 0; mi < s->metadata_rc->meta.num; mi++) {
-						if (s->metadata_rc->meta.array[mi].name &&
-						    strcmp(s->metadata_rc->meta.array[mi].name, info.name) == 0) {
-							if (s->metadata_rc->meta.array[mi].default_val_str) {
-								struct vec4 v;
-								if (sscanf(s->metadata_rc->meta.array[mi]
-										   .default_val_str,
-									   "%f,%f,%f,%f", &v.x, &v.y, &v.z,
-									   &v.w) == 4) {
-									gs_effect_set_vec4(param, &v);
-									value_set = true;
-								}
-							}
-							break;
-						}
-					}
-				}
-				if (!value_set) {
-					struct vec4 v = {0.5f, 0.5f, 0.5f, 1.0f};
-					gs_effect_set_vec4(param, &v);
-				}
-				break;
-			}
-			case GS_SHADER_PARAM_VEC3: {
-				bool value_set = false;
-
-				/* Try user-saved value first */
-				if (obs_data_has_user_value(settings, prop_name)) {
-					uint32_t cval = (uint32_t)obs_data_get_int(settings, prop_name);
-					struct vec4 v4;
-					vec4_from_rgba(&v4, cval);
-					struct vec3 v3;
-					vec3_set(&v3, v4.x, v4.y, v4.z);
-					gs_effect_set_vec3(param, &v3);
-					value_set = true;
-				}
-
-				/* Fallback: use metadata default if user value wasn't set or was invalid */
-				if (!value_set) {
-					for (size_t mi = 0; mi < s->metadata_rc->meta.num; mi++) {
-						if (s->metadata_rc->meta.array[mi].name &&
-						    strcmp(s->metadata_rc->meta.array[mi].name, info.name) == 0) {
-							if (s->metadata_rc->meta.array[mi].default_val_str) {
-								struct vec3 v;
-								if (sscanf(s->metadata_rc->meta.array[mi]
-										   .default_val_str,
-									   "%f,%f,%f", &v.x, &v.y, &v.z) == 3) {
-									gs_effect_set_vec3(param, &v);
-									value_set = true;
-								}
-							}
-							break;
-						}
-					}
-				}
-
-				/* Last resort: set to a safe default to prevent 'invalid size 0' error */
-				if (!value_set) {
-					struct vec3 v = {0.5f, 0.5f, 0.5f};
-					gs_effect_set_vec3(param, &v);
-				}
-				break;
-			}
-			case GS_SHADER_PARAM_UNKNOWN:
-			case GS_SHADER_PARAM_STRING:
-			case GS_SHADER_PARAM_VEC2:
-			case GS_SHADER_PARAM_INT2:
-			case GS_SHADER_PARAM_INT3:
-			case GS_SHADER_PARAM_INT4:
-			case GS_SHADER_PARAM_MATRIX4X4:
-				/* These parameter shapes do not have dynamic UI bindings yet. */
-				break;
-			case GS_SHADER_PARAM_TEXTURE: {
-				/* Handle @text input */
-				for (size_t mi = 0; mi < s->metadata_rc->meta.num; mi++) {
-					struct shader_param_meta *meta = &s->metadata_rc->meta.array[mi];
-					if (meta->name && strcmp(meta->name, info.name) == 0) {
-						if (meta->is_text) {
-							const char *txt = obs_data_get_string(settings, prop_name);
-							update_text_texture(meta, txt);
-							if (meta->text_texture) {
-								gs_effect_set_texture(param, meta->text_texture);
-							}
-						}
-						break;
-					}
-				}
-				break;
-			}
-			}
+			obs_leave_graphics();
 		}
 	}
-	obs_leave_graphics();
 
     float requested_speed = (float)obs_data_get_double(settings, "speed");
-    s->time_scale = isfinite(requested_speed) ? fminf(10.0f, fmaxf(0.0f, requested_speed)) : 1.0f;
-    s->compose_base_opacity = fminf(1.0f, fmaxf(0.0f,
-        (float)obs_data_get_double(settings, "compose_base_opacity")));
-    s->compose_effect_opacity = fminf(1.0f, fmaxf(0.0f,
-        (float)obs_data_get_double(settings, "compose_effect_opacity")));
-    s->compose_blend_mode = (int)obs_data_get_int(settings, "compose_blend_mode");
-    if (s->compose_blend_mode < 0 || s->compose_blend_mode > 5)
-        s->compose_blend_mode = 0;
+    hs_atomic_float_store(&s->time_scale_bits,isfinite(requested_speed) ? fminf(10.0f, fmaxf(0.0f, requested_speed)) : 1.0f);
+    hs_atomic_float_store(&s->compose_base_opacity_bits,fminf(1.0f, fmaxf(0.0f,
+        (float)obs_data_get_double(settings, "compose_base_opacity"))));
+    hs_atomic_float_store(&s->compose_effect_opacity_bits,fminf(1.0f, fmaxf(0.0f,
+        (float)obs_data_get_double(settings, "compose_effect_opacity"))));
+    int blend_mode=(int)obs_data_get_int(settings, "compose_blend_mode");
+    atomic_store_explicit(&s->compose_blend_mode,(blend_mode<0||blend_mode>5)?0:blend_mode,memory_order_release);
 
 	/* Source dimensions (clamped to valid bounds) */
 	if (s->kind == HYPER_KIND_SOURCE) {
@@ -2837,7 +2711,9 @@ static void filter_update(void *data, obs_data_t *settings)
     pthread_mutex_unlock(&s->mutex);
     obs_leave_graphics();
 
-	/* Note: Removed duplicate inputs mirroring - channels are the only input system now */
+	/* Note: Removed duplicate inputs mirroring - channels are the only input system now.
+	 * One graphics acquisition for all channel updates. */
+	obs_enter_graphics();
 	for (int i = 0; i < CHANNEL_COUNT; i++) {
 		char key_type[32], key_file[32], key_src[32], key_uuid[32];
 		snprintf(key_type, sizeof(key_type), "channel%d_type", i);
@@ -2871,7 +2747,6 @@ static void filter_update(void *data, obs_data_t *settings)
                     (int)values[3],(int)values[4],obs_data_get_bool(settings,key)};
                 valid=hs_noise_valid(&request);
             }
-            obs_enter_graphics();
             if (s->channel_types[i] != 4) {
                 if (s->channel_types[i] == 2) clear_channel_source(s,i);
                 if (s->channel_types[i] == 1) {
@@ -2892,9 +2767,7 @@ static void filter_update(void *data, obs_data_t *settings)
             }
             s->channel_types[i]=4;
             s->channel_textures[i]=hs_channel_image_texture(&s->channel_images[i]);
-            obs_leave_graphics();
         } else if (type == 1) {
-            obs_enter_graphics();
             if (s->channel_types[i] == 4) {
                 hs_channel_worker_cancel(s->channel_worker,i);
                 hs_channel_image_free(&s->channel_images[i]);
@@ -2922,9 +2795,7 @@ static void filter_update(void *data, obs_data_t *settings)
             }
             s->channel_types[i] = type;
             s->channel_textures[i] = hs_channel_image_texture(&s->channel_images[i]);
-            obs_leave_graphics();
         } else {
-            obs_enter_graphics();
             if (s->channel_types[i] == 1 || s->channel_types[i] == 4) {
                 s->channel_noise_requested[i]=false;
                 hs_channel_worker_cancel(s->channel_worker, i);
@@ -2945,9 +2816,10 @@ static void filter_update(void *data, obs_data_t *settings)
                 s->channel_source_uuids[i] = src_uuid && src_uuid[0] ? bstrdup(src_uuid) : NULL;
                 bind_channel_source(s, i, src_uuid, src_name);
             }
-            obs_leave_graphics();
         }
 	}
+
+	obs_leave_graphics();
 
 	/* An opted-in video shader needs the FFT worker just as much as an
 	 * audio-only input. Keep enable_sound=false as the default opt-out. */
@@ -3219,7 +3091,7 @@ static void *hypershader_create(obs_data_t *settings, obs_source_t *context, enu
 	}
 
 	/* MediaPipe Initialization */
-	s->mp_enabled = false;
+	atomic_store_explicit(&s->mp_enabled,0u,memory_order_release);
 	s->mp_analyze_trigger = false;
 	s->mp_landmarks_tex = NULL;
 
@@ -3909,7 +3781,7 @@ static void sight_tick(struct hypershader_data *s)
 	bool enabled;
 	char channel[97]={0};
 	pthread_mutex_lock(&s->mutex);
-	enabled=s->sight_use_tracking;
+	enabled=hs_atomic_flag_load(&s->sight_use_tracking);
 	memcpy(channel,s->sight_channel,sizeof(channel));
 	pthread_mutex_unlock(&s->mutex);
     s->sight_motion_present=false;
@@ -3982,9 +3854,9 @@ static void filter_tick(void *data, float seconds)
         scene_update(s->scene, s->mp_runner, seconds * 1000.0f);
     /* hs_graph_frame and physical frame_count remain real render counters for
      * feedback initialization. hs_frame_index is virtual, governed by global speed. */
-    s->shader_frame_count += s->time_scale;
+    s->shader_frame_count += hs_atomic_float_load(&s->time_scale_bits);
 	if (seconds > 0.0f)
-		s->time_accumulator += seconds * s->time_scale;
+		s->time_accumulator += seconds * hs_atomic_float_load(&s->time_scale_bits);
 }
 
 /* TASK executed on graphics thread to upload MediaPipe results */
@@ -4009,7 +3881,7 @@ static void mp_update_textures_task(void *param)
 	struct hypershader_data *s = task->s;
 
 	/* Check if source has been destroyed or MediaPipe disabled */
-	if (!s->mp_thread_run || !s->mp_enabled) {
+	if (!s->mp_thread_run || !hs_atomic_flag_load(&s->mp_enabled)) {
 		if (task->mask_buffer)
 			bfree(task->mask_buffer);
 		if (task->landmark_data)
@@ -4257,6 +4129,7 @@ static void shader_load_complete_task(void *param)
 			}
 		}
 		if (live_settings)
+	hs_controls_bump(s); /* persisted defaults */
 			obs_data_release(live_settings);
 
 		/* Atomic Swap */
@@ -4796,6 +4669,32 @@ static void dynamics_update(struct shader_param_meta *m, float dt)
  * BufferA/BufferB techniques. They must not rely on one-time load defaults. */
 static void graph_bind_controls(struct hypershader_data *s);
 
+/* One settings read per video frame for the whole render lane. The
+ * returned obs_data_t is borrowed (owned by the instance); callers must
+ * not release it. A zero frame time (no video clock yet) always refreshes,
+ * matching the previous read-every-time behavior. */
+static void hs_controls_bump(struct hypershader_data *s)
+{
+    atomic_fetch_add_explicit(&s->controls_generation,1,memory_order_release);
+}
+static obs_data_t *hs_frame_settings(struct hypershader_data *s)
+{
+    uint64_t frame = obs_get_video_frame_time();
+    uint64_t generation = atomic_load_explicit(&s->controls_generation,memory_order_acquire);
+    if (s->frame_settings && generation == s->frame_controls_generation)
+        return s->frame_settings; /* zero-read steady state */
+    obs_data_t *fresh = obs_source_get_settings(s->context);
+    if (!fresh)
+        return s->frame_settings;
+    if (s->frame_settings)
+        obs_data_release(s->frame_settings);
+    s->frame_settings = fresh;
+    s->frame_settings_frame = frame;
+    s->frame_controls_generation = generation;
+    s->render_settings_reads++;
+    return fresh;
+}
+
 /* Opt-in native response envelope. Only an effect declaring audio_reaction_state
  * pays for this work; state belongs to the instance, not to a shared shader. */
 static void bind_reaction_state(struct hypershader_data *s)
@@ -4820,7 +4719,7 @@ static void update_reaction_state(struct hypershader_data *s)
         bind_reaction_state(s);
         return;
     }
-    obs_data_t *settings=obs_source_get_settings(s->context);
+    obs_data_t *settings=hs_frame_settings(s);
     if(!settings) return;
     int driver=(int)obs_data_get_int(settings,"param_response_driver");
     const char *source=obs_data_get_string(settings,"audio_source");
@@ -4877,7 +4776,6 @@ static void update_reaction_state(struct hypershader_data *s)
                          signal*reaction_setting(settings,"param_sensitivity",1.0f),dt);
     else
         memset(&s->reaction_state,0,sizeof(s->reaction_state));
-    obs_data_release(settings);
     bind_reaction_state(s);
 }
 
@@ -4896,13 +4794,12 @@ static void update_animated_channels(struct hypershader_data *s)
     bool reactive = s->ep_audio_reaction_state && s->effect &&
         gs_effect_get_param_by_name(s->effect, "animation_playback");
     if (reactive) {
-        obs_data_t *settings = obs_source_get_settings(s->context);
+        obs_data_t *settings = hs_frame_settings(s);
         if (settings) {
             int configured = obs_data_has_user_value(settings,"param_animation_playback")
                 ? (int)obs_data_get_int(settings,"param_animation_playback") : HS_IMAGE_RESTART;
             if (configured >= HS_IMAGE_CONTINUOUS && configured <= HS_IMAGE_RESUME)
                 mode = (enum hs_image_playback)configured;
-            obs_data_release(settings);
         }
     }
     uint64_t frame_ns = obs_get_video_frame_time();
@@ -4938,7 +4835,7 @@ static void update_sprite_atlases(struct hypershader_data *s)
     bool any=false;
     for(int i=0;i<CHANNEL_COUNT;++i) any|=s->ep_input_atlas[i]!=NULL;
     if(!any) return;
-    obs_data_t *settings=obs_source_get_settings(s->context);
+    obs_data_t *settings=hs_frame_settings(s);
     if(!settings) return;
     const char *states[]={"idle","active","strong","accent"};
     int policy=obs_data_has_user_value(settings,"param_animation_playback")
@@ -4969,7 +4866,6 @@ static void update_sprite_atlases(struct hypershader_data *s)
             trigger,visible,(uint32_t)((uintptr_t)s>>4)^(uint32_t)now^(uint32_t)(i+1));
         vec4_set(&s->atlas_value[i],(float)c.columns,(float)c.rows,(float)frame,0.0f);
     }
-    obs_data_release(settings);
     bind_sprite_atlases(s);
 }
 
@@ -5114,7 +5010,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	if (s->ep_scale)
 		gs_effect_set_float(s->ep_scale, 1.0f);
 	if (s->ep_delta_time)
-		gs_effect_set_float(s->ep_delta_time, dt * s->time_scale);
+		gs_effect_set_float(s->ep_delta_time, dt * hs_atomic_float_load(&s->time_scale_bits));
 	if (s->ep_frame_rate)
 		gs_effect_set_float(s->ep_frame_rate, dt > 0.0f ? (1.0f / dt) : 0.0f);
 	if (s->ep_sample_rate)
@@ -5247,7 +5143,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	 * Explicit presence flags guard sampling when a current snapshot is absent. */
 	bool sight_selected;
 	pthread_mutex_lock(&s->mutex);
-	sight_selected = s->sight_use_tracking;
+	sight_selected = hs_atomic_flag_load(&s->sight_use_tracking);
 	pthread_mutex_unlock(&s->mutex);
 	const bool sight_present = sight_selected && s->sight_points_tex &&
 		s->sight_point_count > 0;
@@ -5303,7 +5199,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	if (s->ep_face_present)
 		gs_effect_set_float(s->ep_face_present,
 				sight_selected ? (sight_face ? 1.f : 0.f) :
-				(s->mp_enabled && s->mp_landmarks_tex ? 1.f : 0.f));
+				(hs_atomic_flag_load(&s->mp_enabled) && s->mp_landmarks_tex ? 1.f : 0.f));
     gs_texture_t *matte_tex=s->sight_matte_borrowed?s->sight_matte_borrowed:
         (s->sight_matte_present?s->sight_matte_tex:NULL);
     if (s->ep_sight_matte_present)
@@ -5363,7 +5259,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 					     hs_face_surface_triangles(s->sight_face_surface) : s->dummy_texture);
 		if (s->ep_segmentation)
 			gs_effect_set_texture(s->ep_segmentation, matte_tex?matte_tex:s->dummy_texture);
-	} else if (s->mp_enabled) {
+	} else if (hs_atomic_flag_load(&s->mp_enabled)) {
 		if (s->ep_segmentation && s->mp_mask_tex)
 			gs_effect_set_texture(s->ep_segmentation, s->mp_mask_tex);
 		if (s->ep_landmarks)
@@ -5383,7 +5279,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 
     if (s->ep_face_uv || s->ep_face_uv_ready) {
         hs_face_surface *face = sight_selected ? (sight_face ? s->sight_face_surface : NULL) :
-            (s->mp_enabled && s->mp_landmarks_tex ? s->mp_face_surface : NULL);
+            (hs_atomic_flag_load(&s->mp_enabled) && s->mp_landmarks_tex ? s->mp_face_surface : NULL);
         gs_texture_t *uv = hs_face_surface_uv(face);
         if (s->ep_face_uv)
             gs_effect_set_texture(s->ep_face_uv, uv ? uv : s->dummy_texture);
@@ -5434,7 +5330,7 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 	unsigned flags = (sight_present ? 1u : 0u) | (depth ? 2u : 0u) |
 		(flow ? 4u : 0u) | (text ? 8u : 0u) | (motion ? 16u : 0u) |
 		(sight_selected && matte_tex ? 32u : 0u) | (subject ? 64u : 0u) |
-		(sight_face || (!sight_selected && s->mp_enabled && s->mp_landmarks_tex) ? 128u : 0u);
+		(sight_face || (!sight_selected && hs_atomic_flag_load(&s->mp_enabled) && s->mp_landmarks_tex) ? 128u : 0u);
 	for (unsigned i = 0; i < 4; ++i)
 		if (s->channel_textures[i])
 			flags |= 1u << (8 + i);
@@ -5492,12 +5388,25 @@ static void update_shader_uniforms(struct hypershader_data *s, uint32_t width, u
 			}
 		}
 	}
+    // Refresh is_audio_mapped once per frame while the audio map is
+    // already locked, so per-pass modulation binding needs no mutex.
+    if (s->metadata_rc) {
+        for (size_t i = 0; i < s->metadata_rc->meta.num; i++) {
+            struct shader_param_meta *m = &s->metadata_rc->meta.array[i];
+            m->is_audio_mapped = false;
+            if (!m->name) continue;
+            for (int k = 0; k < AUDIO_MAP_SLOTS; k++)
+                if (s->audio_map_name[k] && !strcmp(s->audio_map_name[k], m->name)) {
+                    m->is_audio_mapped = true;
+                    break;
+                }
+        }
+    }
     pthread_mutex_unlock(&s->mutex);
     // Render-owned modulation snapshot, reused by all techniques of this draw.
-    obs_data_t *mod_settings=obs_source_get_settings(s->context);
+    obs_data_t *mod_settings=hs_frame_settings(s);
     s->render_mod_matrix=hs_mod_read(mod_settings);
     if(!mod_settings||!s->performance_compiled_path||strcmp(s->performance_compiled_path,obs_data_get_string(mod_settings,"shader_file")))s->render_mod_matrix.count=0;
-    if(mod_settings)obs_data_release(mod_settings);
     s->render_formulas.count=0;
     if(hs_mod_uses(&s->render_mod_matrix,HS_MOD_FORMULA,HS_MOD_FORMULA))
         hs_formula_cache_snapshot(s->formula_cache,&s->render_formulas);
@@ -5634,7 +5543,7 @@ static void graph_bind_controls(struct hypershader_data *s)
     s->exact_composition.overflow=false;
     if (!s->metadata_rc)
 		return;
-	obs_data_t *settings = obs_source_get_settings(s->context);
+	obs_data_t *settings = hs_frame_settings(s);
 	if (!settings)
         return;
     s->exact_composition.requested=obs_data_get_bool(settings,"exact_static_composition");
@@ -5644,8 +5553,9 @@ static void graph_bind_controls(struct hypershader_data *s)
 			continue;
 		struct gs_effect_param_info info;
 		gs_effect_get_param_info(m->cached_param, &info);
-		char prop[256];
-		snprintf(prop, sizeof(prop), "param_%s", m->name);
+		if (!m->prop_name[0])
+			snprintf(m->prop_name, sizeof(m->prop_name), "param_%s", m->name);
+		const char *prop = m->prop_name;
 		if (m->audio_tag && s->meta_audio_values && i < s->meta_audio_count) {
 			if (info.type == GS_SHADER_PARAM_FLOAT)
 				gs_effect_set_float(m->cached_param, s->meta_audio_values[i]);
@@ -5695,7 +5605,6 @@ static void graph_bind_controls(struct hypershader_data *s)
 			break;
 		}
 	}
-	obs_data_release(settings);
 }
 
 /* Built-in uniforms have the same lifetime issue as custom scalars:
@@ -5781,7 +5690,7 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
 		gs_effect_set_vec3(s->ep_resolution, &resolution);
 	}
 	if (s->ep_delta_time)
-		gs_effect_set_float(s->ep_delta_time, s->last_tick_delta * s->time_scale);
+		gs_effect_set_float(s->ep_delta_time, s->last_tick_delta * hs_atomic_float_load(&s->time_scale_bits));
 	if (s->ep_frame_index) {
 		struct gs_effect_param_info info;
 		gs_effect_get_param_info(s->ep_frame_index, &info);
@@ -5798,9 +5707,9 @@ static void graph_bind_builtins(struct hypershader_data *s, uint32_t width, uint
  * Never read from the texture currently being written. */
 static bool output_composition_enabled(const struct hypershader_data *s)
 {
-    return s && (s->compose_base_opacity < 0.99999f ||
-                 s->compose_effect_opacity < 0.99999f ||
-                 s->compose_blend_mode != 0);
+    return s && (hs_atomic_float_load(&s->compose_base_opacity_bits) < 0.99999f ||
+                 hs_atomic_float_load(&s->compose_effect_opacity_bits) < 0.99999f ||
+                 atomic_load_explicit(&s->compose_blend_mode,memory_order_acquire) != 0);
 }
 
 /* OBS graphics lock is held by all callers. Keep compositing AFTER the shader's
@@ -5893,9 +5802,9 @@ static bool output_draw_composited_layers(struct hypershader_data *s,
         return false;
     gs_effect_set_texture(base_param, base ? base : s->output_transparent);
     gs_effect_set_texture(fx_param, effect);
-    gs_effect_set_float(base_a, base ? s->compose_base_opacity : 0.0f);
-    gs_effect_set_float(fx_a, s->compose_effect_opacity);
-    gs_effect_set_int(blend, s->compose_blend_mode);
+    gs_effect_set_float(base_a, base ? hs_atomic_float_load(&s->compose_base_opacity_bits) : 0.0f);
+    gs_effect_set_float(fx_a, hs_atomic_float_load(&s->compose_effect_opacity_bits));
+    gs_effect_set_int(blend, atomic_load_explicit(&s->compose_blend_mode,memory_order_acquire));
     gs_eparam_t *association = gs_effect_get_param_by_name(compositor, "associatedInputs");
     if (associated && !association)
         return false;
@@ -5964,7 +5873,7 @@ static void process_mediapipe_frame(struct hypershader_data *s,
 	/* When explicit_source is NULL, this helper is called after
      * process_filter_begin so the filter's implicit sprite is valid. When
      * compositing, it samples our actual captured input texture explicitly. */
-	if (s->mp_runner && s->mp_enabled) {
+	if (s->mp_runner && hs_atomic_flag_load(&s->mp_enabled)) {
 		/* Real backend path: capture source texture to CPU for MediaPipe processing */
 		const char *backend = mp_get_backend_name();
 		bool backend_available = backend && strcmp(backend, "Unavailable") != 0;
@@ -6122,7 +6031,7 @@ static bool output_render_composited_filter(struct hypershader_data *s,
     struct hs_exact_composition *c=&s->exact_composition;
     bool eligible=c->requested&&format==GS_RGBA&&gs_get_color_space()==GS_CS_SRGB&&
         !gs_get_effect()&&target==obs_filter_get_parent(s->context)&&
-        !(s->mp_runner&&s->mp_enabled)&&!s->render_mod_matrix.count&&
+        !(s->mp_runner&&hs_atomic_flag_load(&s->mp_enabled))&&!s->render_mod_matrix.count&&
         width<=4096&&height<=2160&&hs_exact_uniforms(s);
     for(int i=0;eligible&&i<AUDIO_MAP_SLOTS;++i)if(s->audio_map_enabled[i])eligible=false;
     struct hs_content_path before={0},after={0};
@@ -6238,7 +6147,7 @@ static bool graph_execute(struct hypershader_data *s, gs_texture_t *input,
     if (tr && (!tr->a || !tr->b))
         return false;
     pthread_mutex_lock(&s->mutex);
-    const bool flow_selected=!tr && s->sight_use_tracking;
+    const bool flow_selected=!tr && hs_atomic_flag_load(&s->sight_use_tracking);
     pthread_mutex_unlock(&s->mutex);
     const bool flow=flow_selected&&s->sight_flow_present&&s->sight_flow_texture;
     const uint64_t flow_sequence=flow?s->sight_flow_sequence:0;
@@ -6823,7 +6732,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
     bool leased=false;
     uint64_t token=0;
     sight_gpu_map_provider_v2 provider_v2={0};
-    if(hs_sight_flag_load(&s->sight_prefer_gpu_maps)&&s->sight_depth_gpu_owner&&(s->sight_depth_gpu_v2.acquire||s->sight_depth_gpu.acquire)&&s->sight_use_tracking&&
+    if(hs_sight_flag_load(&s->sight_prefer_gpu_maps)&&s->sight_depth_gpu_owner&&(s->sight_depth_gpu_v2.acquire||s->sight_depth_gpu.acquire)&&hs_atomic_flag_load(&s->sight_use_tracking)&&
        (s->ep_sight_depth||s->ep_sight_depth_present)&&
        !s->ep_sight_surface_uv&&!s->ep_sight_surface_present){
         producer=obs_weak_source_get_source(s->sight_depth_gpu_owner);
@@ -6867,7 +6776,7 @@ static void filter_video_render(void *data, gs_effect_t *effect)
     bool matte_leased=false;
     uint64_t matte_token=0;
     sight_gpu_map_provider_v2 matte_provider_v2={0};
-    if(hs_sight_flag_load(&s->sight_prefer_gpu_maps)&&s->sight_matte_gpu_owner&&(s->sight_matte_gpu_v2.acquire||s->sight_matte_gpu.acquire)&&s->sight_use_tracking&&
+    if(hs_sight_flag_load(&s->sight_prefer_gpu_maps)&&s->sight_matte_gpu_owner&&(s->sight_matte_gpu_v2.acquire||s->sight_matte_gpu.acquire)&&hs_atomic_flag_load(&s->sight_use_tracking)&&
        (s->ep_segmentation||s->ep_sight_matte_present)&&
        !sight_matte_needs_cpu(s)){
         matte_producer=obs_weak_source_get_source(s->sight_matte_gpu_owner);

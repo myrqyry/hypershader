@@ -226,6 +226,7 @@ static bool pframe_clean_clicked(obs_properties_t *props,obs_property_t *propert
          * obs_source_update or refresh properties from inside this callback. */
         obs_data_set_double(settings,"param_force_keyframe",0.);
         atomic_store_explicit(&s->pframe_clean_pending,1u,memory_order_release);
+        atomic_fetch_add_explicit(&s->controls_generation,1,memory_order_release);
     }
     pthread_mutex_unlock(&s->mutex);
     obs_data_release(settings);

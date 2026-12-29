@@ -163,6 +163,8 @@ struct shader_param_meta {
 
 	/* Cached effect parameter for runtime binding */
 	gs_eparam_t *cached_param;
+	char prop_name[144]; /* "param_" + name, filled at metadata parse */
+	bool is_audio_mapped; /* refreshed once per frame under mutex */
 
 	/* Default value support */
 	float default_val;
@@ -245,6 +247,15 @@ struct hs_exact_composition {
     bool linear_srgb,framebuffer_srgb;
     enum gs_cull_mode cull;
 };
+static inline float hs_atomic_float_load(const atomic_uint *bits){
+    uint32_t u=atomic_load_explicit((atomic_uint*)bits,memory_order_acquire); float f; memcpy(&f,&u,sizeof f); return f;
+}
+static inline void hs_atomic_float_store(atomic_uint *bits,float f){
+    uint32_t u; memcpy(&u,&f,sizeof u); atomic_store_explicit(bits,u,memory_order_release);
+}
+static inline bool hs_atomic_flag_load(const atomic_uint *flag){
+    return atomic_load_explicit((atomic_uint*)flag,memory_order_acquire)!=0;
+}
 struct hypershader_data {
 	/* Instance kind: filter, source, or transition */
 	enum hypershader_instance_kind kind;
@@ -263,12 +274,11 @@ struct hypershader_data {
 	obs_source_t *context;
 	obs_hotkey_pair_id effect_hotkeys;
 	gs_effect_t *effect;
-	float time_scale;
+	atomic_uint time_scale_bits; /* float bits; hs_atomic_float_* */
 	float time_accumulator;
     float shader_frame_count; /* hs_frame_index scales with global speed; physical frame_count does not */
-    float compose_base_opacity;
-    float compose_effect_opacity;
-    int compose_blend_mode;
+    atomic_uint compose_base_opacity_bits, compose_effect_opacity_bits;
+    atomic_int compose_blend_mode;
     gs_effect_t *output_compositor;
     gs_texrender_t *output_composite_fx;
     gs_texrender_t *output_composite_base;
@@ -298,7 +308,16 @@ struct hypershader_data {
 	unsigned long properties_generation;   /* Generation counter for callback invalidation */
 	_Atomic bool properties_building;      /* Guard against re-entrant property callbacks */
 
-	void *watcher;           /* struct shader_watcher* (dev mode) */
+	void *watcher;           /* shader_watcher_t* (dev mode) */
+	/* Render-lane per-frame settings snapshot: at most one
+	 * obs_source_get_settings() per video frame, shared by reaction,
+	 * animated channels, atlases, modulation and every graph pass.
+	 * Borrowed by callers; released on refresh and in filter_destroy. */
+	obs_data_t *frame_settings;
+	uint64_t frame_settings_frame;
+	atomic_uint_fast64_t controls_generation; /* bumped by control-lane writers */
+	uint64_t frame_controls_generation; /* render lane */
+	uint64_t render_settings_reads; /* graphics-lane diagnostic counter */
 
 	char *shader_path; /* requested path; protected by mutex */
 	uint64_t shader_request_generation; /* protected by mutex */
@@ -594,7 +613,7 @@ struct hypershader_data {
 	mp_runner_t *mp_runner;
 	bool mp_init_attempted;           /* Attempt a native runner only when requested */
 	bool mp_sync_ready;               /* mutex/cond initialized, even without worker */
-	bool mp_enabled;                    /* Toggle in UI */
+	atomic_uint mp_enabled;                    /* Toggle in UI */
 	gs_texture_t *mp_mask_tex;          /* Segmentation mask texture */
 	gs_texture_t *mp_landmarks_tex;     /* Landmark data texture (if used) */
 	gs_texture_t *mp_ref_landmarks_tex; /* Static Reference Landmarks (for puppeteering) */
@@ -671,7 +690,7 @@ struct hypershader_data {
 	gs_eparam_t *ep_face_triangles;     /* Shader uniform: triangle-to-landmark lookup */
 	/* Optional Sight Tracking Signal Bus consumer. Sight owns inference; this
 	 * instance reads snapshots from a private receiver source via libobs. */
-	bool sight_use_tracking;
+	atomic_uint sight_use_tracking;
 	/* Integer flags keep C11 atomics portable on MSVC; values are 0 or 1. */
 	atomic_uint sight_preserve_coordinates;
 	atomic_uint sight_prefer_gpu_maps;

@@ -401,6 +401,7 @@ void parse_shader_metadata_internal(const char *path, shader_meta_t *da, int dep
 
 		struct shader_param_meta m = {0};
 		m.name = name;
+		snprintf(m.prop_name, sizeof(m.prop_name), "param_%s", name);
         /* Named bindings must be attached to a real, single-line uniform
          * declaration, not a comment or inherited preceding annotation. */
         const char *active = line;
