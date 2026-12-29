@@ -24,6 +24,7 @@ public:
         setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     }
     bool dragging() const {return held;}
+    void setPosition(double x,double y){if(held)return;point={bound(x),bound(y)};update();}
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);

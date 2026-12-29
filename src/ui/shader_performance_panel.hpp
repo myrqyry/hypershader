@@ -30,6 +30,7 @@
 #include <QStandardItemModel>
 #include <QApplication>
 #include <QPointer>
+#include <QHash>
 #include <QProgressBar>
 #include <callback/calldata.h>
 #include <callback/proc.h>
@@ -86,7 +87,6 @@ public:
   const QString path=string(s.get(),"shader_file"),state=string(p.get(),"hypershader_live_state");
   const bool ready=!path.isEmpty()&&state=="ready"&&path==string(p.get(),"hypershader_live_path");
   const QString next=targetUuid()+"\n"+path+"\n"+QString::number(obs_data_get_int(p.get(),"hypershader_live_revision"));
-  const QString sig=QString::fromUtf8(obs_data_get_json_with_defaults(s.get()));
   status->setText(QFileInfo(path).fileName()+" · "+(ready?(obs_source_showing(src.get())?"Showing":"Not showing"):(state=="failed"?"Compile failed":"Waiting for native compilation")));
   {QSignalBlocker eb(enabled),fb(freeze);enabled->setChecked(!obs_source_enabled(src.get()));freeze->setChecked(obs_data_get_double(s.get(),"speed")==0);}
   enabled->setEnabled(ready);
@@ -103,27 +103,39 @@ public:
    meter->setVisible(audio);meter->setValue(int(calldata_int(&cd,"level")));
   }else{signalLabel->clear();meter->hide();}
   calldata_free(&cd);
-  if(next!=identity){identity=next;modulationSelection.clear();clearLooks();signature.clear();force=true;}
-  if(!ready){if(formReady){replaceForm(nullptr,nullptr);formReady=false;}setReady(false);return;}
-  if(!force&&formReady&&sig==signature)return;
-  if(!force&&((lightPad&&lightPad->dragging())||(fillPad&&fillPad->dragging())))return;
-  // Do not replace a control while its editor has focus or a drag is active.
-  auto*focus=QApplication::focusWidget();
+  if(next!=identity){identity=next;modulationSelection.clear();clearLooks();structureSig.clear();force=true;}
+  if(!ready){if(formReady){replaceForm(nullptr,nullptr);formReady=false;structureSig.clear();}setReady(false);return;}
+  // Value-only path: identity unchanged and the form is built. Sync widget
+  // values in place (no JSON diff, no widget teardown); the structural
+  // re-check below runs on force (own writes, Refresh) or every 4th timer
+  // tick (~2s), so @show_if visibility, fill-pad presence, and modulation
+  // route changes still rebuild -- just not on every value change.
+  if(formReady&&!force&&syncValues(s.get())&&++ticksSinceStructure<4){setReady(true);return;}
+  // Do not replace a control while its editor has focus or a drag is active;
+  // in-place sync above already skipped the focused/dragging widget.
   if(!force){
+   if((lightPad&&lightPad->dragging())||(fillPad&&fillPad->dragging()))return;
+   auto*focus=QApplication::focusWidget();
    if(focus&&scroll->isAncestorOf(focus))return;
    for(auto*slider:scroll->findChildren<QSlider*>())if(slider->isSliderDown())return;
    for(auto*combo:scroll->findChildren<QComboBox*>())if(combo->view()->isVisible())return;
   }
   std::unique_ptr<obs_properties_t,decltype(&obs_properties_destroy)> props(obs_source_properties(src.get()),obs_properties_destroy);
   if(!props){setReady(false);return;}
+  const QString sig=structureSignature(props.get(),s.get());
+  ticksSinceStructure=0;
+  if(formReady&&sig==structureSig&&syncValues(s.get())){setReady(true);return;}
   fields=hsPerformanceFields(props.get());
-  replaceForm(props.get(),s.get());signature=sig;formReady=true;setReady(true);
+  replaceForm(props.get(),s.get());structureSig=sig;formReady=true;setReady(true);
  }
 private:
  using Source=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
  using Data=std::unique_ptr<obs_data_t,decltype(&obs_data_release)>;
  Target targetUuid;
- QString identity,signature,modulationSelection;bool formReady=false;double resumeSpeed=1;
+ QString identity,structureSig,modulationSelection;bool formReady=false;double resumeSpeed=1;
+ int ticksSinceStructure=0;
+ struct Binding{QPointer<QWidget> widget;int type=0;int listFormat=0;};
+ QHash<QString,Binding> bindings;
  QVector<HSPerformanceField> fields;QSet<QString> locks;HSLook lookA,lookB,undo;
  QLabel*status,*lookStatus,*signalLabel;QProgressBar*meter;QPushButton*enabled,*freeze,*refreshButton,*undoButton;QGroupBox*looks;
  QSlider*strength,*morph;QScrollArea*scroll;QTimer*timer;
@@ -145,7 +157,7 @@ private:
  void applyMorph(int value){
   if(lookA.isEmpty()||lookB.isEmpty())return;
   withTarget([&](obs_source_t*src,obs_data_t*s){undo=hsCaptureLook(fields,s);hsWriteLook(fields,s,hsMorphLook(fields,lookA,lookB,value/100.));obs_source_update(src,s);});
-  refresh(true);
+  refresh(false);
  }
  void write(const QString&key,const QVariant&value,const QString&token){
   if(token!=identity)return;
@@ -187,10 +199,123 @@ private:
    });
   }
  }
+
+ // Structural fingerprint of everything replaceForm() renders: property
+ // names/types/visibility/enabled, list items, numeric ranges, fill-pad
+ // presence, and modulation routes. Value changes do not alter it.
+ QString structureSignature(obs_properties_t*p,obs_data_t*s){
+  QString sig;sig.reserve(4096);
+  std::function<void(obs_properties_t*)> walk=[&](obs_properties_t*props){
+   for(auto*v=obs_properties_first(props);v;obs_property_next(&v)){
+    const auto type=obs_property_get_type(v);
+    sig+=QString::fromUtf8(obs_property_name(v));sig+='|';
+    sig+=QString::number(int(type));
+    sig+=obs_property_visible(v)?'v':'-';sig+=obs_property_enabled(v)?'e':'-';sig+=';';
+    if(type==OBS_PROPERTY_GROUP)walk(obs_property_group_content(v));
+    else if(type==OBS_PROPERTY_LIST){
+     const auto fmt=obs_property_list_format(v);
+     for(size_t i=0;i<obs_property_list_item_count(v);i++){
+      sig+=QString::fromUtf8(obs_property_list_item_name(v,i));sig+='=';
+      sig+=fmt==OBS_COMBO_FORMAT_INT?QString::number(obs_property_list_item_int(v,i))
+                                    :QString::fromUtf8(obs_property_list_item_string(v,i));
+      sig+=obs_property_list_item_disabled(v,i)?"!;":";";
+     }
+    }else if(type==OBS_PROPERTY_FLOAT)
+     sig+=QString("%1/%2/%3;").arg(obs_property_float_min(v)).arg(obs_property_float_max(v)).arg(obs_property_float_step(v));
+    else if(type==OBS_PROPERTY_INT)
+     sig+=QString("%1/%2/%3;").arg(obs_property_int_min(v)).arg(obs_property_int_max(v)).arg(obs_property_int_step(v));
+   }
+  };
+  if(p)walk(p);
+  sig+="fill=";
+  sig+=(string(s,"shader_file")=="shaders/root/filter.sight_relight.effect"&&obs_data_get_int(s,"param_fill_mode")>0)?'1':'0';
+  const hs_mod_matrix matrix=hs_mod_read(s);
+  sig+=";routes="+QString::number(matrix.count);
+  for(size_t i=0;i<matrix.count;i++){
+   const auto&r=matrix.routes[i];
+   sig+=QString(";%1,%2,%3,%4,%5,%6,%7").arg(QString::fromUtf8(r.param)).arg(r.driver)
+        .arg(r.depth).arg(r.hz).arg(r.age).arg(QString::fromUtf8(r.uuid)).arg(QString::fromUtf8(r.formula));
+  }
+  return sig;
+ }
+ // Push current settings into existing widgets. Skips the focused editor,
+ // a dragging slider/pad, and an open combo popup so sync never fights the
+ // user. Returns false when a value cannot be represented in place (dead
+ // widget, combo value not among its items) and a rebuild is required.
+ bool syncValues(obs_data_t*s){
+  if(!s)return false;
+  auto*focus=QApplication::focusWidget();
+  for(auto it=bindings.begin();it!=bindings.end();++it){
+   const QString&key=it.key();QWidget*w=it->widget;
+   if(!w)return false;
+   if(focus&&(w==focus||w->isAncestorOf(focus)))continue;
+   const QByteArray k=key.toUtf8();
+   switch(obs_property_type(it->type)){
+   case OBS_PROPERTY_BOOL:
+    if(auto*c=qobject_cast<QCheckBox*>(w)){QSignalBlocker b(c);c->setChecked(obs_data_get_bool(s,k.constData()));}
+    break;
+   case OBS_PROPERTY_FLOAT:case OBS_PROPERTY_INT:{
+    auto*spin=w->findChild<QDoubleSpinBox*>("hsLiveEditor_"+key);
+    if(!spin)return false;
+    const double value=it->type==OBS_PROPERTY_INT?double(obs_data_get_int(s,k.constData()))
+                                                 :obs_data_get_double(s,k.constData());
+    {QSignalBlocker b(spin);spin->setValue(value);}
+    if(auto*slider=w->findChild<QSlider*>("hsLiveSlider_"+key)){
+     if(!slider->isSliderDown()){
+      const double lo=spin->minimum(),hi=spin->maximum();
+      QSignalBlocker b(slider);
+      slider->setValue(hi>lo?qRound((spin->value()-lo)/(hi-lo)*1000):0);
+     }
+    }
+    if(auto*lock=w->findChild<QCheckBox*>("hsLiveLock_"+key)){
+     QSignalBlocker b(lock);lock->setChecked(locks.contains(key));
+    }
+    break;}
+   case OBS_PROPERTY_LIST:{
+    auto*c=qobject_cast<QComboBox*>(w);
+    if(!c)return false;
+    if(c->view()->isVisible())continue;
+    QVariant current=it->listFormat==OBS_COMBO_FORMAT_INT
+     ?QVariant::fromValue((qlonglong)obs_data_get_int(s,k.constData()))
+     :QVariant(string(s,k.constData()));
+    const int index=c->findData(current);
+    if(index<0)return false;
+    QSignalBlocker b(c);c->setCurrentIndex(index);
+    break;}
+   case OBS_PROPERTY_TEXT:
+    if(auto*e=qobject_cast<QLineEdit*>(w)){
+     const QString text=string(s,k.constData());
+     if(e->text()!=text){QSignalBlocker b(e);e->setText(text);}
+    }
+    break;
+   case OBS_PROPERTY_PATH:
+    if(auto*b=qobject_cast<QPushButton*>(w)){
+     QString name=QFileInfo(string(s,k.constData())).fileName();
+     b->setText(name.isEmpty()?"Choose file":name);
+    }
+    break;
+   case OBS_PROPERTY_COLOR:case OBS_PROPERTY_COLOR_ALPHA:{
+    auto*b=qobject_cast<QPushButton*>(w);
+    if(!b)b=w->findChild<QPushButton*>();
+    if(!b)return false;
+    const bool has=obs_data_has_user_value(s,k.constData())||obs_data_has_default_value(s,k.constData());
+    const auto val=uint32_t(obs_data_get_int(s,k.constData()));
+    QColor color(val&255,(val>>8)&255,(val>>16)&255,(val>>24)&255);
+    b->setText(has?color.name():"Shader default");
+    break;}
+   default:break;
+   }
+  }
+  if(lightPad&&!lightPad->dragging())
+   lightPad->setPosition(obs_data_get_double(s,"param_light_x"),obs_data_get_double(s,"param_light_y"));
+  if(fillPad&&!fillPad->dragging())
+   fillPad->setPosition(obs_data_get_double(s,"param_fill_x"),obs_data_get_double(s,"param_fill_y"));
+  return true;
+ }
  void replaceForm(obs_properties_t*p,obs_data_t*s){
   int y=scroll->verticalScrollBar()->value();
   auto*body=new QWidget;auto*l=new QVBoxLayout(body);l->setContentsMargins(0,0,0,0);l->setSpacing(5);
-  lightPad=nullptr;fillPad=nullptr;
+  lightPad=nullptr;fillPad=nullptr;bindings.clear();
   if(p&&s){
    if(string(s,"shader_file")=="shaders/root/filter.sight_relight.effect"){
     const auto has=[&](const QString &key){return std::any_of(fields.begin(),fields.end(),[&](const auto &f){return f.key==key&&f.min==-1.&&f.max==2.;});};
@@ -509,6 +634,8 @@ private:
     w=row;
    }
   }
-  if(w){w->setObjectName("hsLive_"+key);w->setEnabled(obs_property_enabled(p));l->addRow(label,w);}
+  if(w){w->setObjectName("hsLive_"+key);w->setEnabled(obs_property_enabled(p));
+   bindings.insert(key,{w,int(type),type==OBS_PROPERTY_LIST?int(obs_property_list_format(p)):0});
+   l->addRow(label,w);}
  }
 };
