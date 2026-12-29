@@ -1838,8 +1838,14 @@ void ShaderBuilderDock::onGenerateAiClicked()
 		}
 
 		if (error.isEmpty()) {
-			QByteArray fullPrompt(LLM_SYSTEM_PROMPT);
+			// Local model: compact system prompt inside Qwen chat turns.
+			// The full LLM_SYSTEM_PROMPT exceeds its 128-token prefill
+			// window and would truncate the user request away entirely.
+			QByteArray fullPrompt("<|im_start|>system\n");
+			fullPrompt += LLM_LOCAL_SYSTEM_PROMPT;
+			fullPrompt += "<|im_end|>\n<|im_start|>user\n";
 			fullPrompt += prompt.toUtf8();
+			fullPrompt += "<|im_end|>\n<|im_start|>assistant\n";
 
 			char *result = llm_generate(m_llm, fullPrompt.constData());
 			if (result) {

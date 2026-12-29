@@ -50,4 +50,18 @@
     "\n" \
     "User Request: "
 
+/*
+ * Compact system prompt for the local Qwen2.5-0.5B model, whose prefill
+ * window is 128 tokens total. The full LLM_SYSTEM_PROMPT above is ~779
+ * tokens and silently truncated every user request out of that window;
+ * it remains the Soma prompt. This one measures 46 Qwen2.5 BPE tokens,
+ * leaving room for the chat markers and a short user request. The dock
+ * wraps it in <|im_start|>system/user/assistant turns.
+ */
+#define LLM_LOCAL_SYSTEM_PROMPT \
+    "Write only hypershader .effect code. " \
+    "Define void hs_shade_pixel(out vec4 fragColor, in vec2 fragCoord). " \
+    "Use hs_time, hs_resolution, hs_input0. No Markdown. " \
+    "audio_level is available."
+
 #endif // LLM_CONTEXT_H

@@ -398,14 +398,25 @@ std::string LLMEngine::Generate(const std::string &prompt, int max_new_tokens)
 	(void)max_new_tokens;
 
 #ifdef USE_LITERT
-	const int32_t eos_id = 151643; // Qwen2.5 <|endoftext|>
+	const int32_t eos_id = 151643;   // Qwen2.5 <|endoftext|>
+	const int32_t im_end_id = 151645; // Qwen2.5 <|im_end|> (chat turn end)
 
-	// 1. Tokenize Prompt (Qwen BPE, truncated to the fixed 128-token context)
+	// 1. Tokenize prompt (Qwen byte-level BPE; must fit the 128-token window)
 	std::vector<int32_t> prompt_ids(kMaxSeqLen);
 	size_t prompt_len =
 		llm_tokenize(m_tokenizer, prompt.c_str(), prompt_ids.data(), kMaxSeqLen);
 	if (prompt_len == 0) {
 		m_last_error = "Failed to tokenize prompt";
+		return "";
+	}
+	if (prompt_len > kMaxSeqLen) {
+		// Never silently truncate: the tail holds the user request and
+		// the assistant turn marker, so a clipped prompt generates
+		// confident code for a request the model never saw.
+		m_last_error = "Prompt is " + std::to_string(prompt_len) +
+			       " tokens; the local model window is " +
+			       std::to_string(kMaxSeqLen) +
+			       ". Shorten the request or use Soma.";
 		return "";
 	}
 
@@ -475,7 +486,7 @@ std::string LLMEngine::Generate(const std::string &prompt, int max_new_tokens)
 	int32_t pos = (int32_t)prompt_len;
 
 	for (int step = 0; step < max_new_tokens; step++) {
-		if (next_token == eos_id)
+		if (next_token == eos_id || next_token == im_end_id)
 			break;
 
 		generated.push_back(next_token);
