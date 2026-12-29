@@ -1842,6 +1842,16 @@ static void filter_destroy(void *data)
 		}
 	}
 
+	if (s->watcher) {
+		shader_watcher_cleanup((shader_watcher_t *)s->watcher);
+		bfree(s->watcher);
+		s->watcher = NULL;
+	}
+	if (s->frame_settings) {
+		obs_data_release(s->frame_settings);
+		s->frame_settings = NULL;
+	}
+
 	log_debug_direct("filter_destroy: Cleanup Metadata");
 
 	/* Metadata cleanup logic (Bug C fix: prevent double-free) */
@@ -4520,9 +4530,12 @@ static void shader_load_complete_task(void *param)
 		s->performance_compiled_path = bstrdup(obs_data_get_string(task->settings, "shader_file"));
 
 #ifdef _DEBUG
-		if (s->watcher)
-			shader_watcher_destroy((struct shader_watcher *)s->watcher);
-		s->watcher = shader_watcher_create(task->path);
+		if (!s->watcher) {
+			s->watcher = bzalloc(sizeof(shader_watcher_t));
+			shader_watcher_init((shader_watcher_t *)s->watcher);
+		}
+		shader_watcher_set_path((shader_watcher_t *)s->watcher, task->path);
+		shader_watcher_set_enabled((shader_watcher_t *)s->watcher, true);
 #endif
 
 		if (s->shader_error) {
@@ -6524,7 +6537,8 @@ static void filter_video_render_inner(void *data, gs_effect_t *effect)
 	uint64_t now = os_gettime_ns();
 
 	if (s->watcher && !s->hot_reload_state.reload_pending &&
-	    check_shader_modified((struct shader_watcher *)s->watcher)) {
+	    shader_watcher_check((shader_watcher_t *)s->watcher)) {
+		shader_watcher_acknowledge((shader_watcher_t *)s->watcher);
 		/* Rate limit reload attempts to prevent spam */
 		if (now - s->hot_reload_state.last_reload_attempt > 1000000000ULL) {
             atomic_store_explicit(&s->sight_preserve_coordinates,0u,memory_order_seq_cst);

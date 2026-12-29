@@ -2663,10 +2663,14 @@ typedef struct {
 	size_t len;
 } shadertoy_buf_t;
 
+#define HS_URL_IMPORT_MAX_BYTES (1024 * 1024)
+
 static size_t curl_write_cb(void *ptr, size_t size, size_t nmemb, void *userdata)
 {
 	size_t realsz = size * nmemb;
 	shadertoy_buf_t *b = userdata;
+	if (realsz > HS_URL_IMPORT_MAX_BYTES || b->len > HS_URL_IMPORT_MAX_BYTES - realsz)
+		return 0; /* abort transfer: response exceeds import cap */
 	size_t old = b->len;
 	b->data = brealloc(b->data, old + realsz + 1);
 	memcpy(b->data + old, ptr, realsz);
@@ -2707,6 +2711,10 @@ bool load_shadertoy_url_clicked(obs_properties_t *props, obs_property_t *propert
 
 	curl_easy_setopt(curl, CURLOPT_URL, url);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 15000L);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+	curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)HS_URL_IMPORT_MAX_BYTES);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_cb);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
 	CURLcode res = curl_easy_perform(curl);
