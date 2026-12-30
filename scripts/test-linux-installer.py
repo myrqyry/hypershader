@@ -123,6 +123,20 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual((outside / "new.effect").read_bytes(), b"untouched")
         self.assertFalse(list(self.destination.glob(".install.*")))
 
+    def test_headless_embedding_module_preserves_desktop_install(self):
+        self.assertEqual(self.install(self.payload).returncode, 0)
+        old = self.destination / "bin/64bit/hypershader.so"
+        modern = self.destination / "hypershader.so"
+        source = self.root / "headless.c"
+        source.write_text("int hypershader_headless_abi(void) { return 1; }\n")
+        module = self.payload / "bin/64bit/hypershader.so"
+        subprocess.run(["cc", "-shared", "-fPIC", str(source), "-o", str(module)], check=True)
+        result = self.install(self.payload)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("headless", result.stderr)
+        self.assertEqual(old.read_bytes(), b"module")
+        self.assertEqual(modern.read_bytes(), b"module")
+
     def test_mismatched_modules_fail_before_install(self):
         (self.payload / "hypershader.so").write_bytes(b"stale")
         result = self.install(self.payload)

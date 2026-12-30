@@ -752,19 +752,19 @@ A typical development setup needs CMake, Ninja, pkg-config, OBS development head
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  cmake ninja-build pkg-config python3 libobs-dev libcurl4-openssl-dev libx11-dev \
-  libegl-dev libgl-dev libglx-dev libopengl-dev
+  cmake ninja-build pkg-config python3 binutils libobs-dev libcurl4-openssl-dev libx11-dev \
+  libegl-dev libgl-dev libglx-dev libopengl-dev qt6-base-dev
 ```
 
 Additional verification tools used by the repository include `jq`, `clang-format`, Node.js/npm, Python, Xvfb and gersemi.
 
 ### Build
 
-The preferred local build uses the repository preset:
+The preferred desktop OBS build uses the frontend-enabled local install preset:
 
 ```bash
-cmake --preset ubuntu-x86_64
-cmake --build --preset ubuntu-x86_64
+cmake --preset ubuntu-local-install-x86_64
+cmake --build --preset ubuntu-local-install-x86_64
 ```
 
 Or configure manually:
@@ -773,6 +773,8 @@ Or configure manually:
 cmake -S . -B build \
   -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DENABLE_QT=ON \
+  -DENABLE_FRONTEND_API=ON \
   -DUSE_ONNX_RUNTIME=OFF \
   -DAUTO_ENABLE_ONNX_RUNTIME=OFF \
   -DOBS_PLUGIN_DESTINATION=bin/64bit \
@@ -810,7 +812,7 @@ structured Linux package. For example:
 ./install.sh build_x86_64 /tmp/hypershader-install-test
 ```
 
-The installer stages CMake installations and the incoming overlay before publishing files, preserves nested resources and runtime libraries, copies the license when supplied, and checks that dual-layout modules match. Each replacement is an atomic rename rather than an in-place overwrite. Back up the previous package outside the plugin search path before upgrading. OBS can remain open; reopen it to load the new module. Existing mapped libraries retain their original bytes, but files opened later can see new resources. This is not hot reload or an all-or-nothing package-generation swap. Close OBS before direct CMake installs or incompatible layout changes. A modern-only OBS 33 package installs only
+The installer stages CMake installations and the incoming overlay before publishing files, preserves nested resources and runtime libraries, copies the license when supplied, and checks that dual-layout modules match. It rejects frontend-free embedding modules, which omit Type Studio and the authoring dock; those belong in a separate host rather than the desktop OBS plugin directory. Each replacement is an atomic rename rather than an in-place overwrite. Back up the previous package outside the plugin search path before upgrading. OBS can remain open; reopen it to load the new module. Existing mapped libraries retain their original bytes, but files opened later can see new resources. This is not hot reload or an all-or-nothing package-generation swap. Close OBS before direct CMake installs or incompatible layout changes. A modern-only OBS 33 package installs only
 the root module; move aside a previous legacy installation before using it.
 It does not build the plugin, remove old local
 presets, or turn a development checkout into a redistributable package.

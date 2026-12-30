@@ -56,6 +56,21 @@ if [[ ( -e "$modern" || -L "$modern" ) && ( -e "$legacy" || -L "$legacy" ) ]] &&
     echo "Package contains mismatched OBS 33 and legacy modules; refusing installation." >&2
     exit 1
 fi
+# A frontend-free embedding module intentionally does not register Type Studio
+# or the authoring dock. Never publish it as a desktop OBS plugin, even if
+# both layout aliases contain exactly the same binary.
+module="$modern"
+[[ ! -s "$legacy" ]] || module="$legacy"
+if ! command -v readelf >/dev/null; then
+    echo "Install requires readelf (binutils) to check the module ABI." >&2
+    exit 1
+fi
+if readelf --dyn-syms --wide "$module" 2>/dev/null |
+    awk '$7 != "UND" && $8 == "hypershader_headless_abi" { found=1 } END { exit !found }'; then
+    echo "Refusing headless embedding module: build with ENABLE_QT=ON and ENABLE_FRONTEND_API=ON for OBS Studio." >&2
+    exit 1
+fi
+
 if [[ "$(realpath -m "$payload")" == "$(realpath -m "$destination")" ]]; then
     echo "Source and destination must differ." >&2
     exit 1
