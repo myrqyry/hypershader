@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Generic native host for explicitly prepared local RAVU assets. No
 // upstream shader/weights are compiled into or distributed with this module.
+#include "hs_pressure_bus.h"
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <graphics/vec2.h>
@@ -17,6 +18,7 @@ struct Filter {
     obs_source_t *context;
     gs_effect_t *effect=nullptr;
     gs_texture_t *weights=nullptr,*antiring=nullptr;
+    uint64_t lut_bytes=0;
     std::atomic<int> scale100{150};
     std::atomic<float> mix{1.f};
 };
@@ -54,6 +56,10 @@ void release(Filter*f){
     if(f->effect)gs_effect_destroy(f->effect);
     if(f->weights)gs_texture_destroy(f->weights);
     if(f->antiring)gs_texture_destroy(f->antiring);
+    if(f->lut_bytes){
+        hs_bus_reserve_sub(hs_pressure_bus_global(),f->lut_bytes);
+        f->lut_bytes=0;
+    }
     f->effect=nullptr;f->weights=f->antiring=nullptr;
 }
 void destroy(void*p){
@@ -82,6 +88,11 @@ void*create(obs_data_t*d,obs_source_t*source){
             if(!gs_effect_get_param_by_name(f->effect,name)){release(f);break;}
     }
     if(!f->effect||!f->weights||!f->antiring){release(f);blog(LOG_WARNING,"[hypershader] Local RAVU unavailable; using bilinear: %s",error?error:"invalid assets");}
+    else{
+        const uint64_t bytes=uint64_t(weights.size()+antiring.size());
+        hs_bus_reserve_add(hs_pressure_bus_global(),bytes);
+        f->lut_bytes=bytes;
+    }
     obs_leave_graphics();bfree(error);
     return f;
 }

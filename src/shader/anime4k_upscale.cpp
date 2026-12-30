@@ -1,5 +1,6 @@
 // Dedicated dimension-changing Anime4K SDR filter. Two GPU feature
 // surfaces are reused between the four trained convolution stages.
+#include "hs_pressure_bus.h"
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <graphics/vec2.h>
@@ -12,10 +13,8 @@
 #include <cstdio>
 
 namespace {
-constexpr uint64_t Budget = 256ull*1024*1024;
 constexpr uint32_t MaxInputDimension = 1920;
 constexpr uint64_t MaxInputPixels = 1920ull*1080;
-std::atomic<uint64_t> reserved{0};
 struct Filter {
     obs_source_t* context;
     gs_effect_t* effect=nullptr;
@@ -23,6 +22,8 @@ struct Filter {
     gs_texrender_t* feature[2]{};
     gs_texture_t* zero_features=nullptr;
     std::atomic<float> mix{1};
+    std::atomic<uint32_t> m_eff_q16{HS_Q16_ONE};
+    uint32_t active_tiers=HS_TIER_M0_FULL;
     uint64_t bytes=0;
     uint32_t width=0,height=0;
     bool warned=false;
@@ -47,23 +48,38 @@ enum gs_color_space colorSpace(void* data,size_t n,const enum gs_color_space* pr
     auto*target=obs_filter_get_target(static_cast<Filter*>(data)->context);
     return target?obs_source_get_color_space(target,n,preferred):GS_CS_SRGB;
 }
+void releaseFeatureTargets(Filter*f){
+    bool any=false;
+    for(auto& t:f->feature){if(t){gs_texrender_destroy(t);t=nullptr;any=true;}}
+    if(any){
+        const uint64_t capture_bytes=f->capture?uint64_t(f->width)*f->height*4:0;
+        if(f->bytes>capture_bytes){
+            hs_bus_reserve_sub(hs_pressure_bus_global(),f->bytes-capture_bytes);
+            f->bytes=capture_bytes;
+        }
+    }
+}
 void releaseTargets(Filter*f){
     if(f->capture)gs_texrender_destroy(f->capture);
     f->capture=nullptr;
     for(auto& t:f->feature){if(t)gs_texrender_destroy(t);t=nullptr;}
-    reserved.fetch_sub(f->bytes);f->bytes=0;f->width=f->height=0;
+    if(f->bytes)hs_bus_reserve_sub(hs_pressure_bus_global(),f->bytes);
+    f->bytes=0;f->width=f->height=0;
 }
 bool prepare(Filter*f,uint32_t w,uint32_t h,bool neural){
     uint64_t need=uint64_t(w)*h*(neural?36:4);
     if(f->bytes==need&&f->width==w&&f->height==h&&f->capture)return true;
     releaseTargets(f);
-    uint64_t before=reserved.load();
-    do {if(before>Budget||need>Budget-before)return false;}
-    while(!reserved.compare_exchange_weak(before,before+need));
+    auto*bus=hs_pressure_bus_global();
+    if(!hs_bus_reserve_try_add(bus,need,nullptr))return false;
     f->bytes=need;f->width=w;f->height=h;
     f->capture=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
     if(neural)for(auto& t:f->feature)t=gs_texrender_create(GS_RGBA32F,GS_ZS_NONE);
-    if(!f->capture||(neural&&(!f->feature[0]||!f->feature[1]))){releaseTargets(f);return false;}
+    if(!f->capture||(neural&&(!f->feature[0]||!f->feature[1]))){
+        hs_bus_inject_fault(bus,HS_Q16_ONE/2u);
+        releaseTargets(f);
+        return false;
+    }
     return true;
 }
 void defaults(obs_data_t*d){obs_data_set_default_double(d,"mix",1);}
@@ -129,9 +145,26 @@ void render(void* data,gs_effect_t*){
     auto*f=static_cast<Filter*>(data);auto e=extent(f);
     auto*target=obs_filter_get_target(f->context);
     if(!target||!e.allowed()){releaseTargets(f);obs_source_skip_video_filter(f->context);return;}
-    float mix=f->mix.load();
+    auto*bus=hs_pressure_bus_global();
+    hs_bus_tick_frame(bus,obs_get_video_frame_time(),0);
+    const float requested_mix=f->mix.load();
+    hs_ladder_input_t in{};
+    in.instance_id=reinterpret_cast<uintptr_t>(f);
+    in.instance_bytes=f->bytes;
+    in.current_m_eff_q16=f->m_eff_q16.load();
+    in.target_m_eff_q16=uint32_t(std::lround(std::clamp(requested_mix,0.f,1.f)*float(HS_Q16_ONE)));
+    in.allowed_tiers=HS_TIER_M1_MIX_FADE|HS_TIER_M4_SURFACE_DESTROY;
+    /* Whole-DAG CNN without HS_CONTRACT_FP16_SAFE until FP16 parity is verified. */
+    in.contract_flags=HS_CONTRACT_WHOLE_DAG|HS_CONTRACT_RECLAIMABLE;
+    in.surfaces_allocated=(f->feature[0]!=nullptr||f->feature[1]!=nullptr);
+    const hs_ladder_decision_t dec=hs_ladder_step(bus,&in);
+    f->m_eff_q16.store(dec.next_m_eff_q16);
+    f->active_tiers=dec.next_tiers;
+    if(dec.destroy_surfaces)releaseFeatureTargets(f);
+    float mix=float(dec.next_m_eff_q16)/float(HS_Q16_ONE);
     if(!prepare(f,e.w,e.h,mix>0)){
         mix=0;
+        f->m_eff_q16.store(0);
         if(!f->warned){blog(LOG_WARNING,"[hypershader] Anime4K x2 GPU surface budget reached; using bilinear");f->warned=true;}
         if(!prepare(f,e.w,e.h,false)){scaledFallback(f,e.w,e.h);return;}
     }else f->warned=false;

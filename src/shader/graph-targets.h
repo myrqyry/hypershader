@@ -1,6 +1,8 @@
 #ifndef HS_GRAPH_TARGETS_H
 #define HS_GRAPH_TARGETS_H
 
+#include "hs_pressure_bus.h"
+
 /* Graphics-context-owned writers; lock-free diagnostic observations.
  * Logical planned payload, not measured VRAM and not a global cap. */
 static atomic_uint_fast64_t graph_reserved_total;
@@ -10,10 +12,16 @@ static void graph_publish_reservation(struct hypershader_data *s, uint64_t bytes
 	if (old == bytes)
 		return;
 	atomic_store_explicit(&s->graph_reserved_bytes, bytes, memory_order_relaxed);
-	if (bytes > old)
-		atomic_fetch_add_explicit(&graph_reserved_total, bytes-old, memory_order_relaxed);
-	else if (old > bytes)
-		atomic_fetch_sub_explicit(&graph_reserved_total, old-bytes, memory_order_relaxed);
+	hs_pressure_bus_t *bus = hs_pressure_bus_global();
+	if (bytes > old) {
+		const uint64_t delta = bytes - old;
+		atomic_fetch_add_explicit(&graph_reserved_total, delta, memory_order_relaxed);
+		hs_bus_reserve_add(bus, delta);
+	} else if (old > bytes) {
+		const uint64_t delta = old - bytes;
+		atomic_fetch_sub_explicit(&graph_reserved_total, delta, memory_order_relaxed);
+		hs_bus_reserve_sub(bus, delta);
+	}
 }
 
 
@@ -102,6 +110,7 @@ static bool graph_prepare(struct hypershader_data *s, uint32_t width, uint32_t h
 
 failed:
 	/* No partially initialized graph may survive a failed allocation. */
+	hs_bus_inject_fault(hs_pressure_bus_global(), HS_Q16_ONE / 2u);
 	graph_release_targets(s);
 	return false;
 }

@@ -63,6 +63,7 @@ set(
   src/filter-hypershader.c
   src/shader/anime4k_upscale.cpp
   src/shader/ravu_local.cpp
+  src/shader/hs_pressure_bus.c
   src/interop/data_driver.cpp
   src/interop/restoration-pressure.cpp
   src/interop/artwork_driver.cpp
@@ -149,6 +150,7 @@ if(MSVC)
     src/channel_image_compat.c
     src/shader/shader_visibility.c
     src/shader/shader_metadata.c
+    src/shader/hs_pressure_bus.c
     src/jsmn.c
     src/hyper_ui.c
     src/audio/audio_processor.c
