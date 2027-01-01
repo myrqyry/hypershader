@@ -46,7 +46,7 @@ See [shader authoring](SHADERS.md) and [OBS syntax](OBS_SHADER_SYNTAX.md).
 - `optical_halation.effect` — source-highlight diffusion and controllable 4/6/8-ray aperture diffraction; [controls and verification](OPTICAL_HALATION.md)
 - `pframe_drift.effect`
 - `playground.effect`
-- `shaderfilter_demo.effect`
+- `examples/shaders/shaderfilter_demo.effect` *(moved to examples)*
 - `source.audio_spectrum_orbit.effect`
 - `source.brass_register.effect`
 - `source.lookdev_splat_bokeh.effect` — layered optical splats with shaped apertures, depth-of-field, glass catchlights and deterministic sampling; [Lookdev](../../docs/lookdev.md)

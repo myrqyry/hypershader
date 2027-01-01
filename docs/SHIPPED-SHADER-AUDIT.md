@@ -102,7 +102,7 @@ constitute live camera/ML inference testing.
 | `optical_halation.effect` | filter | None | Native halo, warm fringe, intensity and zero-strength bypass. |
 | `pframe_drift.effect` | filter | None | Native corruption, keyframe reset and zero-loss passthrough. |
 | `playground.effect` | filter | None | Native solid background/channel separation, zero-strength pixelation bypass and active pixelation. |
-| `shaderfilter_demo.effect` | filter | None | Compatibility example compiles and renders; corrected inverted smoothstep bounds. |
+| `examples/shaders/shaderfilter_demo.effect` | filter | None | Compatibility example compiles and renders; corrected inverted smoothstep bounds. |
 | `source.audio_spectrum_orbit.effect` | source | Audio | Real PCM, source defaults, frequency/gain response and transparency. |
 | `source.brass_register.effect` | source | Audio | Native visible/evolving output and GPU audio/control response; individual band response not isolated. |
 | `source.paper_tide.effect` | source | Audio | Native visible/evolving output and GPU audio/control response; individual band response not isolated. |

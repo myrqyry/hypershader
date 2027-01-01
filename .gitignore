@@ -32,7 +32,6 @@ __pycache__/
 !/data/shaders/root/aurelia/source.aurelia_nebula.effect
 !/data/shaders/root/tessera/
 /data/shaders/root/tessera/*
-!/data/shaders/root/tessera/filter.tessera_chromatic_geometry.effect
 !/data/shaders/root/tessera/filter.tessera_depth_dolly.effect
 !/data/shaders/root/tessera/filter.tessera_depth_fracture.effect
 !/data/shaders/root/tessera/filter.tessera_depth_stipple.effect
@@ -43,7 +42,6 @@ __pycache__/
 !/data/shaders/root/tessera/filter.tessera_spatial_dissolve.effect
 !/data/shaders/root/tessera/filter.tessera_spatial_puppet.effect
 !/data/shaders/root/tessera/filter.tessera_subject_choreography.effect
-!/data/shaders/root/tessera/filter.tessera_surface_memory.effect
 !/data/shaders/root/tessera/filter.tessera_temporal_sculpture.effect
 !/data/shaders/root/tessera/filter.tessera_tracking_ink.effect
 !/data/shaders/root/beauty-studio/
@@ -118,9 +116,6 @@ __pycache__/
 !/data/shaders/root/filter.knot_contour_repulsion.effect
 !/data/shaders/root/source.knot_dharmachakra_gear.effect
 !/data/shaders/root/source.knot_coral_exclusion.effect
-!/data/shaders/root/filter.so_coral_relief.effect
-!/data/shaders/root/filter.so_editorial_repulsion.effect
-!/data/shaders/root/source.so_dharmachakra_gear.effect
 !/data/shaders/root/source.so_coral_knot.effect
 !/data/shaders/root/filter.triptych_thermal_wake.effect
 !/data/shaders/root/source.triptych_indigo_advection.effect
@@ -192,7 +187,6 @@ __pycache__/
 !/data/shaders/root/optical_halation.effect
 !/data/shaders/root/pframe_drift.effect
 !/data/shaders/root/playground.effect
-!/data/shaders/root/shaderfilter_demo.effect
 !/data/shaders/root/source.artwork_atmosphere.effect
 !/data/shaders/root/source.audio_spectrum_orbit.effect
 !/data/shaders/root/source.brass_register.effect

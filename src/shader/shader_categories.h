@@ -90,7 +90,6 @@ static inline unsigned hs_shader_plugin_flags(const char *id)
         "root/filter.sight_temporal_reflections.effect",
         "root/filter.sight_text_scramble.effect",
         "root/filter.topographic_etch.effect",
-        "root/tessera/filter.tessera_chromatic_geometry.effect",
         "root/tessera/filter.tessera_depth_dolly.effect",
         "root/tessera/filter.tessera_depth_fracture.effect",
         "root/tessera/filter.tessera_depth_stipple.effect",
@@ -101,7 +100,6 @@ static inline unsigned hs_shader_plugin_flags(const char *id)
         "root/tessera/filter.tessera_spatial_dissolve.effect",
         "root/tessera/filter.tessera_spatial_puppet.effect",
         "root/tessera/filter.tessera_subject_choreography.effect",
-        "root/tessera/filter.tessera_surface_memory.effect",
         "root/tessera/filter.tessera_temporal_sculpture.effect",
         "root/tessera/filter.tessera_tracking_ink.effect",
     };

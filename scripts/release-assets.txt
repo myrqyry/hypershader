@@ -89,7 +89,6 @@ include 8704dcaf0eaf85324679749b57ea545ff9fa11cb data/shaders/root/previews/filt
 include 22cc53df9c8520635317d616e63e2017271b7dec data/shaders/root/previews/source.brass_register-49728ce30eb6b656.png
 include 0f2032dde054ef704930f68a6dd5fbaec4c8a858 data/shaders/root/previews/source.paper_tide-f7e6f0aad1ba92a4.png
 include 7079f520c99b1bac982059aac4de4242f193653f data/shaders/root/previews/source.spectral_garden-dad94309c6ccee3e.png
-include ad66fe09e3fb472ba3bd9ac115ac332c01e3ee32 data/shaders/root/shaderfilter_demo.effect
 include d1035fde05eed94abdca29cd06d911af88e0be69 data/shaders/root/source.artwork_atmosphere.effect
 include fa05ab191854f0390caa1f7845438edb734bbce5 data/shaders/root/source.audio_spectrum_orbit.effect
 include c95fa8e123b4a6b1062ba4d16d76a7433c417801 data/shaders/root/source.brass_register.effect
@@ -237,7 +236,6 @@ include 30c4d0d690efc37b767690c2cc738cf6ec717166 data/shaders/root/aurelia/sourc
 include 0a325e808a1575f5db26b5a3ffc144df0e742cfe data/shaders/root/aurelia/source.aurelia_horizon.effect
 include cf5084fa4e9528da336bd71279a1d755ac20d8ce data/shaders/root/aurelia/source.aurelia_nebula.effect
 include 9d43ed2134ed58fb7f9314fbe48e6425fffba00d data/stdlib/aurelia.glsl
-include 760490a853a65acda18568d0b9bed8b64889d124 data/shaders/root/tessera/filter.tessera_chromatic_geometry.effect
 include 41c3511f18875b510888ebe4a7551d31c2a7ca5c data/shaders/root/tessera/filter.tessera_depth_dolly.effect
 include c83e477ea36962c46a18610151ee7e9debd0b503 data/shaders/root/tessera/filter.tessera_depth_fracture.effect
 include af59a71a510ce5ffadb55995617ffaaf6e845dd5 data/shaders/root/tessera/filter.tessera_depth_stipple.effect
@@ -248,7 +246,6 @@ include 6a6bbfc07fb70f73e47a4e9509d4d1ff0151db84 data/shaders/root/tessera/filte
 include 91727ade685f86ce31931e10dee6c3fa2065dad8 data/shaders/root/tessera/filter.tessera_spatial_dissolve.effect
 include b2ec32465b1832da18dc0700666938d923a046fe data/shaders/root/tessera/filter.tessera_spatial_puppet.effect
 include 34d74ac509e3cfa9b7283283d0b704cd85945105 data/shaders/root/tessera/filter.tessera_subject_choreography.effect
-include 0c6910f71adcd780946a21bc796be22b402acff4 data/shaders/root/tessera/filter.tessera_surface_memory.effect
 include 6bc6aabbf5ac5c8fd9ec0ffaf27d9c2e772ebaec data/shaders/root/tessera/filter.tessera_temporal_sculpture.effect
 include 5bd8a85edfdcb736437a62fca75496cfddd96b7a data/shaders/root/tessera/filter.tessera_tracking_ink.effect
 include 9ba7f12a0daa7fa240d899625811ecdc0845632d data/shaders/root/filter.taiko_rgb565.effect
@@ -376,9 +373,6 @@ include 6a6231aec4a63c9b7618d918679c4673cde803fc data/shaders/root/source.tripty
 include a0750f3f2543cc602c661a3d4ea1f745363da55d data/shaders/root/source.triptych_indigo_advection.effect
 include 46e902546943e6566dc3b987e656c3ec6148518d data/shaders/root/filter.triptych_thermal_wake.effect
 include 31c56b2884e2a661655fd04553cfad3150b93cf6 data/shaders/root/filter.triptych_ink_bloom.effect
-include fafaf3bc93f251b56fb5ce56e773136c87eb93d4 data/shaders/root/source.so_dharmachakra_gear.effect
-include 692be0a679c2ffa058632f3781d711dd9ffc3b2f data/shaders/root/filter.so_editorial_repulsion.effect
-include 6b695c1de0327662007518a2481251d085208b5f data/shaders/root/filter.so_coral_relief.effect
 include d757077d8e2c8276cd384a9fcaf9426700d1da1a data/shaders/root/source.knot_coral_exclusion.effect
 include 16dce4aeeeda00141b0776796f5e5d2c5e4d2281 data/shaders/root/filter.knot_contour_repulsion.effect
 include 001fda650eda4ee0ec24fc7ab307a32c56fb9408 data/shaders/root/source.knot_dharmachakra_wheel.effect
